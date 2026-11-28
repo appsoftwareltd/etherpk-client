@@ -3,6 +3,7 @@
  * (dialogs, the clipboard, windows) behind {@link Host}. So it runs under Node, where the Bridge's
  * contract suite tests it on a real disk.
  */
+import type { PasscodeStore } from '../auth/passcode-store.ts'
 import { randomBytes } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
@@ -50,7 +51,7 @@ export interface Updates {
     install(): Promise<void>
 }
 
-export interface ShellParts { grants: Grants; host: Host; signIn: SignIn; updates: Updates; platform?: NodeJS.Platform }
+export interface ShellParts { grants: Grants; host: Host; signIn: SignIn; updates: Updates; passcode: PasscodeStore; platform?: NodeJS.Platform }
 
 type Handlers = { [M in NativeMethod]: (args: NativeArgs<M>, caller: number) => NativeResult<M> | Promise<NativeResult<M>> }
 interface Watched { caller: number; folder: FolderId; root: string }
@@ -241,6 +242,9 @@ export class NativeShell {
         'auth.accessToken': ({ forceRefresh }) => this.parts.signIn.accessToken(forceRefresh ?? false),
         'auth.signedIn': () => this.parts.signIn.signedIn(),
         'auth.signOut': () => this.parts.signIn.signOut(),
+        'passcode.remember': ({ key }) => this.parts.passcode.remember(key),
+        'passcode.recall': () => this.parts.passcode.recall(),
+        'passcode.forget': () => this.parts.passcode.forget(),
         'updates.status': () => this.parts.updates.status(),
         'updates.check': () => this.parts.updates.check(),
         'updates.install': () => this.parts.updates.install(),

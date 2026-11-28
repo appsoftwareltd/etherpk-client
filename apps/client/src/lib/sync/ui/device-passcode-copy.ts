@@ -25,3 +25,31 @@ export function newPasscodeErrors(passcode: string, again: string): { passcode: 
     if (again !== passcode) return { passcode: null, again: 'The two passcodes do not match.' }
     return { passcode: null, again: null }
 }
+
+/**
+ * Where the desktop app keeps a remembered passcode's key, as a person knows the place: Windows seals
+ * it to their account (DPAPI), Linux keeps it in their login keyring.
+ */
+export function passcodeKeptWhere(platform: string | null): string {
+    if (platform === 'windows') return 'sealed to your Windows account'
+    if (platform === 'linux') return 'in your login keyring'
+    return "in this device's own store"
+}
+
+/** The help under Remember on this device: where it is kept, what it saves and what it gives up. */
+export function rememberHelp(platform: string | null): string {
+    return (
+        `EtherPK keeps the passcode's key ${passcodeKeptWhere(platform)}, and opens without asking for the passcode. ` +
+        'Anyone signed in to this device as you can then use the Encryption Keys.'
+    )
+}
+
+/** The This Device tab, while the passcode is remembered. */
+export function rememberedStatus(platform: string | null): string {
+    return `Remembered on this device, ${passcodeKeptWhere(platform)}, so EtherPK opens without asking for the passcode.`
+}
+
+/** The system's store did not take the key, so nothing was unlocked. */
+export const NOT_KEPT_MESSAGE =
+    'This device could not keep the passcode, so the Encryption Keys are still locked. Clear Remember on this device and unlock again.'
+

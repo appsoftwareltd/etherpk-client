@@ -13,11 +13,18 @@
  * key before it asks the user, a lock or a turn-off in one tab applies to every tab, and a secret
  * written or forgotten in one tab is written or forgotten in the others' memory too.
  *
+ * In the desktop app the person may ask for the passcode to be remembered on the device: the
+ * passcode key (never the passcode) is then kept in the system's own store through the Native
+ * Bridge, sealed to the person's login (Windows) or held in the login keyring (Linux), and a new
+ * session unlocks with it without asking. A copy of the app's data on another machine still opens
+ * nothing. Changing, turning off or forgetting the passcode forgets the kept key too.
+ *
  * Where the secrets live is not this module's business: each store (`vault-session.ts` for vault
  * keys, `sync-connections.ts` for access tokens) registers itself, and this module asks it for its
  * entries when it seals, opens or removes them all.
  */
 import { THIS_PLACE } from '#lib/native/place.js'
+import { nativePasscodeKeeper } from '#lib/native/passcode-keeper.js'
 import {
     bytesEqual,
     contextAad,
@@ -57,6 +64,14 @@ export class DevicePasscodeLockedError extends VaultLockedError {
     }
 }
 
+/** The system's store did not take the passcode key. Nothing was unlocked, so nothing is half done. */
+export class PasscodeNotKeptError extends Error {
+    constructor(cause: unknown) {
+        super('The passcode could not be remembered on this device', { cause })
+        this.name = 'PasscodeNotKeptError'
+    }
+}
+
 export class WrongDevicePasscodeError extends Error {
     constructor() {
         super("That is not this device's passcode")
@@ -93,7 +108,19 @@ type Message =
     | { type: 'secret'; id: string; plain: string }
     | { type: 'forget'; id: string }
 
+/** The system's store for the passcode key, where the Native App has one (`passcode.*`). */
+export interface PasscodeKeeper {
+    /** Whether this app has a system store to keep the key in. */
+    available(): boolean
+    /** The kept key, base64url, or null when none is kept. */
+    recall(): Promise<string | null>
+    remember(key: string): Promise<void>
+    forget(): Promise<void>
+}
+
 export interface DevicePasscodeDeps {
+    /** Where the passcode key may be kept between sessions. Null or absent in a browser. */
+    keeper?: PasscodeKeeper | null
     storage: () => Storage | undefined
     channel: () => ChannelLike | null
     /** Test seam: Argon2id is slow on purpose. */
@@ -116,6 +143,11 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
     /** Secrets written while locked: held in `revealed` and stored at the next unlock. */
     const pending = new Map<string, (stored: string) => void>()
     let keyWaiters: Array<(offered: Uint8Array) => void> = []
+    const given = deps.keeper ?? null
+    /** The keeper, while this app has a store for the key: decided by the shell, which loads after this module. */
+    const keeperHere = (): PasscodeKeeper | null => (given?.available() ? given : null)
+    /** Whether the system's store holds this device's passcode key, as last seen. */
+    let kept = false
     let channel: ChannelLike | null | undefined
 
     function readRecord(): PasscodeRecord | null {
@@ -229,6 +261,45 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
         emit()
     }
 
+    /** Drop the kept key, if any, and say so. A failure is logged: nothing it kept can unlock now. */
+    async function forgetKept(): Promise<void> {
+        const keeper = keeperHere()
+        if (!keeper) return
+        if (kept) {
+            kept = false
+            emit()
+        }
+        try {
+            await keeper.forget()
+        } catch (error) {
+            console.warn('The passcode key kept on this device could not be removed.', error)
+        }
+    }
+
+    /** Unlock with the key kept on this device, when it still opens the record. */
+    async function unlockWithKept(record: PasscodeRecord): Promise<boolean> {
+        const keeper = keeperHere()
+        if (!keeper) return false
+        let stored: string | null
+        try {
+            stored = await keeper.recall()
+        } catch (error) {
+            console.warn('The passcode key kept on this device could not be read.', error)
+            return false
+        }
+        kept = stored !== null
+        if (stored === null) return false
+        const candidate = fromBase64Url(stored)
+        if (!(await keyOpensRecord(candidate, record))) {
+            // Kept for a passcode this device no longer has: it can never open anything again.
+            await forgetKept()
+            return false
+        }
+        if (!key) await adopt(candidate)
+        post({ type: 'unlocked', key: stored })
+        return true
+    }
+
     async function onMessage(message: Message): Promise<void> {
         switch (message.type) {
             case 'ask':
@@ -329,21 +400,53 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
             post({ type: 'unlocked', key: toBase64Url(made.key) })
         },
 
-        /** Unlock this tab with the passcode. Rejects with {@link WrongDevicePasscodeError}. */
-        async unlock(passcode: string): Promise<void> {
-            const record = readRecord()
-            if (!record) return
-            await adopt(await keyFor(passcode, record))
-            post({ type: 'unlocked', key: toBase64Url(key!) })
+        /** Whether the passcode can be remembered here: the desktop app, with a system store. */
+        canRemember(): boolean {
+            return keeperHere() !== null
+        },
+
+        /** Whether the passcode key is kept on this device, as last seen. */
+        remembered(): boolean {
+            return kept
         },
 
         /**
-         * Ask the open tabs for the key, waiting a moment for an answer. Resolves to whether this tab
-         * is unlocked (or has no passcode) afterwards.
+         * Unlock this tab with the passcode, and keep its key on this device when asked to and
+         * the app can. Rejects with {@link WrongDevicePasscodeError}, or with {@link PasscodeNotKeptError}
+         * when the key was to be kept and could not be, leaving the tab locked: the page closes the
+         * prompt as soon as it unlocks, so a failure after that would go unseen.
          */
-        async unlockFromOtherTabs(): Promise<boolean> {
+        async unlock(passcode: string, options: { remember?: boolean } = {}): Promise<void> {
+            const record = readRecord()
+            if (!record) return
+            const opened = await keyFor(passcode, record)
+            const keeper = keeperHere()
+            if (options.remember && keeper) {
+                try {
+                    await keeper.remember(toBase64Url(opened))
+                } catch (error) {
+                    throw new PasscodeNotKeptError(error)
+                }
+                kept = true
+            }
+            await adopt(opened)
+            post({ type: 'unlocked', key: toBase64Url(opened) })
+        },
+
+        /** Stop keeping the passcode key on this device. The next session asks for the passcode. */
+        async forgetRemembered(): Promise<void> {
+            await forgetKept()
+        },
+
+        /**
+         * Unlock without asking the person: with the key kept on this device, else from an open
+         * tab, waiting a moment for an answer. Resolves to whether this tab is unlocked (or has no
+         * passcode) afterwards.
+         */
+        async unlockWithoutAsking(): Promise<boolean> {
             const record = readRecord()
             if (!record || key) return true
+            if (await unlockWithKept(record)) return true
             const offered = await new Promise<Uint8Array | null>((resolve) => {
                 const waiter = (candidate: Uint8Array) => {
                     clearTimeout(timer)
@@ -379,6 +482,7 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
             key = made.key
             emit()
             post({ type: 'unlocked', key: toBase64Url(made.key) })
+            await forgetKept()
         },
 
         /** Turn the passcode off, given the current one: every secret is stored as it is again. */
@@ -400,6 +504,7 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
             deps.storage()?.removeItem(DEVICE_PASSCODE_RECORD_KEY)
             dropKey()
             post({ type: 'off' })
+            await forgetKept()
         },
 
         /**
@@ -414,6 +519,7 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
             deps.storage()?.removeItem(DEVICE_PASSCODE_RECORD_KEY)
             dropKey()
             post({ type: 'off' })
+            void forgetKept()
         },
 
         /** Lock every tab now: the keys stay sealed in storage and leave memory. */
@@ -428,5 +534,6 @@ export function createDevicePasscode(deps: DevicePasscodeDeps) {
 /** The device's one Device Passcode, over this origin's localStorage and BroadcastChannel. */
 export const devicePasscode = createDevicePasscode({
     storage: () => (typeof localStorage === 'undefined' ? undefined : localStorage),
+    keeper: nativePasscodeKeeper,
     channel: () => (typeof BroadcastChannel === 'undefined' ? null : (new BroadcastChannel(CHANNEL_NAME) as unknown as ChannelLike)),
 })

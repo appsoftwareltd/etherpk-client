@@ -22,10 +22,11 @@
  * | --- | --- |
  * | `INSTALLED_ACCOUNT_ISSUER` | The account site: its account, billing, pricing and legal links |
  * | `INSTALLED_MANAGED_SYNC_URL` | `PUBLIC_MANAGED_SYNC_URL` |
- * | `INSTALLED_WEB_CLIENT_URL` | The web Client the app names in what it writes for others: the demo, an invite |
+ * | `INSTALLED_WEB_CLIENT_URL` | The web Client the app names in what it writes for others: the demo, an invite. Its domain is the Android app's passkey domain too ({@link passkeyDomainOf}) |
  * | Any other public setting of `src/env.ts` | The same name |
  */
 import { createHash } from 'node:crypto'
+import { INSTALLED_APP_ORIGIN } from '@appsoftwareltd/etherpk-native-bridge'
 
 /** Every public setting the Client declares (`src/env.ts`), which `installed-build.test.ts` compares. */
 export const PUBLIC_SETTINGS: ReadonlySet<string> = new Set([
@@ -100,8 +101,24 @@ export function accountIssuerOf(value: string | undefined): string | null {
  */
 export const SETTINGS_FILE = 'installed-settings.json'
 
-export function settingsFileOf(settings: Pick<InstalledSettings, 'accountIssuer'>): string {
-    return `${JSON.stringify({ accountIssuer: settings.accountIssuer }, null, 4)}\n`
+export function settingsFileOf(settings: Pick<InstalledSettings, 'accountIssuer' | 'webClientUrl'>): string {
+    return `${JSON.stringify({ accountIssuer: settings.accountIssuer, passkeyDomain: passkeyDomainOf(settings.webClientUrl) }, null, 4)}\n`
+}
+
+/**
+ * The domain the Android app's passkeys for protected documents belong to: the web Client's host,
+ * when the app's own address ({@link INSTALLED_APP_ORIGIN}) is that host or under it, as WebAuthn
+ * requires. Android lets the app use a passkey domain only when that domain's
+ * `/.well-known/assetlinks.json` names the app, which the web Client serves from
+ * `ANDROID_APP_CERT_SHA256`. Null leaves the app's passkeys off, and the page unlocks with the
+ * passphrase.
+ */
+export function passkeyDomainOf(webClientUrl: string | null): string | null {
+    if (webClientUrl === null) return null
+    const domain = new URL(webClientUrl).hostname
+    const own = new URL(INSTALLED_APP_ORIGIN).hostname
+    if (!domain.includes('.')) return null
+    return own === domain || own.endsWith(`.${domain}`) ? domain : null
 }
 
 /** https, or plain HTTP to this machine for a test build, with no name or password in it. */

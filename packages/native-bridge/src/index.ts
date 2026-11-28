@@ -54,6 +54,12 @@ export interface ShellFeatures {
     signIn: boolean
     /** The shell checks for and installs updates itself. */
     updates: boolean
+    /**
+     * `passcode.*` can keep the Device Passcode's key in the system's own store: sealed to the
+     * person's login on Windows, in the login keyring on Linux. False where the system has no such
+     * store, or would keep it unencrypted.
+     */
+    rememberPasscode: boolean
 }
 
 export interface ShellInfo {
@@ -68,6 +74,13 @@ export interface ShellInfo {
      * Sync or its sign-in. Absent or null where nothing was set, or a shell has no such setting.
      */
     syncServer?: string | null
+    /**
+     * The domain the page's passkeys for protected documents belong to (the WebAuthn RP ID), when the
+     * shell lets the page use passkeys under a domain other than its own address's. The Android app
+     * names the web Client's domain, which lists the app in its `assetlinks.json`. Absent or null: the
+     * page's own host.
+     */
+    passkeyDomain?: string | null
 }
 
 /**
@@ -245,6 +258,16 @@ export interface NativeCalls {
     'auth.signedIn': (args: Record<string, never>) => boolean
     'auth.signOut': (args: Record<string, never>) => void
 
+    /**
+     * Keep the Device Passcode's key (base64url, never the passcode) in the system's store, in place
+     * of any kept before. Refused with `NotSupportedError` where `rememberPasscode` is false.
+     */
+    'passcode.remember': (args: { key: string }) => void
+    /** The kept key, or null when none is kept or it can no longer be read. */
+    'passcode.recall': (args: Record<string, never>) => string | null
+    /** Remove the kept key. Nothing kept is not an error. */
+    'passcode.forget': (args: Record<string, never>) => void
+
     'updates.status': (args: Record<string, never>) => UpdateStatus
     'updates.check': (args: Record<string, never>) => UpdateStatus
     'updates.install': (args: Record<string, never>) => void
@@ -319,6 +342,7 @@ const METHOD_TABLE = {
     'files.read': 1, 'files.readPart': 1, 'files.write': 1, 'files.release': 1,
     'save.open': 1, 'save.write': 1, 'save.commit': 1, 'save.abort': 1,
     'launches.take': 1, 'auth.signIn': 1, 'auth.accessToken': 1, 'auth.signedIn': 1, 'auth.signOut': 1,
+    'passcode.remember': 1, 'passcode.recall': 1, 'passcode.forget': 1,
     'updates.status': 1, 'updates.check': 1, 'updates.install': 1,
 } satisfies Record<NativeMethod, 1>
 export const NATIVE_METHODS = Object.keys(METHOD_TABLE) as NativeMethod[]

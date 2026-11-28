@@ -4402,7 +4402,7 @@
         // hand-over, so a server's token is not read as unavailable for the moment it takes.
         const passcodeReady =
             devicePasscode.state() === "locked"
-                ? devicePasscode.unlockFromOtherTabs()
+                ? devicePasscode.unlockWithoutAsking()
                 : Promise.resolve(true);
         void passcodeReady.then((entered) => {
             if (

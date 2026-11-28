@@ -49,6 +49,11 @@ export function hasNativeFeature(feature: keyof ShellFeatures): boolean {
     return bridge?.info.features[feature] ?? false
 }
 
+/** The domain the page's passkeys belong to, when the Native App names one (`ShellInfo.passkeyDomain`). */
+export function nativePasskeyDomain(): string | null {
+    return bridge?.info.passkeyDomain ?? null
+}
+
 /** The Native App's release. Null in a browser. */
 export function nativeAppVersion(): string | null {
     return bridge?.info.appVersion ?? null

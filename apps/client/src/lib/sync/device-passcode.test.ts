@@ -3,6 +3,7 @@ import { sha256, toBase64Url, utf8, type ProtectionKdfParams } from '#lib/crypto
 import {
     DEVICE_PASSCODE_RECORD_KEY,
     DevicePasscodeLockedError,
+    PasscodeNotKeptError,
     WrongDevicePasscodeError,
     createDevicePasscode,
     type DeviceSecretStore,
@@ -190,7 +191,7 @@ describe('the Device Passcode (ADR 0129)', () => {
         await first.set('1234')
         const second = tab(storage, channels)
 
-        await expect(second.unlockFromOtherTabs()).resolves.toBe(true)
+        await expect(second.unlockWithoutAsking()).resolves.toBe(true)
 
         expect(second.state()).toBe('unlocked')
         expect(second.reveal('secret:a', storage.getItem('secret:a'))).toBe('alpha')
@@ -201,7 +202,7 @@ describe('the Device Passcode (ADR 0129)', () => {
         await tab(storage, bus()).set('1234')
         const alone = tab(storage, bus())
 
-        await expect(alone.unlockFromOtherTabs()).resolves.toBe(false)
+        await expect(alone.unlockWithoutAsking()).resolves.toBe(false)
         expect(alone.state()).toBe('locked')
     })
 
@@ -214,7 +215,7 @@ describe('the Device Passcode (ADR 0129)', () => {
         // Only the impostor, whose key opens another record, is left to answer.
         const victim = createDevicePasscode({ storage: () => storage, channel: channels, stretch: quickStretch, answerWithinMs: 50 })
 
-        await expect(victim.unlockFromOtherTabs()).resolves.toBe(false)
+        await expect(victim.unlockWithoutAsking()).resolves.toBe(false)
         expect(victim.state()).toBe('locked')
     })
 
@@ -225,7 +226,7 @@ describe('the Device Passcode (ADR 0129)', () => {
         const first = tab(storage, channels)
         await first.set('1234')
         const second = tab(storage, channels)
-        await second.unlockFromOtherTabs()
+        await second.unlockWithoutAsking()
 
         first.lock()
         await settle()
@@ -241,7 +242,7 @@ describe('the Device Passcode (ADR 0129)', () => {
         const first = tab(storage, channels)
         await first.set('1234')
         const second = tab(storage, channels)
-        await second.unlockFromOtherTabs()
+        await second.unlockWithoutAsking()
 
         storage.removeItem('secret:a')
         first.forget('secret:a')
@@ -256,7 +257,7 @@ describe('the Device Passcode (ADR 0129)', () => {
         const first = tab(storage, channels)
         await first.set('1234')
         const second = tab(storage, channels)
-        await second.unlockFromOtherTabs()
+        await second.unlockWithoutAsking()
 
         await first.store('secret:a', 'fresh', (stored) => storage.setItem('secret:a', stored))
         await settle()
@@ -443,9 +444,138 @@ describe('the Device Passcode’s guards and the messages between tabs (ADR 0129
     it('answers at once that a tab with no passcode, or already unlocked, is open', async () => {
         const storage = memoryStorage()
         const device = tab(storage, bus())
-        await expect(device.unlockFromOtherTabs()).resolves.toBe(true)
+        await expect(device.unlockWithoutAsking()).resolves.toBe(true)
 
         await device.set('1234')
-        await expect(device.unlockFromOtherTabs()).resolves.toBe(true)
+        await expect(device.unlockWithoutAsking()).resolves.toBe(true)
+    })
+})
+
+/** The desktop app's store for the passcode key (`passcode.*` over the Native Bridge), in memory. */
+function keeper() {
+    let kept: string | null = null
+    return {
+        available: () => true,
+        kept: () => kept,
+        recall: async () => kept,
+        remember: async (key: string) => void (kept = key),
+        forget: async () => void (kept = null),
+    }
+}
+
+/** A window of the desktop app, which can keep the passcode key in the system's store. */
+function appWindow(storage: Storage, channel: ReturnType<typeof bus>, keep: ReturnType<typeof keeper>) {
+    const passcode = createDevicePasscode({ storage: () => storage, channel, stretch: quickStretch, answerWithinMs: 50, keeper: keep })
+    passcode.registerStore(prefixedStore(storage))
+    return passcode
+}
+
+describe('remembering the Device Passcode on this device', () => {
+    it('keeps the passcode key, never the passcode, when asked to, and the next session unlocks without asking', async () => {
+        const storage = memoryStorage()
+        storage.setItem('secret:a', 'alpha')
+        const keep = keeper()
+        const first = appWindow(storage, bus(), keep)
+        await first.set('1234')
+        first.lock()
+        expect(first.canRemember()).toBe(true)
+
+        await first.unlock('1234', { remember: true })
+        expect(keep.kept()).not.toBeNull()
+        expect(keep.kept()).not.toContain('1234')
+        expect(first.remembered()).toBe(true)
+
+        // The app closed and opened again: a new window, no other open.
+        const next = appWindow(storage, bus(), keep)
+        expect(next.state()).toBe('locked')
+        expect(await next.unlockWithoutAsking()).toBe(true)
+        expect(next.state()).toBe('unlocked')
+        expect(next.reveal('secret:a', storage.getItem('secret:a'))).toBe('alpha')
+        expect(next.remembered()).toBe(true)
+    })
+
+    it('keeps nothing unless asked, and the next session asks for the passcode', async () => {
+        const storage = memoryStorage()
+        const keep = keeper()
+        const first = appWindow(storage, bus(), keep)
+        await first.set('1234')
+        first.lock()
+        await first.unlock('1234')
+        expect(keep.kept()).toBeNull()
+        expect(first.remembered()).toBe(false)
+
+        const next = appWindow(storage, bus(), keep)
+        expect(await next.unlockWithoutAsking()).toBe(false)
+        expect(next.state()).toBe('locked')
+    })
+
+    it('forgets the kept key when the passcode is changed, turned off or forgotten, or when asked to', async () => {
+        for (const end of ['change', 'turn-off', 'forgotten', 'forget'] as const) {
+            const storage = memoryStorage()
+            const keep = keeper()
+            const device = appWindow(storage, bus(), keep)
+            await device.set('1234')
+            device.lock()
+            await device.unlock('1234', { remember: true })
+            expect(keep.kept()).not.toBeNull()
+
+            if (end === 'change') await device.change('1234', '5678')
+            else if (end === 'turn-off') await device.turnOff('1234')
+            else if (end === 'forgotten') device.forgotten()
+            else await device.forgetRemembered()
+            await settle()
+
+            expect(keep.kept(), end).toBeNull()
+            expect(device.remembered(), end).toBe(false)
+        }
+    })
+
+    it('forgets a kept key that does not open this device’s record, and stays locked', async () => {
+        const storage = memoryStorage()
+        const keep = keeper()
+        const device = appWindow(storage, bus(), keep)
+        await device.set('1234')
+        device.lock()
+        await keep.remember(toBase64Url(new Uint8Array(32).fill(9)))
+
+        expect(await device.unlockWithoutAsking()).toBe(false)
+        expect(device.state()).toBe('locked')
+        expect(keep.kept()).toBeNull()
+    })
+
+    it('offers nothing to remember in a browser, which has no system store to keep the key in', async () => {
+        const storage = memoryStorage()
+        const browser = tab(storage, bus())
+        await browser.set('1234')
+        browser.lock()
+        expect(browser.canRemember()).toBe(false)
+        await browser.unlock('1234', { remember: true })
+        expect(browser.remembered()).toBe(false)
+    })
+
+    it('tells a listener when the kept key is forgotten', async () => {
+        const storage = memoryStorage()
+        const keep = keeper()
+        const device = appWindow(storage, bus(), keep)
+        await device.set('1234')
+        device.lock()
+        await device.unlock('1234', { remember: true })
+        const heard = vi.fn()
+        device.onChange(heard)
+        await device.forgetRemembered()
+        expect(heard).toHaveBeenCalled()
+    })
+
+    it('unlocks nothing when the system does not take the key it was asked to keep', async () => {
+        const storage = memoryStorage()
+        const keep = { ...keeper(), remember: async () => { throw new Error('keyring locked') } }
+        const device = appWindow(storage, bus(), keep as unknown as ReturnType<typeof keeper>)
+        await device.set('1234')
+        device.lock()
+        await expect(device.unlock('1234', { remember: true })).rejects.toBeInstanceOf(PasscodeNotKeptError)
+        expect(device.state()).toBe('locked')
+        expect(device.remembered()).toBe(false)
+        await device.unlock('1234')
+        expect(device.state()).toBe('unlocked')
     })
 })

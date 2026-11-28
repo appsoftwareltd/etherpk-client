@@ -12,7 +12,9 @@
      * lose by leaving the tab; and a Save that applied to two tabs at once would be the confusing
      * thing, not this.
      */
+    import { isNativeApp } from "#lib/native/bridge.js";
     import { THIS_PLACE_START } from "#lib/native/place.js";
+    import { passkeyBindFailureMessage } from "../passkey-protection";
     import { tick, untrack } from "svelte";
 
     import type { ProtectionTabProps } from "./protection-tab";
@@ -81,7 +83,9 @@
             await onbindpasskey();
             passkeyMessage = "This device can now unlock with its passkey.";
         } catch (e) {
-            passkeyError = (e as Error).message;
+            // The browser's own words are for the console; the tab says what it means.
+            console.warn("Binding a passkey failed:", e);
+            passkeyError = passkeyBindFailureMessage(e, { inApp: isNativeApp() });
         } finally {
             passkeyBusy = false;
         }
@@ -159,6 +163,10 @@
             This graph has no protection passphrase yet. Setting one up takes a moment - but choose
             it carefully, because <strong>a forgotten passphrase cannot be recovered</strong>, by us
             or by your Recovery Code.
+        </p>
+        <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="protection-tab-empty-passkeys">
+            Once protection is set up, each device can also unlock with a passkey (fingerprint, face or
+            device PIN), bound on this tab. An account passkey does not unlock protected documents.
         </p>
         <button
             type="button"
@@ -288,14 +296,13 @@
                     {/if}
                 {/if}
             {:else if !canBindPasskey}
-                <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                    {THIS_PLACE_START} does not support passkeys, so unlocking here always needs the
-                    passphrase.
+                <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400" data-testid="protection-passkey-unavailable">
+                    {THIS_PLACE_START} cannot use passkeys, so unlock here with your passphrase.
                 </p>
             {:else}
-                <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400" data-testid="protection-tab-bind-help">
                     Bind a passkey and this device can unlock with your fingerprint, face or device
-                    PIN instead of the passphrase.
+                    PIN instead of the passphrase. An account passkey does not unlock protected documents.
                 </p>
                 <button
                     type="button"

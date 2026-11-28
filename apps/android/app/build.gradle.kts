@@ -29,9 +29,12 @@ val installedBuildFolder = rootDir.resolve((findProperty("installedBuild") as St
  * The account site the Installed Build was made with. A build with no settings file is checked for by
  * the copy below, which every APK needs, so a missing one leaves sign-in off only where nothing is packaged.
  */
-val builtIssuer: String = installedBuildFolder.resolve("installed-settings.json").let { file ->
-    if (file.isFile) ((JsonSlurper().parse(file) as Map<*, *>)["accountIssuer"] as String?).orEmpty() else ""
+val builtSettings: Map<*, *> = installedBuildFolder.resolve("installed-settings.json").let { file ->
+    if (file.isFile) JsonSlurper().parse(file) as Map<*, *> else emptyMap<String, Any>()
 }
+val builtIssuer: String = (builtSettings["accountIssuer"] as String?).orEmpty()
+/** The domain the page's passkeys belong to, the web Client's (installed-build.ts). Empty leaves them off. */
+val builtPasskeyDomain: String = (builtSettings["passkeyDomain"] as String?).orEmpty()
 
 android {
     namespace = "com.etherpk.app"
@@ -48,6 +51,9 @@ android {
         // The account site to sign in to, as the Client's Installed Build was made with it, so the page
         // and the app name one (apps/client/installed-build.ts). Empty leaves sign-in off. Never committed.
         buildConfigField("String", "ACCOUNT_ISSUER", quoted(builtIssuer))
+        // The domain the page's passkeys for protected documents belong to, which lists the app in its
+        // assetlinks.json (web/Passkeys.kt). Empty leaves passkeys off in the app.
+        buildConfigField("String", "PASSKEY_DOMAIN", quoted(builtPasskeyDomain))
         // Where the signed list of releases is. Empty leaves the update check off.
         buildConfigField("String", "UPDATE_FEED", quoted(setting("INSTALLED_UPDATE_FEED_URL")))
         // The public keys the list may be signed with, shared with the desktop app. None leaves the check off.

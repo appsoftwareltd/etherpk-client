@@ -30,6 +30,9 @@ export const variables = defineEnvVars({
     EXTENSION_REGISTRY_URL: optional,
     EXTENSION_CACHE_DIR: optional,
 
+    // The Android app's signing certificates, for /.well-known/assetlinks.json (its passkeys).
+    ANDROID_APP_CERT_SHA256: optional,
+
     PUBLIC_DICTIONARY_URL: optionalPublic,
     // Usage statistics (ADR 0187): the collector, and the website id it files events under.
     PUBLIC_TELEMETRY_URL: optionalPublic,

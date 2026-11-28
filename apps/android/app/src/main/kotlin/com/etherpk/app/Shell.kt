@@ -133,8 +133,10 @@ class Shell(private val context: Context) {
                 .put("showInFileManager", false)
                 .put("print", true)
                 .put("signIn", issuer != null)
-                .put("updates", updates.status()["state"] != "off"),
+                .put("updates", updates.status()["state"] != "off")
+                .put("rememberPasscode", false),
         )
+        .apply { com.etherpk.app.web.Passkeys.domain()?.let { put("passkeyDomain", it) } }
 
     private fun shellMethods(): Map<String, MethodHandler> = mapOf(
         "shell.openExternal" to { args -> openableUrl(args.text("url"))?.let { url -> onScreen { it.openExternal(url).let(::done) } } ?: throw BridgeFailure(Failure.SECURITY, "That kind of address is not opened.") },
@@ -150,6 +152,10 @@ class Shell(private val context: Context) {
         "auth.accessToken" to { args -> args.flag("forceRefresh").let { force -> slowly { signIn.accessToken(force)?.let(::granted) } } },
         "auth.signedIn" to { _ -> slowly { signIn.signedIn() } },
         "auth.signOut" to { _ -> slowly { signIn.signOut() } },
+        // The phone's own autofill keeps the passcode (ADR 0129), so the app keeps no key of its own.
+        "passcode.remember" to { _ -> throw BridgeFailure(Failure.NOT_SUPPORTED, "This app does not keep the passcode.") },
+        "passcode.recall" to { _ -> null },
+        "passcode.forget" to { _ -> null },
         "updates.status" to { _ -> updates.status() },
         "updates.check" to { _ -> slowly { updates.check() } },
         "updates.install" to { _ -> updates.install() },

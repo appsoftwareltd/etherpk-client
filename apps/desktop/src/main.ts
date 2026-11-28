@@ -19,7 +19,8 @@ import { Told } from './app/told.ts'
 import { AppWindows } from './app/windows.ts'
 import { Issuer } from './auth/oauth.ts'
 import { AppSignIn } from './auth/sign-in.ts'
-import { fileStore, memoryStore, type TokenStore } from './auth/token-store.ts'
+import { fileStore, memoryStore, type Sealer, type TokenStore } from './auth/token-store.ts'
+import { filePasscodeStore, noPasscodeStore, type PasscodeStore } from './auth/passcode-store.ts'
 import { COPY } from './copy.ts'
 import { NativeFailure } from './failure.ts'
 import { Grants } from './fs/grants.ts'
@@ -129,11 +130,25 @@ function keepNow(file: string, text: string): void {
     }
 }
 
-/** The operating system's key store, where it has one that does more than write the key beside the lock. */
-function tokenStore(issuer: string): TokenStore {
+/**
+ * The operating system's key store, where it has one that does more than write the key beside the
+ * lock: DPAPI on Windows, the login keyring on Linux. Null for Linux's `basic_text`, which does not.
+ */
+function systemSealer(): Sealer | null {
     const plain = process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'
-    if (plain || !safeStorage.isEncryptionAvailable()) return memoryStore()
-    return fileStore(join(data, 'sign-in.bin'), issuer, { seal: (text) => safeStorage.encryptString(text), unseal: (bytes) => safeStorage.decryptString(bytes) }, log)
+    if (plain || !safeStorage.isEncryptionAvailable()) return null
+    return { seal: (text) => safeStorage.encryptString(text), unseal: (bytes) => safeStorage.decryptString(bytes) }
+}
+
+function tokenStore(issuer: string): TokenStore {
+    const sealer = systemSealer()
+    return sealer ? fileStore(join(data, 'sign-in.bin'), issuer, sealer, log) : memoryStore()
+}
+
+/** Where a remembered Device Passcode's key is kept, sealed as the sign-in is. */
+function passcodeStore(): PasscodeStore {
+    const sealer = systemSealer()
+    return sealer ? filePasscodeStore(join(data, 'passcode.bin'), sealer, log) : noPasscodeStore()
 }
 
 function tell(type: 'info' | 'warning', message: string, detail: string): void {
@@ -264,9 +279,11 @@ async function start(): Promise<void> {
         bridgeVersion: NATIVE_BRIDGE_VERSION,
         platform: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux',
         appVersion: app.getVersion(),
-        features: { watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false },
+        features: { watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false, rememberPasscode: false },
         syncServer: syncSetting.server,
     }
+    const passcode = passcodeStore()
+    info.features.rememberPasscode = passcode.available
     // Each of these needs the others, all through functions called later.
     const parts = { windows: null as unknown as AppWindows, native: null as unknown as NativeShell, launches: null as unknown as Launches }
     const windowsOf = () => parts.windows
@@ -282,7 +299,7 @@ async function start(): Promise<void> {
     const { windows } = parts
     parts.native = new NativeShell({
         grants: await starting('data', () => Grants.open(join(data, 'grants.json'), log)),
-        signIn, updates,
+        signIn, updates, passcode,
         host: {
             pickFolder: (caller, title) => pickFolder({ windows }, caller, title),
             pickSave: (caller, name) => pickSave({ windows }, caller, name),

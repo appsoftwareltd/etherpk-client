@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { NOT_FOUND_POLICY, PUBLIC_SETTINGS, accountIssuerOf, settingsFileOf, SETTINGS_FILE, bakedEnvironment, checkInstalledBuild, type InstalledAnswer, installedAnswer, installedSettings, isPageAddress, isShippedFile, staticPage } from '../installed-build'
+import { NOT_FOUND_POLICY, PUBLIC_SETTINGS, accountIssuerOf, passkeyDomainOf, settingsFileOf, SETTINGS_FILE, bakedEnvironment, checkInstalledBuild, type InstalledAnswer, installedAnswer, installedSettings, isPageAddress, isShippedFile, staticPage } from '../installed-build'
 import { variables } from './env'
 
 const hash = (script: string) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`
@@ -32,7 +32,7 @@ describe('the settings an Installed Build is made with', () => {
         expect(accountIssuerOf(undefined)).toBeNull()
         for (const value of ['http://account.example.com', 'https://someone:pw@account.example.com', 'account.example.com']) expect(() => accountIssuerOf(value)).toThrow(/https/)
         expect(installedSettings({ INSTALLED_ACCOUNT_ISSUER: 'https://account.example.com/' }).accountIssuer).toBe('https://account.example.com')
-        expect(JSON.parse(settingsFileOf({ accountIssuer: 'https://account.example.com' }))).toEqual({ accountIssuer: 'https://account.example.com' })
+        expect(JSON.parse(settingsFileOf({ accountIssuer: 'https://account.example.com', webClientUrl: null }))).toEqual({ accountIssuer: 'https://account.example.com', passkeyDomain: null })
     })
 
     it('reads an empty account site as none, and keeps an empty public setting, which turns a feature off', () => {
@@ -46,6 +46,20 @@ describe('the settings an Installed Build is made with', () => {
     it('takes the web Client by its origin alone', () => {
         expect(installedSettings({ INSTALLED_WEB_CLIENT_URL: 'https://notes.example.com/graphs' }).webClientUrl).toBe('https://notes.example.com')
         expect(() => installedSettings({ INSTALLED_WEB_CLIENT_URL: 'http://notes.example.com' })).toThrow(/INSTALLED_WEB_CLIENT_URL/)
+    })
+
+    // A passkey belongs to a domain the page's own address ends in, and Android lets the app use one
+    // only for a domain that names the app in its assetlinks.json: the web Client's, which serves it.
+    it('gives passkeys the web Client\'s domain when the app\'s own address is under it, and none otherwise', () => {
+        expect(passkeyDomainOf('https://app.etherpk.com')).toBe('app.etherpk.com')
+        expect(passkeyDomainOf('https://etherpk.com')).toBe('etherpk.com')
+        expect(passkeyDomainOf('https://installed.app.etherpk.com')).toBe('installed.app.etherpk.com')
+        for (const other of ['https://notes.example.com', 'https://pp.etherpk.com', 'https://app.etherpk.com.example.com', 'https://com']) {
+            expect(passkeyDomainOf(other)).toBeNull()
+        }
+        expect(passkeyDomainOf(null)).toBeNull()
+        expect(JSON.parse(settingsFileOf({ accountIssuer: null, webClientUrl: 'https://app.etherpk.com' }))).toEqual({ accountIssuer: null, passkeyDomain: 'app.etherpk.com' })
+        expect(JSON.parse(settingsFileOf({ accountIssuer: null, webClientUrl: null }))).toEqual({ accountIssuer: null, passkeyDomain: null })
     })
 
     it('refuses a setting it has no list entry for, so a misspelt name cannot pass silently', () => {
@@ -216,7 +230,7 @@ describe('the check on a finished Installed Build', () => {
     const good = () => new Map<string, string | Uint8Array>([
         ['index.html', html],
         ['csp.txt', policy],
-        [SETTINGS_FILE, settingsFileOf({ accountIssuer: null })],
+        [SETTINGS_FILE, settingsFileOf({ accountIssuer: null, webClientUrl: null })],
         ['_app/env.js', 'export const env={PUBLIC_DICTIONARY_URL:void 0}'],
         ['_app/immutable/a.js', 'x()'],
         ['x.js', 'x()'],

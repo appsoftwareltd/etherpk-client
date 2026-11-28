@@ -16,10 +16,11 @@
     import { tick } from "svelte";
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";
     import { focusFirstInvalid } from "@appsoftwareltd/etherpk-shared/ui";
-    import { devicePasscode, WrongDevicePasscodeError } from "../device-passcode";
+    import { devicePasscode, PasscodeNotKeptError, WrongDevicePasscodeError } from "../device-passcode";
+    import { nativePlatform } from "#lib/native/bridge.js";
     import { listSyncConnections } from "../sync-connection";
     import { serverHost } from "../sync-connections";
-    import { newPasscodeErrors, passcodeAdvice } from "./device-passcode-copy";
+    import { NOT_KEPT_MESSAGE, newPasscodeErrors, passcodeAdvice, rememberHelp } from "./device-passcode-copy";
 
     let {
         mode,
@@ -42,6 +43,8 @@
     } = $props();
 
     const uid = $props.id();
+    /** The name a password manager files this device's passcode under. */
+    const PASSWORD_MANAGER_NAME = "EtherPK device passcode";
     /** Unlock mode's second step: confirming the passcode is forgotten. */
     let forgetting = $state(false);
     let busy = $state(false);
@@ -55,6 +58,10 @@
     /** A failure that belongs to no one field. */
     let formError = $state<string | null>(null);
     let currentInput = $state<HTMLInputElement>();
+    /** Unlock mode, in the desktop app: keep the passcode's key on this device. Off until ticked. */
+    let remember = $state(false);
+    const offersRemember = $derived(mode === "unlock" && devicePasscode.canRemember());
+
     let backButton = $state<HTMLButtonElement>();
 
     const asksCurrent = $derived(mode !== "set");
@@ -126,9 +133,35 @@
         if (currentError || nextError || againError) checkFields();
     }
 
+    /** What the dialog is for, done with what was typed. */
+    function apply(): Promise<void> {
+        if (mode === "unlock") return devicePasscode.unlock(current, { remember });
+        if (mode === "set") return devicePasscode.set(next);
+        if (mode === "change") return devicePasscode.change(current, next);
+        return devicePasscode.turnOff(current);
+    }
+
+    /** Say what went wrong where the person can act on it. What was typed stays in its field. */
+    async function showFailure(error: unknown) {
+        if (error instanceof PasscodeNotKeptError) {
+            // Nothing was unlocked. The system's reason is for the log; the person gets what to do.
+            console.warn("The passcode could not be kept on this device.", error.cause);
+            formError = NOT_KEPT_MESSAGE;
+        } else if (error instanceof WrongDevicePasscodeError) {
+            // One wrong character is one fix away.
+            currentError = "That is not this device's passcode. Check it and try again.";
+            await focusFirstInvalid();
+        } else {
+            const action =
+                mode === "unlock" ? "unlock the Encryption Keys" : mode === "turn-off" ? "turn off the passcode" : "save the passcode";
+            formError = `Could not ${action}: ${(error as Error).message.replace(/\.$/, "")}. Try again.`;
+        }
+    }
+
     async function submit() {
         // Enter reaches this from any field, so re-entry is guarded here and not only by the button.
         if (busy) return;
+
         formError = null;
         if (forgetting) {
             devicePasscode.forgotten();
@@ -141,21 +174,10 @@
         }
         busy = true;
         try {
-            if (mode === "unlock") await devicePasscode.unlock(current);
-            else if (mode === "set") await devicePasscode.set(next);
-            else if (mode === "change") await devicePasscode.change(current, next);
-            else await devicePasscode.turnOff(current);
+            await apply();
         } catch (error) {
             busy = false;
-            // What was typed stays in the field, so one wrong character is one fix away.
-            if (error instanceof WrongDevicePasscodeError) {
-                currentError = "That is not this device's passcode. Check it and try again.";
-                await focusFirstInvalid();
-            } else {
-                const action =
-                    mode === "unlock" ? "unlock the Encryption Keys" : mode === "turn-off" ? "turn off the passcode" : "save the passcode";
-                formError = `Could not ${action}: ${(error as Error).message.replace(/\.$/, "")}. Try again.`;
-            }
+            await showFailure(error);
             return;
         }
         busy = false;
@@ -199,6 +221,21 @@
                 {/if}
             </p>
 
+            <!-- A password manager files the passcode under a username, and the form has none to
+                 show: this one names it, the same in every mode, so the passcode saved when it is
+                 set is the one filled when it is asked for. A browser does so, and Android's
+                 autofill does in the app. Hidden from view, the keyboard and screen readers. -->
+            <input
+                type="text"
+                name="username"
+                autocomplete="username"
+                value={PASSWORD_MANAGER_NAME}
+                hidden
+                tabindex="-1"
+                aria-hidden="true"
+                data-own-field-style="hidden, only for a password manager"
+            />
+
             {#if asksCurrent}
                 <div>
                     <label for="{uid}-current" class="gk-label mb-1.5 block"
@@ -210,7 +247,7 @@
                         bind:this={currentInput}
                         bind:value={current}
                         oninput={recheck}
-                        autocomplete="off"
+                        autocomplete="current-password"
                         data-testid="device-passcode-current"
                         aria-invalid={currentError ? "true" : undefined}
                         aria-describedby={currentError ? `${uid}-current-error` : undefined}
@@ -278,6 +315,24 @@
                         unlock again with your Recovery Code or from another device.
                     </p>
                 {/if}
+            {/if}
+
+            {#if offersRemember}
+                <div>
+                    <label class="flex items-start gap-2 text-sm text-neutral-950 dark:text-neutral-100">
+                        <input
+                            type="checkbox"
+                            bind:checked={remember}
+                            aria-describedby="{uid}-remember-help"
+                            data-testid="device-passcode-remember"
+                            class="gk-checkbox mt-0.5"
+                        />
+                        <span>Remember on this device</span>
+                    </label>
+                    <p id="{uid}-remember-help" class="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400" data-testid="device-passcode-remember-help">
+                        {rememberHelp(nativePlatform())}
+                    </p>
+                </div>
             {/if}
 
             {#if mode === "unlock"}

@@ -1,4 +1,5 @@
 /** The real shell over a scratch directory, with the person's part played by a test. */
+import { noPasscodeStore } from '../auth/passcode-store.ts'
 import { watch } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -66,6 +67,7 @@ export async function createNodePort(): Promise<NodePort> {
         },
         signIn: { signIn: async () => { throw new Error('unused') }, accessToken: async () => null, signedIn: () => false, signOut: async () => {} },
         updates: { status: () => ({ state: 'off' }), check: async () => ({ state: 'off' }), install: async () => {} },
+        passcode: noPasscodeStore(),
     })
     const platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
     return {
@@ -73,7 +75,7 @@ export async function createNodePort(): Promise<NodePort> {
         port: {
             info: {
                 bridgeVersion: NATIVE_BRIDGE_VERSION, platform, appVersion: '0.0.0',
-                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false },
+                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false },
             },
             // Through a structured clone both ways, as Electron's messages go.
             call: async (method, args) => structuredClone(await shell.call(CALLER, method, structuredClone(args))),

@@ -233,6 +233,9 @@
     }
 
     async function startMfaEnable() {
+        // Turning 2FA on is confirmed with the account's password, so an account without one is
+        // sent to set a password first (the section shows no Enable until it has one).
+        if (!hasPassword) return;
         mfaStep = "confirm-password";
         mfaError = null;
         mfaFieldError = null;
@@ -528,6 +531,14 @@
         pwFieldErrors = errors;
         if (Object.keys(errors).length > 0) void focusFirstInvalid();
         return Object.keys(errors).length === 0;
+    }
+
+    /** From the 2FA section of an account with no password: the new password's field, in view. */
+    function goToSetPassword() {
+        const field = document.getElementById("pw-new");
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        field?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+        field?.focus({ preventScroll: true });
     }
 
     async function handleSetPassword(e: SubmitEvent) {
@@ -989,12 +1000,15 @@
         </div>
 
         <!-- Two-factor authentication -->
-        <div class="px-6 py-5 space-y-4">
+        <div class="px-6 py-5 space-y-4" data-testid="mfa-section">
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <p class="text-sm font-medium text-neutral-950">Two-factor authentication</p>
                     <p class="text-sm text-neutral-500 mt-0.5">Add an extra layer of security with an authenticator app.</p>
                     <p class="text-sm text-neutral-500 mt-0.5" data-testid="mfa-when-asked">Asked whenever you sign in with your password or a social account. A passkey does not require 2FA.</p>
+                    {#if !hasPassword && !mfaEnabled}
+                        <p id="mfa-needs-password" class="text-sm text-neutral-950 mt-2" data-testid="mfa-needs-password">Two-factor authentication requires a password, and this account has none yet. Set a password below first.</p>
+                    {/if}
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
                     {#if mfaEnabled}
@@ -1006,6 +1020,8 @@
                         {#if mfaStep === "idle"}
                             <button type="button" bind:this={disableButton} onclick={startMfaDisable} class="gk-link text-red-600">Disable</button>
                         {/if}
+                    {:else if !hasPassword}
+                        <button type="button" onclick={goToSetPassword} aria-describedby="mfa-needs-password" class="gk-button">Set a password</button>
                     {:else if mfaStep === "idle"}
                         <button type="button" bind:this={enableButton} onclick={startMfaEnable} class="gk-button gk-button--primary">Enable</button>
                     {/if}
@@ -1141,6 +1157,7 @@
                 <div>
                     <p class="text-sm font-medium text-neutral-950">Passkeys</p>
                     <p class="text-sm text-neutral-500 mt-0.5">Sign in with your fingerprint, face, or screen lock instead of a password.</p>
+                    <p class="text-sm text-neutral-500 mt-0.5" data-testid="account-passkey-scope">An account passkey does not unlock protected documents. For those, bind a passkey in the graph's Settings, on the Protected Documents tab.</p>
                 </div>
                 {#if passkeySupported && passkeyStep === "idle"}
                     <button type="button" bind:this={addPasskeyButton} onclick={startAddPasskey} class="gk-button gk-button--primary shrink-0">Add a passkey</button>
@@ -1271,7 +1288,7 @@
         </div>
 
         <!-- Password change / set -->
-        <div class="px-6 py-5 space-y-4">
+        <div class="px-6 py-5 space-y-4" data-testid="password-section">
             <div>
                 <p class="text-sm font-medium text-neutral-950">{hasPassword ? "Change password" : "Set a password"}</p>
                 <p class="text-sm text-neutral-500 mt-0.5">

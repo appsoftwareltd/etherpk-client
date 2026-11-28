@@ -25,6 +25,8 @@ export interface MemoryNativeOptions extends MemoryDiskOptions {
     features?: Partial<ShellFeatures>
     /** The Sync Server the person set in place of the build's (`ShellInfo.syncServer`). */
     syncServer?: string | null
+    /** The domain the page's passkeys belong to (`ShellInfo.passkeyDomain`). */
+    passkeyDomain?: string | null
     /** Use this disk, which another port may share. */
     disk?: MemoryDisk
 }
@@ -70,6 +72,8 @@ export interface MemoryNative {
     hook(hook: NativeHook): () => void
 
     session: AccessTokenGrant | null
+    /** The Device Passcode's key the shell keeps (`passcode.*`), or null. */
+    keptPasscode: string | null
     clipboard: string
     update: UpdateStatus
     /** What the app asked of the system: addresses opened, prints, themes, close answers, files shown. */
@@ -79,7 +83,7 @@ export interface MemoryNative {
 type FileGrant = { path: string } | { name: string; bytes: Uint8Array<ArrayBuffer>; lastModified: number; type: string }
 type Handlers = { [M in NativeMethod]: (args: NativeArgs<M>) => NativeResult<M> }
 
-const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false }
+const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false }
 const OPENABLE = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 const composed = (name: string) => name.normalize('NFC')
 const lastName = (path: string) => composed(path.split('/').at(-1) ?? '')
@@ -93,6 +97,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         appVersion: options.appVersion ?? '0.0.0',
         features: { ...DEFAULT_FEATURES, ...options.features },
         ...(options.syncServer !== undefined ? { syncServer: options.syncServer } : {}),
+        ...(options.passkeyDomain !== undefined ? { passkeyDomain: options.passkeyDomain } : {}),
     }
     const folders = new Map<FolderId, { path: string; withdrawn: boolean }>()
     const files = new Map<FileId, FileGrant>()
@@ -257,6 +262,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
             return () => { hooks.delete(hook) }
         },
         session: null,
+        keptPasscode: null,
         clipboard: '',
         update: { state: 'off' },
         asked: { opened: [], printed: 0, schemes: [], closeAnswers: [], shown: [] },
@@ -378,6 +384,12 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         'auth.signedIn': () => native.session !== null,
         'auth.accessToken': () => native.session,
         'auth.signOut': () => { native.session = null },
+        'passcode.remember': ({ key }) => {
+            if (!info.features.rememberPasscode) throw new ShellError('NotSupportedError', 'This system has nowhere to keep the passcode.')
+            native.keptPasscode = key
+        },
+        'passcode.recall': () => native.keptPasscode,
+        'passcode.forget': () => { native.keptPasscode = null },
         'updates.status': () => native.update,
         'updates.check': () => native.update,
         'updates.install': () => {},

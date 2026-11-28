@@ -14,3 +14,9 @@ export function devicePasscodeState(): DevicePasscodeState {
     subscribe()
     return devicePasscode.state()
 }
+
+/** Whether the desktop app keeps this device's passcode key on the device, read as {@link devicePasscodeState}. */
+export function devicePasscodeRemembered(): boolean {
+    subscribe()
+    return devicePasscode.remembered()
+}

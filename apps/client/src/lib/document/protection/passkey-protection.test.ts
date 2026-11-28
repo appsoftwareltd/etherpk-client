@@ -7,7 +7,11 @@ import {
     type DeviceWrapStore,
     type PasskeyCeremony,
     PasskeyUnsupportedError,
+    PasskeyWithoutPrfError,
     boundPasskey,
+    passkeyBindFailureMessage,
+    passkeyNames,
+    passkeyRpIdOf,
     decodeCredentialId,
     encodeCredentialId,
     enrolPasskey,
@@ -170,6 +174,53 @@ describe('removing a device’s passkey', () => {
         await unbindPasskey('graph-1', { store })
 
         expect(await boundPasskey('graph-1', null, { store })).toBeNull()
+    })
+})
+
+describe('the domain a passkey belongs to', () => {
+    it('is the page\'s own host, unless the app names another', () => {
+        expect(passkeyRpIdOf(null, 'app.example.com')).toBe('app.example.com')
+        expect(passkeyRpIdOf('example.com', 'installed.example.com')).toBe('example.com')
+    })
+})
+
+describe('the name a password manager shows for a passkey', () => {
+    // The password manager may sync it to the person's Google or Apple account, so the graph's
+    // name, which can say what the notes are about, is not sent there.
+    it('says it is for EtherPK protected documents and tells graphs apart by a short id, never their name', () => {
+        const names = passkeyNames('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')
+        expect(names.displayName).toBe('EtherPK protected documents')
+        expect(names.name).toBe('EtherPK protected documents (graph 0190a1b2)')
+    })
+})
+
+describe('what Settings says when binding a passkey fails', () => {
+    const noPrf = new PasskeyWithoutPrfError()
+    const refused = new DOMException('not allowed', 'NotAllowedError')
+    const notAssociated = new DOMException('The relying party ID is not a registrable domain suffix', 'SecurityError')
+
+    it('says a passkey without PRF cannot unlock protected documents, and that the passphrase still does', () => {
+        expect(passkeyBindFailureMessage(noPrf, { inApp: false })).toBe(
+            'This password manager cannot create an encryption key from a passkey, so the passkey cannot unlock protected documents. Unlock with your passphrase, or bind a passkey saved in another password manager.',
+        )
+    })
+
+    it('says in the app that passkeys cannot unlock protected documents here yet, for a missing PRF or a refused domain', () => {
+        for (const error of [noPrf, notAssociated]) {
+            expect(passkeyBindFailureMessage(error, { inApp: true })).toBe('Passkeys cannot unlock protected documents in this app yet. Unlock with your passphrase.')
+        }
+    })
+
+    it('says a cancelled prompt created nothing', () => {
+        expect(passkeyBindFailureMessage(refused, { inApp: false })).toBe('The passkey was not created. Try again, or keep unlocking with your passphrase.')
+    })
+
+    it('never shows the browser\'s own words', () => {
+        for (const error of [notAssociated, new Error('boom'), 'odd']) {
+            const message = passkeyBindFailureMessage(error, { inApp: false })
+            expect(message).not.toMatch(/registrable|boom|odd/)
+            expect(message).toContain('passphrase')
+        }
     })
 })
 

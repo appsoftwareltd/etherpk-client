@@ -9,7 +9,10 @@
     import DevicePasscodeDialog, {
         type DevicePasscodeDialogMode,
     } from "#lib/sync/ui/DevicePasscodeDialog.svelte";
-    import { devicePasscodeState } from "#lib/sync/ui/device-passcode-state.svelte.js";
+    import { devicePasscodeRemembered, devicePasscodeState } from "#lib/sync/ui/device-passcode-state.svelte.js";
+    import { rememberedStatus } from "#lib/sync/ui/device-passcode-copy.js";
+    import { devicePasscode } from "#lib/sync/device-passcode.js";
+    import { nativePlatform } from "#lib/native/bridge.js";
 
     let {
         ondone,
@@ -22,6 +25,23 @@
     } = $props();
 
     const passcode = $derived(devicePasscodeState());
+    const remembered = $derived(passcode !== "off" && devicePasscodeRemembered());
+    let forgetting = $state(false);
+    let forgetError = $state<string | null>(null);
+
+    async function forgetRemembered() {
+        if (forgetting) return;
+        forgetting = true;
+        forgetError = null;
+        try {
+            await devicePasscode.forgetRemembered();
+        } catch (error) {
+            console.warn("The remembered passcode could not be forgotten.", error);
+            forgetError = "The passcode could not be forgotten on this device. Try again.";
+        } finally {
+            forgetting = false;
+        }
+    }
     let dialog = $state<DevicePasscodeDialogMode | null>(null);
 
     const SECONDARY_BUTTON = "gk-button";
@@ -60,6 +80,11 @@
             passcode.
         {/if}
     </p>
+    {#if remembered}
+        <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="device-passcode-remembered">
+            {rememberedStatus(nativePlatform())}
+        </p>
+    {/if}
     <p class="text-sm text-neutral-600 dark:text-neutral-400">
         One passcode covers every Sync Server on this device. It protects
         Encryption Keys and access tokens, not the documents already stored on
@@ -88,6 +113,15 @@
                 onclick={() => (dialog = "change")}
                 class={SECONDARY_BUTTON}>Change passcode</button
             >
+            {#if remembered}
+                <button
+                    type="button"
+                    data-testid="device-passcode-forget-remembered"
+                    onclick={() => void forgetRemembered()}
+                    disabled={forgetting}
+                    class={SECONDARY_BUTTON}>Forget on this device</button
+                >
+            {/if}
             <button
                 type="button"
                 data-testid="device-passcode-turn-off"
@@ -96,6 +130,9 @@
             >
         {/if}
     </div>
+    {#if forgetError}
+        <p role="alert" class="text-sm text-red-600" data-testid="device-passcode-forget-error">{forgetError}</p>
+    {/if}
 </section>
 
 {#if dialog}

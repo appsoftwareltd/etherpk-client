@@ -4120,7 +4120,7 @@
         // A graph opened in a new tab while another holds this device's passcode is handed the
         // key by that tab (ADR 0129), and asks for the passcode only when no open tab answers.
         if (devicePasscode.state() === "locked")
-            await attempt.wait(devicePasscode.unlockFromOtherTabs());
+            await attempt.wait(devicePasscode.unlockWithoutAsking());
         // The keyring out of the server's vault, or out of this device's copy of it when the
         // server cannot be reached, so the graph opens from its Local Cache offline too.
         const result = await attempt.wait(

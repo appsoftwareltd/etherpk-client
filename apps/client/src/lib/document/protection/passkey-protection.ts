@@ -21,6 +21,7 @@ import { deviceWrapFromPrf, unlockWithDeviceWrap } from '#lib/crypto/index.js'
 import { createReopenableConnection, type ReopenableConnection } from '#lib/storage/idb-connection.js'
 import { createSafetyCopy, type SafetyCopy } from '#lib/storage/safety-copy.js'
 import { reportStorageRecovery } from '#lib/storage/storage-recovery.js'
+import { nativePasskeyDomain } from '#lib/native/bridge.js'
 
 const DB_NAME = 'etherpk-protection'
 const DB_VERSION = 1
@@ -41,6 +42,55 @@ export class PasskeyUnsupportedError extends Error {
         super(message)
         this.name = 'PasskeyUnsupportedError'
     }
+}
+
+/** A passkey was created, but its password manager cannot derive a secret from it (no PRF). */
+export class PasskeyWithoutPrfError extends PasskeyUnsupportedError {
+    constructor() {
+        super('this passkey cannot derive an encryption secret (its authenticator has no PRF support), so it cannot unlock protected documents')
+        this.name = 'PasskeyWithoutPrfError'
+    }
+}
+
+/**
+ * The domain a passkey for protected documents belongs to (the WebAuthn RP ID): the page's own host,
+ * unless the Native App names another. The Android app names the web Client's domain, the only one
+ * Android lets it use, since that domain lists the app in its `assetlinks.json`.
+ */
+export function passkeyRpIdOf(shellDomain: string | null, host: string): string {
+    return shellDomain ?? host
+}
+
+/**
+ * What a password manager shows for the passkey. It may sync the passkey to the person's Google or
+ * Apple account, so the graph is told apart by the start of its id, and its name, which can say what
+ * the notes are about, stays on the device.
+ */
+export function passkeyNames(graphId: string): { name: string; displayName: string } {
+    const displayName = 'EtherPK protected documents'
+    return { name: `${displayName} (graph ${graphId.slice(0, 8)})`, displayName }
+}
+
+const KEEP_THE_PASSPHRASE = 'Try again, or keep unlocking with your passphrase.'
+
+/**
+ * What Settings says when binding a passkey fails. The browser's own words go to the console only.
+ * In the app, a refused domain and a missing PRF both mean the device's password manager cannot do
+ * this inside the app, so both get one sentence.
+ */
+export function passkeyBindFailureMessage(error: unknown, where: { inApp: boolean }): string {
+    const name = error instanceof DOMException || error instanceof Error ? error.name : ''
+    if (where.inApp && (error instanceof PasskeyWithoutPrfError || name === 'SecurityError' || name === 'NotSupportedError')) {
+        return 'Passkeys cannot unlock protected documents in this app yet. Unlock with your passphrase.'
+    }
+    if (error instanceof PasskeyWithoutPrfError) {
+        return (
+            'This password manager cannot create an encryption key from a passkey, so the passkey cannot unlock protected documents. ' +
+            'Unlock with your passphrase, or bind a passkey saved in another password manager.'
+        )
+    }
+    if (name === 'NotAllowedError') return `The passkey was not created. ${KEEP_THE_PASSPHRASE}`
+    return `The passkey could not be bound. ${KEEP_THE_PASSPHRASE}`
 }
 
 interface PrfExtensionResults {
@@ -86,8 +136,8 @@ export const webAuthnCeremony: PasskeyCeremony = {
         return (await navigator.credentials.create({
             publicKey: {
                 challenge: challenge as BufferSource,
-                rp: { name: 'EtherPK', id: location.hostname },
-                user: { id: userId as BufferSource, name: `protection:${graphId}`, displayName: 'Protected documents' },
+                rp: { name: 'EtherPK', id: passkeyRpIdOf(nativePasskeyDomain(), location.hostname) },
+                user: { id: userId as BufferSource, ...passkeyNames(graphId) },
                 pubKeyCredParams: [
                     { type: 'public-key', alg: -7 },
                     { type: 'public-key', alg: -257 },
@@ -111,6 +161,7 @@ export const webAuthnCeremony: PasskeyCeremony = {
         return (await navigator.credentials.get({
             publicKey: {
                 challenge: challenge as BufferSource,
+                rpId: passkeyRpIdOf(nativePasskeyDomain(), location.hostname),
                 userVerification: 'required',
                 allowCredentials: [{ type: 'public-key', id: decodeCredentialId(credentialId) as BufferSource }],
                 extensions: { prf: { eval: { first: prfSalt(graphId) as BufferSource } } },
@@ -286,11 +337,7 @@ export async function enrolPasskey(
     // honoured inconsistently, and a wrap built from a secret we cannot reproduce on unlock would
     // be worse than no wrap at all.
     const secret = prfSecretOf(await ceremony.assert(graphId, credentialId))
-    if (!secret) {
-        throw new PasskeyUnsupportedError(
-            'this passkey cannot derive an encryption secret (its authenticator has no PRF support), so it cannot unlock protected documents',
-        )
-    }
+    if (!secret) throw new PasskeyWithoutPrfError()
 
     const wrap = await deviceWrapFromPrf(protectionKey, secret, credentialId)
     await store.write(graphId, wrap)

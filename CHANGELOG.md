@@ -5,6 +5,26 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.1.0 - 2026-11-28
+
+### Client
+
+- **Passkeys for protected documents in the Android app.** The app can bind a passkey on the
+  **Protected Documents** tab of Settings, where the phone's password manager can create an
+  encryption key from it. Where it cannot, the tab says so and the passphrase still unlocks. A
+  Client serves `/.well-known/assetlinks.json` for the app when `ANDROID_APP_CERT_SHA256` is set.
+- **Clearer words about passkeys in protected documents.** The **Protected Documents** tab says
+  that an account passkey does not unlock protected documents, mentions passkeys before protection
+  is set up, and says why when a passkey cannot be bound. A password manager lists a new protection
+  passkey as "EtherPK protected documents", with the start of the graph's id and never its name.
+- **The desktop app can remember the device passcode.** Select **Remember on this device** when
+  the app asks for it, and the app keeps the passcode's key sealed to your Windows account or in your
+  Linux login keyring, and opens without asking. **Forget on this device** on the **This Device**
+  tab stops it.
+- **Fixes.**
+  - A password manager can save the device passcode, as "EtherPK device passcode", and fill it in
+    when EtherPK asks for it. The passcode field had autofill turned off.
+
 ## 1.0.5 - 2026-11-27
 
 ### Client
