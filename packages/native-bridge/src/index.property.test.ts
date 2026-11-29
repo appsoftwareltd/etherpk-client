@@ -42,7 +42,7 @@ describe('checkedRelativePath', () => {
 
 describe('connectNativeBridge', () => {
     const port = (bridgeVersion: number): NativePort => ({
-        info: { bridgeVersion, platform: 'linux', appVersion: '0', features: { watch: false, showInFileManager: false, print: false, signIn: false, updates: false, rememberPasscode: false } },
+        info: { bridgeVersion, platform: 'linux', appVersion: '0', features: { watch: false, showInFileManager: false, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false } },
         call: async () => ({ ok: false, name: 'NotFoundError', message: 'gone' }),
         on: () => () => {},
     })

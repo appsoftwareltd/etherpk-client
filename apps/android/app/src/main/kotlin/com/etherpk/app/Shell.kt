@@ -7,7 +7,9 @@ import android.os.Looper
 import android.util.Log
 import com.etherpk.app.auth.Grant
 import com.etherpk.app.auth.Issuer
+import com.etherpk.app.auth.KeystoreSealer
 import com.etherpk.app.auth.KeystoreTokenStore
+import com.etherpk.app.auth.PasscodeStore
 import com.etherpk.app.auth.SignIn
 import com.etherpk.app.auth.SignInBrowser
 import com.etherpk.app.auth.SignInConfig
@@ -67,6 +69,9 @@ class Shell(private val context: Context) {
         ::emit,
         ::log,
     )
+
+    /** A remembered Device Passcode's key (`passcode.*`), sealed by the Android Keystore. */
+    private val passcode = PasscodeStore(File(context.filesDir, "passcode"), KeystoreSealer("etherpk-passcode"), ::log)
 
     private val issuer = checkedIssuer(BuildConfig.ACCOUNT_ISSUER)
     private val signIn = SignIn(
@@ -134,7 +139,8 @@ class Shell(private val context: Context) {
                 .put("print", true)
                 .put("signIn", issuer != null)
                 .put("updates", updates.status()["state"] != "off")
-                .put("rememberPasscode", false),
+                .put("rememberPasscode", true)
+                .put("passkeys", com.etherpk.app.web.Passkeys.domain() != null),
         )
         .apply { com.etherpk.app.web.Passkeys.domain()?.let { put("passkeyDomain", it) } }
 
@@ -152,10 +158,11 @@ class Shell(private val context: Context) {
         "auth.accessToken" to { args -> args.flag("forceRefresh").let { force -> slowly { signIn.accessToken(force)?.let(::granted) } } },
         "auth.signedIn" to { _ -> slowly { signIn.signedIn() } },
         "auth.signOut" to { _ -> slowly { signIn.signOut() } },
-        // The phone's own autofill keeps the passcode (ADR 0129), so the app keeps no key of its own.
-        "passcode.remember" to { _ -> throw BridgeFailure(Failure.NOT_SUPPORTED, "This app does not keep the passcode.") },
-        "passcode.recall" to { _ -> null },
-        "passcode.forget" to { _ -> null },
+        "passcode.remember" to { args -> args.text("key").let { key -> slowly { passcode.remember(key) } } },
+        "passcode.recall" to { _ -> slowly { passcode.recall() } },
+        "passcode.forget" to { _ -> slowly { passcode.forget() } },
+        "passkeys.create" to { args -> passkey(true, args.text("request")) },
+        "passkeys.get" to { args -> passkey(false, args.text("request")) },
         "updates.status" to { _ -> updates.status() },
         "updates.check" to { _ -> slowly { updates.check() } },
         "updates.install" to { _ -> updates.install() },
@@ -168,6 +175,12 @@ class Shell(private val context: Context) {
     }
 
     private fun granted(grant: Grant) = mapOf("accessToken" to grant.accessToken, "expiresAt" to grant.expiresAt)
+
+    /** A passkey through Credential Manager, where the build names a domain for passkeys. */
+    private fun passkey(create: Boolean, request: String): CompletableFuture<String> {
+        if (com.etherpk.app.web.Passkeys.domain() == null) throw BridgeFailure(Failure.NOT_SUPPORTED, "This build has no domain for passkeys.")
+        return onScreen { it.passkey(create, request) }
+    }
 
     private fun done(@Suppress("UNUSED_PARAMETER") unit: Unit): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
 

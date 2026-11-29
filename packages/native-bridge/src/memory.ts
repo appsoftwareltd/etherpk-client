@@ -74,6 +74,10 @@ export interface MemoryNative {
     session: AccessTokenGrant | null
     /** The Device Passcode's key the shell keeps (`passcode.*`), or null. */
     keptPasscode: string | null
+    /** The passkeys the shell's stand-in password manager holds (`passkeys.*`), by base64url id. */
+    passkeys: Map<string, { rpId: string; prf: boolean }>
+    /** Whether the stand-in password manager derives PRF secrets. True unless a spec says not. */
+    passkeysHavePrf: boolean
     clipboard: string
     update: UpdateStatus
     /** What the app asked of the system: addresses opened, prints, themes, close answers, files shown. */
@@ -83,7 +87,7 @@ export interface MemoryNative {
 type FileGrant = { path: string } | { name: string; bytes: Uint8Array<ArrayBuffer>; lastModified: number; type: string }
 type Handlers = { [M in NativeMethod]: (args: NativeArgs<M>) => NativeResult<M> }
 
-const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false }
+const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false }
 const OPENABLE = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 const composed = (name: string) => name.normalize('NFC')
 const lastName = (path: string) => composed(path.split('/').at(-1) ?? '')
@@ -263,6 +267,8 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         },
         session: null,
         keptPasscode: null,
+        passkeys: new Map(),
+        passkeysHavePrf: true,
         clipboard: '',
         update: { state: 'off' },
         asked: { opened: [], printed: 0, schemes: [], closeAnswers: [], shown: [] },
@@ -390,6 +396,22 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         },
         'passcode.recall': () => native.keptPasscode,
         'passcode.forget': () => { native.keptPasscode = null },
+        'passkeys.create': ({ request }) => {
+            if (!info.features.passkeys) throw new ShellError('NotSupportedError', 'This shell makes no passkeys.')
+            const options = JSON.parse(request) as { rp: { id: string } }
+            const id = base64url(new Uint8Array(Array.from({ length: 16 }, (_, i) => (native.passkeys.size * 31 + i * 7 + 1) % 256)))
+            native.passkeys.set(id, { rpId: options.rp.id, prf: native.passkeysHavePrf })
+            return JSON.stringify({ id, rawId: id, type: 'public-key', response: {}, clientExtensionResults: { prf: { enabled: native.passkeysHavePrf } } })
+        },
+        'passkeys.get': ({ request }) => {
+            if (!info.features.passkeys) throw new ShellError('NotSupportedError', 'This shell makes no passkeys.')
+            const options = JSON.parse(request) as { rpId: string; allowCredentials?: { id: string }[]; extensions?: { prf?: { eval?: { first?: string } } } }
+            const id = options.allowCredentials?.map((allowed) => allowed.id).find((allowed) => native.passkeys.get(allowed)?.rpId === options.rpId)
+            if (!id) throw new ShellError('NotAllowedError', 'No passkey for this request.')
+            const salt = options.extensions?.prf?.eval?.first
+            const results = native.passkeys.get(id)!.prf && salt ? { prf: { results: { first: base64url(standInSecret(id, salt)) } } } : {}
+            return JSON.stringify({ id, rawId: id, type: 'public-key', response: {}, clientExtensionResults: results })
+        },
         'updates.status': () => native.update,
         'updates.check': () => native.update,
         'updates.install': () => {},
@@ -431,3 +453,18 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
 export function createMemoryNativePort(options: MemoryNativeOptions = {}): NativePort {
     return createMemoryNative(options).port
 }
+
+function base64url(bytes: Uint8Array): string {
+    let text = ''
+    for (const byte of bytes) text += String.fromCharCode(byte)
+    return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+/** A stand-in PRF output: 32 bytes fixed by the passkey and the salt, as a real one is. Not a secret. */
+function standInSecret(id: string, salt: string): Uint8Array {
+    const out = new Uint8Array(32)
+    const seed = `${id}|${salt}`
+    for (let i = 0; i < seed.length; i++) out[i % 32] = (out[i % 32]! * 31 + seed.charCodeAt(i)) % 256
+    return out
+}
+

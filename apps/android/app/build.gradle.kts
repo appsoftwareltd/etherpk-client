@@ -54,6 +54,15 @@ android {
         // The domain the page's passkeys for protected documents belong to, which lists the app in its
         // assetlinks.json (web/Passkeys.kt). Empty leaves passkeys off in the app.
         buildConfigField("String", "PASSKEY_DOMAIN", quoted(builtPasskeyDomain))
+        // The site whose asset links name this app, for Android's Credential Manager (the manifest's
+        // asset_statements). None when the build has no passkey domain.
+        resValue(
+            "string",
+            "asset_statements",
+            // A resource string drops bare double quotes, so each is escaped: the value must stay JSON.
+            (if (builtPasskeyDomain.isEmpty()) "[]" else "[{\"include\": \"https://$builtPasskeyDomain/.well-known/assetlinks.json\"}]")
+                .replace("\"", "\\\""),
+        )
         // Where the signed list of releases is. Empty leaves the update check off.
         buildConfigField("String", "UPDATE_FEED", quoted(setting("INSTALLED_UPDATE_FEED_URL")))
         // The public keys the list may be signed with, shared with the desktop app. None leaves the check off.
@@ -100,7 +109,10 @@ android {
         }
     }
 
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -144,6 +156,12 @@ android {
 dependencies {
     implementation(libs.webkit)
     implementation(libs.browser)
+    // Passkeys through Android's Credential Manager (web/Passkeys.kt): the WebView runs no WebAuthn on
+    // the app's own pages, which have no TLS certificate.
+    implementation(libs.credentials)
+    implementation(libs.credentials.play.services)
+    // Play services' sign-in brings an old Fragment, and lint refuses the Activity Result API under one.
+    implementation(libs.fragment)
     implementation(libs.activity)
     implementation(libs.core)
     implementation(libs.bouncycastle)

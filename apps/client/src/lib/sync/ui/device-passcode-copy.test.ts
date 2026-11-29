@@ -38,6 +38,7 @@ describe('what the desktop app says about a remembered passcode', () => {
     it('names the store a person knows on each system, and what remembering gives up', () => {
         expect(passcodeKeptWhere('windows')).toBe('sealed to your Windows account')
         expect(passcodeKeptWhere('linux')).toBe('in your login keyring')
+        expect(passcodeKeptWhere('android')).toBe("sealed by this device's Android Keystore")
         expect(rememberHelp('linux')).toBe(
             "EtherPK keeps the passcode's key in your login keyring, and opens without asking for the passcode. Anyone signed in to this device as you can then use the Encryption Keys.",
         )

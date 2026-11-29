@@ -64,6 +64,8 @@ const SHAPES: Record<NativeMethod, Shape> = {
     'passcode.remember': { key: text },
     'passcode.recall': {},
     'passcode.forget': {},
+    'passkeys.create': { request: text },
+    'passkeys.get': { request: text },
     'updates.status': {},
     'updates.check': {},
     'updates.install': {},

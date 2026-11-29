@@ -19,7 +19,7 @@ describe("the Android app's asset links", () => {
         expect(answer.headers.get('Content-Type')).toBe('application/json')
         expect(await answer.json()).toEqual([
             {
-                relation: ['delegate_permission/common.get_login_creds'],
+                relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
                 target: { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: [COLONED] },
             },
         ])

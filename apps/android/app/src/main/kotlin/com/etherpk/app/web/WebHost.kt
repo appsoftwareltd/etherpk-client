@@ -73,7 +73,6 @@ class WebHost(private val view: WebView, private val shell: Shell, private val o
             builtInZoomControls = true
             displayZoomControls = false
         }
-        Passkeys.turnOn(view.settings)
         view.webViewClient = PageClient()
         view.webChromeClient = WindowClient()
         // The page registers no service worker on Android (Installed Build.md). Should anything register

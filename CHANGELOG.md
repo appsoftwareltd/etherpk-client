@@ -5,6 +5,17 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.1.1 - 2026-11-29
+
+### Client
+
+- **Passkeys for protected documents work in the Android app.** In 1.1.0 binding one ended with
+  "The passkey was not created": the app now makes and uses them through Android's own passkey
+  service. A Client's `/.well-known/assetlinks.json` names both relations Android's passkey service
+  reads.
+- **The Android app can remember the device passcode.** Select **Remember on this device** when the
+  app asks for it, and the app keeps the passcode's key sealed by the phone's Android Keystore.
+
 ## 1.1.0 - 2026-11-28
 
 ### Client

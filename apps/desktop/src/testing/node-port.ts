@@ -75,7 +75,7 @@ export async function createNodePort(): Promise<NodePort> {
         port: {
             info: {
                 bridgeVersion: NATIVE_BRIDGE_VERSION, platform, appVersion: '0.0.0',
-                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false },
+                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false },
             },
             // Through a structured clone both ways, as Electron's messages go.
             call: async (method, args) => structuredClone(await shell.call(CALLER, method, structuredClone(args))),

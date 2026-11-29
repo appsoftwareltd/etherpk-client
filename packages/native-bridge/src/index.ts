@@ -60,6 +60,12 @@ export interface ShellFeatures {
      * store, or would keep it unencrypted.
      */
     rememberPasscode: boolean
+    /**
+     * `passkeys.*` creates and uses passkeys through the system's own passkey service, for a page
+     * whose WebView will not: the Android app serves its pages from inside the app, with no TLS
+     * certificate, and Chromium runs no WebAuthn on such a page. They belong to `passkeyDomain`.
+     */
+    passkeys: boolean
 }
 
 export interface ShellInfo {
@@ -268,6 +274,16 @@ export interface NativeCalls {
     /** Remove the kept key. Nothing kept is not an error. */
     'passcode.forget': (args: Record<string, never>) => void
 
+    /**
+     * Create a passkey. `request` is the WebAuthn creation options as JSON (WebAuthn Level 3,
+     * `PublicKeyCredentialCreationOptionsJSON`: binary values in base64url), and the answer is the
+     * credential as `RegistrationResponseJSON`. Rejects with `NotAllowedError` when the person
+     * declines or the system refuses, and `NotSupportedError` where `passkeys` is false.
+     */
+    'passkeys.create': (args: { request: string }) => string
+    /** Use a passkey: `PublicKeyCredentialRequestOptionsJSON` in, `AuthenticationResponseJSON` out. */
+    'passkeys.get': (args: { request: string }) => string
+
     'updates.status': (args: Record<string, never>) => UpdateStatus
     'updates.check': (args: Record<string, never>) => UpdateStatus
     'updates.install': (args: Record<string, never>) => void
@@ -342,7 +358,7 @@ const METHOD_TABLE = {
     'files.read': 1, 'files.readPart': 1, 'files.write': 1, 'files.release': 1,
     'save.open': 1, 'save.write': 1, 'save.commit': 1, 'save.abort': 1,
     'launches.take': 1, 'auth.signIn': 1, 'auth.accessToken': 1, 'auth.signedIn': 1, 'auth.signOut': 1,
-    'passcode.remember': 1, 'passcode.recall': 1, 'passcode.forget': 1,
+    'passcode.remember': 1, 'passcode.recall': 1, 'passcode.forget': 1, 'passkeys.create': 1, 'passkeys.get': 1,
     'updates.status': 1, 'updates.check': 1, 'updates.install': 1,
 } satisfies Record<NativeMethod, 1>
 export const NATIVE_METHODS = Object.keys(METHOD_TABLE) as NativeMethod[]

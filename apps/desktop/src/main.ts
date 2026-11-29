@@ -279,7 +279,7 @@ async function start(): Promise<void> {
         bridgeVersion: NATIVE_BRIDGE_VERSION,
         platform: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux',
         appVersion: app.getVersion(),
-        features: { watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false, rememberPasscode: false },
+        features: { watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false, rememberPasscode: false, passkeys: false },
         syncServer: syncSetting.server,
     }
     const passcode = passcodeStore()

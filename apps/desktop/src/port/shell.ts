@@ -245,6 +245,9 @@ export class NativeShell {
         'passcode.remember': ({ key }) => this.parts.passcode.remember(key),
         'passcode.recall': () => this.parts.passcode.recall(),
         'passcode.forget': () => this.parts.passcode.forget(),
+        // Electron's own WebAuthn serves the desktop app's pages, so the shell makes no passkeys.
+        'passkeys.create': () => { throw new NativeFailure('NotSupportedError', 'The desktop app makes passkeys in the page.') },
+        'passkeys.get': () => { throw new NativeFailure('NotSupportedError', 'The desktop app makes passkeys in the page.') },
         'updates.status': () => this.parts.updates.status(),
         'updates.check': () => this.parts.updates.check(),
         'updates.install': () => this.parts.updates.install(),

@@ -25,6 +25,10 @@
         <!-- The WebView's own reports about the app's use of it are not sent. -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
+        <!-- The site that lists this app in its asset links, which Credential Manager checks before it
+             makes or uses a passkey for that site (web/Passkeys.kt). -->
+        <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
+
         <!-- One task and one page: a share or a link comes to the app that is open. The page is not made
              again for a rotation, a keyboard or a window of another size. -->
         <activity

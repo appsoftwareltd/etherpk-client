@@ -17,11 +17,12 @@
  * derived secret.
  */
 import type { DeviceProtectionWrap } from '#lib/crypto/index.js'
-import { deviceWrapFromPrf, unlockWithDeviceWrap } from '#lib/crypto/index.js'
+import { deviceWrapFromPrf, fromBase64Url, toBase64Url, unlockWithDeviceWrap } from '#lib/crypto/index.js'
 import { createReopenableConnection, type ReopenableConnection } from '#lib/storage/idb-connection.js'
 import { createSafetyCopy, type SafetyCopy } from '#lib/storage/safety-copy.js'
 import { reportStorageRecovery } from '#lib/storage/storage-recovery.js'
-import { nativePasskeyDomain } from '#lib/native/bridge.js'
+import { hasNativeFeature, nativeBridge, nativePasskeyDomain } from '#lib/native/bridge.js'
+
 
 const DB_NAME = 'etherpk-protection'
 const DB_VERSION = 1
@@ -34,6 +35,8 @@ export function prfSalt(graphId: string): Uint8Array {
 
 /** Whether this browser can do WebAuthn at all. PRF support is only knowable after a create. */
 export function passkeysAvailable(): boolean {
+    // The Android app makes passkeys through the system (`passkeys.*`): its WebView has no WebAuthn.
+    if (hasNativeFeature('passkeys')) return true
     return typeof navigator !== 'undefined' && !!navigator.credentials && typeof PublicKeyCredential !== 'undefined'
 }
 
@@ -130,6 +133,7 @@ export interface PasskeyCeremony {
  */
 export const webAuthnCeremony: PasskeyCeremony = {
     async create(graphId) {
+        if (hasNativeFeature('passkeys')) return appCeremony.create(graphId)
         if (!passkeysAvailable()) throw new PasskeyUnsupportedError()
         const challenge = crypto.getRandomValues(new Uint8Array(32))
         const userId = crypto.getRandomValues(new Uint8Array(16))
@@ -156,6 +160,7 @@ export const webAuthnCeremony: PasskeyCeremony = {
     },
 
     async assert(graphId, credentialId) {
+        if (hasNativeFeature('passkeys')) return appCeremony.assert(graphId, credentialId)
         if (!passkeysAvailable()) throw new PasskeyUnsupportedError()
         const challenge = crypto.getRandomValues(new Uint8Array(32))
         return (await navigator.credentials.get({
@@ -168,6 +173,61 @@ export const webAuthnCeremony: PasskeyCeremony = {
             },
         })) as PublicKeyCredential | null
     },
+}
+
+/**
+ * The ceremony in the Android app. Chromium runs no WebAuthn on a page with no TLS certificate, and
+ * the app serves its pages from inside itself, so the shell makes and uses the passkey through
+ * Android's Credential Manager (`passkeys.*`, ADR 0215). The options go as WebAuthn JSON, binary
+ * values in base64url, and the answer is read back into what a browser's credential offers: its raw
+ * id and its extension results, PRF output as bytes.
+ */
+const appCeremony: PasskeyCeremony = {
+    async create(graphId) {
+        const request = {
+            challenge: toBase64Url(crypto.getRandomValues(new Uint8Array(32))),
+            rp: { name: 'EtherPK', id: passkeyRpIdOf(nativePasskeyDomain(), location.hostname) },
+            user: { id: toBase64Url(crypto.getRandomValues(new Uint8Array(16))), ...passkeyNames(graphId) },
+            pubKeyCredParams: [
+                { type: 'public-key', alg: -7 },
+                { type: 'public-key', alg: -257 },
+            ],
+            authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
+            extensions: { prf: { eval: { first: toBase64Url(prfSalt(graphId)) } } },
+        }
+        return credentialFromJson(await appShell().call('passkeys.create', { request: JSON.stringify(request) }))
+    },
+
+    async assert(graphId, credentialId) {
+        const request = {
+            challenge: toBase64Url(crypto.getRandomValues(new Uint8Array(32))),
+            rpId: passkeyRpIdOf(nativePasskeyDomain(), location.hostname),
+            userVerification: 'required',
+            allowCredentials: [{ type: 'public-key', id: credentialId }],
+            extensions: { prf: { eval: { first: toBase64Url(prfSalt(graphId)) } } },
+        }
+        return credentialFromJson(await appShell().call('passkeys.get', { request: JSON.stringify(request) }))
+    },
+}
+
+function appShell() {
+    const bridge = nativeBridge()
+    if (!bridge) throw new PasskeyUnsupportedError()
+    return bridge
+}
+
+/** A credential as the app answers it (WebAuthn JSON), read as the code reads a browser's. */
+function credentialFromJson(json: string): PublicKeyCredential {
+    const answer = JSON.parse(json) as {
+        rawId: string
+        clientExtensionResults?: { prf?: { enabled?: boolean; results?: { first?: string } } }
+    }
+    const prf = answer.clientExtensionResults?.prf
+    const first = prf?.results?.first
+    const results: PrfExtensionResults = {
+        prf: { enabled: prf?.enabled, results: first ? { first: fromBase64Url(first).slice().buffer } : undefined },
+    }
+    return { rawId: fromBase64Url(answer.rawId).slice().buffer, getClientExtensionResults: () => results } as unknown as PublicKeyCredential
 }
 
 export function encodeCredentialId(raw: ArrayBuffer): string {

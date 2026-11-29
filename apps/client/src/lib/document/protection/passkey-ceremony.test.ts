@@ -4,10 +4,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * The real ceremony's options, with the browser's credential store stood in for: which domain the
  * passkey belongs to, and the names a password manager shows. The browser tier runs it for real.
  */
-const shell = vi.hoisted(() => ({ passkeyDomain: null as string | null }))
-vi.mock('#lib/native/bridge.js', async (original) => ({ ...(await original<object>()), nativePasskeyDomain: () => shell.passkeyDomain }))
+const shell = vi.hoisted(() => ({
+    passkeyDomain: null as string | null,
+    native: false,
+    call: async (_method: string, _args: { request: string }): Promise<unknown> => undefined,
+}))
+vi.mock('#lib/native/bridge.js', async (original) => ({
+    ...(await original<object>()),
+    nativePasskeyDomain: () => shell.passkeyDomain,
+    hasNativeFeature: (feature: string) => feature === 'passkeys' && shell.native,
+    nativeBridge: () => (shell.native ? { call: (method: string, args: { request: string }) => shell.call(method, args) } : null),
+}))
 
-const { webAuthnCeremony } = await import('./passkey-protection')
+const { webAuthnCeremony, prfSalt, prfEnabledOn, prfSecretOf, passkeysAvailable } = await import('./passkey-protection')
+const { toBase64Url } = await import('#lib/crypto/index.js')
 
 const GRAPH = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
 
@@ -44,5 +54,66 @@ describe('the WebAuthn ceremony', () => {
         await webAuthnCeremony.assert(GRAPH, 'AQID')
         expect((create.mock.calls[0] as unknown as [CredentialCreationOptions])[0].publicKey!.rp.id).toBe('example.com')
         expect((get.mock.calls[0] as unknown as [CredentialRequestOptions])[0].publicKey!.rpId).toBe('example.com')
+    })
+})
+
+/**
+ * The Android app's ceremony: its WebView runs no WebAuthn (the pages have no TLS certificate), so
+ * the shell makes and uses the passkey through Android's Credential Manager, given the options as
+ * WebAuthn JSON. What comes back must read as a browser's credential does.
+ */
+describe('the ceremony through the app', () => {
+    const calls: Array<{ method: string; args: { request: string } }> = []
+    const answers: Record<string, string> = {}
+
+    afterEach(() => {
+        calls.length = 0
+        shell.native = false
+        vi.unstubAllGlobals()
+    })
+
+    function throughTheApp() {
+        shell.native = true
+        shell.passkeyDomain = 'example.com'
+        shell.call = async (method: string, args: { request: string }) => {
+            calls.push({ method, args })
+            return answers[method]
+        }
+        vi.stubGlobal('location', { hostname: 'installed.example.com' })
+    }
+
+    it('asks the app with the options as JSON, binary values in base64url, and reads its answer', async () => {
+        throughTheApp()
+        answers['passkeys.create'] = JSON.stringify({ id: 'AQID', rawId: 'AQID', type: 'public-key', response: {}, clientExtensionResults: { prf: { enabled: true } } })
+        const created = await webAuthnCeremony.create(GRAPH)
+
+        const request = JSON.parse(calls[0]!.args.request)
+        expect(calls[0]!.method).toBe('passkeys.create')
+        expect(request.rp).toEqual({ name: 'EtherPK', id: 'example.com' })
+        expect(request.user.name).toBe('EtherPK protected documents (graph 0190a1b2)')
+        expect(request.challenge).toMatch(/^[A-Za-z0-9_-]{43}$/)
+        expect(request.authenticatorSelection.userVerification).toBe('required')
+        expect(request.extensions.prf.eval.first).toBe(toBase64Url(prfSalt(GRAPH)))
+        expect(new Uint8Array(created!.rawId)).toEqual(new Uint8Array([1, 2, 3]))
+        expect(prfEnabledOn(created!)).toBe(true)
+    })
+
+    it('unlocks with the PRF secret the app hands back, for the credential asked for', async () => {
+        throughTheApp()
+        const secret = new Uint8Array(32).fill(5)
+        answers['passkeys.get'] = JSON.stringify({ id: 'AQID', rawId: 'AQID', type: 'public-key', response: {}, clientExtensionResults: { prf: { results: { first: toBase64Url(secret) } } } })
+        const asserted = await webAuthnCeremony.assert(GRAPH, 'AQID')
+
+        const request = JSON.parse(calls[0]!.args.request)
+        expect(calls[0]!.method).toBe('passkeys.get')
+        expect(request.rpId).toBe('example.com')
+        expect(request.allowCredentials).toEqual([{ type: 'public-key', id: 'AQID' }])
+        expect(request.userVerification).toBe('required')
+        expect(prfSecretOf(asserted)).toEqual(secret)
+    })
+
+    it('counts as able to use passkeys in the app, though its WebView has no WebAuthn', () => {
+        shell.native = true
+        expect(passkeysAvailable()).toBe(true)
     })
 })

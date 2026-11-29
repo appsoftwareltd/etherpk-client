@@ -26,7 +26,10 @@ export function assetLinksResponse(setting: string | undefined): Response {
     if (setting === undefined || setting.trim() === '') return new Response('Not found', { status: 404 })
     const statement = [
         {
-            relation: ['delegate_permission/common.get_login_creds'],
+            // Both relations Google's Credential Manager guide lists for passkeys. With only the second,
+            // Play services refused the app's passkey with "RP ID cannot be validated" on a test phone
+            // (2026-11-29). The app declares no links of this domain, so the first opens no address in it.
+            relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
             target: { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: setting.split(',').map(fingerprintOf) },
         },
     ]

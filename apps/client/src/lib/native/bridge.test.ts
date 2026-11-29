@@ -7,7 +7,7 @@ function port(over: Partial<NativePort['info']> = {}): NativePort {
             bridgeVersion: NATIVE_BRIDGE_VERSION,
             platform: 'android',
             appVersion: '1.2.3',
-            features: { watch: false, showInFileManager: false, print: true, signIn: false, updates: true, rememberPasscode: false },
+            features: { watch: false, showInFileManager: false, print: true, signIn: false, updates: true, rememberPasscode: false, passkeys: false },
             ...over,
         },
         call: async () => ({ ok: false, name: 'NotSupportedError', message: 'no' }),

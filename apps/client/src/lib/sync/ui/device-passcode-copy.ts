@@ -27,12 +27,14 @@ export function newPasscodeErrors(passcode: string, again: string): { passcode: 
 }
 
 /**
- * Where the desktop app keeps a remembered passcode's key, as a person knows the place: Windows seals
- * it to their account (DPAPI), Linux keeps it in their login keyring.
+ * Where a Native App keeps a remembered passcode's key, as a person knows the place: Windows seals it
+ * to their account (DPAPI), Linux keeps it in their login keyring, Android seals it with the phone's
+ * Android Keystore.
  */
 export function passcodeKeptWhere(platform: string | null): string {
     if (platform === 'windows') return 'sealed to your Windows account'
     if (platform === 'linux') return 'in your login keyring'
+    if (platform === 'android') return "sealed by this device's Android Keystore"
     return "in this device's own store"
 }
 

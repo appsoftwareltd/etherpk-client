@@ -35,6 +35,18 @@ import com.etherpk.app.bridge.failed
 import com.etherpk.app.files.OpenedDocument
 import com.etherpk.app.files.SaveTarget
 import com.etherpk.app.files.SavedDocument
+import androidx.credentials.CreateCredentialResponse
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialException
+import com.etherpk.app.web.Passkeys
 import com.etherpk.app.web.WebHost
 import com.etherpk.app.web.WebHostOwner
 import com.etherpk.app.web.addressWithin
@@ -211,6 +223,38 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
     }
 
     override fun send(message: ByteArray) { host?.send(message) }
+
+    override fun passkey(create: Boolean, request: String): CompletableFuture<String> {
+        val answered = CompletableFuture<String>()
+        val credentials = CredentialManager.create(this)
+        val run = mainExecutor
+        if (create) {
+            credentials.createCredentialAsync(
+                this, CreatePublicKeyCredentialRequest(request), null, run,
+                object : CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException> {
+                    override fun onResult(result: CreateCredentialResponse) {
+                        val made = result as? CreatePublicKeyCredentialResponse
+                        if (made == null) answered.completeExceptionally(BridgeFailure(Failure.NOT_SUPPORTED, "Credential Manager answered with no passkey."))
+                        else answered.complete(made.registrationResponseJson)
+                    }
+                    override fun onError(e: CreateCredentialException) { answered.completeExceptionally(Passkeys.failure(e)) }
+                },
+            )
+        } else {
+            credentials.getCredentialAsync(
+                this, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(request))), null, run,
+                object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                    override fun onResult(result: GetCredentialResponse) {
+                        val used = result.credential as? PublicKeyCredential
+                        if (used == null) answered.completeExceptionally(BridgeFailure(Failure.NOT_SUPPORTED, "Credential Manager answered with no passkey."))
+                        else answered.complete(used.authenticationResponseJson)
+                    }
+                    override fun onError(e: GetCredentialException) { answered.completeExceptionally(Passkeys.failure(e)) }
+                },
+            )
+        }
+        return answered
+    }
 
     // The page's window
 

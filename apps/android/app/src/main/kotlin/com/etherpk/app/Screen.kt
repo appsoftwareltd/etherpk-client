@@ -16,5 +16,11 @@ interface Screen {
     /** The first item of the clipboard, or null. */
     fun clipboardItem(): android.content.ClipData.Item?
     fun send(message: ByteArray)
+    /**
+     * Make (`create`) or use a passkey through Android's Credential Manager, which shows its own sheet
+     * over this activity: WebAuthn JSON in, the credential as JSON out. Fails with the reason
+     * Credential Manager gives (web/Passkeys.kt).
+     */
+    fun passkey(create: Boolean, request: String): CompletableFuture<String>
     val signInBrowser: SignInBrowser
 }
