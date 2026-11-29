@@ -113,6 +113,45 @@ describe('enrolling a passkey', () => {
         expect(assert).toHaveBeenCalled()
     })
 
+    // Google Password Manager lists a passkey it has just made only a moment later (measured on a
+    // Pixel 8: not found at 0.2 s, found at 2 s), and the Android app asks it with "only what this
+    // phone has now", which answers NotFoundError rather than offering security keys.
+    it('waits for a passkey just made to appear before reading its secret, and asks again on NotFoundError only', async () => {
+        const waits: number[] = []
+        let tries = 0
+        const assert = vi.fn(async () => {
+            tries += 1
+            if (tries < 3) throw new DOMException('No credentials available.', 'NotFoundError')
+            return credential({ prf: { results: { first: SECRET.buffer.slice(0) } } })
+        })
+        const wrap = await enrolPasskey('graph-1', KEY, {
+            ceremony: { create: async () => credential({ prf: { enabled: true } }), assert },
+            store: memoryStore(),
+            sleep: async (ms) => void waits.push(ms),
+        })
+        expect(wrap.fingerprint).toBe(toBase64Url(await keyFingerprint(KEY)))
+        expect(assert).toHaveBeenCalledTimes(3)
+        expect(waits).toEqual([1000, 2000])
+    })
+
+    it('gives up after about ten seconds, and never asks again after a refusal', async () => {
+        const notFound = vi.fn(async () => { throw new DOMException('No credentials available.', 'NotFoundError') })
+        await expect(enrolPasskey('graph-1', KEY, {
+            ceremony: { create: async () => credential({ prf: { enabled: true } }), assert: notFound },
+            store: memoryStore(),
+            sleep: async () => {},
+        })).rejects.toMatchObject({ name: 'NotFoundError' })
+        expect(notFound).toHaveBeenCalledTimes(5)
+
+        const refused = vi.fn(async () => { throw new DOMException('declined', 'NotAllowedError') })
+        await expect(enrolPasskey('graph-1', KEY, {
+            ceremony: { create: async () => credential({ prf: { enabled: true } }), assert: refused },
+            store: memoryStore(),
+            sleep: async () => {},
+        })).rejects.toMatchObject({ name: 'NotAllowedError' })
+        expect(refused).toHaveBeenCalledTimes(1)
+    })
+
     it('refuses, with a reason, when the authenticator has no PRF support', async () => {
         await expect(
             enrolPasskey('graph-1', KEY, { ceremony: ceremonyYielding(null), store: memoryStore() }),
@@ -211,6 +250,12 @@ describe('what Settings says when binding a passkey fails', () => {
         }
     })
 
+    it('says a passkey made but not found again in time can be tried again', () => {
+        expect(passkeyBindFailureMessage(new DOMException('No credentials available.', 'NotFoundError'), { inApp: true })).toBe(
+            'The passkey was made, but this device did not find it again in time. Try again, or keep unlocking with your passphrase.',
+        )
+    })
+
     it('says a cancelled prompt created nothing', () => {
         expect(passkeyBindFailureMessage(refused, { inApp: false })).toBe('The passkey was not created. Try again, or keep unlocking with your passphrase.')
     })
@@ -233,6 +278,12 @@ describe('what the unlock prompt says when the passkey fails', () => {
         expect(message).toContain('passphrase')
         expect(message).toContain('Settings > Protected Documents')
         expect(message).not.toContain('not allowed')
+    })
+
+    it('treats no passkey on this device as one no longer in the password manager', () => {
+        const message = passkeyUnlockFailureMessage(new DOMException('No credentials available.', 'NotFoundError'))
+        expect(message).toContain('Settings > Protected Documents')
+        expect(message).not.toContain('No credentials')
     })
 
     it('keeps the reason for any other failure', () => {

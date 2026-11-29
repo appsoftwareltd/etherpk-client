@@ -5,6 +5,14 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.1.2 - 2026-11-29
+
+### Client
+
+- **Fixes.**
+  - Binding a passkey in the Android app no longer ends at a sheet asking for a security key. The
+    app waits a moment for Google Password Manager to list the passkey it has just made.
+
 ## 1.1.1 - 2026-11-29
 
 ### Client

@@ -31,9 +31,9 @@ class PasskeysTest {
         assertNull(Passkeys.domain(""))
     }
 
-    @Test fun aCancelledPromptAndAnUnknownPasskeyAreRefusals() {
+    @Test fun aCancelledPromptIsARefusalAndNoPasskeyIsNotFound() {
         assertEquals(Failure.NOT_ALLOWED, Passkeys.failure(CreateCredentialCancellationException("dismissed")).failure)
-        assertEquals(Failure.NOT_ALLOWED, Passkeys.failure(NoCredentialException("none")).failure)
+        assertEquals(Failure.NOT_FOUND, Passkeys.failure(NoCredentialException("none")).failure)
     }
 
     @Test fun aDomErrorKeepsItsName() {

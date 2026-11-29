@@ -242,7 +242,14 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
             )
         } else {
             credentials.getCredentialAsync(
-                this, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(request))), null, run,
+                // Only a passkey this phone has now: with none, Android would offer security keys and other
+                // phones, which hold no protection passkey. The page hears NotFoundError instead.
+                this,
+                GetCredentialRequest.Builder()
+                    .addCredentialOption(GetPublicKeyCredentialOption(request))
+                    .setPreferImmediatelyAvailableCredentials(true)
+                    .build(),
+                null, run,
                 object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
                     override fun onResult(result: GetCredentialResponse) {
                         val used = result.credential as? PublicKeyCredential

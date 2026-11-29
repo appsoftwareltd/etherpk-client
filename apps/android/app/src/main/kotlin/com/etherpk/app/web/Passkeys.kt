@@ -37,7 +37,9 @@ object Passkeys {
             is CreateCredentialCancellationException, is GetCredentialCancellationException -> Failure.NOT_ALLOWED
             is CreatePublicKeyCredentialDomException -> domName(error.domError.javaClass.simpleName)
             is GetPublicKeyCredentialDomException -> domName(error.domError.javaClass.simpleName)
-            is NoCredentialException -> Failure.NOT_ALLOWED
+            // No passkey on this phone for the request, said apart from a refusal so the page can wait
+            // for one just made to appear.
+            is NoCredentialException -> Failure.NOT_FOUND
             is CreateCredentialNoCreateOptionException,
             is CreateCredentialProviderConfigurationException, is GetCredentialProviderConfigurationException,
             is CreateCredentialUnsupportedException, is GetCredentialUnsupportedException,

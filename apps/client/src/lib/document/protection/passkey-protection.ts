@@ -93,6 +93,7 @@ export function passkeyBindFailureMessage(error: unknown, where: { inApp: boolea
         )
     }
     if (name === 'NotAllowedError') return `The passkey was not created. ${KEEP_THE_PASSPHRASE}`
+    if (name === 'NotFoundError') return `The passkey was made, but this device did not find it again in time. ${KEEP_THE_PASSPHRASE}`
     return `The passkey could not be bound. ${KEEP_THE_PASSPHRASE}`
 }
 
@@ -371,6 +372,32 @@ export const indexedDbWrapStore: DeviceWrapStore = withWrapSafetyCopy(
 export interface PasskeyProtectionDeps {
     ceremony?: PasskeyCeremony
     store?: DeviceWrapStore
+    /** Test seam: the wait between asking for a passkey just made. */
+    sleep?: (ms: number) => Promise<void>
+}
+
+/**
+ * The waits before asking again for a passkey just made, about ten seconds in all. Google Password
+ * Manager lists a new passkey only a moment after making it (on a Pixel 8: not found at 0.2 s, found
+ * at 2 s), and the Android app asks for "only what this phone has now", which answers NotFoundError.
+ */
+const NEW_PASSKEY_WAITS_MS = [1000, 2000, 3000, 4000]
+
+async function assertNewPasskey(
+    ceremony: PasskeyCeremony,
+    graphId: string,
+    credentialId: string,
+    sleep: (ms: number) => Promise<void>,
+): Promise<PublicKeyCredential | null> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await ceremony.assert(graphId, credentialId)
+        } catch (error) {
+            const wait = NEW_PASSKEY_WAITS_MS[attempt]
+            if (!(error instanceof DOMException && error.name === 'NotFoundError') || wait === undefined) throw error
+            await sleep(wait)
+        }
+    }
 }
 
 /**
@@ -396,7 +423,8 @@ export async function enrolPasskey(
     // Read the secret from an assertion rather than from creation: `prf.eval` at creation time is
     // honoured inconsistently, and a wrap built from a secret we cannot reproduce on unlock would
     // be worse than no wrap at all.
-    const secret = prfSecretOf(await ceremony.assert(graphId, credentialId))
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+    const secret = prfSecretOf(await assertNewPasskey(ceremony, graphId, credentialId, sleep))
     if (!secret) throw new PasskeyWithoutPrfError()
 
     const wrap = await deviceWrapFromPrf(protectionKey, secret, credentialId)
@@ -420,7 +448,9 @@ export async function unbindPasskey(graphId: string, deps: PasskeyProtectionDeps
  * gets the two things a person can do next; any other failure keeps its reason.
  */
 export function passkeyUnlockFailureMessage(error: unknown): string {
-    if (error instanceof DOMException && error.name === 'NotAllowedError') {
+    // NotFoundError: the Android app found no passkey for this graph on the phone, as when it was
+    // deleted from the password manager.
+    if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'NotFoundError')) {
         return (
             'Your passkey was not used. Try again, or enter your passphrase. If the passkey is no longer ' +
             'in your password manager, bind a new one under Settings > Protected Documents after you unlock.'
