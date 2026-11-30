@@ -85,6 +85,7 @@ describe('editor feature stack', () => {
             'asset-paste',
             'paste-to-fence',
             'rich-paste',
+            'paste-caret-guard',
             'wikilink',
             'link-cursor',
             'wikilink-completion',

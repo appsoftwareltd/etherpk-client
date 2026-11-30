@@ -27,6 +27,7 @@ import { addInlinePanel, inlinePanelsField, inlinePanelWidgets, panelCaretBlocks
 import { isProtectedDocumentFacet } from './augmentations/protected-document'
 import { endOfDocument, type EndKind, startAfterCaret, startAtEnd, takeBackIfLeft } from './end-of-document'
 import { type InteractiveFence, registerInteractiveFence } from './augmentations/interactive-fence-contract'
+import { keepCaretAfterPaste, PasteMoment } from './augmentations/paste-caret-guard'
 import { pasteAsFence } from './augmentations/paste-to-fence'
 import { markdownWithCodeHighlight } from './augmentations/code-highlight'
 import { markdownFormatSpec, RULE_LINE_CLASS } from './augmentations/markdown-format'
@@ -4641,17 +4642,21 @@ describe('pasting text an extension claims', () => {
     afterEach(() => setActiveContributionRegistry(null))
 
     const rows: { rule: string; precedent: Rule['precedent']; before: string; text: string; after: string }[] = [
-        { rule: 'alone on an empty line, a link becomes the fence holding it, the caret on the line after', precedent: 'Logseq', before: 'Intro\n|\nAfter', text: link, after: `Intro\n\`\`\`garden\n${link}\n\`\`\`\n|After` },
-        { rule: 'text the extension reads as several lines becomes a fence of those lines', precedent: 'EtherPK', before: 'Intro\n|\nAfter', text: beds, after: 'Intro\n```garden\nnorth\nsouth\n```\n|After' },
-        { rule: 'on an empty bullet, the fence opens beside its dot', precedent: 'Logseq', before: '- Intro\n- |\n- After', text: link, after: `- Intro\n- \`\`\`garden\n  ${link}\n  \`\`\`\n- |After` },
+        { rule: 'alone on an empty line, a link becomes the fence holding it, the caret on a new line under it, which stays as an empty line', precedent: 'EtherPK', before: 'Intro\n|\nAfter', text: link, after: `Intro\n\`\`\`garden\n${link}\n\`\`\`\n|\nAfter` },
+        { rule: 'text the extension reads as several lines becomes a fence of those lines', precedent: 'EtherPK', before: 'Intro\n|\nAfter', text: beds, after: 'Intro\n```garden\nnorth\nsouth\n```\n|\nAfter' },
+        { rule: 'on an empty bullet, the fence opens beside its dot, the caret staying in the bullet under it', precedent: 'Logseq', before: '- Intro\n- |\n- After', text: link, after: `- Intro\n- \`\`\`garden\n  ${link}\n  \`\`\`\n  |\n- After` },
+        { rule: 'on its parent’s last child, the caret stays in that child, never on the parent’s next sibling or a block in it', precedent: 'EtherPK', before: '- Talk\n  - |\n- Trip\n  - ```map\n    ```', text: link, after: `- Talk\n  - \`\`\`garden\n    ${link}\n    \`\`\`\n    |\n- Trip\n  - \`\`\`map\n    \`\`\`` },
         { rule: 'inside text, it stays as pasted', precedent: 'Logseq', before: 'Intro\nSee |\nAfter', text: link, after: `Intro\nSee ${link}|\nAfter` },
         { rule: 'text no extension claims stays as pasted', precedent: 'EtherPK', before: 'Intro\n|\nAfter', text: 'https://example.com/garden', after: 'Intro\nhttps://example.com/garden|\nAfter' },
-        { rule: 'on the last line, a link copied with its line break becomes the fence, the caret on the line before as /video leaves it', precedent: 'EtherPK', before: 'Intro\n|', text: `${link}\n`, after: `Intro|\n\`\`\`garden\n${link}\n\`\`\`` },
-        { rule: 'with a block below, the caret waits on the line before, never on the block', precedent: 'EtherPK', before: 'Intro\n|\n```js\nx\n```', text: 'garden-beds: north\nsouth', after: 'Intro|\n```garden\nnorth\nsouth\n```\n```js\nx\n```' },
-        { rule: 'on the last bullet, text of several lines becomes the fence beside its dot, the caret on the line before', precedent: 'EtherPK', before: '- Intro\n- |', text: 'garden-beds: north\nsouth', after: '- Intro|\n- ```garden\n  north\n  south\n  ```' },
-        { rule: 'the lines below the caret stay as they were', precedent: 'EtherPK', before: '- |\n  - child\n  closing words\n- After', text: 'garden-beds: north\nsouth', after: '- ```garden\n  north\n  south\n  ```\n  - |child\n  closing words\n- After' },
-        { rule: 'on a soft line of a bullet, the fence stays in the bullet at the line’s indentation', precedent: 'EtherPK', before: '- Garden\n  |\n- After', text: link, after: `- Garden\n  \`\`\`garden\n  ${link}\n  \`\`\`\n- |After` },
-        { rule: 'the lines the extension gave are kept as it gave them, never reshaped as a paste is', precedent: 'EtherPK', before: 'Intro\n|\nAfter', text: 'garden-beds:\n  - north\n  - south', after: 'Intro\n```garden\n  - north\n  - south\n```\n|After' },
+        { rule: 'on the last line, a link copied with its line break becomes the fence, the caret on a new line under it', precedent: 'EtherPK', before: 'Intro\n|', text: `${link}\n`, after: `Intro\n\`\`\`garden\n${link}\n\`\`\`\n|` },
+        { rule: 'with a block below, the caret waits on a new line between the two, on neither block', precedent: 'EtherPK', before: 'Intro\n|\n```js\nx\n```', text: 'garden-beds: north\nsouth', after: 'Intro\n```garden\nnorth\nsouth\n```\n|\n```js\nx\n```' },
+        { rule: 'on the last bullet, text of several lines becomes the fence beside its dot, the caret in the bullet under it', precedent: 'EtherPK', before: '- Intro\n- |', text: 'garden-beds: north\nsouth', after: '- Intro\n- ```garden\n  north\n  south\n  ```\n  |' },
+        { rule: 'the lines below the caret stay as they were', precedent: 'EtherPK', before: '- |\n  - child\n  closing words\n- After', text: 'garden-beds: north\nsouth', after: '- ```garden\n  north\n  south\n  ```\n  |\n  - child\n  closing words\n- After' },
+        { rule: 'on an empty bullet with text of its own under it, the caret goes to that text, with no line added', precedent: 'EtherPK', before: '- |\n  notes\n- After', text: link, after: `- \`\`\`garden\n  ${link}\n  \`\`\`\n  |notes\n- After` },
+        { rule: 'on a blank soft line between a bullet’s paragraphs, the caret goes to the paragraph after, with no line added', precedent: 'EtherPK', before: '- Garden\n  |\n  notes\n- After', text: link, after: `- Garden\n  \`\`\`garden\n  ${link}\n  \`\`\`\n  |notes\n- After` },
+        { rule: 'on an empty bullet with a block of its own under it, the caret gets a line between the two, never the block’s text', precedent: 'EtherPK', before: '- |\n  ```js\n  x\n  ```\n- After', text: link, after: `- \`\`\`garden\n  ${link}\n  \`\`\`\n  |\n  \`\`\`js\n  x\n  \`\`\`\n- After` },
+        { rule: 'on a soft line of a bullet, the fence stays in the bullet at the line’s indentation, and so does the caret', precedent: 'EtherPK', before: '- Garden\n  |\n- After', text: link, after: `- Garden\n  \`\`\`garden\n  ${link}\n  \`\`\`\n  |\n- After` },
+        { rule: 'the lines the extension gave are kept as it gave them, never reshaped as a paste is', precedent: 'EtherPK', before: 'Intro\n|\nAfter', text: 'garden-beds:\n  - north\n  - south', after: 'Intro\n```garden\n  - north\n  - south\n```\n|\nAfter' },
     ]
     for (const row of rows) {
         it(`${row.rule} (${row.precedent})`, () => {
@@ -4669,10 +4674,62 @@ describe('pasting text an extension claims', () => {
         // Windows line breaks are one line break each in the editor.
         const crlf = editorFixture('Intro\n|\nAfter')
         pasteAsFence(crlf, 'garden-beds: north\r\nsouth')
-        expect(crlf.text()).toBe('Intro\n```garden\nnorth\nsouth\n```\nAfter')
+        expect(crlf.text()).toBe('Intro\n```garden\nnorth\nsouth\n```\n\nAfter')
         crlf.key('Mod-z')
         expect(crlf.fixture()).toBe('Intro\ngarden-beds: north\nsouth|\nAfter')
     })
+
+    it('typing straight after the fence goes in is its own undo step, so Mod+Z takes the typing and leaves the fence (EtherPK)', () => {
+        const editor = editorFixture('- Intro\n- |\n- After')
+        pasteAsFence(editor, link)
+        editor.type('n')
+        editor.key('Mod-z')
+        expect(editor.fixture()).toBe(`- Intro\n- \`\`\`garden\n  ${link}\n  \`\`\`\n  |\n- After`)
+    })
+
+    it('Backspace on the line under a fence drawn as a widget removes the line, the caret at the end of the fence, which shows its text (Logseq: Backspace in an empty block goes to the end of the block above)', () => {
+        const editor = editorFixture(`- Garden\n- \`\`\`garden\n  ${link}\n  \`\`\`\n  |\n- After`)
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe(`- Garden\n- \`\`\`garden\n  ${link}\n  \`\`\`|\n- After`)
+    })
+
+    it('Backspace on the line under an Extension Fence removes the line, the caret resting above the fence, where it can be (EtherPK)', () => {
+        const registry = createContributionRegistry()
+        registerInteractiveFence(registry, 'garden.beds', fence)
+        setActiveContributionRegistry(registry)
+        const editor = editorFixture('- Garden\n- ```garden.beds\n  north\n  ```\n  |\n- After', { extensions: [interactiveFenceAugmentation()] })
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- Garden|\n- ```garden.beds\n  north\n  ```\n- After')
+    })
+
+    it('the line the caret waited on under a fence in a bullet goes once the caret leaves it untyped, as Tidy on leave takes any empty soft line (EtherPK)', () => {
+        const editor = editorFixture('- Talk\n  - |\n- Trip')
+        pasteAsFence(editor, link)
+        expect(editor.fixture()).toBe(`- Talk\n  - \`\`\`garden\n    ${link}\n    \`\`\`\n    |\n- Trip`)
+        editor.select(editor.text().indexOf('Trip'))
+        expect(editor.fixture()).toBe(`- Talk\n  - \`\`\`garden\n    ${link}\n    \`\`\`\n- |Trip`)
+    })
+})
+
+// Straight after a paste the caret stays where the paste left it (Editor Content Rules → Pasting
+// into a block): a move the page reports with no key or touch in between is not the person's. Chrome
+// on Android reports one after Paste from its long-press menu (paste-caret-guard.ts).
+describe('the caret after a paste stays until the person moves it', () => {
+    const rows: { rule: string; precedent: Rule['precedent']; before: string; text: string; move: string; gesture: boolean; after: string }[] = [
+        { rule: 'a move the page reports straight after the paste is refused', precedent: 'VS Code', before: '- Trip\n  - ```js\n    x\n    ```\n  - |', text: 'beans', move: '- Trip\n  - ', gesture: false, after: '- Trip\n  - ```js\n    x\n    ```\n  - beans|' },
+        { rule: 'after a key or a touch, the page’s move is the person’s', precedent: 'VS Code', before: '- Trip\n  - garden\n  - |', text: 'beans', move: '- Trip\n  - ', gesture: true, after: '- Trip\n  - |garden\n  - beans' },
+    ]
+    for (const row of rows) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            const moment = new PasteMoment()
+            const editor = editorFixture(row.before, { extensions: [keepCaretAfterPaste(moment, () => 0)] })
+            moment.pasted(0)
+            editor.paste(row.text)
+            if (row.gesture) moment.gesture()
+            editor.select(row.move.length)
+            expect(editor.fixture()).toBe(row.after)
+        })
+    }
 })
 
 // Interactive fences (Editor Content Rules → Interactive fences, ADR 0121): a fence is drawn as its

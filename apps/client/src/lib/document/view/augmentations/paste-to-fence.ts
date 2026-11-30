@@ -28,7 +28,7 @@ import { EditorView } from '@codemirror/view'
 import { tryGetActiveContributionRegistry } from '#lib/surface/index.js'
 
 import { safeFenceLine } from '../../fence-body'
-import { blockInsertable, blockTakesLine, insertContext, planBlockInsert } from '../block-insert'
+import { blockInsertable, blockTakesLine, lineAfter, planBlockInsert } from '../block-insert'
 import { INTERACTIVE_FENCE_KIND, type InteractiveFence } from './interactive-fence-contract'
 
 /**
@@ -76,9 +76,9 @@ export function pasteAsFence(target: PasteTarget, text: string): boolean {
 
     // Both plans are for the line as it was: each takes the line's place, so the second applies to
     // exactly the text the first wrote. Windows line breaks are one line break, as the editor reads them.
-    const context = insertContext(state)
-    const pasted = planBlockInsert(line, context, text.split(/\r\n?|\n/))
-    const fence = planBlockInsert(line, context, ['```' + claimed.info, ...claimed.lines, '```'])
+    const next = lineAfter(state, line)
+    const pasted = planBlockInsert(line, text.split(/\r\n?|\n/), next)
+    const fence = planBlockInsert(line, ['```' + claimed.info, ...claimed.lines, '```'], next)
 
     const first = state.update({ changes: { from: pasted.from, to: pasted.to, insert: pasted.insert }, selection: { anchor: pasted.caret }, userEvent: 'input.complete', scrollIntoView: true })
     target.dispatch(first)
@@ -89,10 +89,12 @@ export function pasteAsFence(target: PasteTarget, text: string): boolean {
     target.dispatch(
         target.state.update({
             changes: { from, to, insert: fence.insert },
-            // The caret beside the fence, as the plan placed it, moved with the block.
+            // The caret on the line the plan added under the fence, moved with the block.
             selection: { anchor: fence.caret - pasted.from + from },
             userEvent: 'input.complete',
-            annotations: isolateHistory.of('before'),
+            // Its own undo step on both sides: Mod+Z gives back the pasted text, and typing straight
+            // after it is a step of its own.
+            annotations: isolateHistory.of('full'),
             scrollIntoView: true,
         }),
     )

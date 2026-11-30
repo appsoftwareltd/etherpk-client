@@ -74,22 +74,22 @@ describe('which fence a paste becomes', () => {
 })
 
 describe('pasting text a fence claims', () => {
-    it('on an empty line becomes the fence holding its lines, the caret after it', () => {
+    it('on an empty line becomes the fence holding its lines, the caret on a line under it', () => {
         const editor = open('Intro\n|\nAfter')
         expect(pasteAsFence(editor, youtube)).toBe(true)
-        expect(editor.fixture()).toBe(`Intro\n\`\`\`video\n${youtube}\n\`\`\`\n|After`)
+        expect(editor.fixture()).toBe(`Intro\n\`\`\`video\n${youtube}\n\`\`\`\n|\nAfter`)
     })
 
     it('of several lines, becomes the fence the extension made of it', () => {
         const editor = open('Intro\n|\nAfter')
         expect(pasteAsFence(editor, copiedShapes)).toBe(true)
-        expect(editor.text()).toBe(['Intro', '```garden.plan', '{"id":"k1"}', '{"id":"b1"}', '{"id":"b2"}', '```', 'After'].join('\n'))
+        expect(editor.text()).toBe(['Intro', '```garden.plan', '{"id":"k1"}', '{"id":"b1"}', '{"id":"b2"}', '```', '', 'After'].join('\n'))
     })
 
-    it('on an empty bullet opens the fence beside its dot', () => {
+    it('on an empty bullet opens the fence beside its dot, the caret in the bullet under it', () => {
         const editor = open('- Garden\n- |\n- After')
         expect(pasteAsFence(editor, youtube)).toBe(true)
-        expect(editor.text()).toBe(`- Garden\n- \`\`\`video\n  ${youtube}\n  \`\`\`\n- After`)
+        expect(editor.fixture()).toBe(`- Garden\n- \`\`\`video\n  ${youtube}\n  \`\`\`\n  |\n- After`)
     })
 
     it('is undone back to the text that was pasted with Mod+Z, the caret after it, and redone to the fence', () => {
@@ -98,7 +98,7 @@ describe('pasting text a fence claims', () => {
         editor.key('Mod-z')
         expect(editor.fixture()).toBe(`Intro\n${youtube}|\nAfter`)
         editor.key('Mod-y')
-        expect(editor.text()).toBe(`Intro\n\`\`\`video\n${youtube}\n\`\`\`\nAfter`)
+        expect(editor.text()).toBe(`Intro\n\`\`\`video\n${youtube}\n\`\`\`\n\nAfter`)
         const shapes = open('Intro\n|\nAfter')
         pasteAsFence(shapes, copiedShapes)
         shapes.key('Mod-z')

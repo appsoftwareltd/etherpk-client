@@ -199,6 +199,21 @@ describe('deleting the whole block from the widget', () => {
         expect(e.fixture()).toBe(['- Trip', '- |', '  - Day one'].join('\n'))
     })
 
+    it('takes the empty line under a fence in a bullet along with it, so the bullet is left as it was before the fence went in', () => {
+        // A fence put in on an empty bullet leaves an empty soft line under it for the caret
+        // (block-insert.ts). Left behind, it would be a blank line in an empty bullet.
+        const e = editor(['- Trip', '- ```map', '  Garden @ 50.7, -1.0', '  ```', '  |', '- After'].join('\n'))
+        const [fence] = interactiveFences(e.state)
+        const removal = fenceRemoval(e.state, fence)
+        expect(dispatchWidgetChange(e, { changes: removal, selection: { anchor: removal.from }, userEvent: 'delete.fence' })).toBe(true)
+        expect(e.fixture()).toBe(['- Trip', '- |', '- After'].join('\n'))
+        // A line with text under the fence is the bullet's own writing, and stays.
+        const kept = editor(['- Trip', '- ```map', '  ```', '  notes|', '- After'].join('\n'))
+        const keptRemoval = fenceRemoval(kept.state, interactiveFences(kept.state)[0])
+        kept.dispatch(kept.state.update({ changes: keptRemoval, selection: { anchor: keptRemoval.from }, userEvent: 'delete.fence' }))
+        expect(kept.text()).toBe(['- Trip', '- ', '  notes', '- After'].join('\n'))
+    })
+
     it('empties the bullet an Extension Fence was opened on, which the guard on its data lets through', () => {
         // The removal starts at the fence column, not the line's start, so it reaches into the fence
         // without taking all of it: the guard against a person's keystrokes (extensionFenceEdits)

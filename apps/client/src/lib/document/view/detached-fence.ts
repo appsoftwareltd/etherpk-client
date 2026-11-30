@@ -23,7 +23,7 @@ import { type FenceBodyEdit, applyFenceBodyEdit, safeFenceLine, undoingFenceBody
 import { containsCipherFence } from '../protection/fence-info'
 import type { EditorDocument, TextChange } from '../types'
 import { renderableFences } from './augmentations/fence-render-core'
-import { historyChord, typingField } from './augmentations/interactive-fence'
+import { emptySoftLineUnder, historyChord, typingField } from './augmentations/interactive-fence'
 import type { InteractiveFence, InteractiveFenceContext, InteractiveFenceView } from './augmentations/interactive-fence-contract'
 import type { FenceRef } from './fence-hosting'
 
@@ -261,12 +261,15 @@ export function mountDetachedFence(options: DetachedFenceOptions): DetachedFence
     function remove(): boolean {
         if (destroyed || !found || !writable()) return false
         // As the editor removes one (`fenceRemoval`): its lines and the break after them, or for a
-        // fence opened on a bullet's line the fence alone, leaving the bullet empty.
+        // fence opened on a bullet's line the fence and an empty soft line under it, leaving the
+        // bullet empty.
         const starts = lineStarts(text)
         const lines = text.split('\n')
         const closerEnd = starts[found.end] + lines[found.end].length
+        const next = lines[found.end + 1]
+        const bulletEnd = next !== undefined && emptySoftLineUnder(next, found.fenceColumn) ? closerEnd + 1 + next.length : closerEnd
         const change = found.bulletOpener
-            ? { from: starts[found.start] + found.fenceColumn, to: closerEnd, insert: '' }
+            ? { from: starts[found.start] + found.fenceColumn, to: bulletEnd, insert: '' }
             : { from: starts[found.start], to: Math.min(text.length, closerEnd + 1), insert: '' }
         text = applyText(text, change)
         doc.applyChange(change, 'editor', listener)

@@ -4,43 +4,60 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { type ProtectionStatus, setActiveProtectionStatus } from '../protection/active-protection'
 import { editorAnalysis } from './analysis/editor-analysis'
 import { isProtectedDocumentFacet } from './augmentations/protected-document'
-import { type BlockInsertNeighbour, blockInsertable, blockInsertPlan, planBlockInsert } from './block-insert'
+import { blockInsertable, blockInsertPlan, placeBlock, planBlockInsert } from './block-insert'
 
 // Where `context.editor.insertBlock` puts a block: where a code block, a table or a map goes, on an
-// empty bullet's line beside its dot, and a fence with the caret outside it.
+// empty bullet's line beside its dot, and a fence with the caret outside it, in the bullet or line it
+// took.
 
-/** A fence, a table row or an image, a bullet's or not: what the editor's analysis reads as a block's line. */
-const BLOCK_LINE = /^\s*(?:-\s+(?:\[[ xX]\]\s+)?)?(?:```|\||!\[)/
+function lineAt(lines: string[], caretLine: number) {
+    const from = lines.slice(0, caretLine).reduce((sum, line) => sum + line.length + 1, 0)
+    return { from, to: from + lines[caretLine].length, text: lines[caretLine] }
+}
 
 function insert(lines: string[], caretLine: number, block: string[]): { text: string; caret: number; blockStart: number } {
     const text = lines.join('\n')
-    const from = lines.slice(0, caretLine).reduce((sum, line) => sum + line.length + 1, 0)
-    const line = { from, to: from + lines[caretLine].length, text: lines[caretLine] }
-    const neighbour = (other: string | undefined): BlockInsertNeighbour => (other === undefined ? 'none' : BLOCK_LINE.test(other) ? 'block' : 'plain')
-    const plan = planBlockInsert(line, { before: caretLine === 0 ? 'none' : neighbour(lines[caretLine - 1]), after: neighbour(lines[caretLine + 1]) }, block)
+    const plan = planBlockInsert(lineAt(lines, caretLine), block, lines[caretLine + 1] ?? null)
     return { text: text.slice(0, plan.from) + plan.insert + text.slice(plan.to), caret: plan.caret, blockStart: plan.blockStart }
 }
+
+/** The document with `|` where the caret waits. */
+const withCaret = (result: { text: string; caret: number }) => `${result.text.slice(0, result.caret)}|${result.text.slice(result.caret)}`
 
 const video = ['```video', 'https://youtu.be/abcdefghijk', '```']
 
 describe('insertBlock', () => {
-    it("takes an empty prose line's place, the caret waiting on the line after the fence", () => {
+    it("takes an empty prose line's place, the caret waiting on a line added under the fence", () => {
         const result = insert(['Intro', '', 'After'], 1, video)
-        expect(result.text).toBe('Intro\n```video\nhttps://youtu.be/abcdefghijk\n```\nAfter')
-        expect(result.caret).toBe(result.text.indexOf('After'))
+        expect(withCaret(result)).toBe('Intro\n```video\nhttps://youtu.be/abcdefghijk\n```\n|\nAfter')
         expect(result.blockStart).toBe('Intro\n'.length)
+        expect(withCaret(insert([''], 0, video))).toBe('```video\nhttps://youtu.be/abcdefghijk\n```\n|')
     })
 
-    it('adds an empty line after a fence that would otherwise have no line beside it', () => {
-        const result = insert([''], 0, video)
-        expect(result.text).toBe('```video\nhttps://youtu.be/abcdefghijk\n```\n')
-        expect(result.caret).toBe(result.text.length)
-    })
-
-    it("opens a fence on an empty bullet's line, its other lines at the bullet's content column", () => {
+    it("opens a fence on an empty bullet's line, its other lines at the bullet's content column, the caret in the bullet under it", () => {
         const result = insert(['- Garden', '- ', '- After'], 1, video)
-        expect(result.text).toBe('- Garden\n- ```video\n  https://youtu.be/abcdefghijk\n  ```\n- After')
+        expect(withCaret(result)).toBe('- Garden\n- ```video\n  https://youtu.be/abcdefghijk\n  ```\n  |\n- After')
         expect(result.blockStart).toBe('- Garden\n'.length)
+    })
+
+    it("keeps the caret in a last child's bullet, never on its parent's next sibling or a block there", () => {
+        const result = insert(['- Talk', '  - ', '- Trip', '  - ```map', '    ```'], 1, video)
+        expect(withCaret(result)).toBe('- Talk\n  - ```video\n    https://youtu.be/abcdefghijk\n    ```\n    |\n- Trip\n  - ```map\n    ```')
+    })
+
+    it("sends the caret to the bullet's own text under the line, adding no line, but never onto a block of the bullet's own", () => {
+        expect(withCaret(insert(['- ', '  notes', '- After'], 0, video))).toBe('- ```video\n  https://youtu.be/abcdefghijk\n  ```\n  |notes\n- After')
+        expect(withCaret(insert(['- Garden', '  ', '    indented notes'], 1, video))).toBe('- Garden\n  ```video\n  https://youtu.be/abcdefghijk\n  ```\n    |indented notes')
+        for (const block of ['  ```js', '  | Day |', '  ![Plan](plan.png)']) {
+            expect(withCaret(insert(['- ', block], 0, video))).toBe(`- \`\`\`video\n  https://youtu.be/abcdefghijk\n  \`\`\`\n  |\n${block}`)
+        }
+        // A child bullet and prose after a prose line are no text of the bullet's own.
+        expect(withCaret(insert(['- ', '  - child'], 0, video))).toBe('- ```video\n  https://youtu.be/abcdefghijk\n  ```\n  |\n  - child')
+        expect(withCaret(insert(['', 'After'], 0, video))).toBe('```video\nhttps://youtu.be/abcdefghijk\n```\n|\nAfter')
+    })
+
+    it("keeps the indentation of an empty line in a bullet, for the fence and the caret's line", () => {
+        expect(withCaret(insert(['- Shortlist', '  ', 'After'], 1, ['```map', '```']))).toBe('- Shortlist\n  ```map\n  ```\n  |\nAfter')
     })
 
     it("never opens a fence on an empty task's line, which goes beneath it as the bullet's own", () => {
@@ -63,6 +80,11 @@ describe('insertBlock', () => {
     it('leaves a blank line inside a fence bare, as the fence is opaque to the outline', () => {
         const result = insert(['- Kitchen', '- After'], 0, ['```sh', 'water', '', 'mulch', '```'])
         expect(result.text).toBe('- Kitchen\n  ```sh\n  water\n\n  mulch\n  ```\n- After')
+    })
+
+    it('places a block with nothing added for a caret, for an inline panel, which keeps its own', () => {
+        const placed = placeBlock(lineAt(['- Garden', '- ', '- After'], 1), video)
+        expect(placed.insert).toBe('- ```video\n  https://youtu.be/abcdefghijk\n  ```')
     })
 
     it('leaves the caret at the end of a block that is not a fence', () => {

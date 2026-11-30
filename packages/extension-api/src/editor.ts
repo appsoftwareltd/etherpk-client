@@ -366,7 +366,9 @@ export interface InlinePanel {
      * lines beneath at the line's content column. Beneath a bullet with text it goes in as the
      * bullet's first child, after the bullet's own lines and at its children's indentation. The panel
      * then sits beneath the block, and the next block goes after it at the indentation of its first
-     * line. One undoable change. False where nothing was put in: the panel is closed, its editor has
+     * line. It adds no line under the block for the caret, as `insertBlock` at the caret does, except
+     * an empty line after a fence that takes the only line the document has. One undoable change.
+     * False where nothing was put in: the panel is closed, its editor has
      * closed, its line is now in the frontmatter, a fenced block or a table, or the block would
      * rearrange the outline around it (an indented heading, say, or a blank line that ends a branch).
      */
@@ -458,8 +460,9 @@ export interface ExtensionEditor {
      * goes in: an empty bullet takes it as its content, an empty line is replaced, and after any other
      * line it goes on new lines beneath at the line's content column. `text` is the block's lines
      * without indentation. A blank line inside the block takes the indentation of the line after it,
-     * so the block stays one branch. A block that is a fence leaves the caret outside it, and with
-     * `focus` its widget is told to `takeFocus`. False where nothing was put in: no editor, a body
+     * so the block stays one branch. A block that is a fence leaves the caret outside it: on a line
+     * added under it when it took an empty line or bullet, still in that bullet, and at the end of
+     * the line it went beneath otherwise. With `focus` its widget is told to `takeFocus`. False where nothing was put in: no editor, a body
      * that cannot be written, a caret in the frontmatter, a fence or a table, or a block that would
      * rearrange the outline around it.
      */

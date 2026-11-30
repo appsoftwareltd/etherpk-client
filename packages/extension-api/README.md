@@ -305,8 +305,10 @@ The third argument to `registerFence` adds options:
 ### A block at the caret
 
 `context.editor.insertBlock(text, { focus })` puts lines at the caret, as a code block or a table
-goes in. It returns false where nothing went in, such as a document that cannot be written, a
-Protected Document, or a caret in the frontmatter, in a fence or in a table.
+goes in. A fence put on an empty line or an empty bullet gets a line under it for the caret, in
+that bullet where there is one, so the person carries on typing where they were. It returns false
+where nothing went in, such as a document that cannot be written, a Protected Document, or a caret
+in the frontmatter, in a fence or in a table.
 
 `context.editor.openPanel({ mount, at })` draws a panel of the extension's own in the document,
 beneath the caret's line, or beneath the document's last line with `at: 'end'`, without changing

@@ -35,11 +35,11 @@
 import { type EditorState, type Line, StateEffect, StateField, type Text, type Transaction } from '@codemirror/state'
 import { Decoration, EditorView, runScopeHandlers, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view'
 
-import { fencedBlocks, type FencedBlockRange } from '../../fenced-code'
+import { fencedBlocks, type FencedBlockRange, fenceLineInfo } from '../../fenced-code'
 import { blockBodyEnd, branchRange, bulletContent, contentColumn, firstChildSpot, indentBlock, isBulletLine, lineIndent, nextSiblingRange, parentIndex, prevSiblingRange, taskDone, withoutEdgeBlankLines } from '../../outliner'
 import { analysisFor } from '../analysis/editor-analysis'
 import { bodyWritable } from '../body-writable'
-import { blockInsertableAfter, blockInsertableAt, blockTakesLine, changeKeepsOutline, insertContext, planBlockInsert } from '../block-insert'
+import { blockInsertableAfter, blockInsertableAt, blockTakesLine, changeKeepsOutline, placeBlock } from '../block-insert'
 import { editorDocument } from '../editor-document'
 import { liveEditorView } from '../editor-succession'
 import { BLOCK_WIDGET_SPACING, BULLET_BLOCK_DROP, blockWidgetIndent, blockWidgetLineStart } from './content-clamp'
@@ -461,8 +461,18 @@ function atLine(state: EditorState, lineStart: number, lines: readonly string[])
         if (!blockInsertableAfter(state, end.from)) return null
         return { from: end.to, to: end.to, insert: `\n${indented(lines, ' '.repeat(child.indent))}` }
     }
-    const plan = planBlockInsert(line, insertContext(state, line.from), lines)
-    return { from: plan.from, to: plan.to, insert: plan.insert }
+    const { from, to, insert } = placeBlock(line, lines)
+    return { from, to, insert: fenceTakesOnlyLine(state, line, lines) ? `${insert}\n` : insert }
+}
+
+/**
+ * Whether `lines` are a fence that takes `line`'s place when it is the only line the body has. Such a
+ * fence brings an empty line after it, so the caret has a line beside it: it may not rest on an
+ * Extension Fence's lines, and on another fence's it shows its text.
+ */
+function fenceTakesOnlyLine(state: EditorState, line: Line, lines: readonly string[]): boolean {
+    if (!blockTakesLine(line.text) || fenceLineInfo(lines[0]) === null || line.number !== state.doc.lines) return false
+    return line.number === 1 || line.from - 1 <= analysisFor(state).frontmatterEnd
 }
 
 /** A later block, after the one before, at the indentation of that block's first line. */

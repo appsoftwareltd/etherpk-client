@@ -429,14 +429,28 @@ function hostElsewhere(view: EditorView, id: number, where: 'tab' | 'window'): v
 }
 
 /**
+ * Whether `next`, the line straight under a fence opened on a bullet's line, is an empty soft line of
+ * that bullet, which goes with the fence when the fence is removed ({@link fenceRemoval}). A tab or a
+ * window removing its fence (detached-fence.ts) asks the same.
+ */
+export function emptySoftLineUnder(next: string, fenceColumn: number): boolean {
+    return next.trim() === '' && next.length >= fenceColumn
+}
+
+/**
  * The change that deletes a widget's fence. A fence on lines of its own goes with the line break
  * after it; one that ends the document leaves an empty last line where it was rather than taking
  * the line break before it, which may be the frontmatter's closing line, or the end of the bullet
  * the fence belonged to. A form-1 fence is its bullet's content, so it goes from the fence column,
- * leaving the bullet, empty, with its lines and children.
+ * leaving the bullet, empty, with its lines and children. An empty soft line straight under it, as
+ * the one a fence put in on an empty bullet leaves for the caret (block-insert.ts), goes with it:
+ * left behind, it would be a blank line in an empty bullet.
  */
 export function fenceRemoval(state: EditorState, fence: InteractiveFenceRange): { from: number; to: number } {
-    if (fence.bulletOpener) return { from: fence.blockFrom + fence.fenceColumn, to: fence.blockTo }
+    if (fence.bulletOpener) {
+        const next = fence.blockTo < state.doc.length ? state.doc.lineAt(fence.blockTo + 1) : null
+        return { from: fence.blockFrom + fence.fenceColumn, to: next && emptySoftLineUnder(next.text, fence.fenceColumn) ? next.to : fence.blockTo }
+    }
     return { from: fence.blockFrom, to: fence.blockTo < state.doc.length ? fence.blockTo + 1 : fence.blockTo }
 }
 

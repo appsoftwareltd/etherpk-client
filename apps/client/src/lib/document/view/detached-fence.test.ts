@@ -109,6 +109,12 @@ describe('a widget outside its editor', () => {
         expect(onGone).toHaveBeenCalledWith('gone')
     })
 
+    it('removes its fence as the editor does: on a bullet, the fence and the empty line under it, leaving the bullet empty', () => {
+        const { doc, latest } = open(['- Beds', `- ${plan('k1')}`.replaceAll('\n', '\n  '), '  ', '- After'].join('\n'))
+        expect(latest().remove()).toBe(true)
+        expect(doc.getText()).toBe('- Beds\n- \n- After')
+    })
+
     it('says so, and draws nothing, when its fence is not in the document', () => {
         const { mounted, contexts, onGone } = open(text, 'k9')
         expect(mounted).toBeNull()

@@ -217,6 +217,20 @@ describe('where a block the panel puts in lands', () => {
         expect(s.doc.toString()).toBe('- Garden\n  - Agent Chat\n    - What?\n- Kitchen')
     })
 
+    it('brings an empty line after a fence that takes the only line the document has, so the caret has a line beside it', () => {
+        let s = withPanel('', 0)
+        const plan = planPanelInsert(s, 1, '```garden.plan\n{"id":"k1"}\n```')!
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        expect(s.doc.toString()).toBe('```garden.plan\n{"id":"k1"}\n```\n')
+        // The panel moves beneath the block, not beneath the line added for the caret.
+        expect(s.doc.line(inlinePanelLine(s, 1)! + 1).text).toBe('```')
+        // With a line beside it, nothing is added.
+        let beside = withPanel('Intro\n', 1)
+        const next = planPanelInsert(beside, 1, '```garden.plan\n{"id":"k1"}\n```')!
+        beside = beside.update({ changes: next.changes, effects: next.effects }).state
+        expect(beside.doc.toString()).toBe('Intro\n```garden.plan\n{"id":"k1"}\n```')
+    })
+
     it('takes the place of an empty bullet at the end of the document too', () => {
         let s = state('- Garden\n- ')
         s = s.update({ effects: addInlinePanel.of({ id: 1, ...panelAnchorFor(s, 'end')! }) }).state

@@ -43,19 +43,10 @@ export function mapInsertable(state: EditorState): boolean {
     return !analysis.fencedBlocks.some((block) => block.start <= line && line <= block.end)
 }
 
-/** Where an empty Map Block goes for the caret of `state`, by the caret's line and the lines beside it (`map-insert.ts`). */
+/** Where an empty Map Block goes for the caret of `state`, by the caret's line (`map-insert.ts`). */
 export function mapInsertPlan(state: EditorState): MapInsertPlan {
     const line = state.doc.lineAt(state.selection.main.head)
-    const { fencedBlocks, tables, imageLines, frontmatterEnd } = analysisFor(state)
-    // Fenced blocks and tables number their lines from 0, image lines from 1.
-    const image = (index: number) => imageLines.some((entry) => entry.line === index + 1)
-    const starts = (index: number) => fencedBlocks.some((block) => block.start === index) || tables.some((table) => table.startLine === index) || image(index)
-    const ends = (index: number) => fencedBlocks.some((block) => block.end === index) || tables.some((table) => table.endLine === index) || image(index)
-    const index = line.number - 1
-    return planMapInsert(line, {
-        before: line.number === 1 || line.from - 1 <= frontmatterEnd ? 'none' : ends(index - 1) ? 'block' : 'plain',
-        after: line.number === state.doc.lines ? 'none' : starts(index + 1) ? 'block' : 'plain',
-    })
+    return planMapInsert(line, line.to < state.doc.length ? state.doc.lineAt(line.to + 1).text : null)
 }
 
 /** Put an empty Map Block at the caret of `view`, where one can go (`mapInsertable`). */
@@ -66,6 +57,8 @@ export function insertMap(view: EditorView, deps: MapCommandDeps): boolean {
     // Before the dispatch, where the editor reads the fold for the room it keeps for the new map.
     const document = state.facet(editorDocument)?.concept
     if (document) deps.unfoldEmpty(document)
+    // Not isolated in the history, as `insertBlock` is: the map's search box takes the keyboard, so
+    // what is typed next goes there rather than joining this step (MAINTENANCE.md, /map through insertBlock).
     view.dispatch({ changes: { from: plan.from, to: plan.to, insert: plan.insert }, selection: { anchor: plan.caret }, userEvent: 'input.complete', scrollIntoView: true })
     // The new map is the interactive fence whose block starts where the insert put its opener.
     const opener = plan.from + (plan.insert.startsWith('\n') ? 1 : 0)

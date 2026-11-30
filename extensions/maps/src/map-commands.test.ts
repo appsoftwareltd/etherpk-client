@@ -73,19 +73,16 @@ describe('/map by the caret', () => {
     const map = '```map\nA @ 1, 2\n```'
     const blocks = ['```mermaid\ngraph TD\n```', map, '| Day | Place |\n| --- | --- |\n| 1 | Harbour |', '![Plan](plan.png)']
 
-    it('reads the caret by its line, and adds nothing between the new map and one below', () => {
+    it('reads the caret by its line, the caret staying at the end of a line with text when the map goes beneath it', () => {
         expect(plan(`Intro\n${map}`, 2)).toBe(`Intro|\n\`\`\`map\n\`\`\`\n${map}`)
     })
 
-    it('waits beside a map that took its line on whichever line beside it no block starts or ends on', () => {
+    it('keeps the caret in the line or bullet a map took, on a line under it, whatever comes after', () => {
         for (const block of blocks) {
-            expect(plan(`Intro\n\n${block}`, 'Intro\n'.length)).toBe(`Intro|\n\`\`\`map\n\`\`\`\n${block}`)
-            expect(plan(`${block}\n\nAfter`, `${block}\n`.length)).toBe(`${block}\n\`\`\`map\n\`\`\`\n|After`)
+            expect(plan(`Intro\n\n${block}`, 'Intro\n'.length)).toBe(`Intro\n\`\`\`map\n\`\`\`\n|\n${block}`)
+            expect(plan(`${block}\n\nAfter`, `${block}\n`.length)).toBe(`${block}\n\`\`\`map\n\`\`\`\n|\nAfter`)
         }
-        expect(plan('Intro\n\nAfter', 'Intro\n'.length)).toBe('Intro\n```map\n```\n|After')
-    })
-
-    it('adds a line after a map that would be all the document holds after its frontmatter', () => {
+        expect(plan('- Shortlist\n  - \n- After', '- Shortlist\n  - '.length)).toBe('- Shortlist\n  - ```map\n    ```\n    |\n- After')
         expect(plan('', 0)).toBe('```map\n```\n|')
         expect(plan('---\ntitle: Trips\n---\n', '---\ntitle: Trips\n---\n'.length)).toBe('---\ntitle: Trips\n---\n```map\n```\n|')
     })

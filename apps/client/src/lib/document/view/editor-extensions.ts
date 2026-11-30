@@ -32,6 +32,7 @@ import { frontmatterKeys } from './frontmatter-keys'
 import { frontmatterBoundaryGuard } from './frontmatter-boundary'
 import { assetPasteAugmentation } from './augmentations/asset-paste'
 import { type BookmarkOptions, bookmarksAugmentation, openLineMenuFromGutter, toggleBookmarkAtLine } from './augmentations/bookmarks'
+import { pasteCaretGuard } from './augmentations/paste-caret-guard'
 import { pasteToFenceAugmentation } from './augmentations/paste-to-fence'
 import { plainPasteAugmentation } from './augmentations/plain-paste'
 import { richPasteAugmentation } from './augmentations/rich-paste'
@@ -349,6 +350,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         { name: 'paste-to-fence', extension: pasteToFenceAugmentation() },
         // After asset-paste: clipboard files with no plain text are that route's; HTML is this one's.
         { name: 'rich-paste', extension: richPasteAugmentation({ store }) },
+        // Whichever route took a paste, the caret stays where it left it until the person moves it:
+        // Chrome on Android moves the page's selection by itself straight after its own Paste.
+        { name: 'paste-caret-guard', extension: pasteCaretGuard() },
         // `[[x]]` is plain text in a Plain Folder: its links are standard markdown links.
         {
             name: 'wikilink',

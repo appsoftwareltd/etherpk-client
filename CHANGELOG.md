@@ -16,6 +16,13 @@ starts at 0.9.3.
 - **Maps on a phone.** On a narrow map the search box takes a row of its own, with the map's buttons
   on a row below it, and a map on a phone is drawn at least 360 pixels high. While you name a place,
   a click on the map moves the place there.
+- **Fixes.**
+  - A video link pasted onto an empty bullet or an empty line, or a map or drawing added there,
+    keeps the cursor under it, in the same bullet. The cursor used to move on to the next line,
+    which could be another bullet's map.
+  - On an Android phone, the cursor stays at the end of what was pasted with **Paste** from the
+    long-press menu. It used to jump into a map elsewhere in the document, which then showed as
+    text.
 
 ## 1.1.3 - 2026-11-30
 
