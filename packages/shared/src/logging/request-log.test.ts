@@ -107,6 +107,40 @@ describe('logRequest', () => {
         expect(logger.info.mock.calls[1][1]).not.toHaveProperty('responseBody')
     })
 
+    it("puts the reason an Extension Directory release was refused on the request line's errorDetail", async () => {
+        const logger = appLogger()
+        const message = '@sample/garden-planner 0.2.1 is not on the package registry.'
+        await logRequest(
+            { logger, hostname: 'pod-1' },
+            requestEvent('https://app.test/extensions/garden-planner/0f1e2d3c4b5a69788796a5b4c3d2e1f0/package.json'),
+            Response.json({ message }, { status: 502, headers: { 'cache-control': 'no-store' } }),
+            { durationMs: 1 },
+        )
+
+        expect(logger.error).toHaveBeenCalledWith('HTTP request', expect.objectContaining({
+            path: '/extensions/garden-planner/0f1e2d3c4b5a69788796a5b4c3d2e1f0/package.json',
+            status: 502,
+            responseBody: { message },
+            errorDetail: message,
+        }))
+    })
+
+    it('leaves an HTML error page on a release file off the request line', async () => {
+        // An unexpected failure answers a request that prefers HTML with SvelteKit's error page; the
+        // handleError line already carries what went wrong, and the page says nothing more.
+        const logger = appLogger()
+        await logRequest(
+            { logger, hostname: 'pod-1' },
+            requestEvent('https://app.test/extensions/garden-planner/0f1e2d3c4b5a69788796a5b4c3d2e1f0/main.js'),
+            new Response('<!doctype html><title>Something went wrong</title>', { status: 500, headers: { 'content-type': 'text/html; charset=utf-8' } }),
+            { durationMs: 1 },
+        )
+
+        expect(logger.error).toHaveBeenCalledWith('HTTP request', expect.objectContaining({ status: 500 }))
+        expect(logger.error.mock.calls[0][1]).not.toHaveProperty('responseBody')
+        expect(logger.error.mock.calls[0][1]).not.toHaveProperty('errorDetail')
+    })
+
     it('still logs a request whose client address the adapter cannot resolve', async () => {
         const logger = appLogger()
         await logRequest(

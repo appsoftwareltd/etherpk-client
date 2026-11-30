@@ -7,12 +7,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const shell = vi.hoisted(() => ({
     passkeyDomain: null as string | null,
     native: false,
+    /** In a Native App whose shell makes no passkeys, as the desktop app. */
+    nativeWithoutPasskeys: false,
     call: async (_method: string, _args: { request: string }): Promise<unknown> => undefined,
 }))
 vi.mock('#lib/native/bridge.js', async (original) => ({
     ...(await original<object>()),
     nativePasskeyDomain: () => shell.passkeyDomain,
     hasNativeFeature: (feature: string) => feature === 'passkeys' && shell.native,
+    isNativeApp: () => shell.native || shell.nativeWithoutPasskeys,
     nativeBridge: () => (shell.native ? { call: (method: string, args: { request: string }) => shell.call(method, args) } : null),
 }))
 
@@ -69,6 +72,7 @@ describe('the ceremony through the app', () => {
     afterEach(() => {
         calls.length = 0
         shell.native = false
+        shell.nativeWithoutPasskeys = false
         vi.unstubAllGlobals()
     })
 
@@ -115,5 +119,13 @@ describe('the ceremony through the app', () => {
     it('counts as able to use passkeys in the app, though its WebView has no WebAuthn', () => {
         shell.native = true
         expect(passkeysAvailable()).toBe(true)
+    })
+
+    // The desktop app's pages are at app://etherpk, which Chromium refuses WebAuthn as not https,
+    // though Electron still has PublicKeyCredential. Offering a button that always fails helps nobody.
+    it('counts as unable to use passkeys in an app whose shell makes none, though WebAuthn is present', () => {
+        standIn()
+        shell.nativeWithoutPasskeys = true
+        expect(passkeysAvailable()).toBe(false)
     })
 })

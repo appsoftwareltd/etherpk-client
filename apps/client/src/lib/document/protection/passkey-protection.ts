@@ -21,7 +21,7 @@ import { deviceWrapFromPrf, fromBase64Url, toBase64Url, unlockWithDeviceWrap } f
 import { createReopenableConnection, type ReopenableConnection } from '#lib/storage/idb-connection.js'
 import { createSafetyCopy, type SafetyCopy } from '#lib/storage/safety-copy.js'
 import { reportStorageRecovery } from '#lib/storage/storage-recovery.js'
-import { hasNativeFeature, nativeBridge, nativePasskeyDomain } from '#lib/native/bridge.js'
+import { hasNativeFeature, isNativeApp, nativeBridge, nativePasskeyDomain } from '#lib/native/bridge.js'
 
 
 const DB_NAME = 'etherpk-protection'
@@ -37,6 +37,10 @@ export function prfSalt(graphId: string): Uint8Array {
 export function passkeysAvailable(): boolean {
     // The Android app makes passkeys through the system (`passkeys.*`): its WebView has no WebAuthn.
     if (hasNativeFeature('passkeys')) return true
+    // A Native App whose shell makes none, as the desktop app: its pages are at app://etherpk, and
+    // Chromium runs WebAuthn only on https and localhost. Electron still has PublicKeyCredential, so
+    // the check below would offer a passkey that always fails.
+    if (isNativeApp()) return false
     return typeof navigator !== 'undefined' && !!navigator.credentials && typeof PublicKeyCredential !== 'undefined'
 }
 

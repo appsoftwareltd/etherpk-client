@@ -5,6 +5,23 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **Fixes.**
+  - When the Client cannot serve a file of an extension installed from the Extension Directory, the
+    request's log line now gives the reason in `errorDetail`, such as a release that is missing from
+    the package registry.
+
+## 1.1.3 - 2026-11-30
+
+### Client
+
+- **Fixes.**
+  - In the desktop app, the Protected Documents tab says the app cannot use passkeys, rather than
+    offer to bind one that always failed.
+
 ## 1.1.2 - 2026-11-29
 
 ### Client

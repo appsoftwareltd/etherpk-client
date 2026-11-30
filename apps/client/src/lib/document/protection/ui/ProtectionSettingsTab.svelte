@@ -13,7 +13,6 @@
      * thing, not this.
      */
     import { isNativeApp } from "#lib/native/bridge.js";
-    import { THIS_PLACE_START } from "#lib/native/place.js";
     import { passkeyBindFailureMessage } from "../passkey-protection";
     import { tick, untrack } from "svelte";
 
@@ -297,7 +296,7 @@
                 {/if}
             {:else if !canBindPasskey}
                 <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400" data-testid="protection-passkey-unavailable">
-                    {THIS_PLACE_START} cannot use passkeys, so unlock here with your passphrase.
+                    EtherPK does not support passkeys on this device. Unlock with your passphrase.
                 </p>
             {:else}
                 <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400" data-testid="protection-tab-bind-help">

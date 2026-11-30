@@ -64,8 +64,9 @@ function localUserId(event: RequestEvent): string | undefined {
 
 /**
  * Write the one line every request gets, at the level {@link requestLogLevel} chooses. Path,
- * query and redirect target are redacted; an API error body is attached for diagnosis except on
- * `/api/auth/**`, whose bodies carry account detail.
+ * query and redirect target are redacted. An error body is attached for diagnosis where
+ * {@link shouldCaptureErrorResponseBody} allows it: an API error except on `/api/auth/**`, whose
+ * bodies carry account detail, and the JSON refusal of an Extension Directory release file.
  */
 export async function logRequest(
     context: RequestLogContext,
@@ -89,7 +90,7 @@ export async function logRequest(
     if (response.status >= 300 && response.status < 400) {
         line.location = redactUrl(response.headers.get('location'))
     }
-    if (response.status >= 400 && shouldCaptureErrorResponseBody(path)) {
+    if (response.status >= 400 && shouldCaptureErrorResponseBody(path, response.headers.get('content-type'))) {
         Object.assign(line, await errorBodyFields(response))
     }
     context.logger[requestLogLevel(event.request.method, path, response.status, event.request.headers.get('user-agent'))]('HTTP request', line)

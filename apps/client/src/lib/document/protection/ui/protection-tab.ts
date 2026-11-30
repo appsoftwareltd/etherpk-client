@@ -14,7 +14,7 @@ export interface ProtectionTabProps {
     isUnlocked: boolean
     /** The per-device lock timings (ADR 0058) and what a Lock Now does to the tab strip. */
     lockSettings: LockPreferences
-    /** False on a browser with no WebAuthn at all — the passkey row is then not offered. */
+    /** False on a browser with no WebAuthn, and in a Native App whose shell makes no passkeys: the row then says so. */
     canBindPasskey: boolean
     hasPasskey: boolean
     /** Persist a changed preference. Written immediately rather than on Save: they are per-device. */

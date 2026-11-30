@@ -223,12 +223,35 @@ export function redactUrl<T extends string | null | undefined>(url: T): T {
 }
 
 /**
- * Whether an error response body may be captured into the log line.
- *
- * API error bodies are valuable diagnostics, but better-auth's are not: they carry account
- * detail and, on some routes, echo submitted credentials. Exclude `/api/auth/**` entirely
- * rather than trying to redact a body whose shape is the library's to change.
+ * A file of a release installed from the Extension Directory (ADR 0123), as the Client serves it:
+ * `/extensions/<id>/<key>/<path>`, where the key is 32 lowercase hexadecimal characters of the
+ * release's hash. A Built-in Extension's files are under `/extensions/<id>/<version>/`, and a
+ * version always has dots, so they never match.
  */
-export function shouldCaptureErrorResponseBody(pathname: string): boolean {
-    return pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')
+const EXTENSION_RELEASE_FILE = /^\/extensions\/[^/]+\/[0-9a-f]{32}\//
+
+/** Whether a `content-type` header names JSON, whatever parameters follow it. */
+function isJsonContentType(contentType: string | null): boolean {
+    return contentType?.split(';')[0].trim().toLowerCase() === 'application/json'
+}
+
+/**
+ * Whether an error response body may be captured into the log line, judged by the request's path
+ * and the response's `content-type`.
+ *
+ * - **`/api/**`**, whatever the body's type. API error bodies are valuable diagnostics, but
+ *   better-auth's are not: they carry account detail and, on some routes, echo submitted
+ *   credentials. Exclude `/api/auth/**` entirely rather than trying to redact a body whose shape
+ *   is the library's to change.
+ * - **A release file of the Extension Directory**, JSON only. The Client's release route refuses
+ *   one (a release missing from the package registry, a hash that does not match, a release taken
+ *   out of the directory) with `{ message }`, written for the browser, which names the release and
+ *   nothing of an account. Without it a 502 on the request line says nothing of why. The JSON
+ *   test keeps out the one other body an error there can have: SvelteKit's HTML error page, sent
+ *   for an unexpected failure to a request that prefers HTML, which `handleError` logs already.
+ *   A file itself never reaches this, since it is served with a 200 or a 304.
+ */
+export function shouldCaptureErrorResponseBody(pathname: string, contentType: string | null): boolean {
+    if (pathname.startsWith('/api/')) return !pathname.startsWith('/api/auth/')
+    return EXTENSION_RELEASE_FILE.test(pathname) && isJsonContentType(contentType)
 }

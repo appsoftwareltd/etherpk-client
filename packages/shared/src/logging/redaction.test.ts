@@ -213,16 +213,42 @@ describe('redactUrl', () => {
 })
 
 describe('shouldCaptureErrorResponseBody', () => {
-    it('captures API error bodies for diagnostics', () => {
-        expect(shouldCaptureErrorResponseBody('/api/v1/sync/graphs')).toBe(true)
+    const json = 'application/json'
+    /** A file of a release installed from the Extension Directory: `/extensions/<id>/<32 hex key>/<path>`. */
+    const releaseFile = '/extensions/garden-planner/0f1e2d3c4b5a69788796a5b4c3d2e1f0/package.json'
+
+    it('captures API error bodies for diagnostics, whatever their type', () => {
+        expect(shouldCaptureErrorResponseBody('/api/v1/sync/graphs', json)).toBe(true)
+        expect(shouldCaptureErrorResponseBody('/api/v1/sync/graphs', 'text/plain; charset=utf-8')).toBe(true)
+        expect(shouldCaptureErrorResponseBody('/api/v1/sync/graphs', null)).toBe(true)
     })
 
     it('never captures better-auth error bodies, which carry credential detail', () => {
-        expect(shouldCaptureErrorResponseBody('/api/auth/sign-in/email')).toBe(false)
-        expect(shouldCaptureErrorResponseBody('/api/auth/verify-email')).toBe(false)
+        expect(shouldCaptureErrorResponseBody('/api/auth/sign-in/email', json)).toBe(false)
+        expect(shouldCaptureErrorResponseBody('/api/auth/verify-email', json)).toBe(false)
     })
 
-    it('ignores non-API paths', () => {
-        expect(shouldCaptureErrorResponseBody('/login')).toBe(false)
+    it('captures the JSON refusal of an Extension Directory release file', () => {
+        // A release the directory lists but the registry lacks answers 502 with `{ message }`:
+        // without the body, the request line says 502 and nothing of why.
+        expect(shouldCaptureErrorResponseBody(releaseFile, json)).toBe(true)
+        expect(shouldCaptureErrorResponseBody(releaseFile, 'application/json; charset=utf-8')).toBe(true)
+        expect(shouldCaptureErrorResponseBody('/extensions/garden-planner/0f1e2d3c4b5a69788796a5b4c3d2e1f0/dist/main.js', json)).toBe(true)
+    })
+
+    it('takes nothing but JSON from a release file, so an error page never reaches the log', () => {
+        expect(shouldCaptureErrorResponseBody(releaseFile, 'text/html; charset=utf-8')).toBe(false)
+        expect(shouldCaptureErrorResponseBody(releaseFile, 'text/plain')).toBe(false)
+        expect(shouldCaptureErrorResponseBody(releaseFile, null)).toBe(false)
+    })
+
+    it("ignores a Built-in Extension's files, which are addressed by version, not by key", () => {
+        expect(shouldCaptureErrorResponseBody('/extensions/garden-planner/1.2.3/package.json', json)).toBe(false)
+        expect(shouldCaptureErrorResponseBody('/extensions/built-in-files.json', json)).toBe(false)
+    })
+
+    it('ignores other paths', () => {
+        expect(shouldCaptureErrorResponseBody('/login', json)).toBe(false)
+        expect(shouldCaptureErrorResponseBody('/graph/sync/abc/d/Garden', json)).toBe(false)
     })
 })
