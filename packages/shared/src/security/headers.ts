@@ -15,6 +15,12 @@ export interface SecurityHeaderOptions {
      * to undo.
      */
     https: boolean
+    /**
+     * Whether the app's own pages may ask for the device's location: the Client's maps, which can
+     * show a person their Current Location. The browser still asks the person. A frame of another
+     * site never may. The Sync Server and Corporate have no use for it and leave it out.
+     */
+    geolocation?: boolean
 }
 
 /** One year, the minimum for preload eligibility. */
@@ -31,8 +37,9 @@ export function securityHeaders(options: SecurityHeaderOptions): Record<string, 
         // Send the full URL same-origin, the origin only when crossing to another HTTPS site,
         // nothing when downgrading. Keeps invite and verification URLs out of Referer headers.
         'Referrer-Policy': 'strict-origin-when-cross-origin',
-        // Nothing in EtherPK uses these, so decline them rather than inherit a default.
-        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+        // Nothing in EtherPK uses these, so decline them rather than inherit a default. The Client's
+        // maps may ask for the device's location, from the app's own pages only.
+        'Permissions-Policy': `camera=(), microphone=(), geolocation=${options.geolocation ? '(self)' : '()'}, payment=(), usb=()`,
     }
 
     if (options.https) {

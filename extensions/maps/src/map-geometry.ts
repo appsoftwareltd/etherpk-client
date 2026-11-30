@@ -90,6 +90,42 @@ export function haversineMeters(a: MapPoint, b: MapPoint): number {
     return 2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
+/**
+ * The circle `radiusMeters` round `centre` on the earth's surface, as a closed ring of points: the
+ * circle a Map Block draws round the device's Current Location, as wide as the device says it may
+ * be out by. Each point is found along a great circle from the centre, so the ring stays round at
+ * any latitude. Longitudes run on from the centre's, never wrapped at 180, so a ring that crosses
+ * the antimeridian stays one ring.
+ */
+export function circleRing(centre: MapPoint, radiusMeters: number, steps = 64): MapPoint[] {
+    const angular = radiusMeters / EARTH_RADIUS_METRES
+    const lat1 = radians(centre.lat)
+    const ring: MapPoint[] = []
+    for (let i = 0; i < steps; i++) {
+        const bearing = (2 * Math.PI * i) / steps
+        const lat2 = Math.asin(Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing))
+        const dLon = Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1), Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2))
+        ring.push({ lat: (lat2 * 180) / Math.PI, lon: centre.lon + (dLon * 180) / Math.PI })
+    }
+    ring.push(ring[0])
+    return ring
+}
+
+/** The box a ring of points lies in, to frame it. */
+export function ringBounds(ring: readonly MapPoint[]): { west: number; south: number; east: number; north: number } {
+    let west = Infinity
+    let south = Infinity
+    let east = -Infinity
+    let north = -Infinity
+    for (const point of ring) {
+        west = Math.min(west, point.lon)
+        east = Math.max(east, point.lon)
+        south = Math.min(south, point.lat)
+        north = Math.max(north, point.lat)
+    }
+    return { west, south, east, north }
+}
+
 /** A route's length: its legs added up, in metres. */
 export function routeLengthMeters(points: readonly MapPoint[]): number {
     let total = 0

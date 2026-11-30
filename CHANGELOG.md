@@ -5,6 +5,18 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **Current location on maps.** A map's new **Current location** button, above its zoom buttons,
+  shows where you are and opens the panel to name a place there. A rough location is shown as a
+  circle, and you click where the place is. The browser, or Android in the Android app, asks you
+  first. The desktop app does not have the button.
+- **Maps on a phone.** On a narrow map the search box takes a row of its own, with the map's buttons
+  on a row below it, and a map on a phone is drawn at least 360 pixels high. While you name a place,
+  a click on the map moves the place there.
+
 ## 1.1.3 - 2026-11-30
 
 ### Client

@@ -26,6 +26,12 @@ fun isAppUrl(url: String): Boolean {
     return uri.scheme == "https" && uri.host == APP_HOST && uri.port == -1 && uri.rawUserInfo == null
 }
 
+/**
+ * Whether a page at [origin] may have the device's location: the app's own pages, for a map's
+ * Current location button, and never a frame of another site, such as a video player.
+ */
+fun mayUseLocation(origin: String): Boolean = isAppUrl(origin)
+
 /** The part of an app address kept for a later start: from the path on. */
 fun addressWithin(url: String): String? = if (isAppUrl(url)) url.removePrefix(APP_ORIGIN).ifEmpty { "/" } else null
 

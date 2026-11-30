@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Message
 import android.view.View
+import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ServiceWorkerClient
@@ -38,6 +39,8 @@ interface WebHostOwner {
     fun hideFullScreen()
     /** The process that draws the page has died, and with it this WebView. */
     fun rendererGone(crashed: Boolean)
+    /** Ask Android for the device's location, if it has not been allowed yet, and say whether it is. */
+    fun askLocation(answer: (Boolean) -> Unit)
 }
 
 /**
@@ -66,7 +69,9 @@ class WebHost(private val view: WebView, private val shell: Shell, private val o
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setGeolocationEnabled(false)
+            // A map's Current location button reads the device's location, which Android asks the
+            // person for first (WindowClient.onGeolocationPermissionsShowPrompt).
+            setGeolocationEnabled(true)
             setSupportMultipleWindows(true)
             // A pinch makes the page larger, as it does in a browser.
             setSupportZoom(true)
@@ -209,6 +214,16 @@ class WebHost(private val view: WebView, private val shell: Shell, private val o
         override fun onHideCustomView() = owner.hideFullScreen()
         /** The camera, the microphone and protected media: nothing in EtherPK uses them. */
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+        /**
+         * The page asks for the device's location, for a map's Current location button. Android asks
+         * the person the first time. The WebView is not told to remember the answer, so a person who
+         * later takes the permission away in Android's settings is asked again, not refused for good.
+         */
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            if (!mayUseLocation(origin)) return callback.invoke(origin, false, false)
+            owner.askLocation { allowed -> callback.invoke(origin, allowed, false) }
+        }
     }
 
     /** Stops answering for a WebView that is going. */

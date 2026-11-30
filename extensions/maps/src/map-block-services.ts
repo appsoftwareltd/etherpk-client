@@ -10,6 +10,7 @@ import type { MapPoint } from '#lib/document/map-text.js'
 import type { InteractiveFenceInfo } from '#lib/document/view/augmentations/interactive-fence-contract.js'
 
 import type { Basemaps } from './basemap'
+import type { CurrentLocationSource } from './current-location'
 import type { MapBlockMemory } from './map-block-memory'
 import type { PostcodeLookup } from './postcode-search'
 import type { MapSelectRequests } from './select-requests'
@@ -75,6 +76,11 @@ export interface MapBlockServices {
     /** The item a Map View's "Show in document" asked this map to select. */
     selectRequests: MapSelectRequests
     search: PlaceSearch | null
+    /**
+     * Where the device is, for the Current location button: null where the app may not ask, the
+     * desktop app, or where the browser has no location to give, and the button is not drawn.
+     */
+    location: CurrentLocationSource | null
     /** Postcodes from the map host's files, for everyone; null where the deployment has none. */
     postcodes: PostcodeLookup | null
     /** The browser's region, such as `US`, which decides whether five digits is a ZIP code. */

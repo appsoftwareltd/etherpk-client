@@ -2,7 +2,9 @@ package com.etherpk.app
 
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -21,7 +23,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -58,6 +62,7 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
     private lateinit var frame: FrameLayout
     private lateinit var documents: Asker<Intent, androidx.activity.result.ActivityResult>
     private lateinit var files: Asker<Intent, androidx.activity.result.ActivityResult>
+    private lateinit var location: Asker<Array<String>, Map<String, Boolean>>
     override lateinit var signInBrowser: BrowserSignIn
         private set
 
@@ -86,6 +91,7 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
         shell = (application as EtherpkApp).shell
         documents = Asker(this, StartActivityForResult())
         files = Asker(this, StartActivityForResult())
+        location = Asker(this, RequestMultiplePermissions())
         signInBrowser = BrowserSignIn(this)
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -319,6 +325,17 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
 
     private fun bars() = WindowCompat.getInsetsController(window, window.decorView)
 
+    /**
+     * The device's location for the page, which a map's Current location button asked for. Allowed
+     * already, precise or approximate, it is given at once. Otherwise Android asks the person, who may
+     * choose an approximate location. A refusal, or a second request while Android's dialog is open,
+     * is a no.
+     */
+    override fun askLocation(answer: (Boolean) -> Unit) {
+        if (LOCATION.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) return answer(true)
+        location.ask(LOCATION).whenComplete { granted, _ -> main.post { answer(granted?.values?.any { it } == true) } }
+    }
+
     /** The page is drawn again where it was. One that keeps dying is not tried for ever. */
     override fun rendererGone(crashed: Boolean) {
         hideFullScreen()
@@ -397,6 +414,7 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
         if (shell.screen === this) shell.screen = null
         documents.end()
         files.end()
+        location.end()
         signInBrowser.close()
         closing?.let(main::removeCallbacks)
         if (host != null) dropPage()
@@ -411,5 +429,7 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
         const val CLOSE_LIMIT_MS = 8_500L
         const val DEATHS_WITHIN_MS = 60_000L
         const val MOST_DEATHS = 3
+        /** Asked for together, so that Android 12 and later offer an approximate location. */
+        val LOCATION = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 }

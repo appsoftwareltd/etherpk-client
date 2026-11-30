@@ -21,7 +21,7 @@ const shell: ViewContribution = { mount: () => ({ destroy: () => {} }) }
 
 function setup() {
     const made = mapsContext()
-    const environment = { assetStore: () => null, copy: async () => {}, search: null, mapItems: async () => ({ items: [], truncated: false }) }
+    const environment = { assetStore: () => null, copy: async () => {}, search: null, location: null, mapItems: async () => ({ items: [], truncated: false }) }
     const cleanUp = registerMaps(made.context, shell, environment)
     // As the Client stops an extension: what it registered is taken back, then its own clean-up runs.
     const stop = () => {

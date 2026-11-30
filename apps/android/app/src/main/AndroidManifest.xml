@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The device's location, for a map's Current location button. Asked for when the person first
+         presses it, never at start, and never read in the background. Both are asked together, so
+         Android 12 and later let the person choose an approximate location. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- A browser's Auth Tab or Custom Tab, for signing in. -->
     <queries>

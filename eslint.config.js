@@ -117,6 +117,7 @@ export const CLIENT_IMPORT_EXCEPTIONS = {
         '#lib/extensions/switches.js',
         '#lib/extensions/testing.js',
         '#lib/layout/view-ref.js',
+        '#lib/native/bridge.js',
         '#lib/storage/fs/asset-store.js',
         '#lib/storage/index.js',
         '#lib/surface/command-menu.js',

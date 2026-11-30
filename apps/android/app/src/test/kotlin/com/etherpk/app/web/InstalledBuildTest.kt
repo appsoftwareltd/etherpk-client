@@ -94,6 +94,13 @@ class InstalledBuildTest {
         }
     }
 
+    @Test fun onlyTheAppsOwnPagesMayHaveTheLocation() {
+        // The WebView names an origin with a closing slash, and without one in older versions.
+        assertTrue(mayUseLocation("https://installed.app.etherpk.com/"))
+        assertTrue(mayUseLocation("https://installed.app.etherpk.com"))
+        for (origin in listOf("https://www.youtube-nocookie.com/", "http://installed.app.etherpk.com/", "https://installed.app.etherpk.com.example/", "null", "")) assertFalse(origin, mayUseLocation(origin))
+    }
+
     @Test fun addressesOfTheAppAndOfOthers() {
         assertTrue(isAppUrl("https://installed.app.etherpk.com/graphs?a=[b]#c d"))
         for (url in listOf("http://installed.app.etherpk.com/", "https://installed.app.etherpk.com:8443/", "https://installed.app.etherpk.com.example/", "https://a@installed.app.etherpk.com/", "https://example.com/", "javascript:1", "")) assertFalse(url, isAppUrl(url))

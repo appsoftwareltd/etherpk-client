@@ -15,9 +15,11 @@ import * as env from '$app/env/public'
 import { tryGetActiveAssetStore } from '#lib/document/active-asset-store.js'
 import { getActiveGraphIndex } from '#lib/document/backlinks/index.js'
 import { svelteView } from '#lib/extensions/svelte-view.svelte.js'
+import { nativePlatform } from '#lib/native/bridge.js'
 import { managedSyncOrigin } from '#lib/sync/sync-deployment.js'
 import { workspaceService } from '#lib/workspace/workspace-services.js'
 
+import { browserCurrentLocation, offersCurrentLocation } from './current-location'
 import MapViewShell from './MapViewShell.svelte'
 import { createPlaceSearch } from './place-search'
 import { placeSearchPhotonUrl } from './place-search-url'
@@ -46,6 +48,11 @@ export function activate(context: ExtensionContext): () => void {
             subscribe: (listener) => context.settings.subscribe(listener),
             language: () => navigator.language,
         }),
+        // The device's location, for a Map Block's Current location button: in a browser, and in the
+        // Android app, which asks Android. The desktop app refuses it, so it is not offered there.
+        location: offersCurrentLocation(nativePlatform(), typeof navigator !== 'undefined' && 'geolocation' in navigator)
+            ? browserCurrentLocation(navigator.geolocation)
+            : null,
         mapItems: (concept) => {
             const index = getActiveGraphIndex()
             return index ? index.mapItems(concept) : Promise.reject(new Error("The graph's index is not open."))

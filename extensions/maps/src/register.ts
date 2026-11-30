@@ -28,6 +28,7 @@ import { MAP_PICTURE_KIND, type MapPictureRenderer } from '#lib/document/publish
 import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 
 import { createBasemaps } from './basemap'
+import type { CurrentLocationSource } from './current-location'
 import { MAP_VIEW_KIND, MAP_WHOLE_KIND } from './identity'
 import type { PlaceSearch } from './map-block-services'
 import { mapStyles } from './map-style'
@@ -42,6 +43,8 @@ export interface MapsEnvironment {
     assetStore(): AssetStore | null
     copy(text: string): Promise<void>
     search: PlaceSearch | null
+    /** Where the device is, for a Map Block's Current location button, or null where the app may not ask. */
+    location: CurrentLocationSource | null
     /** Every Place and Route answering to a concept, or the whole graph's (the Derived Index). */
     mapItems(concept: string | null): Promise<MapItemsResult>
 }
@@ -67,7 +70,7 @@ export function registerMaps(context: ExtensionContext, view: ViewContribution, 
     setMapViewServices({ extension: context, mapItems: environment.mapItems, basemaps, copy: environment.copy, notify, apple: appleDevice(), selectRequests })
     context.views.register(MAP_VIEW_KIND, view)
     context.views.register(MAP_WHOLE_KIND, view)
-    registerMapBlocks(context, { graphId: context.graphId, assetStore: environment.assetStore, copy: environment.copy, notify, search: environment.search, selectRequests, basemaps })
+    registerMapBlocks(context, { graphId: context.graphId, assetStore: environment.assetStore, copy: environment.copy, notify, search: environment.search, location: environment.location, selectRequests, basemaps })
     registerMapViewCommands(context)
     context.contributions.register(MAP_PICTURE_KIND, MAP_FENCE_INFO, drawPicture)
     return () => {

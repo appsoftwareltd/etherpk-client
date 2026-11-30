@@ -152,8 +152,9 @@ async function respond(event: RequestEvent, resolve: Parameters<Handle>[0]['reso
 
     response.headers.set('Accept-CH', 'Sec-CH-Prefers-Color-Scheme')
     // The CSP itself comes from kit.csp, which is the only thing that can nonce SvelteKit's
-    // own inline scripts. Everything static is set here.
-    applySecurityHeaders(response, { https: event.url.protocol === 'https:' })
+    // own inline scripts. Everything static is set here. A Map Block may ask for the device's
+    // location (its Current location button), so the Client's pages may ask the browser for it.
+    applySecurityHeaders(response, { https: event.url.protocol === 'https:', geolocation: true })
     letAppFrameEbookPage(event.url.pathname, response)
     return response
 }

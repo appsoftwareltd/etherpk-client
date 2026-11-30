@@ -14,7 +14,15 @@ import { type MapSize, mapSizeOf } from '#lib/document/map-text.js'
 
 /** A Map Block's height with no size line, on a wide screen and a narrow one, in CSS pixels. */
 export const MAP_HEIGHT_WIDE = 380
-export const MAP_HEIGHT_NARROW = 320
+export const MAP_HEIGHT_NARROW = 400
+
+/**
+ * The shortest a map is drawn on a narrow screen, whatever its size line says. A narrow map's
+ * controls take two rows at its top (the search box, then its actions) and one at its bottom, and
+ * this leaves about 190 pixels of map between them. Only the drawing changes: the size line stays as
+ * written, so a map sized short on a desktop is short there again (CONTEXT.md, Display Size).
+ */
+export const MAP_MIN_HEIGHT_NARROW = 360
 
 /** The smallest map that still has room for its top row, its tools and its zoom buttons. */
 export const MAP_MIN_WIDTH = 280
@@ -59,10 +67,11 @@ export function clampedMapSize(size: MapSize): MapSize {
     }
 }
 
-/** The room to keep for a map that is not folded. */
+/** The room to keep for a map that is not folded, which is the height it is drawn at. */
 export function mapHeight(size: MapSize | null, narrow: boolean): number {
-    if (size) return clampedMapSize(size).height
-    return narrow ? MAP_HEIGHT_NARROW : MAP_HEIGHT_WIDE
+    if (!size) return narrow ? MAP_HEIGHT_NARROW : MAP_HEIGHT_WIDE
+    const height = clampedMapSize(size).height
+    return narrow ? Math.max(height, MAP_MIN_HEIGHT_NARROW) : height
 }
 
 /**
@@ -76,10 +85,11 @@ export function dragStart(box: DrawnMapSize, column: number): DrawnMapSize {
 /**
  * The size to show while the handle is `delta` from where it was pressed. A width just short of the
  * column shows as all of it, so the person sees the map that `writtenMapSize` will keep. On a narrow
- * screen a map all but fills its column, so only the height changes.
+ * screen a map all but fills its column, so only the height changes, and never below the floor the
+ * map is drawn at there.
  */
 export function dragMapSize(start: DrawnMapSize, delta: { x: number; y: number }, column: number, narrow: boolean): DrawnMapSize {
-    const height = within(Math.round(start.height + delta.y), MAP_MIN_HEIGHT, MAP_MAX_HEIGHT)
+    const height = within(Math.round(start.height + delta.y), narrow ? MAP_MIN_HEIGHT_NARROW : MAP_MIN_HEIGHT, MAP_MAX_HEIGHT)
     if (narrow) return { width: start.width, height }
     const upper = Math.floor(column)
     const width = within(Math.round(start.width + delta.x), Math.min(MAP_MIN_WIDTH, upper), upper)

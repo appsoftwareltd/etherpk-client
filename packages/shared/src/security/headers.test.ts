@@ -18,6 +18,16 @@ describe('securityHeaders', () => {
         expect(securityHeaders({ https: true })['Permissions-Policy']).toContain('camera=()')
     })
 
+    it('declines the device’s location unless the app asks for it', () => {
+        expect(securityHeaders({ https: true })['Permissions-Policy']).toContain('geolocation=()')
+    })
+
+    it('lets a page of the app itself, and no frame of another site, ask for the device’s location', () => {
+        const policy = securityHeaders({ https: true, geolocation: true })['Permissions-Policy']
+        expect(policy).toContain('geolocation=(self)')
+        expect(policy).toContain('camera=()')
+    })
+
     it('sends HSTS over HTTPS', () => {
         expect(securityHeaders({ https: true })['Strict-Transport-Security'])
             .toBe('max-age=31536000; includeSubDomains')

@@ -22,6 +22,7 @@
     import { iconSvg } from '#lib/surface/icons.js'
 
     import { MAPBOX_REFUSED_NOTE } from './basemap'
+    import { accuracyLine, type CurrentLocationFix, locationOutcome } from './current-location'
     import { readGpx } from './gpx'
     import type { PlaceSearchCredit } from '@appsoftwareltd/etherpk-shared'
 
@@ -63,11 +64,18 @@
 
     /**
      * What waits for a name before it is added. A place keeps where it is in words (`detail`) and the
-     * credits of the service that named it, both shown under its name and neither written down.
+     * credits of the service that named it, both shown under its name and neither written down. It
+     * also keeps the name a lookup offered (`offered`), so a click that moves it can offer another
+     * while the person has not changed it, and, set down at the device's Current Location, how far
+     * out that may be (`accuracy`).
      */
-    type Pending =
-        | { kind: 'place'; point: MapPoint; name: string; detail: string; credits: PlaceSearchCredit[] }
-        | { kind: 'route'; points: MapPoint[]; name: string; track: string | null }
+    type PendingPlace = { kind: 'place'; point: MapPoint; name: string; detail: string; credits: PlaceSearchCredit[]; offered: string | null; accuracy: number | null }
+    type Pending = PendingPlace | { kind: 'route'; points: MapPoint[]; name: string; track: string | null }
+
+    /** A place waiting for its name at `point`, with whatever named or placed it. */
+    function placeAt(point: MapPoint, from: { name?: string; detail?: string; credits?: PlaceSearchCredit[]; accuracy?: number } = {}): PendingPlace {
+        return { kind: 'place', point, name: from.name ?? '', detail: from.detail ?? '', credits: from.credits ?? [], offered: null, accuracy: from.accuracy ?? null }
+    }
 
     /** A short link the device cannot open, where no Sync Server opened it either. */
     const SHORT_LINK_NOTE = "A short link can't be read here. Open it, then copy the full address from your browser's address bar."
@@ -181,6 +189,23 @@
     let engine: MapEngine | null = $state.raw(null)
     /** The engine has drawn once, so it can be asked to show an item. */
     let ready = $state(false)
+    /** The device is finding its location, after a press of Current location. */
+    let locating = $state(false)
+    /** The device's Current Location as last read, drawn as a dot in a circle until the map goes. */
+    let here: CurrentLocationFix | null = $state.raw(null)
+    /** What the map says about the last reading: a refusal, a device that could not tell, a rough fix. */
+    let locationNote: { text: string; warn: boolean } | null = $state(null)
+    /** Which press an answer is for: a later press takes no answer meant for an earlier one. */
+    let locateSerial = 0
+    /** The row of controls across the top, whose height a narrow map's framing leaves room for. */
+    let topRow: HTMLElement | undefined = $state()
+    /** The panel naming a place, which covers the bottom of the map, and on a phone its middle too. */
+    let pendingSheet: HTMLElement | undefined = $state()
+
+    /** How much of the map's bottom the panel naming a place covers, in pixels, with its margin. */
+    function sheetRoom(): number {
+        return pendingSheet ? pendingSheet.offsetHeight + 8 : 0
+    }
     /** A Map View asked for the selected item, and the map is to show it as soon as it is drawn. */
     let showWhenReady = false
 
@@ -296,14 +321,18 @@
                 cooperative: true,
                 onReady: () => {
                     ready = true
+                    // A place shown before the map first drew (a search answered, the Current
+                    // Location found) stays in view: framing everything would take it away.
                     if (showWhenReady && selected) created.showItem(selected.line, false)
-                    else created.frame()
+                    else created.frameUnlessMoved()
                     showWhenReady = false
                 },
                 onBasemap: (problem) => (basemapProblem = problem),
                 onMapClick: mapClicked,
                 onItemClick: (line) => itemClicked(line),
                 onItemMoved: (line, point) => moveItem(line, point),
+                topRoom: () => (topRow ? topRow.offsetTop + topRow.offsetHeight : 0),
+                onLocate: services.location ? () => void locate() : undefined,
             })
         } catch {
             // No WebGL 2 (an old browser, or one with graphics switched off): list the places instead.
@@ -324,13 +353,20 @@
         engine?.setItems(drawn, selected?.line ?? null, mode === 'moving' ? (selected?.line ?? null) : null)
     })
     $effect(() => {
-        engine?.setDraft(mode === 'drawing' ? draft : pending?.kind === 'route' ? pending.points : [])
+        // A place waiting for its name is drawn where it will go, so a click that moves it is seen.
+        engine?.setDraft(mode === 'drawing' ? draft : pending?.kind === 'route' ? pending.points : pending?.kind === 'place' ? [pending.point] : [])
     })
     $effect(() => {
         engine?.setDark(context.dark, basemap)
     })
     $effect(() => {
-        engine?.setPlacing(mode !== 'idle')
+        engine?.setPlacing(mode !== 'idle' || pending?.kind === 'place')
+    })
+    $effect(() => {
+        engine?.setLocating(locating)
+    })
+    $effect(() => {
+        engine?.setCurrentLocation(here)
     })
 
     // The first time a map put in by `/map` mounts, the search box takes the keyboard.
@@ -381,15 +417,19 @@
     function mapClicked(point: MapPoint): void {
         if (mode === 'adding') {
             mode = 'idle'
-            void startPending({ kind: 'place', point, name: '', detail: '', credits: [] }, false)
+            locationNote = null
+            void startPending(placeAt(point), false)
         } else if (mode === 'drawing') {
             draft = [...draft, point]
         } else if (mode === 'moving' && selected?.kind === 'place') {
             moveItem(selected.line, point)
             mode = 'idle'
+        } else if (pending?.kind === 'place') {
+            movePending(point)
         } else {
             selectedKey = null
             renaming = false
+            locationNote = null
         }
     }
 
@@ -408,8 +448,9 @@
         pending = next
         selectedKey = null
         results = []
-        if (centre && next.kind === 'place') engine?.show(next.point)
         await tick()
+        // Once the panel is drawn, so the place is shown above it rather than under it.
+        if (centre && next.kind === 'place') engine?.show(next.point, sheetRoom())
         nameInput?.focus()
         nameInput?.select()
         if (next.kind === 'place' && next.name === '' && nameSearch) void lookUpName(next.point, serial)
@@ -427,6 +468,7 @@
             const found = await services.search!.reverse(point, abort.signal)
             if (!found || serial !== pendingSerial || pending?.kind !== 'place' || pending.name.trim() !== '') return
             pending.name = found.name
+            pending.offered = found.name
             pending.detail = found.detail
             pending.credits = found.credits
             await tick()
@@ -447,6 +489,68 @@
         nameAbort?.abort()
         nameAbort = null
         naming = false
+    }
+
+    /**
+     * A click on the map while a place waits for its name moves the place there (ADR 0119, amendment
+     * of 2026-11-30). Where it is in words described the old point, so it goes. A name the person has
+     * not touched, the one a lookup offered or none, is looked up again for the new point. A name
+     * they typed, or a search result's, stays.
+     */
+    function movePending(point: MapPoint): void {
+        if (pending?.kind !== 'place') return
+        const untouched = pending.name.trim() === '' || pending.name === pending.offered
+        pending.point = point
+        pending.accuracy = null
+        pending.detail = ''
+        announce(`${pending.name.trim() || 'The place'} moved.`)
+        if (!untouched) return
+        stopNaming()
+        const serial = ++pendingSerial
+        pending.name = ''
+        pending.offered = null
+        pending.credits = []
+        if (nameSearch) void lookUpName(point, serial)
+    }
+
+    // ---- The Current Location ------------------------------------------------------------------
+
+    /**
+     * Current location (ADR 0119, amendment of 2026-11-30): read where the device is, once, and show
+     * it. On a map that can be changed, a good fix opens the name sheet there, and a rough one leaves
+     * the person to click where the place is. An answer that comes after the person started something
+     * else only shows the location, so no sheet opens across what they are doing.
+     */
+    async function locate(): Promise<void> {
+        const source = services.location
+        if (!source) return
+        const serial = ++locateSerial
+        locationNote = null
+        locating = true
+        const reading = await source.read()
+        if (serial !== locateSerial || unmounted) return
+        locating = false
+        const outcome = locationOutcome(reading, { editable, busy: mode !== 'idle' || pending !== null })
+        if (outcome.kind === 'failed') {
+            locationNote = { text: outcome.note, warn: true }
+            return
+        }
+        here = outcome.fix
+        if (outcome.kind === 'name') {
+            // Shown once the panel is drawn, so the location is above it rather than under it.
+            await startPending(placeAt(outcome.fix.point, { accuracy: outcome.fix.accuracy }), false)
+            engine?.show(outcome.fix.point, sheetRoom())
+            return
+        }
+        engine?.showCurrentLocation(outcome.fix)
+        if (outcome.kind === 'place-by-hand') {
+            selectedKey = null
+            mode = 'adding'
+            locationNote = { text: outcome.note, warn: false }
+        } else {
+            if (outcome.note) locationNote = { text: outcome.note, warn: false }
+            announce('Showing your current location.')
+        }
     }
 
     function savePending(event: SubmitEvent): void {
@@ -564,7 +668,7 @@
     async function follow(reading: SearchBoxReading, signal: AbortSignal): Promise<void> {
         if (reading.kind === 'place') {
             query = ''
-            await startPending({ kind: 'place', point: reading.place.point, name: reading.place.name, detail: '', credits: [] }, true)
+            await startPending(placeAt(reading.place.point, { name: reading.place.name }), true)
         } else if (reading.kind === 'short-link') {
             let full: string | null = null
             try {
@@ -638,7 +742,7 @@
 
     function pickResult(result: PlaceSearchResult): void {
         query = ''
-        void startPending({ kind: 'place', point: result.point, name: resultsName || result.name, detail: result.detail, credits: resultsCredit ? [] : searchCredits }, true)
+        void startPending(placeAt(result.point, { name: resultsName || result.name, detail: result.detail, credits: resultsCredit ? [] : searchCredits }), true)
     }
 
     // ---- Drawing a route -----------------------------------------------------------------------
@@ -992,6 +1096,7 @@
             mode = 'idle'
             draft = []
         } else if (mode !== 'idle') mode = 'idle'
+        else if (locationNote) locationNote = null
         else if (results.length > 0 || searchNote) {
             results = []
             searchNote = null
@@ -1052,7 +1157,7 @@
             <div class="gk-map-resting" aria-hidden="true"></div>
         {/if}
 
-        <div class="gk-map-top">
+        <div class="gk-map-top" bind:this={topRow}>
             {#if editable}
                 <form class="gk-map-search" role="search" onsubmit={submitSearch}>
                     <span class="gk-map-search-icon">{@render icon('search')}</span>
@@ -1136,6 +1241,9 @@
         <div class="gk-map-notices">
             {#if searchNote}
                 <p id="{uid}-search-note" class="gk-map-notice" role="status" data-testid="map-search-note">{searchNote}</p>
+            {/if}
+            {#if locationNote}
+                <p class={['gk-map-notice', { 'gk-map-notice--warn': locationNote.warn }]} role="status" data-testid="map-location-note">{locationNote.text}</p>
             {/if}
             {#if results.length > 0}
                 <ul class="gk-map-results" aria-label="Search results" data-testid="map-results">
@@ -1225,7 +1333,7 @@
              the search box's own words say what to do, and the block's label says it is empty. -->
         <div class="gk-map-bottom">
             {#if pending}
-                <form class="gk-map-sheet" onsubmit={savePending} data-testid="map-pending">
+                <form bind:this={pendingSheet} class="gk-map-sheet" onsubmit={savePending} data-testid="map-pending">
                     <label class="gk-field">
                         <span class="gk-label">{pending.kind === 'place' ? 'Name this place' : 'Name this route'}</span>
                         <input
@@ -1248,7 +1356,13 @@
                         <p class="gk-map-sheet-detail">
                             {pending.kind === 'place' ? formatMapPoint(pending.point) : formatDistance(routeLengthMeters(pending.points))}
                         </p>
+                        {#if pending.kind === 'place' && pending.accuracy !== null}
+                            <p class="gk-map-sheet-detail" data-testid="map-pending-accuracy">{accuracyLine(pending.accuracy)}</p>
+                        {/if}
                     </div>
+                    {#if pending.kind === 'place'}
+                        <p class="gk-map-sheet-detail">Click the map to move the place.</p>
+                    {/if}
                     {#if pending.kind === 'place' && pending.credits.length > 0}
                         <!-- The credits of the service that named the place, which its terms ask for beside its answers. -->
                         <p class="gk-map-sheet-credit" data-testid="map-pending-credit">

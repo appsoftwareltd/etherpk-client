@@ -13,6 +13,7 @@ import { INTERACTIVE_FENCE_KIND } from '#lib/document/view/augmentations/interac
 import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 
 import type { Basemaps } from './basemap'
+import type { CurrentLocationSource } from './current-location'
 import type { MapBlockServices, PlaceSearch } from './map-block-services'
 import { browserStorage, createMapBlockMemory } from './map-block-memory'
 import { registerMapCommands } from './map-commands'
@@ -28,6 +29,8 @@ export interface MapBlockOptions {
     copy(text: string): Promise<void>
     notify(text: string): void
     search: PlaceSearch | null
+    /** Where the device is, for the Current location button, or null where the app may not ask. */
+    location: CurrentLocationSource | null
     /** Where a Map View's "Show in document" leaves the item its Map Block is to select. */
     selectRequests?: MapSelectRequests
     /** What maps are drawn over, shared with the Map View (basemap.ts). */
@@ -61,6 +64,7 @@ export function registerMapBlocks(context: Pick<ExtensionContext, 'commands' | '
         notify: options.notify,
         takeFocusRequest: (info) => info.document !== null && focusRequests.delete(focusKey(info.document, info.ordinal)),
         search: options.search,
+        location: options.location,
         postcodes: postcodeFiles ? createPostcodeLookup(postcodeFiles) : null,
         region: () => (typeof navigator === 'undefined' ? null : regionOf(navigator.language)),
         selectRequests: options.selectRequests ?? createMapSelectRequests(),

@@ -625,7 +625,9 @@
     outline-offset: 2px;
 }
 
-/* A narrow map (a phone, a split pane): the tools keep their icons, and their names for screen readers. */
+/* A narrow map (a phone, a split pane): the tools keep their icons, and their names for screen readers.
+   The search box takes the whole first row and the actions go to a second, under its right end, so
+   the box is wide enough to read what is typed. What hangs below the top row moves down with it. */
 @container (max-width: 520px) {
     .gk-map-tools .gk-button span {
         position: absolute;
@@ -636,14 +638,37 @@
         white-space: nowrap;
     }
 
+    .gk-map-top {
+        flex-wrap: wrap;
+    }
+
     .gk-map-search {
+        flex-basis: 100%;
         max-width: none;
+    }
+
+    .gk-map-notices,
+    .gk-map-list {
+        top: 88px;
+    }
+
+    .gk-map-list {
+        max-height: calc(100% - 160px);
+    }
+
+    .gk-map-fallback {
+        padding-top: 96px;
     }
 }
 
-/* On a touch screen EtherPK's buttons are 44px tall (controls.css), so the block's top row is 12px
-   taller and what sits under it moves down with it. */
+/* On a touch screen EtherPK's buttons and fields are 44px tall (controls.css), so the block's top row
+   is 12px taller and what sits under it moves down with it. The search box is a field, and as tall. */
 @media (pointer: coarse) {
+    .gk-map-search {
+        min-height: 2.75rem;
+        box-sizing: border-box;
+    }
+
     .gk-map-notices,
     .gk-map-list {
         top: 60px;
@@ -652,6 +677,34 @@
     .gk-map-fallback {
         padding-top: 68px;
     }
+
+    /* MapLibre's own buttons (zoom, Current location) are a finger's size too, and the tools along
+       the bottom keep clear of them. */
+    :is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-group button {
+        width: 2.75rem;
+        height: 2.75rem;
+    }
+
+    .gk-map-bottom {
+        right: 64px;
+    }
+}
+
+@container (max-width: 520px) {
+    @media (pointer: coarse) {
+        .gk-map-notices,
+        .gk-map-list {
+            top: 112px;
+        }
+
+        .gk-map-list {
+            max-height: calc(100% - 184px);
+        }
+
+        .gk-map-fallback {
+            padding-top: 120px;
+        }
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -659,9 +712,24 @@
         transition: none;
     }
 
-    .gk-map-search-busy {
+    .gk-map-search-busy,
+    .maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-waiting .maplibregl-ctrl-icon {
         animation: none;
     }
+}
+
+/* The device's Current Location (map-engine.ts): a dot in the link blue, which marks this map's
+   places too, with a ring in the map's surface colour so it shows on any basemap. Round where a
+   place's pin is a drop, and never clicked: a click on it is a click on the map beneath. */
+.gk-map-here {
+    width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    border: 3px solid var(--gk-surface-0);
+    border-radius: 50%;
+    background: var(--gk-accent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+    pointer-events: none;
 }
 
 /* MapLibre's own controls (the zoom buttons and the map's credit) in the app's colours, so they

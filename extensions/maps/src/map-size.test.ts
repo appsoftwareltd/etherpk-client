@@ -9,6 +9,7 @@ import {
     MAP_HEIGHT_WIDE,
     MAP_MAX_HEIGHT,
     MAP_MIN_HEIGHT,
+    MAP_MIN_HEIGHT_NARROW,
     MAP_MIN_WIDTH,
     mapHeight,
     PICTURE_MAX_WIDTH,
@@ -53,6 +54,19 @@ describe('the room a map takes', () => {
         expect(mapHeight({ width: null, height: 20 }, false)).toBe(MAP_MIN_HEIGHT)
         expect(mapHeight({ width: null, height: 5000 }, false)).toBe(MAP_MAX_HEIGHT)
     })
+
+    it('is no shorter than a narrow screen’s controls need, whatever the size says', () => {
+        expect(mapHeight({ width: 640, height: 240 }, true)).toBe(MAP_MIN_HEIGHT_NARROW)
+        expect(mapHeight({ width: null, height: 20 }, true)).toBe(MAP_MIN_HEIGHT_NARROW)
+    })
+
+    it('keeps a short size exact on a wide screen', () => {
+        expect(mapHeight({ width: 640, height: 240 }, false)).toBe(240)
+    })
+
+    it('gives a map with no size at least that floor on a narrow screen', () => {
+        expect(MAP_HEIGHT_NARROW).toBeGreaterThanOrEqual(MAP_MIN_HEIGHT_NARROW)
+    })
 })
 
 describe('where a drag starts', () => {
@@ -92,6 +106,10 @@ describe('what a drag of the handle shows', () => {
 
     it('changes only the height on a narrow screen', () => {
         expect(dragMapSize({ width: 300, height: 380 }, { x: -100, y: 40 }, 360, true)).toEqual({ width: 300, height: 420 })
+    })
+
+    it('stops at the narrow screen’s floor on a narrow screen, so the drag shows the map that is drawn', () => {
+        expect(dragMapSize({ width: 300, height: 400 }, { x: 0, y: -9999 }, 360, true).height).toBe(MAP_MIN_HEIGHT_NARROW)
     })
 })
 

@@ -18,14 +18,16 @@
  *   (basemap.ts, mapbox.ts): read first, with Mapbox's addresses rewritten as MapLibre asks for
  *   them, and Mapbox's logo in the lower right while it draws.
  */
-import { AttributionControl, LngLatBounds, Map as MapLibreMap, NavigationControl } from 'maplibre-gl'
+import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 import type { MapLine, MapPoint } from '#lib/document/map-text.js'
 
 import type { Basemap } from './basemap'
+import type { CurrentLocationFix } from './current-location'
+import { CurrentLocationControl } from './current-location-control'
 import { blankStyle, type MapCamera, NAMED_PLACES, routeLayers, SINGLE_PLACE_ZOOM, WORLD } from './map-drawing'
-import { type FramePadding, frameRoom, itemsBounds, type PixelPoint, placesAtSpot } from './map-geometry'
+import { circleRing, type FramePadding, frameRoom, itemsBounds, type PixelPoint, placesAtSpot, ringBounds } from './map-geometry'
 import { AllPins, ClusteredPins, type PlaceLayer } from './map-pins'
 import './map-worker'
 import { loadMapboxStyle, MapboxLogo, MapboxRefusedError, mapboxRequestUrl } from './mapbox'
@@ -41,6 +43,8 @@ const NAME_ROOM = 120
 
 const ROUTES = 'etherpk-routes'
 const DRAFT = 'etherpk-draft'
+/** The circle round the device's Current Location. */
+const HERE = 'etherpk-here'
 
 /** Why the map is drawn without its basemap. */
 export type BasemapProblem = 'offline' | 'unavailable' | 'none'
@@ -63,6 +67,13 @@ export interface MapEngineOptions {
     cluster?: boolean
     /** Room left round the items when the map frames them; a Map Block's by default. */
     framePadding?: FramePadding
+    /**
+     * How far down the map its owner's controls reach, in pixels, read each time the map frames
+     * something: a narrow Map Block's search box and actions take two rows.
+     */
+    topRoom?(): number
+    /** Offer the Current location button, which calls this when pressed. */
+    onLocate?(): void
     /** Called once the map has drawn for the first time, with the basemap or without it. */
     onReady(): void
     /** The basemap could not be drawn; the map is drawn without it. Null once it is drawn again. */
@@ -105,6 +116,10 @@ export class MapEngine {
     private destroyed = false
     /** The person moved the map, or asked to see one item, since it last framed all of them. */
     private movedSinceFramed = false
+    private readonly locateControl: CurrentLocationControl | null = null
+    /** The device's Current Location as last read, drawn as a dot in a circle, or null. */
+    private here: CurrentLocationFix | null = null
+    private hereMarker: Marker | null = null
 
     constructor(container: HTMLElement, options: MapEngineOptions) {
         this.options = options
@@ -134,8 +149,14 @@ export class MapEngine {
         this.map.keyboard.disableRotation()
         const callbacks = { onItemClick: options.onItemClick, onItemMoved: options.onItemMoved, onSpotClick: options.onSpotClick }
         this.places = options.cluster ? new ClusteredPins(this.map, callbacks) : new AllPins(this.map, callbacks)
-        // Bottom right, beneath the map's own credit: the top right holds the block's actions.
+        // Bottom right, beneath the map's own credit: the top right holds the block's actions. Each
+        // control added goes above the ones before it, so the Current location button sits on the
+        // zoom buttons and under the credit.
         this.map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right')
+        if (options.onLocate) {
+            this.locateControl = new CurrentLocationControl(options.onLocate)
+            this.map.addControl(this.locateControl, 'bottom-right')
+        }
         this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right')
         if (startWithout) options.onBasemap(basemap === null ? 'none' : 'offline')
 
@@ -215,10 +236,57 @@ export class MapEngine {
         this.map.easeTo({ center: [item.point.lon, item.point.lat], zoom: Math.max(this.map.getZoom(), SINGLE_PLACE_ZOOM), duration: glide ? 200 : 0 })
     }
 
-    /** Bring a point into the middle of the map, close enough to place it. */
-    show(point: MapPoint): void {
+    /**
+     * Bring a point into the middle of what can be seen of the map, close enough to place it: below
+     * the owner's controls, and above `below` pixels at the bottom that a panel covers. On a phone the
+     * panel naming a place covers the map's middle, which is where the place would otherwise be.
+     */
+    show(point: MapPoint, below = 0): void {
         this.movedSinceFramed = true
-        this.map.jumpTo({ center: [point.lon, point.lat], zoom: Math.max(this.map.getZoom(), SINGLE_PLACE_ZOOM) })
+        const above = this.options.topRoom?.() ?? 0
+        // An offset, unlike a padding, is not kept by the map for every move after this one.
+        this.map.easeTo({ center: [point.lon, point.lat], zoom: Math.max(this.map.getZoom(), SINGLE_PLACE_ZOOM), offset: [0, (above - below) / 2], duration: 0 })
+    }
+
+    /** The Current location button turns while the device looks for the location. */
+    setLocating(busy: boolean): void {
+        this.locateControl?.setBusy(busy)
+    }
+
+    /**
+     * Draw the device's Current Location: a dot where it is, in a circle as wide as the device says
+     * it may be out by. Null takes both away.
+     */
+    setCurrentLocation(fix: CurrentLocationFix | null): void {
+        this.here = fix
+        if (fix === null) {
+            this.hereMarker?.remove()
+            this.hereMarker = null
+        } else {
+            if (!this.hereMarker) {
+                const dot = document.createElement('div')
+                dot.className = 'gk-map-here'
+                dot.dataset.testid = 'map-here'
+                this.hereMarker = new Marker({ element: dot })
+            }
+            this.hereMarker.setLngLat([fix.point.lon, fix.point.lat]).addTo(this.map)
+        }
+        this.drawHere()
+    }
+
+    /** Bring the Current Location into view: close in on a good fix, and the whole circle of a rough one. */
+    showCurrentLocation(fix: CurrentLocationFix): void {
+        this.movedSinceFramed = true
+        const glide = !reducedMotion()
+        const box = ringBounds(circleRing(fix.point, fix.accuracy))
+        const { clientWidth: width, clientHeight: height } = this.map.getContainer()
+        const padding = frameRoom(width, height, this.padding())
+        this.map.fitBounds(new LngLatBounds([box.west, box.south], [box.east, box.north]), {
+            padding,
+            maxZoom: SINGLE_PLACE_ZOOM,
+            animate: glide,
+            duration: glide ? 200 : 0,
+        })
     }
 
     /** Where the map is looking now. */
@@ -289,6 +357,8 @@ export class MapEngine {
 
     destroy(): void {
         this.destroyed = true
+        this.hereMarker?.remove()
+        this.hereMarker = null
         this.places.destroy()
         this.map.remove()
     }
@@ -301,7 +371,7 @@ export class MapEngine {
         }
         const box = new LngLatBounds([bounds.west, bounds.south], [bounds.east, bounds.north])
         const { clientWidth: width, clientHeight: height } = this.map.getContainer()
-        const room = this.options.framePadding ?? FRAME_PADDING
+        const room = this.padding()
         let places = 0
         for (const item of items) if (item.kind === 'place') places++
         const named = places <= NAMED_PLACES
@@ -309,6 +379,13 @@ export class MapEngine {
         const padding = frameRoom(width, height, { ...room, right: room.right + (named ? NAME_ROOM : 0) })
         const glide = animate && !reducedMotion()
         this.map.fitBounds(box, { padding, maxZoom: SINGLE_PLACE_ZOOM, animate: glide, duration: glide ? 180 : 0 })
+    }
+
+    /** The room left round what the map frames, below its owner's controls however many rows they take. */
+    private padding(): FramePadding {
+        const room = this.options.framePadding ?? FRAME_PADDING
+        const below = this.options.topRoom?.()
+        return below === undefined ? room : { ...room, top: Math.max(room.top, below + 16) }
     }
 
     /** Draw over a basemap: a style at its address at once, one of Mapbox's once it has been read. */
@@ -364,6 +441,12 @@ export class MapEngine {
     /** Our sources and layers, added again after every style change (a style swap drops them). */
     private addLayers(): void {
         const empty = { type: 'FeatureCollection' as const, features: [] }
+        // The circle round the Current Location first, so every route draws over it. In the app's
+        // greys, as a neutral wash: it says where the person may be, and is no place of their own.
+        if (!this.map.getSource(HERE)) this.map.addSource(HERE, { type: 'geojson', data: empty })
+        const wash = this.dark ? '#d4d4d4' : '#525252'
+        this.map.addLayer({ id: `${HERE}-fill`, type: 'fill', source: HERE, paint: { 'fill-color': wash, 'fill-opacity': 0.12 } })
+        this.map.addLayer({ id: `${HERE}-edge`, type: 'line', source: HERE, paint: { 'line-color': wash, 'line-opacity': 0.6, 'line-width': 1 } })
         if (!this.map.getSource(ROUTES)) this.map.addSource(ROUTES, { type: 'geojson', data: empty })
         if (!this.map.getSource(DRAFT)) this.map.addSource(DRAFT, { type: 'geojson', data: empty })
         const casing = this.dark ? '#0a0a0a' : '#ffffff'
@@ -382,6 +465,18 @@ export class MapEngine {
         })
         this.drawRoutes()
         this.drawDraft()
+        this.drawHere()
+    }
+
+    private drawHere(): void {
+        const source = this.map.getSource(HERE) as { setData?: (data: unknown) => void } | undefined
+        const here = this.here
+        source?.setData?.({
+            type: 'FeatureCollection',
+            features: here
+                ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circleRing(here.point, here.accuracy).map((p) => [p.lon, p.lat])] } }]
+                : [],
+        })
     }
 
     private drawRoutes(): void {
