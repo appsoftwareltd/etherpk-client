@@ -239,7 +239,7 @@ export default tseslint.config(
             '**/node_modules/**',
             '**/build/**',
             // The Installed Build (ADR 0209): the Client's built files, which every Native App packages.
-            'apps/client/build-installed/**',
+            'apps/client/build-installed*/**',
             // The desktop app's packaged output and the Android app's Gradle output.
             'apps/desktop/release/**',
             'apps/android/**/build/**',

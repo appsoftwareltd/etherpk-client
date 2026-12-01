@@ -743,6 +743,7 @@
         type SyncStatusAction,
     } from "#lib/sync/sync-indicator.js";
     import { describeWriteRefusal, type WriteRefusalCopy } from "#lib/sync/write-refusal.js";
+    import { storeRules } from "#lib/native/store-rules.js";
     import {
         BOOKMARKS_NEED_MEMBER_KEY,
         clearDepartedMemberLists,
@@ -1111,7 +1112,7 @@
      */
     async function explainRefusal(sg: GraphSync, refusal: WriteRefusal): Promise<void> {
         const managed = serverAtOpen?.managed ?? false;
-        refusalCopy = describeWriteRefusal({ refusal, owner: null, plan: null, managed });
+        refusalCopy = describeWriteRefusal({ refusal, owner: null, plan: null, managed, store: storeRules() });
         const api = serverApi;
         if (!api) return;
         const [account, graphs] = await Promise.all([
@@ -1126,6 +1127,7 @@
             owner: record ? record.role === "owner" : null,
             plan,
             managed,
+            store: storeRules(),
         });
         refreshSyncIndicator();
     }

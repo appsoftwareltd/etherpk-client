@@ -5,6 +5,16 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.3.0 - 2026-12-01
+
+### Client
+
+- **Delete account.** The account menu has a **Delete account** link, to the page that says how to
+  have an EtherPK account deleted and what is kept.
+- **Android app for Google Play.** A release also builds the Android app for Google Play. That build
+  shows no Sync+ prices and no links to buy Sync+, as Play's rules require. Where an account has no
+  Sync+, it says so and names the website where Sync+ is started.
+
 ## 1.2.0 - 2026-11-30
 
 ### Client

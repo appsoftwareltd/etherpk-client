@@ -20,6 +20,7 @@ Without Nix: a JDK 21, and an Android SDK with platform 37 and build-tools 37.0.
 | `:app:connectedDirectDebugAndroidTest` | The tests on a device or an emulator, which installs `testapp` too |
 | `:app:assembleDirectRelease` | The release APK, unsigned without a key |
 | `packageRelease` | The signed `build/release/EtherPK-android.apk` ([SIGNING.md](SIGNING.md)) |
+| `:app:bundlePlayRelease` | The `play` build's App Bundle for Google Play, unsigned. A release signs it with the same key |
 
 `-PinstalledBuild=<folder>` packs another Installed Build. The version is `apps/client/package.json`'s.
 
@@ -38,8 +39,10 @@ configuration could carry the same setting later, for organisations that manage 
 
 ## The two builds
 
-`direct` is what a person downloads. `play` is for a store, which allows neither of the two things it
-leaves out: the check for a newer release, and All files access.
+`direct` is what a person downloads. `play` is for Google Play, which allows neither of the two things it
+leaves out: the check for a newer release, and All files access. The `play` build also names its store
+to the page (`ShellInfo.store`, from `BuildConfig.STORE`), and the page then sells nothing: Play forbids
+leading anyone to pay anywhere but Play (`apps/client/src/lib/native/store-rules.ts`).
 
 A folder is chosen in Android's own dialog in both, and reached through the document provider that
 dialog gives. In the direct build the person can also turn on **All files access**, off until then, and

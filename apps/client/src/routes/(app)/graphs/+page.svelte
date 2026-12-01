@@ -224,6 +224,7 @@
     import { showNotice } from "#lib/activity/notices.js";
     import AppUpdateStatus from "#lib/native/AppUpdateStatus.svelte";
     import { isNativeApp } from "#lib/native/bridge.js";
+    import { storeRules } from "#lib/native/store-rules.js";
     import { leaveFor } from "#lib/native/links.js";
     import { launchedFolder } from "#lib/plain/launched-folder.svelte.js";
     import { saveFailureReason } from "#lib/native/save-file.js";
@@ -938,6 +939,7 @@
             billingUrl: corporateBillingUrl,
             pricingUrl: corporatePricingUrl,
             offer: (page.data.syncPlusOffer as SyncPlusOfferTerms | null | undefined) ?? null,
+            storeSite: storeRules()?.accountSite ?? null,
         }),
     );
     /**

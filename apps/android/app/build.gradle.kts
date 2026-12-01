@@ -76,12 +76,15 @@ android {
             dimension = "channel"
             buildConfigField("boolean", "ALL_FILES_ACCESS", "true")
             buildConfigField("boolean", "UPDATE_CHECK", "true")
+            buildConfigField("String", "STORE", quoted(""))
         }
-        // For a store, which updates the app itself and does not allow All files access.
+        // For Google Play, which updates the app itself, does not allow All files access, and forbids
+        // leading anyone to pay anywhere but Play: the page sells no Sync+ (ShellInfo.store).
         create("play") {
             dimension = "channel"
             buildConfigField("boolean", "ALL_FILES_ACCESS", "false")
             buildConfigField("boolean", "UPDATE_CHECK", "false")
+            buildConfigField("String", "STORE", quoted("google-play"))
         }
     }
 

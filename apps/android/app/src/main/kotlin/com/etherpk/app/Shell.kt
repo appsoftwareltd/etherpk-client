@@ -143,6 +143,7 @@ class Shell(private val context: Context) {
                 .put("passkeys", com.etherpk.app.web.Passkeys.domain() != null),
         )
         .apply { com.etherpk.app.web.Passkeys.domain()?.let { put("passkeyDomain", it) } }
+        .apply { shellStore()?.let { put("store", it) } }
 
     private fun shellMethods(): Map<String, MethodHandler> = mapOf(
         "shell.openExternal" to { args -> openableUrl(args.text("url"))?.let { url -> onScreen { it.openExternal(url).let(::done) } } ?: throw BridgeFailure(Failure.SECURITY, "That kind of address is not opened.") },
@@ -238,3 +239,9 @@ class Shell(private val context: Context) {
         private const val TAG = "EtherPK"
     }
 }
+
+/**
+ * The app store this build is for (ShellInfo.store), or null for the build downloaded directly. Google
+ * Play forbids leading anyone to pay anywhere but Play, so the page sells no Sync+ in the Play build.
+ */
+fun shellStore(): String? = BuildConfig.STORE.ifEmpty { null }

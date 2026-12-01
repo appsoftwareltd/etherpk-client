@@ -26,6 +26,7 @@ import { DevicePasscodeLockedError } from '#lib/sync/device-passcode.js'
 import { syncApiFor, type ResolvedSyncConnection } from '#lib/sync/sync-connection.js'
 import { serverHost } from '#lib/sync/sync-connections.js'
 import { getVaultWrapKey, lockVault, setVaultWrapKey } from '#lib/sync/vault-session.js'
+import { storeRules } from '#lib/native/store-rules.js'
 import { serverPlanGate, type ServerAuthState, type SyncedGraphView } from './graph-picker-helpers'
 
 export type { ServerAuthState } from './graph-picker-helpers'
@@ -116,6 +117,7 @@ export class SyncServerView {
             account: this.account,
             planNotice: this.planNotice,
             shownPlanNotice: this.shownPlanNotice,
+            store: storeRules(),
         }),
     )
     /** Owned graphs refuse writes and new Players while the owner's plan is not active. */

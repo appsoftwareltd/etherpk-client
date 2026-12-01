@@ -25,7 +25,7 @@ export interface AccountMenuItem {
 }
 
 export interface AccountMenu {
-    /** Account, then Billing where Sync+ is paid for. */
+    /** Account, then Billing where Sync+ is paid for, then how to delete the account. */
     account: AccountMenuItem[]
     /** The Sync Server's Access tokens page, where the person has a Sync Server. */
     access: AccountMenuItem[]
@@ -37,6 +37,8 @@ export function buildAccountMenu(options: {
     accountUrl?: string | null
     /** Where Sync+ is paid for: the managed service only. */
     billingUrl?: string | null
+    /** How to have the account deleted: the managed service's page, which Google Play asks an app to offer. */
+    deleteAccountUrl?: string | null
     accessTokensUrl?: string | null
     admin?: AccountMenuItem[]
 }): AccountMenu {
@@ -44,6 +46,7 @@ export function buildAccountMenu(options: {
         account: [
             options.accountUrl ? { label: 'Account', href: options.accountUrl } : null,
             options.billingUrl ? { label: 'Billing', href: options.billingUrl } : null,
+            options.deleteAccountUrl ? { label: 'Delete account', href: options.deleteAccountUrl } : null,
         ].filter((item): item is AccountMenuItem => item !== null),
         access: options.accessTokensUrl ? [{ label: 'Access tokens', href: options.accessTokensUrl }] : [],
         admin: options.admin ?? [],

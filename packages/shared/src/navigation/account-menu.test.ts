@@ -24,6 +24,14 @@ describe('buildAccountMenu', () => {
         })
     })
 
+    // Google Play asks an app that can create an account for a way to have it deleted, from inside the app.
+    it('ends the account section with the way to delete the account, where the deployment has one', () => {
+        expect(buildAccountMenu({ accountUrl: null, billingUrl: null, deleteAccountUrl: 'https://www.example.com/delete-account', accessTokensUrl: null }).account)
+            .toEqual([{ label: 'Delete account', href: 'https://www.example.com/delete-account' }])
+        expect(buildAccountMenu({ accountUrl: '/account', billingUrl: '/billing', deleteAccountUrl: '/delete-account' }).account.map((item) => item.label))
+            .toEqual(['Account', 'Billing', 'Delete account'])
+    })
+
     // A standalone Server has no Billing, and someone who is not the administrator has no
     // administration section at all.
     it('leaves out what the deployment or the person does not have', () => {

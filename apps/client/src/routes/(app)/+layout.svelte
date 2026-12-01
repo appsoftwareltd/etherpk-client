@@ -69,6 +69,7 @@
             managedSessionAvailable={data.managedSessionAvailable}
             managedAccountUrl={data.corporateAccountUrl}
             managedBillingUrl={data.corporateBillingUrl}
+            managedDeleteAccountUrl={data.corporateDeleteAccountUrl}
         />
     {/snippet}
 

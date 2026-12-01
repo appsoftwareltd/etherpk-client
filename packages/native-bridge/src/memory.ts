@@ -10,7 +10,7 @@
  * which calls fail.
  */
 import {
-    type AccessTokenGrant, checkedRelativePath, type FileId, type FileInfo, type FileStamp, type FolderId, type FolderInfo,
+    type AccessTokenGrant, type AppStore, checkedRelativePath, type FileId, type FileInfo, type FileStamp, type FolderId, type FolderInfo,
     type Launch, NATIVE_BRIDGE_VERSION, NATIVE_METHODS, type NativeArgs, type NativeErrorName, type NativeEventName, type NativeEvents,
     type NativeMethod, type NativePort, type NativeReply, type NativeResult, type ShellFeatures, type ShellInfo, type ShellPlatform,
     type UpdateStatus, type WriteOptions,
@@ -27,6 +27,8 @@ export interface MemoryNativeOptions extends MemoryDiskOptions {
     syncServer?: string | null
     /** The domain the page's passkeys belong to (`ShellInfo.passkeyDomain`). */
     passkeyDomain?: string | null
+    /** The app store the shell was built for (`ShellInfo.store`). */
+    store?: AppStore | null
     /** Use this disk, which another port may share. */
     disk?: MemoryDisk
 }
@@ -102,6 +104,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         features: { ...DEFAULT_FEATURES, ...options.features },
         ...(options.syncServer !== undefined ? { syncServer: options.syncServer } : {}),
         ...(options.passkeyDomain !== undefined ? { passkeyDomain: options.passkeyDomain } : {}),
+        ...(options.store !== undefined ? { store: options.store } : {}),
     }
     const folders = new Map<FolderId, { path: string; withdrawn: boolean }>()
     const files = new Map<FileId, FileGrant>()

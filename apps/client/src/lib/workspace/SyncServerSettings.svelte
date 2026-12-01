@@ -41,6 +41,7 @@
         type SyncAccountSummary,
     } from "@appsoftwareltd/etherpk-shared";
     import SyncPlusOffer from "@appsoftwareltd/etherpk-shared/sync-plus-offer";
+    import { STORE_PLAN_TEXT, storeRules } from "#lib/native/store-rules.js";
     import { tick } from "svelte";
     import {
         SYNC_ICON,
@@ -75,6 +76,12 @@
         server.authState === "authenticated" ? server.account : null,
     );
     const notice = $derived(server.shownPlanNotice);
+    /**
+     * In an app from a store that forbids sending people to pay elsewhere, the account site named in
+     * place of an offer or a Billing link (`store-rules.ts`). Managed Sync only: a person's own Sync
+     * Server sells nothing.
+     */
+    const storeSite = $derived(account?.authentication.mode === "managed" ? (storeRules()?.accountSite ?? null) : null);
 
     /**
      * Where this account's address is verified: Corporate's Account page on Managed Sync, the
@@ -259,7 +266,13 @@
                     {planLabel(account.entitlement.plan)} Plan
                 </p>
                 <div class="mt-2">
-                    <SyncPlusOffer pricingUrl={corporatePricingUrl} />
+                    {#if storeSite}
+                        <p data-testid="sync-plus-elsewhere" class="text-sm leading-5 text-neutral-700 dark:text-neutral-200">
+                            {STORE_PLAN_TEXT.inactive(storeSite)}
+                        </p>
+                    {:else}
+                        <SyncPlusOffer pricingUrl={corporatePricingUrl} />
+                    {/if}
                 </div>
             {:else}
                 <!-- A server's own allowance is not a plan anyone holds, so it has no plan line: only
@@ -288,7 +301,7 @@
                         data-kind={notice}
                         class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-100"
                     >
-                        <p>{PLAN_NOTICE_TEXT[notice]}</p>
+                        <p>{storeSite ? STORE_PLAN_TEXT[notice](storeSite) : PLAN_NOTICE_TEXT[notice]}</p>
                         {#if corporateBillingUrl}
                             <a
                                 href={corporateBillingUrl}
@@ -304,6 +317,9 @@
                         class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-100"
                     >
                         <p>{PLAN_NOTICE_TEXT.ended}</p>
+                        {#if storeSite}
+                            <p class="mt-2">{STORE_PLAN_TEXT.restart(storeSite)}</p>
+                        {/if}
                         {#if corporateBillingUrl}
                             <a
                                 href={corporateBillingUrl}
@@ -377,7 +393,9 @@
                         {account.principal.email ?? "your address"} does not find
                         you.
                     </p>
-                    {#if verifyEmailUrl}
+                    {#if storeSite}
+                        <p class="mt-2">{STORE_PLAN_TEXT.verifyEmail(storeSite)}</p>
+                    {:else if verifyEmailUrl}
                         <a
                             href={verifyEmailUrl}
                             data-sveltekit-reload

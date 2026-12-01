@@ -4,7 +4,7 @@ node_modules/
 # Build output
 **/build/
 # The Client as static files for the Native Apps (pnpm build:installed).
-apps/client/build-installed/
+apps/client/build-installed*/
 # The Headless Client's Vite bundle (apps/mcp), built by CI and by the e2e spec that drives it.
 apps/mcp/dist/
 # The Extension API's built declarations and API Extractor's scratch folder (its reports, in

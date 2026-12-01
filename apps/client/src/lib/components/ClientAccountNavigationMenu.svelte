@@ -13,6 +13,7 @@
     import { buildAccountMenu, dismissibleMenu, truncateNavigationEmail, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
     import AccountDrawerSection from "@appsoftwareltd/etherpk-shared/account-drawer-section";
     import AccountMenuLinks from "@appsoftwareltd/etherpk-shared/account-menu-links";
+    import { storeRules } from "#lib/native/store-rules.js";
     import InstallEntry from "#lib/install/InstallEntry.svelte";
     import { clientAccount } from "./client-account.svelte.js";
 
@@ -21,6 +22,8 @@
         managedAccountUrl?: string | null;
         /** Corporate's Billing page, where Sync+ is paid for: offered on a managed connection. */
         managedBillingUrl?: string | null;
+        /** How to have the EtherPK Account deleted, on the managed service. */
+        managedDeleteAccountUrl?: string | null;
         /** The header bar's dropdown, or the row at the top of a phone's drawer. */
         placement?: AccountPlacement;
     }
@@ -29,6 +32,7 @@
         managedSessionAvailable = false,
         managedAccountUrl = null,
         managedBillingUrl = null,
+        managedDeleteAccountUrl = null,
         placement = "header",
     }: Props = $props();
 
@@ -56,7 +60,10 @@
     const menu = $derived(buildAccountMenu({
         accountUrl,
         billingUrl: connectionMode === "managed" ? managedBillingUrl : null,
-        accessTokensUrl: serverBaseUrl ? `${serverBaseUrl}/account/tokens` : null,
+        deleteAccountUrl: connectionMode === "managed" ? managedDeleteAccountUrl : null,
+        // Managed Sync's Access tokens page lists Billing in its own menu, so an app from a store,
+        // which may not lead anyone to pay elsewhere, leaves it out (store-rules.ts).
+        accessTokensUrl: serverBaseUrl && !(connectionMode === "managed" && storeRules()) ? `${serverBaseUrl}/account/tokens` : null,
     }));
     const syncSettingsHref = $derived(syncConnectHref(page.url.pathname === "/graphs" ? null : currentReturnPath(page.url)));
 

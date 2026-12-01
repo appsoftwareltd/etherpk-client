@@ -8,6 +8,7 @@ import {
     buildAccountUrl,
     buildAdminUsersUrl,
     buildBillingUrl,
+    buildDeleteAccountUrl,
     buildHomeUrl,
     buildPricingUrl,
     buildClientDemoUrl,
@@ -47,6 +48,7 @@ describe('deployment navigation', () => {
     it('builds shared Account and Sync Server navigation destinations', () => {
         expect(buildAccountUrl('https://www.example.com')).toBe('https://www.example.com/account')
         expect(buildBillingUrl('https://www.example.com')).toBe('https://www.example.com/billing')
+        expect(buildDeleteAccountUrl('https://www.example.com')).toBe('https://www.example.com/delete-account')
         expect(buildPricingUrl('https://www.example.com')).toBe('https://www.example.com/pricing')
         expect(buildSyncServerUrl('https://sync.example.com')).toBe('https://sync.example.com/')
         expect(buildSyncServerUrl('http://sync.localhost:5273')).toBe('http://sync.localhost:5273/')

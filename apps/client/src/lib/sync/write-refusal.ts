@@ -12,6 +12,7 @@
  * Pure, so each case is unit tested rather than read off a screenshot.
  */
 import type { QuotaErrorCode, SyncPlanNotice } from '@appsoftwareltd/etherpk-shared'
+import type { StoreRules } from '#lib/native/store-rules.js'
 import type { WriteRefusal } from './graph-sync'
 
 export interface WriteRefusalContext {
@@ -22,6 +23,8 @@ export interface WriteRefusalContext {
     plan: SyncPlanNotice
     /** Managed Sync, where plans are bought on EtherPK's Billing page. */
     managed: boolean
+    /** An app from a store that forbids sending people to Billing: the account site is named instead. */
+    store: StoreRules | null
 }
 
 export interface WriteRefusalCopy {
@@ -46,73 +49,89 @@ export function describeWriteRefusal(context: WriteRefusalContext): WriteRefusal
     return context.refusal.unrecognised ? UNRECOGNISED : describeQuotaRefusal(context)
 }
 
-function describeQuotaRefusal({ refusal, owner, plan, managed }: WriteRefusalContext): WriteRefusalCopy {
-    const code = refusal.quotaCode
-    if (code === 'entitlement_inactive') {
-        if (owner === false) {
-            return {
-                reason: "The owner's plan does not allow changes to this graph at the moment.",
-                next: `${KEPT} once the owner's plan is active again.`,
-                billing: null,
-            }
-        }
-        if (managed && plan === 'pending') {
-            return {
-                reason: 'EtherPK is still confirming your plan with the sync server.',
-                next: `${KEPT} on their own once it is confirmed, usually within seconds.`,
-                billing: null,
-            }
-        }
-        if (managed && plan === 'unconfirmed') {
-            return {
-                reason: 'The sync server cannot confirm your plan with EtherPK at the moment.',
-                next: `${KEPT} on their own once it can.`,
-                billing: null,
-            }
-        }
-        if (managed && owner === true && plan === 'payment_overdue') {
-            return {
-                reason: 'A Sync+ payment is overdue, so the graphs you own are read-only.',
-                next: `${KEPT} once the payment is fixed.`,
-                billing: { label: 'Fix payment' },
-            }
-        }
-        if (managed && owner === true) {
-            return {
-                reason: 'Your Sync+ subscription has ended, so the graphs you own are read-only.',
-                next: `${KEPT} once you restart Sync+.`,
-                billing: { label: 'Restart Sync+' },
-            }
-        }
+function describeQuotaRefusal(context: WriteRefusalContext): WriteRefusalCopy {
+    const action = planAction(context.store)
+    if (context.refusal.quotaCode === 'entitlement_inactive') return inactivePlanRefusal(context, action)
+    if (context.refusal.quotaCode === 'owned_storage_limit') return storageRefusal(context, action)
+    return {
+        reason: context.managed
+            ? 'A plan limit does not allow more changes to this graph at the moment.'
+            : 'A plan limit on this sync server does not allow more changes at the moment.',
+        next: `${KEPT} on their own once it does.`,
+        billing: null,
+    }
+}
+
+/** Where an owner acts on their plan: the Billing link, or in an app from a store, the account site named in text. */
+interface PlanAction {
+    where: string
+    billing: (label: string) => { label: string } | null
+}
+
+function planAction(store: StoreRules | null): PlanAction {
+    return store ? { where: ` at ${store.accountSite}`, billing: () => null } : { where: '', billing: (label) => ({ label }) }
+}
+
+/** The plan is not active: lapsed, unpaid, or not yet confirmed with EtherPK. */
+function inactivePlanRefusal({ owner, plan, managed }: WriteRefusalContext, { where, billing }: PlanAction): WriteRefusalCopy {
+    if (owner === false) {
         return {
-            reason: managed
-                ? "The graph owner's plan does not allow changes at the moment."
-                : 'This sync server’s limits do not allow changes to this graph at the moment.',
-            next: `${KEPT} on their own once it does.`,
+            reason: "The owner's plan does not allow changes to this graph at the moment.",
+            next: `${KEPT} once the owner's plan is active again.`,
             billing: null,
         }
     }
-    if (code === 'owned_storage_limit') {
-        if (owner === true) {
-            return {
-                reason: managed ? 'You have reached your plan’s storage allowance.' : 'You have reached your storage allowance on this sync server.',
-                next: `${KEPT} once there is room: delete unused documents or assets${managed ? ', or move to a larger plan' : ''}.`,
-                billing: managed ? { label: 'Open Billing' } : null,
-            }
-        }
+    if (managed && plan === 'pending') {
         return {
-            reason: managed
-                ? 'The graph owner has reached their plan’s storage allowance.'
-                : 'The graph owner has reached their storage allowance on this sync server.',
-            next: `${KEPT} once the owner makes room.`,
+            reason: 'EtherPK is still confirming your plan with the sync server.',
+            next: `${KEPT} on their own once it is confirmed, usually within seconds.`,
             billing: null,
+        }
+    }
+    if (managed && plan === 'unconfirmed') {
+        return {
+            reason: 'The sync server cannot confirm your plan with EtherPK at the moment.',
+            next: `${KEPT} on their own once it can.`,
+            billing: null,
+        }
+    }
+    if (managed && owner === true && plan === 'payment_overdue') {
+        return {
+            reason: 'A Sync+ payment is overdue, so the graphs you own are read-only.',
+            next: `${KEPT} once the payment is fixed${where}.`,
+            billing: billing('Fix payment'),
+        }
+    }
+    if (managed && owner === true) {
+        return {
+            reason: 'Your Sync+ subscription has ended, so the graphs you own are read-only.',
+            next: `${KEPT} once you restart Sync+${where}.`,
+            billing: billing('Restart Sync+'),
         }
     }
     return {
         reason: managed
-            ? 'A plan limit does not allow more changes to this graph at the moment.'
-            : 'A plan limit on this sync server does not allow more changes at the moment.',
+            ? "The graph owner's plan does not allow changes at the moment."
+            : 'This sync server’s limits do not allow changes to this graph at the moment.',
         next: `${KEPT} on their own once it does.`,
+        billing: null,
+    }
+}
+
+/** The owner's storage allowance is used up. */
+function storageRefusal({ owner, managed }: WriteRefusalContext, { where, billing }: PlanAction): WriteRefusalCopy {
+    if (owner === true) {
+        return {
+            reason: managed ? 'You have reached your plan’s storage allowance.' : 'You have reached your storage allowance on this sync server.',
+            next: `${KEPT} once there is room: delete unused documents or assets${managed ? `, or move to a larger plan${where}` : ''}.`,
+            billing: managed ? billing('Open Billing') : null,
+        }
+    }
+    return {
+        reason: managed
+            ? 'The graph owner has reached their plan’s storage allowance.'
+            : 'The graph owner has reached their storage allowance on this sync server.',
+        next: `${KEPT} once the owner makes room.`,
         billing: null,
     }
 }

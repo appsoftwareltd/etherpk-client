@@ -18,7 +18,7 @@ const CORPORATE = {
 }
 
 function input(overrides: Partial<GraphChoiceInput> = {}): GraphChoiceInput {
-    return { folderSupported: true, managedOffered: true, servers: [], trialUrl: null, billingUrl: null, pricingUrl: null, offer: null, ...overrides }
+    return { folderSupported: true, managedOffered: true, servers: [], trialUrl: null, billingUrl: null, pricingUrl: null, offer: null, storeSite: null, ...overrides }
 }
 
 function server(overrides: Partial<ChoiceServer> = {}): ChoiceServer {
@@ -165,6 +165,25 @@ describe('the Synced Graph panel on Managed Sync', () => {
         expect(synced.reason).toBe(reason)
         // Not a Sync+ offer: the account may already have it.
         expect(synced.plan).toBeNull()
+    })
+})
+
+describe('the Synced Graph panel in an app from a store, which offers no Billing (store-rules.ts)', () => {
+    // The store build's layout data: no account-site address, and the account site named in text.
+    const store = (servers: ChoiceServer[]) => graphChoicePanels(input({ servers, storeSite: 'example.test' })).synced
+
+    it('says Sync+ is not active, names the account site, and keeps the reason off the server group by stating it here', () => {
+        expect(store([FREE])).toMatchObject({
+            primary: { label: 'Create a synced graph', action: { kind: 'create-synced' } },
+            secondary: null,
+            plan: { text: 'Synced graphs need Sync+, which is not active for this account. You can start Sync+ at example.test.', pricingUrl: null },
+            reason: null,
+        })
+        expect(store([ENDED]).plan?.text).toBe("Synced graphs need Sync+, and this account's subscription has ended. You can restart Sync+ at example.test.")
+    })
+
+    it('signed out, offers only the sign-in', () => {
+        expect(store([])).toMatchObject({ primary: { label: 'Sign in' }, secondary: null, plan: { pricingUrl: null } })
     })
 })
 

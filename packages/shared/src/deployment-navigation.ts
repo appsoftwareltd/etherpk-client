@@ -151,6 +151,11 @@ export function buildBillingUrl(corporateOrigin: string): string {
     return new URL('/billing', `${parseNavigationOrigin(corporateOrigin, 'Corporate origin')}/`).href
 }
 
+/** Corporate's page on how to have an EtherPK Account deleted, which an app's account menu links to. */
+export function buildDeleteAccountUrl(corporateOrigin: string): string {
+    return new URL('/delete-account', `${parseNavigationOrigin(corporateOrigin, 'Corporate origin')}/`).href
+}
+
 /** Corporate's user administration: the managed service's Users page (the EtherPK accounts). */
 export function buildAdminUsersUrl(corporateOrigin: string): string {
     return new URL('/admin/users', `${parseNavigationOrigin(corporateOrigin, 'Corporate origin')}/`).href

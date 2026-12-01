@@ -1,5 +1,6 @@
 /**
- * Builds the Installed Build (`installed-build.ts` says what it holds) into `build-installed/`.
+ * Builds the Installed Build (`installed-build.ts` says what it holds) into `build-installed/`, or the
+ * `build-installed-<name>/` that `--out` names.
  *
  * It is the Client's ordinary production build with its pages captured: the built server is started
  * once on a free loopback port, with no setting but the public ones, and the shell page, the page an
@@ -22,9 +23,14 @@ import { build } from 'esbuild'
 import { SETTINGS_FILE, SIZE_LIMIT_BYTES, checkInstalledBuild, installedSettings, isShippedFile, settingsFileOf, staticPage } from '../installed-build.ts'
 
 const clientRoot = dirname(dirname(fileURLToPath(import.meta.url)))
-const output = join(clientRoot, 'build-installed')
+/**
+ * `--out <folder>` builds into another folder of the Client, with working folders of its own, so a
+ * test can build a second Installed Build with other settings beside the first.
+ */
+const folder = outFolder(process.argv.slice(2))
+const output = join(clientRoot, folder)
 // Under node_modules, which a dev server in this folder does not watch.
-const work = join(clientRoot, 'node_modules', '.cache', 'installed-build')
+const work = join(clientRoot, 'node_modules', '.cache', folder === 'build-installed' ? 'installed-build' : folder)
 const serverBuild = join(work, 'server-build')
 /** Assembled here and moved into place once it passes its check, so a failed run leaves no half of one. */
 const staging = join(work, 'staging')
@@ -47,7 +53,7 @@ const { status } = spawnSync('vite build', {
         INSTALLED_BUILD: 'true',
         INSTALLED_ACCOUNT_ISSUER: settings.accountIssuer ?? '',
         INSTALLED_WEB_CLIENT_URL: settings.webClientUrl ?? '',
-        SVELTEKIT_OUT_DIR: join('node_modules', '.cache', 'installed-build', 'kit'),
+        SVELTEKIT_OUT_DIR: relative(clientRoot, join(work, 'kit')),
         INSTALLED_SERVER_DIR: serverBuild,
     },
 })
@@ -152,4 +158,13 @@ function privateValues() {
     const local = join(clientRoot, '.env')
     const all = { ...(existsSync(local) ? parseEnv(readFileSync(local, 'utf8')) : {}), ...process.env }
     return Object.fromEntries(Object.entries(all).filter(([name, value]) => /SECRET|PASSWORD|TOKEN|_AUTH$|_KEY$/.test(name) && !name.startsWith('PUBLIC_') && (value ?? '').length >= 12))
+}
+
+/** The folder to build into: `build-installed`, or a `build-installed-<name>` that `--out` names. */
+function outFolder(args) {
+    const at = args.indexOf('--out')
+    if (at === -1) return 'build-installed'
+    const name = args[at + 1] ?? ''
+    if (!/^build-installed-[a-z0-9-]+$/.test(name)) throw new Error(`--out must name a folder build-installed-<name>, not "${name}".`)
+    return name
 }

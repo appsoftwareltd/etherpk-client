@@ -4,6 +4,7 @@ import { fromBase64Url, type GraphKeyring, type KeyVault } from '#lib/crypto/ind
 import { pinState, publishedIdentity } from '#lib/sync/pins.js'
 import type { GraphRecord } from '#lib/storage/index.js'
 import { openGraphName } from '#lib/sync/graph-name-envelope.js'
+import { STORE_PLAN_TEXT, type StoreRules } from '#lib/native/store-rules.js'
 import type { HandoutOutcome } from '#lib/sync/key-handouts.js'
 import { describeKeyWait } from '#lib/sync/sync-indicator.js'
 import type {
@@ -221,6 +222,8 @@ export function serverPlanGate(state: {
     account: SyncAccountSummary | null
     planNotice: SyncPlanNotice
     shownPlanNotice: SyncPlanNotice
+    /** An app from a store that forbids sending people to Billing names the account site instead. */
+    store: StoreRules | null
 }): ServerPlanGate {
     const unsettled = state.planNotice === 'pending' || state.planNotice === 'unconfirmed'
     const syncPlusRequired =
@@ -236,11 +239,7 @@ export function serverPlanGate(state: {
         }
         if (state.authState === 'unavailable') return `${state.host} could not be reached. Try again when it answers.`
         if (state.authState === 'locked') return `Enter this device's passcode to create a synced graph on ${state.host}.`
-        if (syncPlusRequired) {
-            return state.planNotice === 'ended'
-                ? 'Synced graphs need Sync+. Restart it from Billing to create one.'
-                : 'Synced graphs need Sync+. Start it from Billing to create one.'
-        }
+        if (syncPlusRequired) return syncPlusRequiredReason(state.planNotice === 'ended', state.store)
         if (state.shownPlanNotice === 'pending') {
             return 'EtherPK is still confirming your plan, so a synced graph can be created in a moment.'
         }
@@ -250,6 +249,17 @@ export function serverPlanGate(state: {
         return null
     }
     return { syncPlusRequired, createBlockedReason: reason() }
+}
+
+/**
+ * Why an account without Sync+ cannot create a synced graph: Billing, where Sync+ starts, or in an app
+ * from a store, which may not send anyone to Billing, the account site named in text.
+ */
+function syncPlusRequiredReason(ended: boolean, store: StoreRules | null): string {
+    if (store) return ended ? STORE_PLAN_TEXT.createNeedsRestart(store.accountSite) : STORE_PLAN_TEXT.createNeedsSyncPlus(store.accountSite)
+    return ended
+        ? 'Synced graphs need Sync+. Restart it from Billing to create one.'
+        : 'Synced graphs need Sync+. Start it from Billing to create one.'
 }
 
 /**

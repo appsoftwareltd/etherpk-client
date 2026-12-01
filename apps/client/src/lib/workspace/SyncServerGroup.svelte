@@ -50,6 +50,7 @@
         formatBytes,
     } from "@appsoftwareltd/etherpk-shared";
     import SyncPlusOffer from "@appsoftwareltd/etherpk-shared/sync-plus-offer";
+    import { STORE_PLAN_TEXT, storeRules } from "#lib/native/store-rules.js";
     import GraphOrderList from "./GraphOrderList.svelte";
     import SyncedGraphRow from "./SyncedGraphRow.svelte";
     import KindIcons from './KindIcons.svelte'
@@ -99,6 +100,8 @@
 
     const headingId = $props.id();
     const managed = $derived(server.connection.kind === "managed");
+    /** The account site named in place of an offer or Billing, in an app from a store (`store-rules.ts`). */
+    const storeSite = $derived(managed ? (storeRules()?.accountSite ?? null) : null);
 
     /**
      * Signed in, with Encryption Keys on the server that are not unlocked on this device: every
@@ -208,7 +211,13 @@
         <!-- Free: the offer every origin makes to a Free account. It also describes the disabled
              New synced graph button, which points here. -->
         <div id={planNoticeId} data-testid="graphs-plan-notice" data-kind="upsell">
-            <SyncPlusOffer pricingUrl={corporatePricingUrl} />
+            {#if storeSite}
+                <p data-testid="sync-plus-elsewhere" class="text-sm leading-5 text-neutral-700 dark:text-neutral-200">
+                    {STORE_PLAN_TEXT.inactive(storeSite)}
+                </p>
+            {:else}
+                <SyncPlusOffer pricingUrl={corporatePricingUrl} />
+            {/if}
         </div>
     {:else if server.showsPlanLine}
         <div
@@ -252,7 +261,9 @@
                         ? "Your last Sync+ payment failed."
                         : "A Sync+ payment is overdue, so the graphs you own are read-only."}</span
                 >
-                {#if corporateBillingUrl}
+                {#if storeSite}
+                    <span>{STORE_PLAN_TEXT.fixPayment(storeSite)}</span>
+                {:else if corporateBillingUrl}
                     <a
                         href={corporateBillingUrl}
                         data-sveltekit-reload

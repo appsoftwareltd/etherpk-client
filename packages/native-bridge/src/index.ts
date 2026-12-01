@@ -87,7 +87,16 @@ export interface ShellInfo {
      * page's own host.
      */
     passkeyDomain?: string | null
+    /**
+     * The app store this build of the app is for, whose rules the page follows. Google Play's Payments
+     * policy forbids sending people to pay anywhere but Play, so the page then offers no price, plan or
+     * Billing page. Absent or null: an app downloaded directly, or a shell with no store build.
+     */
+    store?: AppStore | null
 }
+
+/** An app store a shell can be built for. */
+export type AppStore = 'google-play'
 
 /**
  * Whether a value names a Sync Server a shell may hand the page: an origin of `https:`, or of `http:`

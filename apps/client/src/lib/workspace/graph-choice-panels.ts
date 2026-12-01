@@ -10,6 +10,7 @@
 import { syncPlusPricePhrase, type SyncPlusOfferTerms } from '@appsoftwareltd/etherpk-shared'
 import type { ServerAuthState } from './graph-picker-helpers'
 import { isNativeApp } from '../native/bridge.js'
+import { STORE_PLAN_TEXT } from '../native/store-rules.js'
 
 /** What pressing a panel's button does. The page runs every kind but `link`, which is an anchor. */
 export type GraphChoiceAction =
@@ -54,6 +55,11 @@ export interface GraphChoiceInput {
      * null when they are not known, and the panel then describes the plan without figures.
      */
     offer: SyncPlusOfferTerms | null
+    /**
+     * The account site's name, in an app from a store that forbids sending people to pay elsewhere
+     * (`store-rules.ts`): the panel states the plan and names the site in text. Null elsewhere.
+     */
+    storeSite: string | null
 }
 
 export interface FolderChoicePanel {
@@ -194,6 +200,12 @@ function signedOutOffer(input: GraphChoiceInput): SyncedOffer {
  * is offered no trial, because Checkout gives one only to a first subscription.
  */
 function planOffer(input: GraphChoiceInput, ended: boolean): SyncedOffer {
+    // A store build: the plan, with the site named, in place of the offer. Said here, the server's
+    // group leaves it out on a first visit, as it does the web's offer.
+    if (input.storeSite) {
+        const text = ended ? STORE_PLAN_TEXT.createNeedsRestart(input.storeSite) : STORE_PLAN_TEXT.createNeedsSyncPlus(input.storeSite)
+        return { primary: CREATE, secondary: null, plan: { text, pricingUrl: null }, reason: null }
+    }
     // No Billing address known: the page's own route says the gate's reason when pressed.
     if (!input.billingUrl) return { primary: CREATE, secondary: null, plan: null, reason: blockedReason(input.servers) }
     const { text, label } = ended

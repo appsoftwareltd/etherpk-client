@@ -10,6 +10,7 @@
  */
 import { THIS_PLACE_START } from '#lib/native/place.js'
 import { isNativeApp } from '#lib/native/bridge.js'
+import { storeRules } from '#lib/native/store-rules.js'
 import { GET_LATEST, START_AGAIN } from '#lib/native/place.js'
 import type { QuotaErrorCode } from '@appsoftwareltd/etherpk-shared'
 import { ManagedTokenError } from '#lib/auth/managed-token.js'
@@ -24,10 +25,12 @@ import { SyncApiError } from './sync-api'
 import { DevicePasscodeLockedError } from './device-passcode'
 import { VaultLockedError } from './vault-session'
 
+/** In an app from a store, the account site is named in place of the billing page (`store-rules.ts`). */
+const STORE = storeRules()
+
 /** What the server refused, and what the user can do about it. */
 const QUOTA_COPY: Record<QuotaErrorCode, string> = {
-    entitlement_inactive:
-        'This account cannot write to Managed Sync at the moment. Check your plan on the billing page, then try again.',
+    entitlement_inactive: `This account cannot write to Managed Sync at the moment. Check your plan ${STORE ? `at ${STORE.accountSite}` : 'on the billing page'}, then try again.`,
     owned_graph_limit:
         'You have reached the number of graphs your plan allows you to own. Delete a graph you no longer need, or move to a larger plan.',
     owned_storage_limit:

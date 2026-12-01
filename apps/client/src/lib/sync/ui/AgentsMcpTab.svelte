@@ -41,6 +41,7 @@
         unregisterStep,
     } from "./agents-tab";
     import HeadlessClientSignIn from "./HeadlessClientSignIn.svelte";
+    import { storeRules } from "#lib/native/store-rules.js";
 
     const {
         agents,
@@ -250,9 +251,15 @@
         {#if synced}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
                 To cut off a device you cannot reach, revoke its token on
-                <a href={tokensPageUrl(synced.serverBaseUrl)} target="_blank" rel="noreferrer" class={LINK} data-testid="agents-tokens-link"
-                    >the Sync Server's Access tokens page</a
-                >, where each agent's token is listed as "Agent on" its device's name.
+                <!-- An app from a store names the page rather than linking it: Managed Sync's pages
+                     list Billing in their menu, and the store forbids leading anyone to pay
+                     elsewhere (store-rules.ts). -->
+                {#if storeRules()}
+                    the Sync Server's Access tokens page, {tokensPageUrl(synced.serverBaseUrl)}
+                {:else}
+                    <a href={tokensPageUrl(synced.serverBaseUrl)} target="_blank" rel="noreferrer" class={LINK} data-testid="agents-tokens-link"
+                        >the Sync Server's Access tokens page</a
+                    >{/if}, where each agent's token is listed as "Agent on" its device's name.
             </p>
         {/if}
     </div>

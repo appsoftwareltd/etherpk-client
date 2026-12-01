@@ -11,6 +11,7 @@ import { showNotice } from '#lib/activity/notices.js'
 import { isNativeApp } from './bridge.js'
 import { GRAPHS_PATH } from './installed-pages.js'
 import { nativeSessionAvailable } from './session.js'
+import { storeRules } from './store-rules.js'
 import { shellSyncServer } from './sync-server.js'
 
 export interface InstalledLayoutData {
@@ -37,7 +38,24 @@ interface OwnServerLayoutData {
     syncPlusOffer: null
 }
 
-export async function installedLayoutData(): Promise<InstalledLayoutData | (InstalledLayoutData & OwnServerLayoutData) | Record<never, never>> {
+/**
+ * A build for an app store whose rules forbid sending people to pay anywhere but the store
+ * (`store-rules.ts`): Managed Sync stays, and every page that sells Sync+ or leads to one goes. The
+ * account site's Account page lists Billing, and the Sync+ link leads to the Sync Server's
+ * dashboard, which offers pricing.
+ */
+interface StoreLayoutData {
+    serverPortalUrl: null
+    corporateAccountUrl: null
+    corporateBillingUrl: null
+    corporatePricingUrl: null
+    corporateSyncPlusSignUpUrl: null
+    syncPlusOffer: null
+}
+
+export async function installedLayoutData(): Promise<
+    InstalledLayoutData | (InstalledLayoutData & OwnServerLayoutData) | (InstalledLayoutData & StoreLayoutData) | Record<never, never>
+> {
     if (!isNativeApp()) return {}
     const own = shellSyncServer()
     const data: InstalledLayoutData = {
@@ -46,7 +64,7 @@ export async function installedLayoutData(): Promise<InstalledLayoutData | (Inst
         signedInElsewhereCheck: null,
         deploymentHomeUrl: GRAPHS_PATH,
     }
-    if (own === null) return data
+    if (own === null) return storeRules() === null ? data : { ...data, ...STORE_LAYOUT_DATA }
     return {
         ...data,
         managedService: false,
@@ -58,6 +76,15 @@ export async function installedLayoutData(): Promise<InstalledLayoutData | (Inst
         corporateHomeUrl: null,
         syncPlusOffer: null,
     }
+}
+
+const STORE_LAYOUT_DATA: StoreLayoutData = {
+    serverPortalUrl: null,
+    corporateAccountUrl: null,
+    corporateBillingUrl: null,
+    corporatePricingUrl: null,
+    corporateSyncPlusSignUpUrl: null,
+    syncPlusOffer: null,
 }
 
 /**

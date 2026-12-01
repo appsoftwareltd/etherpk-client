@@ -29,6 +29,8 @@ const bundled = new Set([
 const isBundled = (id: string) => [...bundled].some((name) => id === name || id.startsWith(`${name}/`))
 
 export default defineConfig({
+    // The Client's library reads this build setting in a Native App (apps/client/src/app.d.ts).
+    define: { __INSTALLED_BUILD__: 'null' },
     resolve: {
         alias: {
             '#lib': resolve(here, '../client/src/lib'),

@@ -487,16 +487,25 @@ jobs:
           name: installed-build
           path: apps/client/build-installed
       # No cache: what is released is built from the checksums in gradle/verification-metadata.xml alone.
-      - name: Build the release APK
+      # The APK a person downloads, and the App Bundle of the `play` build for Google Play, which sells
+      # nothing (ShellInfo.store).
+      - name: Build the release APK and the Google Play bundle
         working-directory: apps/android
         env:
           INSTALLED_ACCOUNT_ISSUER: ${{ vars.INSTALLED_ACCOUNT_ISSUER }}
           INSTALLED_UPDATE_FEED_URL: ${{ vars.INSTALLED_UPDATE_FEED_URL }}
-        run: ./gradlew --no-daemon :app:assembleDirectRelease
+        run: ./gradlew --no-daemon :app:assembleDirectRelease :app:bundlePlayRelease
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: unsigned-android
           path: apps/android/app/build/outputs/apk/direct/release/app-direct-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-android-bundle
+          path: apps/android/app/build/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error
           retention-days: 7
           overwrite: true
@@ -517,10 +526,14 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: unsigned-android
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: unsigned-android-bundle
       - name: Sign
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
@@ -535,6 +548,20 @@ jobs:
           "$tools/apksigner" sign --ks "$keystore" --ks-key-alias etherpk --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --min-sdk-version 30 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
             --v4-signing-enabled false --out EtherPK-android.apk aligned.apk
+          # A bundle is signed as a JAR, which apksigner does not do. Play App Signing takes this key as
+          # the upload key, and signs what it installs with the same key, enrolled as the app signing key.
+          "${JAVA_HOME:?The runner has no JAVA_HOME}/bin/jarsigner" -keystore "$keystore" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -sigalg SHA256withRSA -digestalg SHA-256 -signedjar EtherPK-android.aab app-play-release.aab etherpk
+          # Not -strict: it fails on any self-signed certificate, and an Android signing key's always is.
+          verified=$("$JAVA_HOME/bin/jarsigner" -verify EtherPK-android.aab)
+          grep -qx 'jar verified.' <<<"$verified"
+          # The certificate is the one Android developer verification registered for com.etherpk.app.
+          signed=$("$JAVA_HOME/bin/keytool" -printcert -jarfile EtherPK-android.aab | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          expected=$(tr -d ': ' <<<"$ANDROID_CERT_SHA256" | tr '[:lower:]' '[:upper:]')
+          if [ -z "$signed" ] || [ "$signed" != "$expected" ]; then
+            echo "::error title=Wrong bundle certificate::The bundle is signed with a certificate whose SHA-256 is not ANDROID_CERT_SHA256."
+            exit 1
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: installer-android
@@ -542,6 +569,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+      # Not attached to the GitHub Release: it is for Google Play alone. Kept a month for the app's first
+      # upload, which is made by hand in Play Console, since the API accepts none before it.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: play-bundle-android
+          path: EtherPK-android.aab
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  # A release only, once the owner has set GOOGLE_PLAY_TRACK, which waits until Play App Signing has our
+  # key and the app's first bundle was uploaded in Play Console. The service account's key is in the
+  # google-play environment; restrict it to main in the repository settings. Installs nothing.
+  play-upload:
+    name: Upload the bundle to Google Play
+    needs: [version, sign-android, smoke-android]
+    if: needs.version.outputs.release == 'true' && vars.GOOGLE_PLAY_TRACK != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: google-play
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/native-apps
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: play-bundle-android
+      - name: Upload to the track
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TRACK: ${{ vars.GOOGLE_PLAY_TRACK }}
+          STATUS: ${{ vars.GOOGLE_PLAY_RELEASE_STATUS || 'draft' }}
+        run: node scripts/native-apps/play-upload.mjs --bundle EtherPK-android.aab --version "$VERSION" --track "$TRACK" --status "$STATUS"
 
   smoke-linux:
     name: Smoke test the Linux packages

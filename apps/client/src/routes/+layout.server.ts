@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from './$types'
 import * as privateEnv from '$app/env/private'
 import * as publicEnv from '$app/env/public'
-import { buildAccountUrl, buildBillingUrl, buildHomeUrl, buildPricingUrl, buildSyncPlusSignUpUrl, buildSyncServerUrl } from '@appsoftwareltd/etherpk-shared'
+import { buildAccountUrl, buildBillingUrl, buildDeleteAccountUrl, buildHomeUrl, buildPricingUrl, buildSyncPlusSignUpUrl, buildSyncServerUrl } from '@appsoftwareltd/etherpk-shared'
 import { parseOptionalManagedClientAuthConfig } from '#lib/server/auth/config.js'
 import { GRAPHS_PATH } from '#lib/native/installed-pages.js'
 import { configuredSyncServerUrl } from '#lib/sync/sync-deployment.js'
@@ -14,6 +14,8 @@ function accountSiteLinks(issuer: string | null) {
     return {
         corporateAccountUrl: page(buildAccountUrl),
         corporateBillingUrl: page(buildBillingUrl),
+        // How to have the account deleted, which the account menu offers in every build, the Play build too.
+        corporateDeleteAccountUrl: page(buildDeleteAccountUrl),
         corporatePricingUrl: page(buildPricingUrl),
         // Registration that goes on to Billing: where the Graphs page sends someone new who wants a synced graph.
         corporateSyncPlusSignUpUrl: page(buildSyncPlusSignUpUrl),

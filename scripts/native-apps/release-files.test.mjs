@@ -426,6 +426,34 @@ test('only a release is signed with the Android key', () => {
     assert.match(jobsOf('build.yaml').get('sign-android'), /\n {4}if: needs\.version\.outputs\.release == 'true'/)
 })
 
+test('the bundle for Google Play is built beside the APK, and signed with the same key by a release alone', () => {
+    const jobs = jobsOf('build.yaml')
+    assert.match(jobs.get('package-android'), /:app:bundlePlayRelease/)
+    const sign = jobs.get('sign-android')
+    // apksigner signs an APK only; a bundle is a JAR, signed with the JDK's jarsigner.
+    assert.match(sign, /jarsigner/)
+    assert.match(sign, /EtherPK-android\.aab/)
+    // jarsigner -verify -strict exits 4 on a self-signed certificate, which every Android key has.
+    assert.doesNotMatch(sign, /-verify -strict/, 'jarsigner -verify -strict refuses every self-signed certificate: check for "jar verified." instead')
+    // The bundle's certificate is checked against the one Android developer verification registered.
+    assert.match(sign, /ANDROID_CERT_SHA256/)
+})
+
+test('only a release uploads the bundle to Google Play, from an environment of its own, installing nothing', () => {
+    const jobs = jobsOf('build.yaml')
+    const upload = jobs.get('play-upload')
+    assert.ok(upload, 'build.yaml has no play-upload job')
+    assert.match(upload, /\n {4}if: needs\.version\.outputs\.release == 'true' && vars\.GOOGLE_PLAY_TRACK != ''/)
+    assert.match(upload, /environment: google-play/)
+    assert.match(upload, /\n {4}permissions: \{\}/)
+    assert.doesNotMatch(upload, /pnpm|npm install|npm ci|gradlew/)
+    assert.match(upload, /sparse-checkout: scripts\/native-apps/)
+    assert.match(upload, /secrets\.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON/)
+    for (const [id, body] of jobs) {
+        if (id !== 'play-upload') assert.doesNotMatch(body, /GOOGLE_PLAY_SERVICE_ACCOUNT_JSON/, `${id} reads the Google Play service account's key`)
+    }
+})
+
 test('the feed is pushed with the key kept in the update-feed environment, not the workflow token', () => {
     const sign = jobsOf('promote.yaml').get('sign')
     assert.match(sign, /environment: update-feed/)

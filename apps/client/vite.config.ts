@@ -121,7 +121,7 @@ export default defineConfig({
         strictPort: true,
         // What builds write is nobody's source: thousands of files that would each take a watch. With
         // VITE_NO_WATCH nothing is watched, so an edit made while a browser suite runs reloads none of its pages.
-        watch: process.env.VITE_NO_WATCH === 'true' ? null : { ignored: ['build', 'build-installed'].map((folder) => `${fileURLToPath(new URL(`./${folder}`, import.meta.url))}/**`) },
+        watch: process.env.VITE_NO_WATCH === 'true' ? null : { ignored: ['build', 'build-installed', 'build-installed-managed'].map((folder) => `${fileURLToPath(new URL(`./${folder}`, import.meta.url))}/**`) },
         // HTTPS and extra allowed hosts when the DEV_SERVER_* settings ask for them, to test from
         // another device through a TLS proxy such as Tailscale Serve (see dev-server-https.ts).
         ...devServerHttps(),
