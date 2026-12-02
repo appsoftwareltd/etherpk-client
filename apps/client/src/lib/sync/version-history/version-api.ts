@@ -93,7 +93,10 @@ export function createVersionApi(deps: VersionApiDeps): VersionApi {
 
     async function send(url: string, init: { method?: string; body?: unknown }, fresh: boolean): Promise<Response> {
         const headers: Record<string, string> = { 'x-sync-token': await deps.syncToken(fresh ? { force: true } : undefined) }
-        if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+        // A write names its type even with no body: a built SvelteKit server refuses a write from
+        // another origin that names none before the route runs, and a browser reports that as
+        // "Failed to fetch".
+        if ((init.method ?? 'GET') !== 'GET') headers['Content-Type'] = 'application/json'
         try {
             return await f(url, {
                 method: init.method ?? 'GET',

@@ -26,6 +26,8 @@ export interface GraphVersionsDeps {
     fetch?: typeof fetch
     assetName?: (assetId: string) => Promise<string | null>
     onRefused?: (error: VersionApiError, version: QueuedVersion) => void
+    /** Versions were dropped unsent, having waited more than a day in the outbox. */
+    onExpired?: (versions: readonly QueuedVersion[]) => void
     /** How long a document goes without an edit before an idle version; the recorder's own when absent. */
     idleMs?: number
 }
@@ -46,6 +48,7 @@ export function openGraphVersions(deps: GraphVersionsDeps): GraphVersions {
         outbox: deps.outbox,
         source: { read: (docId) => deps.store.versionSnapshot(docId) },
         onRefused: deps.onRefused,
+        onExpired: deps.onExpired,
         idleMs: deps.idleMs,
     })
     const registry = deps.graph.registry()

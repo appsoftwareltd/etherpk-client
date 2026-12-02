@@ -24,6 +24,10 @@
  *   wider than Graph Settings → Document width (content-width.ts), puts the caret on the nearest
  *   point of that row and focuses the editor, as a press past the end of a line does; with Shift it
  *   extends the selection there. Without this the press focused the scroller and the caret was lost.
+ * - A press on the scroller's own scrollbar is the scrollbar's: it scrolls, moves no caret, and
+ *   leaves the keys where they were. The bar is part of the scroller and lies beside the text, so without this it was
+ *   taken for a press in the margin, and level with a block drawn from a fence (a map) it put the
+ *   caret inside the fence, which opened the block as text.
  * - A file dropped anywhere outside the text is uploaded and inserted at the end of the document,
  *   as a file dropped on the text is inserted where it lands (`asset-drop.ts`).
  *
@@ -93,6 +97,18 @@ export function handleEventsBelowText(view: EditorView, options: BelowTextOption
         return Math.max(...bottoms)
     }
 
+    /**
+     * Whether a press on the scroller landed on one of its own scrollbars: inside its border box and
+     * outside its client box, which is where a bar that takes room is drawn. A bar drawn over the
+     * page (a phone's, macOS's by default) takes no room, and a press on one cannot be told apart.
+     */
+    function onScrollbar(event: MouseEvent): boolean {
+        const box = scroller.getBoundingClientRect()
+        const x = event.clientX - box.left - scroller.clientLeft
+        const y = event.clientY - box.top - scroller.clientTop
+        return x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight
+    }
+
     /** The text position nearest a press in the margin beside the text, or null when the press is not there. */
     function besideText(event: MouseEvent): number | null {
         const text = view.contentDOM.getBoundingClientRect()
@@ -132,22 +148,29 @@ export function handleEventsBelowText(view: EditorView, options: BelowTextOption
         else options.focusText?.()
     }
 
+    /**
+     * A press on the scroller itself, not on anything in it. True when it was answered here: on the
+     * bar, in the margin beside the text, or below everything the scroller holds.
+     */
+    function pressOnScroller(event: MouseEvent): boolean {
+        if (onScrollbar(event)) {
+            // Kept from focusing the scroller, which does not stop the bar from scrolling. The keys
+            // stay where they are, in this tab or outside it.
+            event.preventDefault()
+            return true
+        }
+        const beside = besideText(event)
+        const below = event.clientY > floor() && !roll()?.querySelector('[data-rolled]')
+        if (beside === null && !below) return false
+        event.preventDefault()
+        placeCaret(beside ?? view.state.doc.length, beside !== null && event.shiftKey)
+        return true
+    }
+
     const onMouseDown = (event: MouseEvent) => {
         const target = targetElement(event)
         if (event.button !== 0 || !target) return
-        if (target === scroller) {
-            const beside = besideText(event)
-            if (beside !== null) {
-                event.preventDefault()
-                placeCaret(beside, event.shiftKey)
-                return
-            }
-            if (event.clientY > floor() && !roll()?.querySelector('[data-rolled]')) {
-                event.preventDefault()
-                placeCaret(view.state.doc.length, false)
-                return
-            }
-        }
+        if (target === scroller && pressOnScroller(event)) return
         // Text there (a backlink's breadcrumb) is the person's to select, so the press is left to
         // the browser. Blank space is not: without this the press focused the scroller, and keys
         // went nowhere.

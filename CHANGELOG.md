@@ -5,6 +5,24 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.5.0 - 2026-12-02
+
+### Client
+
+- **Version history keeps versions on a Sync Server at another address.** When the Client and the
+  Sync Server are at different addresses, as they are on the managed service, no version of a
+  document was kept, so **Version history** was empty. Protecting a document also said its earlier
+  versions could not be removed. Versions are now kept, and so are the Headless Client's versions
+  before an agent's edit. A version a device could not send within a day is dropped, not sent late,
+  so versions from before this release are not kept.
+- **Fixes.**
+  - When the Sync Server refuses to remove a protected document's earlier versions, the notice no
+    longer says to wait until you are back online.
+  - Protecting a document waits for a version of it that is still being saved, and removes it
+    with the document's other versions.
+  - Clicking or dragging a document's scrollbar no longer moves the cursor. Level with a map, it
+    used to put the cursor in the map's markdown and show the map as text.
+
 ## 1.4.0 - 2026-12-02
 
 ### Client

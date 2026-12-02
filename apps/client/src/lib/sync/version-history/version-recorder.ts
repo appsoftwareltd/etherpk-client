@@ -58,6 +58,10 @@ export interface VersionRecorderDeps {
     retryMs?: number
     /** The server refused a version for good (an inactive plan, a full allowance). It is dropped. */
     onRefused?: (error: VersionApiError, version: QueuedVersion) => void
+    /** How long a version may wait in the outbox before it is dropped instead of sent. */
+    maxWaitMs?: number
+    /** Versions were dropped unsent, having waited longer than `maxWaitMs`. */
+    onExpired?: (versions: readonly QueuedVersion[]) => void
 }
 
 export interface VersionRecorder {
@@ -92,6 +96,13 @@ interface DocumentTimer {
 
 const IDLE_MS = 30_000
 const RETRY_MS = 60_000
+/**
+ * A day, as long as the server keeps an upload nobody verified. A version that has waited longer is
+ * dropped, not sent: the server would date it by its arrival, not by when its text was written, and
+ * its document may have been protected on another device since, which removes the earlier versions
+ * the server holds and cannot reach one still waiting here (ADR 0184).
+ */
+const MAX_WAIT_MS = 24 * 60 * 60 * 1000
 
 class VersionMismatchError extends Error {}
 
@@ -104,6 +115,7 @@ export function createVersionRecorder(deps: VersionRecorderDeps): VersionRecorde
     const idleMs = deps.idleMs ?? IDLE_MS
     const gapMs = deps.gapMs ?? IDLE_VERSION_GAP_MS
     const retryMs = deps.retryMs ?? RETRY_MS
+    const maxWaitMs = deps.maxWaitMs ?? MAX_WAIT_MS
     const documents = new Map<string, DocumentTimer>()
     let retryTimer: unknown = null
     let flushing: Promise<void> | null = null
@@ -203,8 +215,18 @@ export function createVersionRecorder(deps: VersionRecorderDeps): VersionRecorde
         return 'drop'
     }
 
+    /** Drop the versions that have waited too long to be sent, and answer the rest, oldest first. */
+    async function stillWorthSending(): Promise<QueuedVersion[]> {
+        const queued = await deps.outbox.list(deps.graphId)
+        const expired = queued.filter((version) => now() - version.queuedAt > maxWaitMs)
+        if (expired.length === 0) return queued
+        for (const version of expired) await deps.outbox.remove(deps.graphId, version.versionId)
+        deps.onExpired?.(expired)
+        return queued.filter((version) => !expired.includes(version))
+    }
+
     async function drain(): Promise<void> {
-        for (const queued of await deps.outbox.list(deps.graphId)) {
+        for (const queued of await stillWorthSending()) {
             if (disposed) return
             try {
                 const sent = await sendCurrent(queued)
@@ -282,8 +304,13 @@ export function createVersionRecorder(deps: VersionRecorderDeps): VersionRecorde
                 if (state.timer !== null) clearTimer(state.timer)
                 documents.delete(docId)
             }
-            // Wait for a send in progress, so a version it is sending is not uploaded after this.
-            await flushing
+            // Wait for versions still being sealed, which reach the outbox only when sealed, and for a
+            // send in progress, so neither is uploaded after this. A sealed version starts a send of
+            // its own, so wait until both have settled together.
+            while (sealing.size > 0 || flushing) {
+                await Promise.allSettled([...sealing])
+                await flushing
+            }
             for (const version of await deps.outbox.list(deps.graphId)) {
                 if (version.docId === docId) await deps.outbox.remove(deps.graphId, version.versionId)
             }

@@ -275,4 +275,60 @@ describe('version recorder', () => {
         expect([await count(DOC), await count(OTHER)]).toEqual([3, 1])
         recorder.dispose()
     })
+    it('sends no version of a document it has forgotten, even one being sealed when it was told to forget', async () => {
+        const { api, held } = serverApi()
+        const memory = memoryVersionOutbox()
+        // The outbox write is held back, so the version is still being sealed when forget runs.
+        let release!: () => void
+        const heldBack = new Promise<void>((resolve) => (release = resolve))
+        const outbox = { ...memory, put: async (...args: Parameters<typeof memory.put>) => { await heldBack; return memory.put(...args) } }
+        const recorder = createVersionRecorder({ graphId: GRAPH, keyring: createGraphKeyring(GRAPH), api, outbox, source: { read: () => snapshotOf('- the shed code is 4321') } })
+
+        const recording = recorder.record(DOC, 'idle')
+        const forgetting = recorder.forget(DOC)
+        release()
+        await forgetting
+        // What the server held when forget returned is removed next, as a protect does.
+        held.splice(0, held.length)
+        await recording
+        await recorder.flush()
+
+        expect(held.filter((h) => h.docId === DOC)).toHaveLength(0)
+        expect(await memory.list(GRAPH)).toHaveLength(0)
+        recorder.dispose()
+    })
+    it('drops a version that has waited more than a day, and sends the ones that have not', async () => {
+        const time = manualTime()
+        const { api, held, state } = serverApi({ now: time.now })
+        const outbox = memoryVersionOutbox()
+        const expired: string[] = []
+        const recorder = createVersionRecorder({
+            graphId: GRAPH,
+            keyring: createGraphKeyring(GRAPH),
+            api,
+            outbox,
+            source: { read: () => snapshotOf('- water the beans') },
+            now: time.now,
+            setTimer: time.setTimer,
+            clearTimer: time.clearTimer,
+            onExpired: (versions) => expired.push(...versions.map((v) => v.versionId)),
+        })
+        // Queued with no connection, and still waiting two days on.
+        state.offline = true
+        await recorder.record(DOC, 'idle')
+        await recorder.flush()
+        const [old] = await outbox.list(GRAPH)
+        await time.advance(2 * 24 * 60 * MINUTE)
+        // A second one, queued an hour before the connection returns.
+        await recorder.record(DOC, 'before_rename')
+        await time.advance(60 * MINUTE)
+
+        state.offline = false
+        await recorder.flush()
+
+        expect(await outbox.list(GRAPH)).toHaveLength(0)
+        expect(held.map((h) => h.reason)).toEqual(['before_rename'])
+        expect(expired).toEqual([old.versionId])
+        recorder.dispose()
+    })
 })

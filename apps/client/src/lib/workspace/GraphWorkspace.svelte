@@ -526,6 +526,7 @@
     import { createServerAssetStore, type ServerAssetStore } from "#lib/storage/synced/server-asset-store.js";
     import { openGraphVersions, type GraphVersions } from "#lib/sync/version-history/graph-versions.js";
     import type { VersionHistory } from "#lib/sync/version-history/version-history.js";
+    import { VersionApiUnavailableError } from "#lib/sync/version-history/version-api.js";
     import { indexedDbVersionOutbox } from "#lib/sync/version-history/version-outbox.js";
     import { activeFile, noteFileInFront } from "#lib/document/file-in-front.js";
     import { openAssetCopies } from "#lib/storage/synced/asset-copies.js";
@@ -2414,11 +2415,18 @@
     async function announceProtected(concept: string): Promise<void> {
         const versions = graphVersions;
         const docId = versions ? (store as ServerDocumentStore).documentIdOf(concept) : undefined;
-        const removed = docId && versions ? await versions.history.documentProtected(docId).then(() => true, () => false) : true;
+        let failure: unknown = null;
+        if (docId && versions) await versions.history.documentProtected(docId).catch((error: unknown) => (failure = error));
+        if (failure === null) {
+            notify(`${concept} is protected. It is no longer searchable.`);
+            return;
+        }
+        console.warn("[versions] could not remove the earlier versions of a document just protected", failure);
+        // Only a Sync Server that could not be reached is a matter of being offline.
         notify(
-            removed
-                ? `${concept} is protected. It is no longer searchable.`
-                : `${concept} is protected. Its earlier versions could not be removed just now: remove them from its version history once you are back online.`,
+            failure instanceof VersionApiUnavailableError
+                ? `${concept} is protected. Its earlier versions could not be removed just now: remove them from its version history once you are back online.`
+                : `${concept} is protected. Its earlier versions could not be removed: remove them from its version history.`,
         );
     }
 
@@ -4475,6 +4483,7 @@
             idleMs,
             assetName: (assetId) => assets.currentName(assetId),
             onRefused: (error) => console.warn("[versions] the Sync Server refused a version", error.code, error.quotaCode),
+            onExpired: (expired) => console.warn(`[versions] dropped ${expired.length} versions that waited more than a day to be sent`),
         });
         graphVersions = versions;
         attempt.own(() => {
