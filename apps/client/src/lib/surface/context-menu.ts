@@ -400,8 +400,8 @@ export function isEditableAssetTarget(target: ContextMenuTarget): target is Edit
     return isAssetTarget(target) && target.line !== undefined && target.occurrence !== undefined
 }
 
-/** One Context Menu row. */
-export interface ContextMenuItem {
+/** What every Context Menu row has, whatever is drawn left of its label. */
+interface ContextMenuRow {
     /** Stable, namespaced id (e.g. `favourites.add`). */
     id: string
     /** Visible text. A function so it can read the target ("Remove from favourites"). */
@@ -411,13 +411,6 @@ export interface ContextMenuItem {
     /** The Command id this row executes, with the target as its argument. */
     command: string
     /**
-     * An icon from the app's table (`icons.ts`), drawn left of the label. A menu with any icon
-     * keeps the icon's column on every row, so the labels stay in line. A function when the
-     * picture follows the target, as the label can: the row that moves the Primary Sidebar shows
-     * the side it would move to.
-     */
-    icon?: string | ((target: ContextMenuTarget) => string | undefined)
-    /**
      * Rendered with a separator above it — groups destructive or unrelated actions. A function
      * when which row heads its group depends on the target, as with a Kanban card's "Move to"
      * rows, which leave out the lane the card is in.
@@ -425,14 +418,47 @@ export interface ContextMenuItem {
     separatorBefore?: boolean | ((target: ContextMenuTarget) => boolean)
     /** The row deletes or removes something for good: drawn in the danger colour (`gk-menu-item--danger`). */
     danger?: boolean
-    /**
-     * The row is one choice of several, and this says whether it is the one in force: drawn with a
-     * tick, and a `menuitemradio` to a screen reader. Absent, the row is an action. Its `icon` is the tick's.
-     */
-    checked?: (target: ContextMenuTarget) => boolean
     /** Applicability; absent ⇒ shown for every target. */
     when?: (target: ContextMenuTarget) => boolean
 }
+
+/** A row that does something, with the picture of what it does. */
+interface IconRow extends ContextMenuRow {
+    /**
+     * An icon from the app's table (`icons.ts`), drawn left of the label. A function when the
+     * picture follows the target, as the label can: the row that moves the Primary Sidebar shows
+     * the side it would move to.
+     */
+    icon: string | ((target: ContextMenuTarget) => string | undefined)
+    checked?: undefined
+    noIcon?: undefined
+}
+
+/** A row that is one choice of several: its picture is the tick on the choice in force. */
+interface ChoiceRow extends ContextMenuRow {
+    /**
+     * Whether this choice is the one in force: drawn with a tick, and a `menuitemradio` to a
+     * screen reader.
+     */
+    checked: (target: ContextMenuTarget) => boolean
+    icon?: undefined
+    noIcon?: undefined
+}
+
+/** A row with nothing left of its label, and why: its label is the thing itself, as a spelling suggestion is. */
+interface PlainRow extends ContextMenuRow {
+    /** The reason no picture fits, for whoever reads the registration. */
+    noIcon: string
+    icon?: undefined
+    checked?: undefined
+}
+
+/**
+ * One Context Menu row. Every row the Client registers says what is drawn left of its label: an
+ * icon for an action, a tick for a choice, or the reason it has neither. A menu keeps the icon's
+ * column on every row, so the labels stay in line.
+ */
+export type ContextMenuItem = IconRow | ChoiceRow | PlainRow
 
 /** Register a Context Menu row; returns an unregister fn. */
 export function registerContextMenuItem(registry: ContributionRegistry, item: ContextMenuItem): () => void {

@@ -75,6 +75,7 @@
     import { getActiveGraphIndex } from "#lib/document/backlinks/active-index.js";
     import { openConcept } from "#lib/document/open-concept.js";
     import { iconSvg } from "#lib/surface/icons.js";
+    import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
     import { sidebarButton, sidebarIconButton } from "./sidebar-button.js";
     import {
         workspaceService,
@@ -702,20 +703,7 @@
     <div class="flex flex-1 shrink-0 flex-col gap-2 px-2 pb-2">
     <!-- ── Journal Calendar ───────────────────────────────────────────────────── -->
     <section>
-        <button
-            type="button"
-            data-testid="calendar-toggle"
-            onclick={() => (calendarOpen = !calendarOpen)}
-            class="flex w-full items-center gap-1 px-2 py-1 text-left text-sm font-semibold tracking-wide text-(--gk-text-subtle) uppercase pointer-coarse:min-h-11"
-            aria-expanded={calendarOpen}
-        >
-            <span
-                class="inline-block motion-safe:transition-transform {calendarOpen
-                    ? 'rotate-90'
-                    : ''}">›</span
-            >
-            Calendar
-        </button>
+        <SidebarSectionHeader title="Calendar" icon="calendar-days" open={calendarOpen} ontoggle={() => (calendarOpen = !calendarOpen)} testid="calendar-toggle" />
         {#if calendarOpen}
             <JournalCalendar
                 {hasEntry}
@@ -727,20 +715,7 @@
 
     <!-- ── Favourites ─────────────────────────────────────────────────────────── -->
     <section>
-        <button
-            type="button"
-            data-testid="favourites-toggle"
-            onclick={() => (favouritesOpen = !favouritesOpen)}
-            class="flex w-full items-center gap-1 px-2 py-1 text-left text-sm font-semibold tracking-wide text-(--gk-text-subtle) uppercase pointer-coarse:min-h-11"
-            aria-expanded={favouritesOpen}
-        >
-            <span
-                class="inline-block motion-safe:transition-transform {favouritesOpen
-                    ? 'rotate-90'
-                    : ''}">›</span
-            >
-            Favourites
-        </button>
+        <SidebarSectionHeader title="Favourites" icon="star" open={favouritesOpen} ontoggle={() => (favouritesOpen = !favouritesOpen)} testid="favourites-toggle" />
         <!-- Read by every handle (aria-describedby): the keyboard path, which nothing visible
              advertises. The live region says where a keyboard move put the row. -->
         <span id={handleHintId} class="sr-only"
@@ -873,20 +848,7 @@
 
     <!-- ── Recents ────────────────────────────────────────────────────────────── -->
     <section>
-        <button
-            type="button"
-            data-testid="recents-toggle"
-            onclick={() => (recentsOpen = !recentsOpen)}
-            class="flex w-full items-center gap-1 px-2 py-1 text-left text-sm font-semibold tracking-wide text-(--gk-text-subtle) uppercase pointer-coarse:min-h-11"
-            aria-expanded={recentsOpen}
-        >
-            <span
-                class="inline-block motion-safe:transition-transform {recentsOpen
-                    ? 'rotate-90'
-                    : ''}">›</span
-            >
-            Recents
-        </button>
+        <SidebarSectionHeader title="Recents" icon="clock" open={recentsOpen} ontoggle={() => (recentsOpen = !recentsOpen)} testid="recents-toggle" />
         {#if recentsOpen}
             <ul data-testid="recents-list">
                 {#each visibleRecents as entry (typeof entry === "string" ? entry : `pdf:${entry.target}`)}

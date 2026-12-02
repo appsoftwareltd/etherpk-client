@@ -422,6 +422,24 @@
     display: none;
 }
 
+/*
+ * The star on a [[Favourite]]'s tab, ahead of the mark and drawn as the mark is: muted, since it
+ * says what the tab is and not that anything happened. A tab that is a favourite and protected
+ * shows the star and then the padlock.
+ */
+.dockview-theme-compass .gk-tab-favourite {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 0 0 0.35rem;
+    color: var(--gk-text-muted);
+    line-height: 0;
+}
+
+/* Empty on every tab that is not a favourite, and an empty inline-flex still claims its margin. */
+.dockview-theme-compass .gk-tab-favourite:empty {
+    display: none;
+}
+
 /* Unlocked is the state worth noticing at a glance — readable content is what you might leave
    open — so it gets the accent as well as the open shackle; locked stays muted. */
 .dockview-theme-compass .gk-tab-mark[data-state='unlocked'] {

@@ -135,6 +135,7 @@ export function removePanel(model: LayoutModel, panelId: string): boolean {
     if (model.activePanelId === panelId) {
         model.activePanelId = pane.views.length > 0 ? pane.activePanelId : remainingFocusTarget(model)
     }
+    forgetClosedUses(model)
     return true
 }
 
@@ -239,6 +240,26 @@ export function setPinned(model: LayoutModel, panelId: string, pinned: boolean):
 }
 
 /**
+ * Record that a View was just used: opened, or made the active View. It goes to the front of the
+ * model's `used` order, which the tab limit reads to close the tabs used longest ago
+ * (`tab-limit.ts`).
+ */
+export function noteUsed(model: LayoutModel, panelId: string): void {
+    model.used = [panelId, ...(model.used ?? []).filter((id) => id !== panelId)]
+    forgetClosedUses(model)
+}
+
+/**
+ * Drop from the `used` order every View that is no longer open, so the order names open Views
+ * only: a closed tab is not kept in a saved Layout, and the order never outgrows it.
+ */
+export function forgetClosedUses(model: LayoutModel): void {
+    if (!model.used) return
+    const open = new Set(REGIONS.flatMap((region) => model.regions[region].panes.flatMap((pane) => pane.views.map((v) => v.panelId))))
+    model.used = model.used.filter((id) => open.has(id))
+}
+
+/**
  * Mark a panel active within its pane, its pane as the one its region was last worked in, and
  * itself as the global active panel.
  */
@@ -246,6 +267,7 @@ export function activatePanel(model: LayoutModel, panelId: string): void {
     const location = locatePanel(model, panelId)
     if (!location) return
     bringToFront(location.pane, panelId)
+    noteUsed(model, panelId)
     model.regions[location.region].activePaneId = location.pane.id
     model.activePanelId = panelId
 }

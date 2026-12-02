@@ -440,13 +440,13 @@
             registerContextMenuItem(contributions, {
                 id: 'plain.tree.favourite',
                 label: (target) => (isEntry(target) && favourites.includes(target.path) ? 'Remove from favourites' : 'Add to favourites'),
-                icon: 'pin',
+                icon: 'star',
                 command: 'plain.tree.favourite',
                 order: 15,
                 when: (target) => isEntry(target) && target.entry === 'file',
             }),
             // On the folder itself: its settings, which a phone has no toolbar button for.
-            registerContextMenuItem(contributions, { id: 'plain.settings', label: 'Folder settings…', command: 'plain.settings', order: 90, when: (target) => isEntry(target) && target.entry === 'root' }),
+            registerContextMenuItem(contributions, { id: 'plain.settings', label: 'Folder settings…', icon: 'settings', command: 'plain.settings', order: 90, when: (target) => isEntry(target) && target.entry === 'root' }),
             registerContextMenuItem(contributions, { id: 'plain.tree.newFile', label: 'New file', icon: 'new-file', command: 'plain.tree.newFile', order: 10, when: isWritable }),
             registerContextMenuItem(contributions, { id: 'plain.tree.newFolder', label: 'New folder', icon: 'new-folder', command: 'plain.tree.newFolder', order: 11, when: isWritable }),
             registerContextMenuItem(contributions, { id: 'plain.tree.rename', label: 'Rename', icon: 'rename', command: 'plain.tree.rename', order: 20, separatorBefore: true, when: isRealEntry }),

@@ -131,6 +131,8 @@ export interface DockviewRendererOptions {
      * controller, which owns the flag; absent ⇒ nothing is ever drawn as pinned.
      */
     pinnedFor?: (panelId: string) => boolean
+    /** Whether what `panelId` shows is one of the person's Favourites: its tab wears a star. */
+    favouriteFor?: (panelId: string) => boolean
     /** Resolves a View `kind` to its Svelte component, title, and natural region. */
     registry: ViewRegistry
     /**
@@ -234,6 +236,7 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
             createTabRenderer({
                 markFor: (panelId) => options.markFor?.(panelId) ?? null,
                 pinnedFor: (panelId) => options.pinnedFor?.(panelId) ?? false,
+                favouriteFor: (panelId) => options.favouriteFor?.(panelId) ?? false,
                 // A forceNew copy's id (`key::n`) still parses to its kind, which is all the icon needs.
                 iconFor: (panelId) => registry.icon(parseViewKey(panelId)),
                 titleCharsFor: (panelId) => registry.tabTitleChars(parseViewKey(panelId)),
@@ -903,6 +906,11 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
             }
             // Pinning is not a dockview event, so nothing would repaint the pin on its own.
             refreshTabIndicators()
+            // The tab is now in the pinned block at the front of the strip, or just after it,
+            // which a strip scrolled to the right does not show. No activation follows a pin, so
+            // the strip is scrolled here to show the tab where it went.
+            const tab = panel?.view.tab.element.closest<HTMLElement>('.dv-tab')
+            if (tab) tabStrips.revealTab(tab)
         },
 
         panes() {

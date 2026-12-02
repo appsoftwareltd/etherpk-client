@@ -5,6 +5,28 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.6.0 - 2026-12-02
+
+### Client
+
+- **A notice says when an update loaded the page again.** After a new version is released, an open
+  tab loads the page again the next time you use Back or Forward, or leave the graph for another
+  part of EtherPK. A notice now says that EtherPK was updated, with the version the tab runs.
+- **A limit on open tabs.** EtherPK now keeps up to 20 tabs open in the main area. Opening a tab
+  over the limit closes the tabs you used longest ago, and a notice names them and has **Undo**. A
+  pinned tab, the tab in front of each pane and a PDF with an unsaved signature stay open. To
+  change the number or turn the limit off, use **Close the oldest tabs automatically** and
+  **Tabs to keep open** on the General tab of the settings, or in a Plain Folder's settings. The
+  setting is yours in every graph and Plain Folder.
+- **A star on favourites, and icons in menus and the Explorer.** A favourite's tab has a star,
+  beside the padlock when the document is protected too. Every row of the right-click menus has
+  an icon. Each section of the Explorer has a filled heading with an icon of its own.
+- **Fixes.**
+  - Pinning a tab at the far end of a long row of tabs scrolls the row, so the pinned tab stays in
+    view.
+  - **Publish…** is no longer offered on a draft's tab, where it did nothing. It is offered once
+    the draft has text.
+
 ## 1.5.0 - 2026-12-02
 
 ### Client

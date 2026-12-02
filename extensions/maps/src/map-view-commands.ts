@@ -139,6 +139,7 @@ export function registerMapViewCommands(context: ExtensionContext): void {
     contextMenu.register({
         id: MAPS_OPEN_PAGE,
         label: 'Open page',
+        icon: 'page',
         command: MAPS_OPEN_PAGE,
         // Above the rows every tab has, which start their own group.
         order: 1,

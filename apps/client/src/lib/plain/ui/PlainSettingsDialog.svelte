@@ -7,6 +7,7 @@
     import Dialog from '@appsoftwareltd/etherpk-shared/dialog'
 
     import PrimarySidebarSetting from '#lib/layout/renderers/PrimarySidebarSetting.svelte'
+    import TabLimitSetting from '#lib/layout/renderers/TabLimitSetting.svelte'
     import ResetWorkspaceSetting from '#lib/layout/renderers/ResetWorkspaceSetting.svelte'
 
     import type { AssetPlacement } from '../plain-assets'
@@ -59,6 +60,7 @@
                 <h3 class="text-base font-semibold text-(--gk-text-strong)" id="plain-settings-general">General</h3>
                 <DefaultFileEditorSetting />
                 <PrimarySidebarSetting />
+                <TabLimitSetting />
                 <ResetWorkspaceSetting onreset={onresetworkspace} />
             </section>
             <section class="space-y-4" aria-labelledby="plain-settings-folder">

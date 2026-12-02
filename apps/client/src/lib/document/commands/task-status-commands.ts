@@ -172,8 +172,9 @@ export function registerTaskStatusCommands(commands: CommandRegistry, contributi
                 id,
                 // Archived is how a finished task is put away, as a Kanban card's Archive row says.
                 label: status === 'archived' ? 'Archive' : `Mark as ${label}`,
-                // The box a Kanban card's Archive row and the Task Editor's button show too.
-                ...(status === 'archived' ? { icon: 'archive' } : {}),
+                // Archive is the box a Kanban card's Archive row and the Task Editor's button show
+                // too. The other states are the task's own checkbox.
+                icon: status === 'archived' ? 'archive' : 'task',
                 command: id,
                 order: 86 + index / 10,
                 separatorBefore: (target) => firstOtherStatus(target) === status,
@@ -200,6 +201,8 @@ export function registerTaskStatusCommands(commands: CommandRegistry, contributi
                 id,
                 label: priority === null ? label : `Priority ${label}`,
                 command: id,
+                // The flag the `#` menu and the Command Bar draw for a task's priority.
+                icon: 'flag',
                 order: 87 + index / 10,
                 separatorBefore: (target) => firstOtherPriority(target) === option,
                 when: (target) => {

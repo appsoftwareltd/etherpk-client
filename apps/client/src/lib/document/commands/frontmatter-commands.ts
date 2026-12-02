@@ -58,6 +58,7 @@ export function registerFrontmatterCommands(commands: CommandRegistry, contribut
             id: DOCUMENT_ADD_FRONTMATTER,
             label: 'Add frontmatter…',
             command: DOCUMENT_ADD_FRONTMATTER,
+            icon: 'frontmatter',
             // Beside Publish…, which writes two of the same keys.
             order: 26,
             when: (target) => isDocumentTarget(target) && deps.canAddFrontmatter(target.concept),

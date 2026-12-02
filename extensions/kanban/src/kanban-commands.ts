@@ -247,6 +247,7 @@ export function registerKanbanCommands(context: ExtensionContext, deps: KanbanCo
     contextMenu.register({
         id: KANBAN_OPEN_PAGE,
         label: 'Open page',
+        icon: 'page',
         command: KANBAN_OPEN_PAGE,
         // Above the rows every tab has, which start their own group.
         order: 1,
@@ -256,31 +257,31 @@ export function registerKanbanCommands(context: ExtensionContext, deps: KanbanCo
         const found = reach(arg)
         found?.actions.open(found.target.card)
     })
-    contextMenu.register({ id: KANBAN_CARD_OPEN, label: OPEN_IN_TASK_EDITOR, command: KANBAN_CARD_OPEN, order: 1, when: isCardTarget })
+    contextMenu.register({ id: KANBAN_CARD_OPEN, label: OPEN_IN_TASK_EDITOR, icon: 'task', command: KANBAN_CARD_OPEN, order: 1, when: isCardTarget })
     // The same on any task the Client raises a menu on, first, ahead of the Client's own task rows
     // (Copy agent instruction from 85).
     commands.register(KANBAN_OPEN_IN_TASK_EDITOR, (arg) => {
         const task = contextMenu.taskOf(arg as MenuTarget)
         if (task) deps.openTaskEditor({ kind: 'edit', document: task.document, line: task.line, text: task.label })
     })
-    contextMenu.register({ id: KANBAN_OPEN_IN_TASK_EDITOR, label: OPEN_IN_TASK_EDITOR, command: KANBAN_OPEN_IN_TASK_EDITOR, order: 0, when: (target) => contextMenu.taskOf(target) !== null })
+    contextMenu.register({ id: KANBAN_OPEN_IN_TASK_EDITOR, label: OPEN_IN_TASK_EDITOR, icon: 'task', command: KANBAN_OPEN_IN_TASK_EDITOR, order: 0, when: (target) => contextMenu.taskOf(target) !== null })
     // The document as text below the board, where everything around the task is edited (ADR 0170).
     // The Phone Layout has no room below the board: Open in tab takes a phone to the same place.
     commands.register(KANBAN_CARD_OPEN_BELOW, (arg) => {
         const found = reach(arg)
         found?.actions.openBelow(found.target.card)
     })
-    contextMenu.register({ id: KANBAN_CARD_OPEN_BELOW, label: 'Open in pane below', command: KANBAN_CARD_OPEN_BELOW, order: 2, when: (target) => isCardTarget(target) && layout.isDesktop() })
+    contextMenu.register({ id: KANBAN_CARD_OPEN_BELOW, label: 'Open in pane below', icon: 'pane-below', command: KANBAN_CARD_OPEN_BELOW, order: 2, when: (target) => isCardTarget(target) && layout.isDesktop() })
     commands.register(KANBAN_CARD_OPEN_IN_TAB, (arg) => {
         const found = reach(arg)
         found?.actions.openInTab(found.target.card)
     })
-    contextMenu.register({ id: KANBAN_CARD_OPEN_IN_TAB, label: 'Open in tab', command: KANBAN_CARD_OPEN_IN_TAB, order: 3, when: isCardTarget })
+    contextMenu.register({ id: KANBAN_CARD_OPEN_IN_TAB, label: 'Open in tab', icon: 'page', command: KANBAN_CARD_OPEN_IN_TAB, order: 3, when: isCardTarget })
     commands.register(KANBAN_CARD_COPY_REFERENCE, (arg) => {
         const found = reach(arg)
         found?.actions.copyReference(found.target.card)
     })
-    contextMenu.register({ id: KANBAN_CARD_COPY_REFERENCE, label: 'Copy agent instruction', command: KANBAN_CARD_COPY_REFERENCE, order: 4, when: isCardTarget })
+    contextMenu.register({ id: KANBAN_CARD_COPY_REFERENCE, label: 'Copy agent instruction', icon: 'task-reference', command: KANBAN_CARD_COPY_REFERENCE, order: 4, when: isCardTarget })
 
     // One row per lane, leaving out the card's own, then Archive, which takes the card off the
     // board (ADR 0167). The first row shown heads the group and carries its separator.
@@ -295,7 +296,8 @@ export function registerKanbanCommands(context: ExtensionContext, deps: KanbanCo
             id,
             label: lane.status === 'archived' ? 'Archive' : `Move to ${lane.label}`,
             // The Client's box with a lid, as on the Task Editor's Archive button and the editor's own row.
-            ...(lane.status === 'archived' ? { icon: 'archive' } : {}),
+            // Every other lane is a move: the four arrows.
+            icon: lane.status === 'archived' ? 'archive' : 'move',
             command: id,
             order: 10 + index,
             separatorBefore: (target) => firstOtherLane(target) === lane.status,
@@ -341,6 +343,7 @@ export function registerKanbanCommands(context: ExtensionContext, deps: KanbanCo
     contextMenu.register({
         id: KANBAN_LANE_MOVE_ALL,
         label: 'Move all to lane…',
+        icon: 'move',
         command: KANBAN_LANE_MOVE_ALL,
         order: 2,
         // Apart from Copy agent instruction above it: this one writes.
@@ -359,6 +362,8 @@ export function registerKanbanCommands(context: ExtensionContext, deps: KanbanCo
         contextMenu.register({
             id,
             label: section.priority === null ? 'No priority' : `Priority ${section.label}`,
+            // The flag a task's priority has in the editor's own rows.
+            icon: 'flag',
             command: id,
             order: 20 + index,
             separatorBefore: (target) => firstOtherPriority(target) === section,

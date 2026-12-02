@@ -67,6 +67,8 @@
         watchMobileLayout,
     } from "#lib/layout/index.js";
     import MobilePresenter from "#lib/layout/renderers/MobilePresenter.svelte";
+    import { readTabLimit, tabLimitOf } from "#lib/layout/tab-limit.js";
+    import { announceTabsClosed } from "#lib/layout/tab-limit-notice.js";
     import {
         refreshTabIndicators,
         type TabMark,
@@ -359,9 +361,11 @@
         adoptFavourites,
         forgetDocumentFavourites,
         getFavourites,
+        isFavourite,
         resetFavourites,
         setFavourites,
         renameFavourite,
+        subscribeFavourites,
     } from "#lib/document/favourites.js";
     import { browserWelcomeClaims, seedWelcomePage } from "#lib/welcome/welcome-page.js";
     import { welcomeFirstLayout } from "#lib/welcome/welcome-layout.js";
@@ -2179,6 +2183,23 @@
         if (uses.length === 0) return null;
         return { state: "include", title: `Used in a publication: ${uses.join(", ")}. Its text is on the website.` };
     }
+
+    /**
+     * Whether what a panel shows is one of the person's [[Favourite]]s, so its tab wears a star: a
+     * document by its concept, and a View whose kind can be a favourite (a Kanban Board, a Map
+     * View, a PDF in its own tab) as that View (ADR 0169). Beside the mark, not in its slot: a
+     * favourite can be protected or published too.
+     */
+    function tabIsFavourite(panelId: string): boolean {
+        // Read first, so the phone's list follows a favourite added or removed.
+        void padlockTick;
+        const view = parseViewKey(panelId);
+        if (view.kind === "document") return isFavourite(view.target);
+        const favourite = viewFavourites.favouriteOf(view);
+        return favourite !== null && isFavourite(favourite);
+    }
+    // A favourite added or removed, here or on another device, changes which tabs wear the star.
+    onMount(() => subscribeFavourites(() => repaintTabPadlocks()));
 
     /**
      * The padlock state for one panel's tab: closed when a [[Protected Document]] is locked, open
@@ -5354,6 +5375,8 @@
                 promptRename: (concept) => startRename(concept),
                 promptDelete: (concept) => startDelete(concept),
                 promptPublish: (concept) => void startPublishDocument(concept),
+                // A Draft has no document for the dialog to read or write.
+                canPublish: (concept) => documentExists(concept),
                 // A document's Version History in its own tab (ADR 0184); synced graphs only.
                 hasVersionHistory: () => graphVersions !== undefined,
                 openVersionHistory: (concept) => {
@@ -6118,6 +6141,7 @@
                     sidebars.binding.noteLayoutChanged();
                 },
                 markFor: (panelId) => tabMarkFor(panelId),
+                favouriteFor: (panelId) => tabIsFavourite(panelId),
                 // The pin on a pinned tab. The controller owns the flag and is created just
                 // below; the renderer asks lazily, on each repaint, so the order is fine.
                 pinnedFor: (panelId) =>
@@ -6156,6 +6180,14 @@
             renderer,
             registry,
             onViewOpened: (view) => workspaceUsage.viewOpened(view),
+            // The person's tab limit: a tab that opens over it closes the tabs used longest ago.
+            tabLimit: () => tabLimitOf(personSettings()),
+            onTabsClosed: (closed, undo) =>
+                announceTabsClosed(
+                    closed.map((tab) => registry.title(tab.view)),
+                    readTabLimit(personSettings()).limit,
+                    undo,
+                ),
             // A Sidebar View opens in the Sidebar the person keeps it in (ADR 0199).
             regionFor: (kind) => sidebars.binding.regionForKind(kind),
             onChange: () => {
@@ -9326,6 +9358,7 @@
                     {controller}
                     renderer={mobileRenderer}
                     markFor={tabMarkFor}
+                    favouriteFor={tabIsFavourite}
                     {sidebars}
                 />
             {/if}

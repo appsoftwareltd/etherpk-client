@@ -15,10 +15,12 @@ import {
     bringToFront,
     cloneModel,
     createEmptyModel,
+    forgetClosedUses,
     locateCanonical,
     locatePanel,
     moveInstance,
     nextFront,
+    noteUsed,
     remainingFocusTarget,
     removePanel,
     seatInstance,
@@ -26,6 +28,7 @@ import {
 } from './model'
 import { paneBelow, paneToTheRight } from './pane-neighbour'
 import { LAYOUT_VERSION, defaultLayout } from './serialization'
+import { tabsOverLimit } from './tab-limit'
 import type {
     LayoutController,
     LayoutModel,
@@ -80,6 +83,26 @@ export interface LayoutControllerOptions {
      * the registry.
      */
     regionFor?: (kind: string) => Region | undefined
+    /**
+     * The person's tab limit (`tab-limit.ts`): how many tabs the editor Panes hold before a new one
+     * closes the tabs used longest ago, or null when they have turned the limit off. Asked each
+     * time a tab opens, so a change to the setting applies from the next open. Absent, there is no
+     * limit.
+     */
+    tabLimit?: () => number | null
+    /**
+     * Called when the tab limit closed tabs, with the tabs and a way to open them again. The
+     * workspace says so in a notice, since a tab closing by itself is otherwise easy to miss.
+     */
+    onTabsClosed?: (closed: ClosedTab[], undo: () => void) => void
+}
+
+/** A tab the tab limit closed: enough to say which it was and to open it again where it was. */
+export interface ClosedTab {
+    panelId: string
+    view: ViewRef
+    /** The Pane it was in. Opened again, it goes back there while that Pane still exists. */
+    paneId: string
 }
 
 const REGION_FOR_SIDE: Record<SidebarSide, Region> = {
@@ -210,6 +233,8 @@ export function createLayoutController(options: LayoutControllerOptions): Layout
         if (model.activePanelId && !locatePanel(model, model.activePanelId)) {
             model.activePanelId = remainingFocusTarget(model)
         }
+        // A View the renderer let go of is no longer one that was used.
+        forgetClosedUses(model)
         return notShown
     }
 
@@ -299,7 +324,61 @@ export function createLayoutController(options: LayoutControllerOptions): Layout
             model.activePanelId = instance.panelId
             renderer.focusView(instance.panelId)
         }
+        // Opening a View is using it, whether or not it took the keyboard.
+        noteUsed(model, instance.panelId)
+        closeTabsOverLimit(region, instance.panelId)
         onChange?.()
+    }
+
+    // True while the tab limit's undo opens tabs again: those opens close nothing.
+    let reopening = false
+
+    /**
+     * Apply the person's tab limit after `opened` joined `region`: nothing for a Sidebar, whose
+     * tabs the limit neither counts nor closes. In the editor Panes, close the tabs used
+     * longest ago, down to the limit, and tell the workspace which (`tab-limit.ts`). The tab just
+     * opened is spared, and so is one whose View guards its close: it holds work a close would
+     * lose, and the guard is not asked, since asking shows the View's own prompt for a close the
+     * person did not ask for. Nothing is closed while a Layout is being restored: a saved Layout
+     * over the limit opens as it was saved.
+     */
+    function closeTabsOverLimit(region: Region, opened: string): void {
+        if (region !== 'main' || restoring || reopening) return
+        const limit = options.tabLimit?.() ?? null
+        if (limit === null) return
+        const closed: ClosedTab[] = []
+        for (const panelId of tabsOverLimit(model, limit, (id) => id === opened || closeGuards.has(id))) {
+            const location = locatePanel(model, panelId)
+            if (!location) continue
+            closed.push({ panelId, view: location.instance.view, paneId: location.pane.id })
+            removeFromLayout(panelId)
+        }
+        if (closed.length === 0) return
+        let undone = false
+        options.onTabsClosed?.(closed, () => {
+            if (undone) return
+            undone = true
+            reopenTabs(closed)
+        })
+    }
+
+    /**
+     * Open tabs the tab limit closed, each at the end of the Pane it was in, or of the active Pane
+     * when that Pane has gone, behind the tab in front. A tab the person has opened again since is
+     * left where it is. They count as just used, so the next open closes other tabs first.
+     */
+    function reopenTabs(closed: ClosedTab[]): void {
+        reconcile()
+        reopening = true
+        try {
+            for (const tab of closed) {
+                if (locatePanel(model, tab.panelId)) continue
+                const paneId = model.regions.main.panes.some((pane) => pane.id === tab.paneId) ? tab.paneId : undefined
+                placeInstance({ panelId: tab.panelId, view: tab.view }, 'main', 'tab', false, paneId)
+            }
+        } finally {
+            reopening = false
+        }
     }
 
     function focusPanel(panelId: string): void {
@@ -319,17 +398,22 @@ export function createLayoutController(options: LayoutControllerOptions): Layout
 
     function removeClosedPanel(panelId: string): void {
         reconcile()
+        if (removeFromLayout(panelId)) onChange?.()
+    }
+
+    /** Take a tab out of the model and the renderer. True when it was open. The caller reports the change. */
+    function removeFromLayout(panelId: string): boolean {
         const previousActive = model.activePanelId
         const pane = locatePanel(model, panelId)?.pane
         const wasFront = pane?.activePanelId === panelId
-        if (!pane || !removePanel(model, panelId)) return
+        if (!pane || !removePanel(model, panelId)) return false
         // The tab the model brings forward goes in front before the closed one goes (ADR 0150).
         renderer.removeView(panelId, wasFront && pane.views.length > 0 ? (pane.activePanelId ?? undefined) : undefined)
         // If closing shifted global focus, surface the new active to the renderer.
         if (model.activePanelId && model.activePanelId !== previousActive) {
             renderer.focusView(model.activePanelId)
         }
-        onChange?.()
+        return true
     }
 
     /** Remove every currently-rendered instance (used before re-applying state). */

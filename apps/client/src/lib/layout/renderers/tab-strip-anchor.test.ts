@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { scrollAfterResize, type StripResize } from './tab-strip-anchor'
+import { scrollAfterResize, scrollToShow, type StripResize } from './tab-strip-anchor'
 
 /**
  * A tab strip that changes width keeps the tabs beside the edge that moved in place against that
@@ -80,5 +80,34 @@ describe('scrollAfterResize', () => {
     it('a strip that was hidden, or is hidden now, keeps its scroll', () => {
         expect(scrollAfterResize({ ...base, before: { left: 0, right: 0 }, after: { left: 0, right: 600 }, scroll: 400 })).toBe(400)
         expect(scrollAfterResize({ ...base, before: { left: 0, right: 600 }, after: { left: 0, right: 0 }, scroll: 400 })).toBe(400)
+    })
+})
+
+/**
+ * Showing one tab moves the strip the least distance that brings it into view: a tab already in
+ * view moves nothing, one clipped on the left shows its left edge, one clipped on the right shows
+ * its right edge. A newly pinned tab is shown this way in its seat at the front of the strip.
+ */
+describe('scrollToShow', () => {
+    const strip = { width: 600, contentWidth: CONTENT }
+
+    it('leaves the scroll alone for a tab already in view', () => {
+        expect(scrollToShow({ ...strip, scroll: 300, tab: { start: 450, end: 600 } })).toBe(300)
+    })
+
+    it('scrolls back to the left edge of a tab clipped on the left, as a tab pinned from the far right is', () => {
+        expect(scrollToShow({ ...strip, scroll: 900, tab: { start: 150, end: 300 } })).toBe(150)
+    })
+
+    it('scrolls on to the right edge of a tab clipped on the right', () => {
+        expect(scrollToShow({ ...strip, scroll: 0, tab: { start: 750, end: 900 } })).toBe(300)
+    })
+
+    it('shows the left edge of a tab wider than the strip', () => {
+        expect(scrollToShow({ width: 100, contentWidth: CONTENT, scroll: 0, tab: { start: 300, end: 450 } })).toBe(300)
+    })
+
+    it('rests at the start when the tabs all fit', () => {
+        expect(scrollToShow({ width: 600, contentWidth: 450, scroll: 40, tab: { start: 150, end: 300 } })).toBe(0)
     })
 })

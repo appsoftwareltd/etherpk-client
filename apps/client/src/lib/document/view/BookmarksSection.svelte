@@ -12,6 +12,7 @@
 -->
 <script lang="ts">
     import { onDestroy, onMount, tick } from "svelte";
+    import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
 
     import {
         BOOKMARK_OPEN,
@@ -244,29 +245,19 @@
 </script>
 
 <section data-testid="bookmarks-section" bind:this={section}>
-    <div class="flex items-center gap-1 pr-1">
-        <button
-            type="button"
-            data-testid="bookmarks-toggle"
-            onclick={() => (openChoice = toggledChoice(open, bookmarks.length))}
-            class="flex min-w-0 flex-1 items-center gap-1 px-2 py-1 text-left text-sm font-semibold tracking-wide text-(--gk-text-subtle) uppercase pointer-coarse:min-h-11"
-            aria-expanded={open}
-        >
-            <span class="inline-block motion-safe:transition-transform {open ? 'rotate-90' : ''}"
-                >›</span
-            >
-            Bookmarks
-        </button>
-        {#if bookmarks.length > 0}
-            <button
-                type="button"
-                data-testid="bookmarks-remove-all"
-                onclick={removeAll}
-                class="gk-button gk-button--quiet gk-button--small shrink-0 pointer-coarse:min-h-11"
-                >Remove all</button
-            >
-        {/if}
-    </div>
+    <SidebarSectionHeader title="Bookmarks" icon="bookmark" {open} ontoggle={() => (openChoice = toggledChoice(open, bookmarks.length))} testid="bookmarks-toggle">
+        {#snippet actions()}
+            {#if bookmarks.length > 0}
+                <button
+                    type="button"
+                    data-testid="bookmarks-remove-all"
+                    onclick={removeAll}
+                    class="gk-button gk-button--quiet gk-button--small shrink-0 pointer-coarse:min-h-11"
+                    >Remove all</button
+                >
+            {/if}
+        {/snippet}
+    </SidebarSectionHeader>
     {#if open}
         <div data-testid="bookmarks-list">
             {#each groups as group (group.key)}

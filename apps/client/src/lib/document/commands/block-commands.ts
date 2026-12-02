@@ -126,7 +126,7 @@ interface Row {
     id: string
     label: string | ((found: Found) => string)
     group: number
-    icon?: string
+    icon: string
     danger?: boolean
     /** Whether the row applies; it is not shown on a document that takes no text unless `readOnly` says it may be. */
     applies: (found: Found) => boolean
@@ -165,6 +165,7 @@ const ROWS: Row[] = [
         id: 'block.unfoldAll',
         label: 'Unfold all inside',
         group: 1,
+        icon: 'fold',
         readOnly: true,
         applies: ({ view, line }) => hasFoldedDescendant(view.state, line),
         run: (found) => run(found, unfoldBranchSpec),
@@ -173,6 +174,7 @@ const ROWS: Row[] = [
         id: 'block.cursorStart',
         label: 'Cursor to start',
         group: 2,
+        icon: 'caret-start',
         readOnly: true,
         touchOnly: true,
         applies: () => true,
@@ -182,6 +184,7 @@ const ROWS: Row[] = [
         id: 'block.cursorEnd',
         label: 'Cursor to end',
         group: 2,
+        icon: 'caret-end',
         readOnly: true,
         touchOnly: true,
         applies: () => true,
@@ -192,6 +195,7 @@ const ROWS: Row[] = [
         id: 'block.copyLink',
         label: 'Copy link to block',
         group: 3,
+        icon: 'copy',
         readOnly: true,
         applies: () => blockViews !== undefined,
         run: async (found, target) => {
@@ -203,15 +207,16 @@ const ROWS: Row[] = [
         id: 'block.cut',
         label: 'Cut block',
         group: 3,
+        icon: 'cut',
         applies: () => true,
         run: async (found) => {
             if (!(await copyBlock(found, false))) return
             run(found, (state, line) => deleteBlockSpec(state, line, 'delete.cut'))
         },
     },
-    { id: 'block.pasteBefore', label: 'Paste before', group: 3, applies: () => true, run: (_found, target) => pasteBeside(target, 'before') },
-    { id: 'block.pasteAfter', label: 'Paste after', group: 3, applies: () => true, run: (_found, target) => pasteBeside(target, 'after') },
-    { id: 'block.duplicate', label: 'Duplicate', group: 3, applies: () => true, run: (found) => run(found, duplicateBlockSpec) },
+    { id: 'block.pasteBefore', label: 'Paste before', group: 3, icon: 'paste', applies: () => true, run: (_found, target) => pasteBeside(target, 'before') },
+    { id: 'block.pasteAfter', label: 'Paste after', group: 3, icon: 'paste', applies: () => true, run: (_found, target) => pasteBeside(target, 'after') },
+    { id: 'block.duplicate', label: 'Duplicate', group: 3, icon: 'duplicate', applies: () => true, run: (found) => run(found, duplicateBlockSpec) },
     {
         id: 'block.indent',
         label: 'Indent',
@@ -288,7 +293,7 @@ export function registerBlockCommands(commands: CommandRegistry, contributions: 
                 },
                 command: row.id,
                 order: 10 + index,
-                ...(row.icon ? { icon: row.icon } : {}),
+                icon: row.icon,
                 ...(row.danger ? { danger: true } : {}),
                 // A rule above the first row shown of each group, whichever of its rows the Block takes.
                 separatorBefore: (target) => {

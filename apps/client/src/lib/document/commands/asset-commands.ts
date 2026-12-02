@@ -338,6 +338,7 @@ export function registerAssetCommands(
             id: ASSET_VIEW_IMAGE,
             label: 'View larger',
             command: ASSET_VIEW_IMAGE,
+            icon: 'view-larger',
             // Just before Open in a new tab, the other way of seeing a picture bigger, so the two
             // ways of looking at it sit together, in the same order as the button clusters.
             order: 15,
@@ -347,6 +348,7 @@ export function registerAssetCommands(
             id: ASSET_COPY_IMAGE,
             label: 'Copy image',
             command: ASSET_COPY_IMAGE,
+            icon: 'copy',
             // Ahead of download: the lighter of the two ways to take a picture out of a note.
             order: 5,
             // Only for a picture, and only where the clipboard takes one - the same rule the
@@ -357,6 +359,7 @@ export function registerAssetCommands(
             id: ASSET_DOWNLOAD,
             label: 'Download',
             command: ASSET_DOWNLOAD,
+            icon: 'download',
             order: 10,
             when: isAssetTarget,
         }),
@@ -364,6 +367,7 @@ export function registerAssetCommands(
             id: ASSET_OPEN,
             label: 'Open in a new tab',
             command: ASSET_OPEN,
+            icon: 'open-external',
             order: 20,
             // Only where something can actually show it — see the asset-viewer registry.
             when: (target) => isAssetTarget(target) && deps.canOpen(target.ref),
@@ -372,6 +376,7 @@ export function registerAssetCommands(
             id: ASSET_DELETE,
             label: 'Delete…',
             command: ASSET_DELETE,
+            icon: 'trash',
             order: 30,
             // Grouped away from the constructive rows, as the document delete is: a destructive
             // row flush against an ordinary one is a mis-click from something permanent.

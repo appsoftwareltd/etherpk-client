@@ -56,6 +56,7 @@ export function registerFileEditorCommands(commands: CommandRegistry, contributi
             id: MAKE_DEFAULT,
             label: () => `Make ${FILE_EDITOR_NAMES[other(editors.defaultEditor())]} the default for markdown files`,
             command: MAKE_DEFAULT,
+            icon: 'file-text',
             order: 20,
             separatorBefore: true,
             when: offersChoice,

@@ -41,13 +41,17 @@
         createLocalLayoutStore,
         createViewRegistry,
         prefersMobileLayout,
+        parseViewKey,
         viewKey,
         watchMobileLayout,
     } from '#lib/layout/index.js'
     import { setActiveLayoutController } from '#lib/layout/active-controller.js'
     import MobilePresenter from '#lib/layout/renderers/MobilePresenter.svelte'
     import type { MobileRenderer } from '#lib/layout/renderers/mobile-renderer.svelte.js'
+    import { refreshTabIndicators } from '#lib/layout/renderers/tab-renderer.js'
     import { registerTabCommands } from '#lib/layout/tab-commands.js'
+    import { readTabLimit, tabLimitOf } from '#lib/layout/tab-limit.js'
+    import { announceTabsClosed } from '#lib/layout/tab-limit-notice.js'
     import { IMAGE_DISPLAY_SIZE_OFF } from '#lib/storage/fs/graph-settings.js'
     import { describeFilesystemSaveFailure } from '#lib/storage/fs/save-error-copy.js'
     import { createIdbGraphRegistry } from '#lib/storage/graph-registry-idb.js'
@@ -217,6 +221,17 @@
     let stateFolder: PlainStateFolder | undefined
 
     let favourites = $state.raw<string[]>([])
+
+    /** Whether the file a tab shows is one of the folder's favourites, so the tab wears a star. */
+    function tabIsFavourite(panelId: string): boolean {
+        const view = parseViewKey(panelId)
+        return (view.kind === 'document' || view.kind === 'asset') && favourites.includes(view.target)
+    }
+    // The desktop tabs are drawn outside Svelte: repaint their stars when the favourites change.
+    $effect(() => {
+        void favourites
+        refreshTabIndicators()
+    })
 
     async function toggleFavourite(path: string): Promise<void> {
         if (!stateFolder) throw new Error('the folder is not open')
@@ -674,6 +689,7 @@
                 scheduleSave()
                 sidebars.binding.noteLayoutChanged()
             },
+            favouriteFor: tabIsFavourite,
             onActiveViewChange: (view) => {
                 if (view) controller?.notePanelActivated(viewKey(view))
                 noteActive()
@@ -695,6 +711,14 @@
             registry,
             defaultLayoutFactory: freshLayout,
             regionFor: (kind) => sidebars.binding.regionForKind(kind),
+            // The person's tab limit: a tab that opens over it closes the tabs used longest ago.
+            tabLimit: () => tabLimitOf(personSettings()),
+            onTabsClosed: (closed, undo) =>
+                announceTabsClosed(
+                    closed.map((tab) => registry.title(tab.view)),
+                    readTabLimit(personSettings()).limit,
+                    undo,
+                ),
             onChange: () => {
                 scheduleSave()
                 sidebars.binding.noteLayoutChanged()
@@ -1140,7 +1164,7 @@
     {:else}
         <div class="layout" data-testid="workspace-mobile">
             {#if controller && mobileRenderer}
-                <MobilePresenter {controller} renderer={mobileRenderer} {sidebars} />
+                <MobilePresenter {controller} renderer={mobileRenderer} favouriteFor={tabIsFavourite} {sidebars} />
             {/if}
         </div>
     {/if}

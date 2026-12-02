@@ -64,6 +64,7 @@ export function registerSpellingCommands(commands: CommandRegistry, contribution
                 label: (target) => (isMisspellingTarget(target) ? (target.suggestions[index] ?? '') : ''),
                 order: index,
                 command: suggestionCommand(index),
+                noIcon: 'The label is the suggested word, which is what the person reads down the list for.',
                 when: (target) => isMisspellingTarget(target) && target.suggestions.length > index,
             }),
         )
@@ -99,6 +100,7 @@ export function registerSpellingCommands(commands: CommandRegistry, contribution
             order: 10,
             separatorBefore: true,
             command: 'spelling.addToDictionary',
+            icon: 'plus',
             when: isMisspellingTarget,
         }),
     )
@@ -108,6 +110,7 @@ export function registerSpellingCommands(commands: CommandRegistry, contribution
             label: 'Spelling languages…',
             order: 11,
             command: SPELLING_OPEN_SETTINGS,
+            icon: 'spell-check',
             when: isMisspellingTarget,
         }),
     )

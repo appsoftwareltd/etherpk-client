@@ -158,6 +158,7 @@ export function registerSidebarCommands(commands: CommandRegistry, contributions
             id: SIDEBAR_TO_SECONDARY,
             label: 'Move to Secondary Sidebar',
             command: SIDEBAR_TO_SECONDARY,
+            icon: () => `sidebar-${binding.sideOf('secondary')}`,
             order: 30,
             separatorBefore: (target) => canStep(target, -1) || canStep(target, 1),
             when: isIcon,
@@ -166,6 +167,7 @@ export function registerSidebarCommands(commands: CommandRegistry, contributions
             id: SIDEBAR_TO_PRIMARY,
             label: 'Move to Primary Sidebar',
             command: SIDEBAR_TO_PRIMARY,
+            icon: () => `sidebar-${binding.sideOf('primary')}`,
             // Ahead of the rows about the tab itself (pin, close the others).
             order: 80,
             separatorBefore: true,
@@ -175,6 +177,7 @@ export function registerSidebarCommands(commands: CommandRegistry, contributions
             id: SIDEBAR_HIDE,
             label: 'Hide',
             command: SIDEBAR_HIDE,
+            icon: 'hide',
             order: 40,
             separatorBefore: true,
             when: isIcon,

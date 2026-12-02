@@ -12,7 +12,11 @@
  * Then, if the active tab was in view before and the move would clip it, the scroll shifts just
  * far enough to show it again: the active document never slides out of view under a resize.
  *
- * Framework-free and DOM-free so the rule can be tested over many resizes; the tab strip module
+ * A tab is also brought into view on its own account (`scrollToShow`): when it becomes the active
+ * tab, and when it is pinned or unpinned and so moves to the pinned block at the front of the strip,
+ * which may be out of view. The scroll moves the least distance that shows it.
+ *
+ * Framework-free and DOM-free so the rules can be tested over many strips; the tab strip module
  * (`tab-strip-scrollbar.ts`) measures the strip and applies the result.
  */
 
@@ -69,4 +73,29 @@ export function scrollAfterResize({ before, after, scroll, contentWidth, active 
         next = clamp(Math.min(next, active.start))
     }
     return next
+}
+
+/** A strip and the tab to bring into view in it. */
+export interface TabReveal {
+    /** The scroll the strip has now. */
+    scroll: number
+    /** The strip's visible width (`clientWidth`). */
+    width: number
+    /** The width of all the strip's tabs (`scrollWidth`). */
+    contentWidth: number
+    tab: TabExtent
+}
+
+/**
+ * The scroll that shows `tab`, moved the least distance from the scroll the strip has: none for a
+ * tab already in view, to its left edge for one clipped on the left, to its right edge for one
+ * clipped on the right. A tab wider than the strip shows its left edge, and a strip whose tabs all
+ * fit rests at its start.
+ */
+export function scrollToShow({ scroll, width, contentWidth, tab }: TabReveal): number {
+    const max = Math.max(0, contentWidth - width)
+    const clamp = (x: number) => Math.max(0, Math.min(max, x))
+    if (inView(scroll, width, tab)) return clamp(scroll)
+    const next = tab.start < scroll ? tab.start : tab.end - width
+    return clamp(Math.min(next, tab.start))
 }

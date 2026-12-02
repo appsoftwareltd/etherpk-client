@@ -8,8 +8,8 @@ const tab = (concept: string): ContextMenuTarget => ({ kind: 'document-tab', con
 describe('context-menu contribution point', () => {
     it('lists applicable rows in order', () => {
         const registry = createContributionRegistry()
-        registerContextMenuItem(registry, { id: 'b', label: 'B', command: 'b', order: 20 })
-        registerContextMenuItem(registry, { id: 'a', label: 'A', command: 'a', order: 10 })
+        registerContextMenuItem(registry, { id: 'b', label: 'B', icon: 'page', command: 'b', order: 20 })
+        registerContextMenuItem(registry, { id: 'a', label: 'A', icon: 'page', command: 'a', order: 10 })
 
         expect(listContextMenuItems(registry, tab('Physics')).map((r) => r.label)).toEqual(['A', 'B'])
     })
@@ -17,7 +17,7 @@ describe('context-menu contribution point', () => {
     it('a row that is one choice of several says which is in force, and carries its tick', () => {
         const registry = createContributionRegistry()
         const inForce = 'text'
-        for (const editor of ['markdown', 'text']) registerContextMenuItem(registry, { id: editor, label: editor, command: editor, icon: 'copy', checked: () => editor === inForce })
+        for (const editor of ['markdown', 'text']) registerContextMenuItem(registry, { id: editor, label: editor, command: editor, checked: () => editor === inForce })
         registerContextMenuItem(registry, { id: 'act', label: 'act', command: 'act', icon: 'copy' })
         const rows = listContextMenuItems(registry, { kind: 'plain-editor', path: 'README.md' })
         expect(rows.map((row) => [row.checked, row.icon])).toEqual([
@@ -34,13 +34,13 @@ describe('context-menu contribution point', () => {
         registerContextMenuItem(registry, {
             id: 'add',
             label: 'Add to favourites',
-            command: 'favourites.add',
+            icon: 'page', command: 'favourites.add',
             when: (t) => isDocumentTarget(t) && !favourited.has(t.concept.toLowerCase()),
         })
         registerContextMenuItem(registry, {
             id: 'remove',
             label: 'Remove from favourites',
-            command: 'favourites.remove',
+            icon: 'page', command: 'favourites.remove',
             when: (t) => isDocumentTarget(t) && favourited.has(t.concept.toLowerCase()),
         })
 
@@ -50,28 +50,36 @@ describe('context-menu contribution point', () => {
 
     it('lists only the rows a line target names, as the Command Bar’s Priority and Status buttons ask', () => {
         const registry = createContributionRegistry()
-        registerContextMenuItem(registry, { id: 'task.setStatus.doing', label: 'Mark as Doing', command: 'a', order: 1 })
-        registerContextMenuItem(registry, { id: 'task.setPriority.1', label: 'Priority P1', command: 'b', order: 2 })
-        registerContextMenuItem(registry, { id: 'bookmarks.add', label: 'Bookmark', command: 'c', order: 3 })
+        registerContextMenuItem(registry, { id: 'task.setStatus.doing', label: 'Mark as Doing', icon: 'page', command: 'a', order: 1 })
+        registerContextMenuItem(registry, { id: 'task.setPriority.1', label: 'Priority P1', icon: 'page', command: 'b', order: 2 })
+        registerContextMenuItem(registry, { id: 'bookmarks.add', label: 'Bookmark', icon: 'page', command: 'c', order: 3 })
         const line = { kind: 'line', concept: 'Garden', line: 2, text: '- [ ] water the beans' } as const
 
         expect(listContextMenuItems(registry, line).map((r) => r.label)).toEqual(['Mark as Doing', 'Priority P1', 'Bookmark'])
         expect(listContextMenuItems(registry, { ...line, rows: 'task.setPriority.' }).map((r) => r.label)).toEqual(['Priority P1'])
     })
 
-    it('carries a row’s icon through, and none for a row without one', () => {
+    it('carries a row’s icon through, and none for a row that says why it has none', () => {
         const registry = createContributionRegistry()
         registerContextMenuItem(registry, { id: 'k', label: 'Open Kanban Board', command: 'kanban.open', icon: 'kanban', order: 1 })
-        registerContextMenuItem(registry, { id: 'r', label: 'Rename…', command: 'document.rename', order: 2 })
+        registerContextMenuItem(registry, { id: 's', label: 'beans', command: 'spelling.suggestion', noIcon: 'The label is the suggested word.', order: 2 })
 
-        const [kanban, rename] = listContextMenuItems(registry, tab('Physics'))
+        const [kanban, suggestion] = listContextMenuItems(registry, tab('Physics'))
         expect(kanban.icon).toBe('kanban')
-        expect(rename.icon).toBeUndefined()
+        expect(suggestion.icon).toBeUndefined()
+    })
+
+    it('a row must say what is drawn left of its label: an icon, a tick or the reason for neither', () => {
+        const registry = createContributionRegistry()
+        // @ts-expect-error A row with no icon, no tick and no reason is refused by the type.
+        registerContextMenuItem(registry, { id: 'r', label: 'Rename…', command: 'document.rename' })
+        // @ts-expect-error A choice row's picture is its tick: it takes no icon of its own.
+        registerContextMenuItem(registry, { id: 'c', label: 'Left', command: 'align.left', icon: 'align-left', checked: () => true })
     })
 
     it('resolves a function label against the target', () => {
         const registry = createContributionRegistry()
-        registerContextMenuItem(registry, { id: 'r', label: (t) => `Rename "${isDocumentTarget(t) ? t.concept : ""}"`, command: 'document.rename' })
+        registerContextMenuItem(registry, { id: 'r', label: (t) => `Rename "${isDocumentTarget(t) ? t.concept : ""}"`, icon: 'page', command: 'document.rename' })
         expect(listContextMenuItems(registry, tab('Physics'))[0].label).toBe('Rename "Physics"')
     })
 
@@ -80,7 +88,7 @@ describe('context-menu contribution point', () => {
         registerContextMenuItem(registry, {
             id: 'unfav',
             label: 'Remove from favourites',
-            command: 'favourites.remove',
+            icon: 'page', command: 'favourites.remove',
             when: (t) => t.kind === 'favourite',
         })
         expect(listContextMenuItems(registry, { kind: 'favourite', concept: 'Physics' })).toHaveLength(1)
@@ -89,8 +97,8 @@ describe('context-menu contribution point', () => {
 
     it('carries separatorBefore through for grouping', () => {
         const registry = createContributionRegistry()
-        registerContextMenuItem(registry, { id: 'a', label: 'A', command: 'a', order: 1 })
-        registerContextMenuItem(registry, { id: 'b', label: 'B', command: 'b', order: 2, separatorBefore: true })
+        registerContextMenuItem(registry, { id: 'a', label: 'A', icon: 'page', command: 'a', order: 1 })
+        registerContextMenuItem(registry, { id: 'b', label: 'B', icon: 'page', command: 'b', order: 2, separatorBefore: true })
         expect(listContextMenuItems(registry, tab('X')).map((r) => r.separatorBefore)).toEqual([false, true])
     })
 
@@ -98,11 +106,11 @@ describe('context-menu contribution point', () => {
         // A Kanban card's "Move to" rows leave out the card's own lane, so the row that heads the
         // group, and carries its separator, depends on where the card is.
         const registry = createContributionRegistry()
-        registerContextMenuItem(registry, { id: 'open', label: 'Open', command: 'open', order: 1 })
+        registerContextMenuItem(registry, { id: 'open', label: 'Open', icon: 'page', command: 'open', order: 1 })
         registerContextMenuItem(registry, {
             id: 'first',
             label: 'First',
-            command: 'first',
+            icon: 'page', command: 'first',
             order: 2,
             when: (t) => t.kind !== 'tab',
             separatorBefore: true,
@@ -110,7 +118,7 @@ describe('context-menu contribution point', () => {
         registerContextMenuItem(registry, {
             id: 'second',
             label: 'Second',
-            command: 'second',
+            icon: 'page', command: 'second',
             order: 3,
             separatorBefore: (t) => t.kind === 'tab',
         })
@@ -132,7 +140,7 @@ describe('context-menu contribution point', () => {
 
     it('unregisters', () => {
         const registry = createContributionRegistry()
-        const dispose = registerContextMenuItem(registry, { id: 'a', label: 'A', command: 'a' })
+        const dispose = registerContextMenuItem(registry, { id: 'a', label: 'A', icon: 'page', command: 'a' })
         expect(listContextMenuItems(registry, tab('X'))).toHaveLength(1)
         dispose()
         expect(listContextMenuItems(registry, tab('X'))).toHaveLength(0)

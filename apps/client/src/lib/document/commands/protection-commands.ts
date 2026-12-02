@@ -158,6 +158,7 @@ export function registerProtectionCommands(
             id: DOCUMENT_PROTECT,
             label: 'Protect…',
             command: DOCUMENT_PROTECT,
+            icon: 'lock',
             order: 25,
             when: (target) =>
                 isDocumentTarget(target) && deps.isProtectable(target.concept) && !deps.isProtected(target.concept),
@@ -166,6 +167,7 @@ export function registerProtectionCommands(
             id: DOCUMENT_UNPROTECT,
             label: 'Remove protection…',
             command: DOCUMENT_UNPROTECT,
+            icon: 'lock-off',
             order: 25,
             // Only offered while unlocked: removing protection means decrypting, and a locked
             // graph cannot. Offering it locked would produce a dialog that can only fail.
@@ -177,6 +179,7 @@ export function registerProtectionCommands(
             id: DOCUMENT_UNLOCK,
             label: 'Unlock…',
             command: DOCUMENT_UNLOCK,
+            icon: 'lock-open',
             order: 25,
             when: (target) =>
                 isDocumentTarget(target) && deps.isConfigured() && deps.isProtected(target.concept) && !deps.isUnlocked(),

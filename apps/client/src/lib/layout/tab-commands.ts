@@ -151,6 +151,7 @@ export function registerTabCommands(
             id: TABS_PIN,
             label: 'Pin tab',
             command: TABS_PIN,
+            icon: 'pin',
             // After the document rows: this is about the tab, not about the thing it holds. Its
             // own group, as in a browser, so it never sits flush against a row that closes things.
             order: 90,
@@ -161,6 +162,7 @@ export function registerTabCommands(
             id: TABS_UNPIN,
             label: 'Unpin tab',
             command: TABS_UNPIN,
+            icon: 'pin-off',
             order: 90,
             separatorBefore: true,
             when: (target) => isPinned(target, true),
@@ -169,6 +171,7 @@ export function registerTabCommands(
             id: TABS_CLOSE_OTHERS,
             label: 'Close other tabs in this pane',
             command: TABS_CLOSE_OTHERS,
+            icon: 'close',
             order: 100,
             separatorBefore: true,
             when: (target) => closes(target, 'others'),
@@ -177,6 +180,7 @@ export function registerTabCommands(
             id: TABS_CLOSE_OTHERS_ALL_PANES,
             label: 'Close other tabs in all panes',
             command: TABS_CLOSE_OTHERS_ALL_PANES,
+            icon: 'close',
             order: 105,
             // Only once the region is split: with one Pane it is the row above under another name.
             when: (target) => (resolve(target)?.at.panes.length ?? 0) > 1 && closes(target, 'all-panes'),
@@ -187,6 +191,7 @@ export function registerTabCommands(
             id: TABS_CLOSE_RIGHT,
             label: (target) => (isVerticalTab(target) ? 'Close tabs below' : 'Close tabs to the right'),
             command: TABS_CLOSE_RIGHT,
+            icon: 'close',
             order: 110,
             when: (target) => closes(target, 'right'),
         }),
@@ -194,6 +199,7 @@ export function registerTabCommands(
             id: TABS_CLOSE_LEFT,
             label: (target) => (isVerticalTab(target) ? 'Close tabs above' : 'Close tabs to the left'),
             command: TABS_CLOSE_LEFT,
+            icon: 'close',
             order: 120,
             when: (target) => closes(target, 'left'),
         }),

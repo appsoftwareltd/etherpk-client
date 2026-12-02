@@ -6,6 +6,7 @@
      * `controls.css` or a token does. The rules are in the Style Guide (the design-system folder of the internal docs).
      */
     import { sidebarButton, sidebarIconButton } from "#lib/document/view/sidebar-button.js";
+    import SidebarSectionHeader from "#lib/document/view/SidebarSectionHeader.svelte";
     import { iconSvg } from "#lib/surface/icons.js";
     import PageAddressField from "#lib/workspace/PageAddressField.svelte";
     import { goto } from "$app/navigation";
@@ -26,6 +27,9 @@
         ["gap-4", "16px: fields in a form"],
         ["gap-6", "24px: sections"],
     ];
+    // The Explorer section headings' specimens: one open and one closed, and each still folds.
+    let favouritesOpen = $state(true);
+    let bookmarksOpen = $state(false);
 </script>
 
 <svelte:head><title>Style guide specimens</title></svelte:head>
@@ -151,6 +155,22 @@
             {/each}
         </div>
         <p class="gk-hint">Labelled in the Sidebar (34px), and the icon alone under the phone layout (36px, 44px under a finger).</p>
+        <div class="flex w-76 flex-col gap-2 rounded-lg border border-(--gk-border-soft) bg-(--gk-surface-1) p-2" data-testid="style-guide-section-headings">
+            <section>
+                <SidebarSectionHeader title="Favourites" icon="star" open={favouritesOpen} ontoggle={() => (favouritesOpen = !favouritesOpen)} testid="style-guide-section-open" />
+                {#if favouritesOpen}
+                    <p class="py-1 pr-2 pl-6 text-sm text-(--gk-text-default)">Garden</p>
+                {/if}
+            </section>
+            <section>
+                <SidebarSectionHeader title="Bookmarks" icon="bookmark" open={bookmarksOpen} ontoggle={() => (bookmarksOpen = !bookmarksOpen)} testid="style-guide-section-closed">
+                    {#snippet actions()}
+                        <button type="button" class="gk-button gk-button--quiet gk-button--small shrink-0">Remove all</button>
+                    {/snippet}
+                </SidebarSectionHeader>
+            </section>
+        </div>
+        <p class="gk-hint">An Explorer section's heading, open and closed (32px, 44px under a finger). A section's own action follows the chevron.</p>
     </section>
     <!-- eslint-enable svelte/no-at-html-tags -->
 

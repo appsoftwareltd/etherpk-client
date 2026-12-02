@@ -60,6 +60,7 @@
     import SpellingSettingsTab from "#lib/document/spelling/ui/SpellingSettingsTab.svelte";
     import UsageStatisticsSetting from "#lib/telemetry/ui/UsageStatisticsSetting.svelte";
     import PrimarySidebarSetting from "#lib/layout/renderers/PrimarySidebarSetting.svelte";
+    import TabLimitSetting from "#lib/layout/renderers/TabLimitSetting.svelte";
     import ResetWorkspaceSetting from "#lib/layout/renderers/ResetWorkspaceSetting.svelte";
     import { usageStatistics } from "#lib/telemetry/usage-statistics-device.js";
     import ExtensionsSettingsTab from "#lib/extensions/ExtensionsSettingsTab.svelte";
@@ -1297,6 +1298,7 @@
                 <div class="border-t border-neutral-100 dark:border-neutral-800 pt-4">
                     <PrimarySidebarSetting />
                 </div>
+                <TabLimitSetting />
                 {#if onresetworkspace}
                     <ResetWorkspaceSetting unsaved onreset={onresetworkspace} />
                 {/if}

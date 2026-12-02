@@ -1,6 +1,6 @@
 /**
- * The tab renderer, which is dockview's default one plus a kind icon and two indicators: a pin
- * and a mark.
+ * The tab renderer, which is dockview's default one plus a kind icon and three indicators: a pin,
+ * a star and a mark.
  *
  * A tab strip is exactly where someone scans to answer "what have I left open", and two facts
  * about a tab are not visible from its title. A **pinned** tab is one you have chosen to keep -
@@ -9,7 +9,9 @@
  * [[Protected Document]]'s tab wears a padlock, closed when locked and open when readable; a
  * document a [[Publication]] names as an include wears a globe, since its text is on a website.
  * One slot for both, because the two exclude each other: a protected document is never
- * published, and protecting a public one withdraws it first. The icon before the title is the
+ * published, and protecting a public one withdraws it first. A **[[Favourite]]**'s tab wears a
+ * star in a slot of its own ahead of the mark, since a favourite can be protected or published
+ * too, and then the tab shows both. The icon before the title is the
  * View kind's own (`ViewRegistryEntry.icon`) - the Explorer's tab wears the graph glyph
  * ahead of the graph's name - and, unlike the indicators, never changes while the tab lives.
  *
@@ -43,6 +45,8 @@ export interface TabMark {
 export interface TabRendererOptions {
     /** The mark for the document behind `panelId`, re-read on every render; null for none. */
     markFor: (panelId: string) => TabMark | null
+    /** Whether what `panelId` shows is one of the person's [[Favourite]]s, re-read on every render. */
+    favouriteFor: (panelId: string) => boolean
     /** Whether the View behind `panelId` is pinned, re-read on every render. */
     pinnedFor: (panelId: string) => boolean
     /** The icon name the View kind behind `panelId` registered, or undefined for none. */
@@ -74,6 +78,9 @@ export function tabTitleWidth(chars: number): string {
     return `${chars * AVERAGE_CHAR_EM}em`
 }
 
+/** What a favourite's star says on hover; shared with the mobile strip and the overflow list. */
+export const FAVOURITE_MARK_TITLE = 'Favourite'
+
 /** The glyph for each mark state; shared with the mobile strip so the two never drift. */
 export function markIcon(state: TabMark['state']): 'lock' | 'lock-open' | 'globe' {
     return state === 'locked' ? 'lock' : state === 'unlocked' ? 'lock-open' : 'globe'
@@ -89,7 +96,7 @@ export function markIcon(state: TabMark['state']): 'lock' | 'lock-open' | 'globe
  */
 const liveTabs = new Set<() => void>()
 
-/** Repaint every tab's indicators. Called when a lock state or a pin changes. */
+/** Repaint every tab's indicators. Called when a lock state, a pin or a favourite changes. */
 export function refreshTabIndicators(): void {
     for (const render of liveTabs) render()
 }
@@ -137,6 +144,12 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
     const content = document.createElement('div')
     content.className = 'dv-default-tab-content'
 
+    // The star of a favourite, after the title and ahead of the mark, so a tab that is both a
+    // favourite and protected shows the two side by side.
+    const favourite = document.createElement('span')
+    favourite.className = 'gk-tab-favourite'
+    favourite.setAttribute('aria-hidden', 'true')
+
     // Between the title and the close button, so the close affordance stays where the muscle
     // memory expects it — the rightmost thing on the tab.
     const mark = document.createElement('span')
@@ -147,7 +160,7 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
     action.className = 'dv-default-tab-action'
     action.append(closeButton())
 
-    element.append(pin, icon, content, mark, action)
+    element.append(pin, icon, content, favourite, mark, action)
 
     let title: string | undefined
     let panelId = ''
@@ -164,6 +177,22 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
         } else {
             pin.replaceChildren()
             pin.removeAttribute('title')
+        }
+    }
+
+    function renderFavourite(): void {
+        const is = panelId ? options.favouriteFor(panelId) : false
+        // `data-favourite` is what the overflow dropdown and the e2e specs read.
+        if (element.dataset.favourite === String(is)) return
+        element.dataset.favourite = String(is)
+        if (is) {
+            setTrustedMarkup(favourite, iconSvg('star', { size: 13 }))
+            // A title, not an aria-label, as the mark's is: the Explorer's Favourites list says
+            // the same thing to a screen reader.
+            favourite.title = FAVOURITE_MARK_TITLE
+        } else {
+            favourite.replaceChildren()
+            favourite.removeAttribute('title')
         }
     }
 
@@ -194,6 +223,7 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
         if (content.textContent !== title) content.textContent = title ?? ''
         renderPin()
         renderIcon()
+        renderFavourite()
         renderMark()
     }
 

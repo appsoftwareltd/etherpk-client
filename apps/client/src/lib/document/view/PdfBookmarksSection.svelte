@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
     import { getActiveLayoutController } from "#lib/layout/active-controller.js";
+    import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
     import { requestPdfPage } from "#lib/document/pdf/page-requests.js";
     import { removePdfBookmark, subscribePdfBookmarks, type PdfBookmark } from "#lib/document/pdf/pdf-bookmarks.js";
     import { sectionOpen, toggledChoice } from "#lib/document/bookmarks/section-open.js";
@@ -46,16 +47,7 @@
 </script>
 
 <section data-testid="pdf-bookmarks-section">
-    <button
-        type="button"
-        data-testid="pdf-bookmarks-toggle"
-        onclick={() => (openChoice = toggledChoice(open, bookmarks.length))}
-        class="flex w-full items-center gap-1 px-2 py-1 text-left text-sm font-semibold tracking-wide text-(--gk-text-muted) uppercase"
-        aria-expanded={open}
-    >
-        <span class="inline-block motion-safe:transition-transform {open ? 'rotate-90' : ''}">›</span>
-        PDF Bookmarks
-    </button>
+    <SidebarSectionHeader title="PDF Bookmarks" icon="bookmark" {open} ontoggle={() => (openChoice = toggledChoice(open, bookmarks.length))} testid="pdf-bookmarks-toggle" />
     {#if open}
         {#each groups as group (group.hash)}
             <div class="flex items-center gap-1.5 py-1 pr-2 pl-6 text-sm text-(--gk-text-muted)" data-testid="pdf-bookmark-group" title={group.name}>

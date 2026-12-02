@@ -42,6 +42,7 @@ export function registerShareCommands(
             id: GRAPH_SHARE,
             label: 'Share this graph…',
             command: GRAPH_SHARE,
+            icon: 'share',
             // Last, in a group of its own: it is about the graph, where the rows above it are
             // about the document and then the tab.
             order: 200,

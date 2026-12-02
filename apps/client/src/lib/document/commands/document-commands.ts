@@ -126,6 +126,11 @@ export interface DocumentCommandDeps {
     /** Open the Publish dialog for a document. Absent where publishing is not offered (a dev harness). */
     promptPublish?: (concept: string) => void
     /**
+     * Whether a concept has a document the Publish dialog can write to. A [[Draft]] has none until
+     * it is typed in, so Publish… is not offered on one. Absent means every tab has a document.
+     */
+    canPublish?: (concept: string) => boolean
+    /**
      * Open a document's Version History. Answers false where the graph keeps none: a folder graph,
      * whose history is its own version control. Absent where there are no tabs.
      */
@@ -311,7 +316,7 @@ export function registerDocumentCommands(
         }),
         commands.register(DOCUMENT_PUBLISH, (arg) => {
             const concept = conceptOf(arg)
-            if (concept !== '') deps.promptPublish?.(concept)
+            if (concept !== '' && (deps.canPublish?.(concept) ?? true)) deps.promptPublish?.(concept)
         }),
         commands.register(DOCUMENT_VERSION_HISTORY, (arg) => {
             const concept = conceptOf(arg)
@@ -419,6 +424,7 @@ export function registerDocumentCommands(
             id: FAVOURITE_ADD,
             label: 'Add to favourites',
             command: FAVOURITE_ADD,
+            icon: 'star',
             // After the rows that show something, before Rename…, on a link as on a tab. On every
             // link (ADR 0158): one to a concept with no page yet as well, whose favourite opens it
             // as a Draft tab's does, and a journal day's. On the tab of a View that can be a
@@ -433,6 +439,7 @@ export function registerDocumentCommands(
             id: FAVOURITE_REMOVE,
             label: 'Remove from favourites',
             command: FAVOURITE_REMOVE,
+            icon: 'star',
             order: 10,
             when: (target) => {
                 const favourite = favouriteOf(target)
@@ -443,6 +450,7 @@ export function registerDocumentCommands(
             id: DOCUMENT_RENAME,
             label: 'Rename…',
             command: DOCUMENT_RENAME,
+            icon: 'rename',
             order: 20,
             separatorBefore: true,
             // A Journal Entry's name IS its date; renaming one is refused at the store, but
@@ -455,15 +463,18 @@ export function registerDocumentCommands(
             id: DOCUMENT_PUBLISH,
             label: 'Publish…',
             command: DOCUMENT_PUBLISH,
+            icon: 'globe',
             order: 25,
             // On the document itself, not on a wikilink: the dialog writes the document's own
-            // frontmatter, and a link names a concept that may have no document yet.
-            when: (target) => isDocumentTarget(target) && deps.promptPublish !== undefined,
+            // frontmatter, and a link names a concept that may have no document yet. A Draft's
+            // tab names one too, so it has no row until the Draft is typed in.
+            when: (target) => isDocumentTarget(target) && deps.promptPublish !== undefined && (deps.canPublish?.(target.concept) ?? true),
         }),
         registerContextMenuItem(contributions, {
             id: DOCUMENT_VERSION_HISTORY,
             label: 'Version history',
             command: DOCUMENT_VERSION_HISTORY,
+            icon: 'versions',
             order: 26,
             when: (target) => isDocumentTarget(target) && deps.hasVersionHistory?.() === true,
         }),
@@ -471,6 +482,7 @@ export function registerDocumentCommands(
             id: DOCUMENT_DELETE,
             label: 'Delete…',
             command: DOCUMENT_DELETE,
+            icon: 'trash',
             order: 30,
             when: isDocumentTarget,
             // Grouped away from the constructive actions: a destructive row sitting flush
@@ -487,6 +499,7 @@ export function registerDocumentCommands(
             id: DOCUMENT_COPY_NAME,
             label: 'Copy name to clipboard',
             command: DOCUMENT_COPY_NAME,
+            icon: 'copy',
             order: 190,
             separatorBefore: true,
             // Every document tab has a name, whatever holds the document: a synced graph, a
@@ -498,6 +511,7 @@ export function registerDocumentCommands(
             id: DOCUMENT_COPY_WIKILINK,
             label: 'Copy wikilink to clipboard',
             command: DOCUMENT_COPY_WIKILINK,
+            icon: 'copy',
             // Directly below Copy name, in its group: the same name, ready to paste as a link.
             order: 195,
             // On every document tab, as Copy name is, and for the same reason.
@@ -507,6 +521,7 @@ export function registerDocumentCommands(
             id: DOCUMENT_COPY_FILE_PATH,
             label: 'Copy full file path to clipboard',
             command: DOCUMENT_COPY_FILE_PATH,
+            icon: 'copy',
             // Directly below Copy wikilink, last in the copy group (see above).
             order: 200,
             // The tab only: the row names the file behind the editor you are looking at. A
@@ -518,6 +533,7 @@ export function registerDocumentCommands(
             id: DOCUMENT_SHOW_FILE,
             label: 'Show in file manager',
             command: DOCUMENT_SHOW_FILE,
+            icon: 'open-external',
             // Below the path, the other way to the same file.
             order: 205,
             when: (target) =>

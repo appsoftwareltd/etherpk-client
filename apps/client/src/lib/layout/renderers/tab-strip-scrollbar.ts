@@ -25,8 +25,8 @@ import type { DockviewApi } from 'dockview-core'
 import { setTrustedMarkup } from '#lib/security/trusted-types.js'
 import { iconSvg } from '#lib/surface/icons.js'
 
-import { scrollAfterResize, type StripEdges } from './tab-strip-anchor'
-import { markIcon, type TabMark } from './tab-renderer'
+import { scrollAfterResize, scrollToShow, type StripEdges } from './tab-strip-anchor'
+import { FAVOURITE_MARK_TITLE, markIcon, type TabMark } from './tab-renderer'
 
 /** How close to a strip's top edge the pointer must be to reveal the scrollbar. */
 const HOVER_ZONE_PX = 6
@@ -67,6 +67,17 @@ function activateTab(tab: HTMLElement): void {
     }
 }
 
+/** Give a row of the overflow list the star its tab wears, when the tab is a favourite's. */
+function appendFavouriteStar(item: HTMLElement, tab: HTMLElement): void {
+    if (tab.querySelector<HTMLElement>('.dv-default-tab')?.dataset.favourite !== 'true') return
+    const star = item.appendChild(document.createElement('span'))
+    star.className = 'dv-compass-overflow-mark'
+    star.dataset.favourite = 'true'
+    star.title = FAVOURITE_MARK_TITLE
+    star.setAttribute('aria-hidden', 'true')
+    setTrustedMarkup(star, iconSvg('star', { size: 13 }))
+}
+
 /** What {@link installTabStripScrollbar} gives back. */
 export interface TabStripScrollbar {
     /**
@@ -75,6 +86,12 @@ export interface TabStripScrollbar {
      * activation for this module to follow.
      */
     revealFrontTabs(): void
+    /**
+     * Bring one tab into view where it now sits, whether or not it is the active one. For a tab
+     * that was pinned or unpinned: it has moved to the pinned block at the front of its strip,
+     * which may be scrolled out of view, and the person who just acted on it must see where it went.
+     */
+    revealTab(tab: HTMLElement): void
     dispose(): void
 }
 
@@ -252,23 +269,31 @@ export function installTabStripScrollbar(api: DockviewApi, container: HTMLElemen
     // preserved while the active tab is among the visible ones), else scroll just far
     // enough to reveal it. Mirrors the mobile presenter's reveal-active behaviour.
     function revealActiveTab() {
+        revealTabs((list) => list.querySelector<HTMLElement>('.dv-tab.dv-active-tab'))
+    }
+
+    /**
+     * Bring one tab of each strip into view, the least distance (`scrollToShow`), and keep the
+     * result as the scroll the strip is meant to have. `tabIn` names the tab for a strip, or null
+     * to leave that strip as it is. A strip whose tabs all fit goes back to its start either way.
+     */
+    function revealTabs(tabIn: (list: HTMLElement) => HTMLElement | null) {
         if (dragging) return
         requestAnimationFrame(() => {
             for (const list of lists()) {
-                const active = list.querySelector<HTMLElement>('.dv-tab.dv-active-tab')
-                const max = list.scrollWidth - list.clientWidth
-                if (max <= 0) {
+                if (list.scrollWidth - list.clientWidth <= 0) {
                     if (list.scrollLeft !== 0) list.scrollLeft = 0
                     desired.set(list, 0)
                     continue
                 }
-                if (!active) continue
-                const left = active.offsetLeft
-                const right = left + active.offsetWidth
-                let next = list.scrollLeft
-                if (left < next) next = left // clipped off the left → show its left edge
-                else if (right > next + list.clientWidth) next = right - list.clientWidth // off the right
-                next = Math.max(0, Math.min(max, next))
+                const tab = tabIn(list)
+                if (!tab) continue
+                const next = scrollToShow({
+                    scroll: list.scrollLeft,
+                    width: list.clientWidth,
+                    contentWidth: list.scrollWidth,
+                    tab: { start: tab.offsetLeft, end: tab.offsetLeft + tab.offsetWidth },
+                })
                 if (next !== list.scrollLeft) list.scrollLeft = next
                 desired.set(list, next)
             }
@@ -370,6 +395,7 @@ export function installTabStripScrollbar(api: DockviewApi, container: HTMLElemen
             const text = item.appendChild(document.createElement('span'))
             text.className = 'dv-compass-overflow-label'
             text.textContent = name
+            appendFavouriteStar(item, realTab)
             const tabMark = realTab.querySelector<HTMLElement>('.gk-tab-mark')
             const markState = tabMark?.dataset.state as TabMark['state'] | '' | undefined
             if (tabMark && markState) {
@@ -445,6 +471,7 @@ export function installTabStripScrollbar(api: DockviewApi, container: HTMLElemen
 
     return {
         revealFrontTabs: revealActiveTab,
+        revealTab: (tab) => revealTabs((list) => (list.contains(tab) ? tab : null)),
         dispose() {
             countObserver.disconnect()
             resizeObserver.disconnect()

@@ -20,6 +20,9 @@
     import { type FileLaunch, fileOfLaunch } from "#lib/plain/launched-file.js";
     import { launchedFile } from "#lib/plain/launched-file.svelte.js";
     import { watchOverlayHistory } from "#lib/navigation/overlay-history.svelte.js";
+    import { showNotice } from "#lib/activity/notices.js";
+    import { markUpdateReload, takeUpdateReload, UPDATE_RELOAD_NOTICE, updateReloadText } from "#lib/update/update-reload.js";
+    import { RUNNING_BUILD } from "#lib/update/running-build.js";
 
     let { children, data } = $props();
 
@@ -52,6 +55,8 @@
     // version poll (vite.config `version.pollInterval`) sees a new build, the next
     // client-side navigation becomes a full-page load, picking up the new hashed assets.
     // Mixed-version tabs caused days of unreproducible bug reports (2026-07-28/29).
+    // The load closes the open graph and opens it again, so the page that leaves records why, and
+    // the page that loads says so in a notice (update-reload.ts).
     beforeNavigate((navigation) => {
         if (changesStateOnly(navigation)) return;
         const { willUnload, to, cancel } = navigation;
@@ -62,11 +67,15 @@
             cancel();
             if (location.pathname !== GRAPHS_PATH) void goto(GRAPHS_PATH);
         } else if (updated.current) {
+            markUpdateReload(() => sessionStorage, RUNNING_BUILD);
             location.href = to.url.href;
         }
     });
 
     onMount(() => {
+        // An update loaded this page: say so, with the version the tab now runs.
+        const left = takeUpdateReload(() => sessionStorage);
+        if (left) showNotice({ id: UPDATE_RELOAD_NOTICE, tone: "info", text: updateReloadText(left, RUNNING_BUILD) });
         // A sign-in made at the account site since the last silent check missed: ask there, and
         // go through the silent check on a yes, so the visit comes back signed in.
         if (data.signedInElsewhereCheck) void continueIfSignedInElsewhere(data.signedInElsewhereCheck);

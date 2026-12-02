@@ -18,7 +18,7 @@
     import SidebarToggleIcon from './SidebarToggleIcon.svelte'
     import { NO_PAGE_OPEN } from './no-page-open'
     import { CLOSE_PRIMARY_SIDEBAR } from './primary-sidebar-close'
-    import { markIcon, tabTitleWidth, type TabMark } from './tab-renderer'
+    import { FAVOURITE_MARK_TITLE, markIcon, tabTitleWidth, type TabMark } from './tab-renderer'
     import { iconSvg } from '#lib/surface/icons.js'
     import { unavailableViewMessage } from './unavailable-view'
     import { noteTopBarOpened, topBarOverView } from '../top-bar-over-view.svelte'
@@ -32,6 +32,7 @@
         controller,
         renderer,
         markFor = () => null,
+        favouriteFor = () => false,
         sidebars,
     }: {
         controller: LayoutController
@@ -42,6 +43,11 @@
          * and whether a [[Protected Document]] is readable right now is invisible from its title.
          */
         markFor?: (panelId: string) => TabMark | null
+        /**
+         * Whether what a panel shows is one of the person's [[Favourite]]s: its row and the document
+         * control wear a star ahead of the mark, as the desktop tab does.
+         */
+        favouriteFor?: (panelId: string) => boolean
         /**
          * The workspace's two Sidebars (ADR 0198). With them, the Primary Sidebar's drawer has the
          * [[Activity Bar]] down its outer edge in place of a strip of tabs. Without (the layout
@@ -454,6 +460,12 @@
 {/snippet}
 
 {#snippet tabMark(panelId: string)}
+    {#if favouriteFor(panelId)}
+        <span class="tab-favourite" title={FAVOURITE_MARK_TITLE} aria-hidden="true">
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
+            {@html iconSvg('star', { size: 13 })}
+        </span>
+    {/if}
     {@const mark = markFor(panelId)}
     {#if mark}
         <span class="tab-mark" data-state={mark.state} title={mark.title} aria-hidden="true">
@@ -741,8 +753,10 @@
 </div>
 
 <style>
-    /* The mark a tab would wear - a [[Protected Document]]'s padlock, a published include's
-       globe - on the document control and the list's rows. Muted: an indicator, not a warning. */
+    /* The marks a tab would wear - a [[Favourite]]'s star, then a [[Protected Document]]'s padlock
+       or a published include's globe - on the document control and the list's rows. Muted: an
+       indicator, not a warning. */
+    .tab-favourite,
     .tab-mark {
         display: inline-flex;
         align-items: center;
@@ -1014,6 +1028,7 @@
     /* The control spaces its glyphs with its gap, not the margins they take in a row. */
     .current .tab-pin,
     .current .tab-icon,
+    .current .tab-favourite,
     .current .tab-mark {
         margin: 0;
     }

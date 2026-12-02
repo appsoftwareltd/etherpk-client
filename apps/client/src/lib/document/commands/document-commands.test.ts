@@ -17,6 +17,7 @@ import {
     FAVOURITE_MOVE,
     FAVOURITE_REMOVE,
     FAVOURITES_NOTICE,
+    DOCUMENT_PUBLISH,
     registerDocumentCommands,
     TASKS_SHOW,
 } from './document-commands'
@@ -34,6 +35,27 @@ function setup(deps: Partial<Parameters<typeof registerDocumentCommands>[2]> = {
     const labels = (target: ContextMenuTarget) => listContextMenuItems(contributions, target).map((r) => r.label)
     return { commands, contributions, labels }
 }
+
+describe('Publish…', () => {
+    it('is offered on a document, and opens the Publish dialog for it', () => {
+        const promptPublish = vi.fn()
+        const { commands, labels } = setup({ promptPublish, canPublish: () => true })
+        expect(labels(tab('Garden'))).toContain('Publish…')
+
+        commands.execute(DOCUMENT_PUBLISH, tab('Garden'))
+        expect(promptPublish).toHaveBeenCalledWith('Garden')
+    })
+
+    it('is not offered on a Draft, which has no document for the dialog to write to, and its Command does nothing there', () => {
+        const promptPublish = vi.fn()
+        const { commands, labels } = setup({ promptPublish, canPublish: (concept) => concept !== 'Shed' })
+        expect(labels(tab('Shed'))).not.toContain('Publish…')
+        expect(labels(tab('Garden'))).toContain('Publish…')
+
+        commands.execute(DOCUMENT_PUBLISH, tab('Shed'))
+        expect(promptPublish).not.toHaveBeenCalled()
+    })
+})
 
 describe('Copy full file path', () => {
     it('is not offered when the workspace has no file paths to give (a Server graph)', () => {

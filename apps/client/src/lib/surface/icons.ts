@@ -76,6 +76,7 @@ export const ICON_PATHS: Record<string, string> = {
 
     // The `#` menu: a task's priority, and its waiting, doing and cancelled states.
     flag: '<path d="M4 14V3h7l-1.5 2.5L11 8H4"/>',
+    /** A clock face: time. A task's state in the `#` menu, and what was open recently (Recents). */
     clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.2"/>',
     /**
      * An egg timer with its sand run down: waiting on someone else (the unlock dialog, until another
@@ -154,8 +155,17 @@ export const ICON_PATHS: Record<string, string> = {
      */
     'lock-open': '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V4.6a2.6 2.6 0 0 1 5.1-.7"/>',
 
+    /** The padlock struck through: take protection off this document for good (Remove protection). */
+    'lock-off': '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V4.8a2.5 2.5 0 0 1 5 0V7"/><path d="M2.5 2.5l11 11"/>',
+    /** A bar with an arrow running up to it: put the caret at the start of this line, or at its end. */
+    'caret-start': '<path d="M3 3v10"/><path d="M13 8H6M8.5 5.5 6 8l2.5 2.5"/>',
+    'caret-end': '<path d="M13 3v10"/><path d="M3 8h7M7.5 5.5 10 8l-2.5 2.5"/>',
+
     // Publishing
-    /** A globe: this document is a snippet of a published site (an include), so its text is public. */
+    /**
+     * A globe: this document's text is on a website. On the tab of a document a published site
+     * includes, on the Publish row, and on the row that goes to a page's web address.
+     */
     globe: '<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c-2 2-2 9 0 11M8 2.5c2 2 2 9 0 11"/>',
 
     // Tabs
@@ -164,6 +174,9 @@ export const ICON_PATHS: Record<string, string> = {
      * put. Filled head so it still reads as a pin at 12px, where an outline collapses to a blob.
      */
     pin: '<path d="M6 2.5h4.5l-.8 3.2 2.3 2.3-.9.9H4.4l-.9-.9 2.3-2.3z" fill="currentColor" stroke="none"/><path d="M8 9v4.5"/>',
+    /** The drawing pin struck through: let this tab go back among the others (Unpin tab). */
+    'pin-off':
+        '<path d="M6 2.5h4.5l-.8 3.2 2.3 2.3-.9.9H4.4l-.9-.9 2.3-2.3z" fill="currentColor" stroke="none"/><path d="M8 9v4.5"/><path d="M2.5 2.5l11 11"/>',
     /** A ribbon with a notched foot: a [[Bookmark]], which marks a line. */
     bookmark: '<path d="M4.5 2.5h7v11L8 10.6l-3.5 2.9z"/>',
 
@@ -308,6 +321,52 @@ const HEROICON_PATHS: Record<string, string> = {
         '<path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>',
     'todays-journal':
         '<path d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0V11.25A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"/>',
+    /**
+     * heroicons/outline `star`: a [[Favourite]]. On a favourite's tab, before the Explorer's Favourites
+     * heading, and on the rows that add and remove one.
+     */
+    star:
+        '<path d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>',
+    /**
+     * heroicons/outline `calendar-days`, a month of days: the [[Journal Calendar]]. Before the Explorer's
+     * Calendar heading. Today's journal is the single day (`todays-journal`).
+     */
+    'calendar-days':
+        '<path d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5m-9-6h.008v.008H12v-.008ZM12 15h.008v.008H12V15Zm0 2.25h.008v.008H12v-.008ZM9.75 15h.008v.008H9.75V15Zm0 2.25h.008v.008H9.75v-.008ZM7.5 15h.008v.008H7.5V15Zm0 2.25h.008v.008H7.5v-.008Zm6.75-4.5h.008v.008h-.008v-.008Zm0 2.25h.008v.008h-.008V15Zm0 2.25h.008v.008h-.008v-.008Zm2.25-4.5h.008v.008H16.5v-.008Zm0 2.25h.008v.008H16.5V15Z"/>',
+    /**
+     * heroicons/outline `rectangle-stack`, sheets one behind another: the earlier versions of a
+     * document. On the Version history row.
+     */
+    versions:
+        '<path d="M6 6.878V6a2.25 2.25 0 0 1 2.25-2.25h7.5A2.25 2.25 0 0 1 18 6v.878m-12 0c.235-.083.487-.128.75-.128h10.5c.263 0 .515.045.75.128m-12 0A2.25 2.25 0 0 0 4.5 9v.878m13.5-3A2.25 2.25 0 0 1 19.5 9v.878m0 0a2.246 2.246 0 0 0-.75-.128H5.25c-.263 0-.515.045-.75.128m15 0A2.25 2.25 0 0 1 21 12v6a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 18v-6c0-.98.626-1.813 1.5-2.122"/>',
+    /**
+     * heroicons/outline `user-plus`, a person and a plus: give someone else access. On the Share this
+     * graph row.
+     */
+    share:
+        '<path d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 9.374 21c-2.331 0-4.512-.645-6.374-1.766Z"/>',
+    /**
+     * heroicons/outline `clipboard`: put what the clipboard holds here. On the Paste rows.
+     */
+    paste:
+        '<path d="M15.666 3.888A2.25 2.25 0 0 0 13.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 0 1-.75.75H9a.75.75 0 0 1-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 0 1-2.25 2.25H6.75A2.25 2.25 0 0 1 4.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 0 1 1.927-.184"/>',
+    /**
+     * heroicons/outline `eye-slash`, an eye struck through: take this out of sight without closing
+     * what it holds. On the Hide row of a Sidebar View's menu.
+     */
+    hide:
+        '<path d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"/>',
+    /**
+     * heroicons/outline `scissors`: move this to the clipboard. On the Cut block row.
+     */
+    cut:
+        '<path d="m7.848 8.25 1.536.887M7.848 8.25a3 3 0 1 1-5.196-3 3 3 0 0 1 5.196 3Zm1.536.887a2.165 2.165 0 0 1 1.083 1.839c.005.351.054.695.14 1.024M9.384 9.137l2.077 1.199M7.848 15.75l1.536-.887m-1.536.887a3 3 0 1 1-5.196 3 3 3 0 0 1 5.196-3Zm1.536-.887a2.165 2.165 0 0 0 1.083-1.838c.005-.352.054-.695.14-1.025m-1.223 2.863 2.077-1.199m0-3.328a4.323 4.323 0 0 1 2.068-1.379l5.325-1.628a4.5 4.5 0 0 1 2.48-.044l.803.215-7.794 4.5m-2.882-1.664A4.33 4.33 0 0 0 10.607 12m3.736 0 7.794 4.5-.802.215a4.5 4.5 0 0 1-2.48-.043l-5.326-1.629a4.324 4.324 0 0 1-2.068-1.379M14.343 12l-2.882 1.664"/>',
+    /**
+     * heroicons/outline `square-2-stack`, a square in front of its twin: make a second one beside this.
+     * On the Duplicate row of a block's menu.
+     */
+    duplicate:
+        '<path d="M16.5 8.25V6a2.25 2.25 0 0 0-2.25-2.25H6A2.25 2.25 0 0 0 3.75 6v8.25A2.25 2.25 0 0 0 6 16.5h2.25m8.25-8.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-7.5A2.25 2.25 0 0 1 8.25 18v-1.5m8.25-8.25h-6a2.25 2.25 0 0 0-2.25 2.25v6"/>',
 }
 
 export interface IconOptions {

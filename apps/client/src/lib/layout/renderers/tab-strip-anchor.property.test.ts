@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { scrollAfterResize, type StripResize } from './tab-strip-anchor'
+import { scrollAfterResize, scrollToShow, type StripResize, type TabReveal } from './tab-strip-anchor'
 
 /**
  * For any resize of a tab strip: the scroll stays within the strip; an active tab in view before
@@ -89,6 +89,78 @@ describe('scrollAfterResize properties', () => {
                 expect(scrollAfterResize({ ...r, after })).toBeCloseTo(r.scroll, 6)
             }),
             fuzz(300),
+        )
+    })
+})
+
+/**
+ * For any strip and any tab in it: the scroll stays within the strip; the tab is in view
+ * afterwards, when it fits; a tab already in view moves nothing; and the scroll never moves
+ * further than the tab was out of view.
+ */
+describe('scrollToShow properties', () => {
+    const reveal = fc
+        .record({
+            width: fc.integer({ min: 1, max: 1200 }),
+            contentWidth: fc.integer({ min: 40, max: 4000 }),
+            scrollFraction: fc.double({ min: 0, max: 1, noNaN: true }),
+            startFraction: fc.double({ min: 0, max: 1, noNaN: true }),
+            tabWidth: fc.integer({ min: 40, max: 300 }),
+        })
+        .map((r): TabReveal => {
+            const tabWidth = Math.min(r.tabWidth, r.contentWidth)
+            const start = Math.round((r.contentWidth - tabWidth) * r.startFraction)
+            return {
+                width: r.width,
+                contentWidth: r.contentWidth,
+                scroll: Math.max(0, r.contentWidth - r.width) * r.scrollFraction,
+                tab: { start, end: start + tabWidth },
+            }
+        })
+
+    const inView = (scroll: number, width: number, tab: { start: number; end: number }) =>
+        tab.start >= scroll - 0.5 && tab.end <= scroll + width + 0.5
+
+    it('the scroll stays within the strip', () => {
+        fc.assert(
+            fc.property(reveal, (r) => {
+                const next = scrollToShow(r)
+                expect(next).toBeGreaterThanOrEqual(0)
+                expect(next).toBeLessThanOrEqual(Math.max(0, r.contentWidth - r.width) + 1e-9)
+            }),
+            fuzz(500),
+        )
+    })
+
+    it('the tab is in view afterwards, when it fits', () => {
+        fc.assert(
+            fc.property(reveal, (r) => {
+                fc.pre(r.tab.end - r.tab.start <= r.width)
+                expect(inView(scrollToShow(r), r.width, r.tab)).toBe(true)
+            }),
+            fuzz(500),
+        )
+    })
+
+    it('a tab already in view moves nothing', () => {
+        fc.assert(
+            fc.property(reveal, (r) => {
+                fc.pre(inView(r.scroll, r.width, r.tab))
+                expect(scrollToShow(r)).toBeCloseTo(r.scroll, 6)
+            }),
+            fuzz(500),
+        )
+    })
+
+    it('the scroll moves no further than the tab was out of view', () => {
+        fc.assert(
+            fc.property(reveal, (r) => {
+                fc.pre(r.tab.end - r.tab.start <= r.width)
+                const hiddenLeft = Math.max(0, r.scroll - r.tab.start)
+                const hiddenRight = Math.max(0, r.tab.end - (r.scroll + r.width))
+                expect(Math.abs(scrollToShow(r) - r.scroll)).toBeLessThanOrEqual(Math.max(hiddenLeft, hiddenRight) + 1e-6)
+            }),
+            fuzz(500),
         )
     })
 })

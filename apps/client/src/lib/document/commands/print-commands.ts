@@ -119,7 +119,7 @@ export function registerPrintCommands(commands: CommandRegistry, contributions: 
             const subject = isMenuTarget(arg) ? printSubjectOf(arg) : deps.active()
             return subject ? print(subject) : undefined
         }),
-        registerContextMenuItem(contributions, { id: DOCUMENT_PRINT, label: PRINT_LABEL, command: DOCUMENT_PRINT, order: 25, when: offered }),
+        registerContextMenuItem(contributions, { id: DOCUMENT_PRINT, label: PRINT_LABEL, command: DOCUMENT_PRINT, icon: 'pdf-print', order: 25, when: offered }),
         registerCommandMenuItem(contributions, {
             id: DOCUMENT_PRINT,
             title: PRINT_LABEL,

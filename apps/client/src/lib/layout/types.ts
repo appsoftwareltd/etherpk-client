@@ -275,6 +275,14 @@ export interface LayoutModel {
     regions: Record<Region, RegionModel>
     /** Panel id of the globally focused View, or `null`. */
     activePanelId: string | null
+    /**
+     * Panel ids of the open Views in the order they were last used, most recent first, across
+     * every Pane: a View is used when it is opened and when it becomes the active View. A Pane's own
+     * `recent` says which tab it brings forward. This order says which tabs the tab limit closes
+     * first (`tab-limit.ts`). Absent for a Layout saved before the order was kept, whose tabs then
+     * all count as used longest ago.
+     */
+    used?: string[]
 }
 
 /**

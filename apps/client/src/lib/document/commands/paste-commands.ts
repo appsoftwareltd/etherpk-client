@@ -39,6 +39,7 @@ export function registerPasteCommands(commands: CommandRegistry, contributions: 
             id: EDITOR_PASTE,
             label: 'Paste',
             command: EDITOR_PASTE,
+            icon: 'paste',
             order: 95,
             separatorBefore: true,
             // Only where a paste can land: a read-only editor, and a locked Protected Document, take no text.

@@ -208,7 +208,7 @@ jobs:
           name: npm-package
           path: ${{ runner.temp }}/npm/*.tgz
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   npm-publish:
@@ -384,7 +384,7 @@ jobs:
           name: installed-build
           path: apps/client/build-installed
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   package-linux:
@@ -420,7 +420,7 @@ jobs:
             apps/desktop/release/EtherPK-linux-x64.AppImage
             apps/desktop/release/EtherPK-linux-x64.deb
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # On Windows, where electron-builder needs no Wine to make the uninstaller. Not signed.
@@ -455,7 +455,7 @@ jobs:
           name: installer-windows
           path: apps/desktop/release/EtherPK-windows-x64.exe
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # Made unsigned: Gradle and its plugins never see the key. Until the repository variable
@@ -500,14 +500,14 @@ jobs:
           name: unsigned-android
           path: apps/android/app/build/outputs/apk/direct/release/app-direct-release-unsigned.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: unsigned-android-bundle
           path: apps/android/app/build/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # A release only. A run by hand leaves the unsigned APK as its artifact, so nothing but a released
@@ -594,7 +594,7 @@ jobs:
           name: installer-android
           path: EtherPK-android.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
       # Not attached to the GitHub Release: it is for Google Play alone. Kept a month, so a release's
       # bundle can be uploaded in Play Console by hand when the API cannot.
@@ -664,7 +664,7 @@ jobs:
         with:
           name: smoke-linux
           path: smoke-linux
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   smoke-windows:
@@ -694,7 +694,7 @@ jobs:
           name: smoke-windows
           path: smoke-windows.png
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # The APK that will be released, checked against the pinned certificate and started on an emulator
@@ -788,7 +788,7 @@ jobs:
             smoke-android.log
             ${{ runner.temp }}/emulator.log
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # Runs whatever became of the jobs before it, so that the release has what passed.
@@ -833,7 +833,7 @@ jobs:
           name: installers
           path: installers
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # Building the bundle runs the code of every package it installs, so this job can read the
@@ -943,7 +943,7 @@ jobs:
           name: node-bundle
           path: ${{ env.BUNDLE_STEM }}.tar.gz
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
           overwrite: true
 
   # Tags and publishes. It holds the one token that can write to the repository, so it installs no

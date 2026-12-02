@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
     import { getActiveLayoutController } from "#lib/layout/active-controller.js";
+    import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
     import { requestEbookPlace } from "#lib/document/ebook/ebook-links.js";
     import { removeEbookBookmark, subscribeEbookBookmarks, type EbookBookmark } from "#lib/document/ebook/ebook-bookmarks.js";
     import { iconSvg } from "#lib/surface/icons.js";
@@ -45,16 +46,7 @@
 
 {#if bookmarks.length > 0}
     <section data-testid="ebook-bookmarks-section">
-        <button
-            type="button"
-            data-testid="ebook-bookmarks-toggle"
-            onclick={() => (open = !open)}
-            class="flex w-full items-center gap-1 px-2 py-1 text-left text-sm font-semibold tracking-wide text-(--gk-text-muted) uppercase"
-            aria-expanded={open}
-        >
-            <span class="inline-block motion-safe:transition-transform {open ? 'rotate-90' : ''}">›</span>
-            EBook Bookmarks
-        </button>
+        <SidebarSectionHeader title="EBook Bookmarks" icon="bookmark" {open} ontoggle={() => (open = !open)} testid="ebook-bookmarks-toggle" />
         {#if open}
             {#each groups as group (group.hash)}
                 <div class="flex items-center gap-1.5 py-1 pr-2 pl-6 text-sm text-(--gk-text-muted)" data-testid="ebook-bookmark-group" title={group.name}>

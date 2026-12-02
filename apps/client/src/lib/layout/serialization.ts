@@ -57,6 +57,9 @@ const modelSchema = z.object({
         'right-sidebar': regionSchema,
     }),
     activePanelId: z.string().nullable(),
+    // The order the open Views were last used, for the tab limit. Optional as `pinned` is: a
+    // Layout saved before it reads back with every tab counted as used longest ago.
+    used: z.array(z.string()).optional(),
 })
 
 const serializedLayoutSchema = z.object({
