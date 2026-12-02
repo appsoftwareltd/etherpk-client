@@ -25,7 +25,7 @@ import type { DockviewApi } from 'dockview-core'
 import { setTrustedMarkup } from '#lib/security/trusted-types.js'
 import { iconSvg } from '#lib/surface/icons.js'
 
-import { scrollAfterResize, scrollToShow, type StripEdges } from './tab-strip-anchor'
+import { scrollAfterResize, scrollToShow, wholePixelScroll, type StripEdges, type TabExtent } from './tab-strip-anchor'
 import { FAVOURITE_MARK_TITLE, markIcon, type TabMark } from './tab-renderer'
 
 /** How close to a strip's top edge the pointer must be to reveal the scrollbar. */
@@ -76,6 +76,33 @@ function appendFavouriteStar(item: HTMLElement, tab: HTMLElement): void {
     star.title = FAVOURITE_MARK_TITLE
     star.setAttribute('aria-hidden', 'true')
     setTrustedMarkup(star, iconSvg('star', { size: 13 }))
+}
+
+/**
+ * A tab's extent in its strip's scrolled content, to the fraction of a pixel layout gives it.
+ * `offsetLeft` and `offsetWidth` are whole numbers, each rounded on its own, so a right edge added
+ * up from them can be a pixel away from where the tab ends.
+ */
+function extentOf(list: HTMLElement, tab: HTMLElement): TabExtent {
+    const strip = list.getBoundingClientRect()
+    const box = tab.getBoundingClientRect()
+    const start = box.left - strip.left - list.clientLeft + list.scrollLeft
+    return { start, end: start + box.width }
+}
+
+/** A strip's width as layout has it, which may fall between pixels where `clientWidth` is whole. */
+const widthOf = (list: HTMLElement) => list.getBoundingClientRect().width - list.clientLeft * 2
+
+/**
+ * Give a strip the scroll a rule worked out, moved to the whole pixel that keeps `tab` whole when
+ * the scroll shows it (`wholePixelScroll`). The rules answer whole pixels and move to a tab's edge
+ * only for a tab that would leave view. A tab they count as in view can still sit up to a pixel
+ * past an edge: this is the step that brings it in. Answers the scroll given, the one to remember.
+ */
+function scrollStripTo(list: HTMLElement, scroll: number, tab: TabExtent | null): number {
+    const next = wholePixelScroll({ scroll, width: widthOf(list), contentWidth: list.scrollWidth, tab })
+    if (list.scrollLeft !== next) list.scrollLeft = next
+    return next
 }
 
 /** What {@link installTabStripScrollbar} gives back. */
@@ -133,16 +160,10 @@ export function installTabStripScrollbar(api: DockviewApi, container: HTMLElemen
             const after = edgesOf(list)
             edges.set(list, after)
             if (!before || dragging) continue
-            const active = list.querySelector<HTMLElement>('.dv-tab.dv-active-tab')
-            const next = scrollAfterResize({
-                before,
-                after,
-                scroll: desiredOf(list),
-                contentWidth: list.scrollWidth,
-                active: active ? { start: active.offsetLeft, end: active.offsetLeft + active.offsetWidth } : null,
-            })
-            desired.set(list, next)
-            if (list.scrollLeft !== next) list.scrollLeft = next
+            const front = list.querySelector<HTMLElement>('.dv-tab.dv-active-tab')
+            const active = front ? extentOf(list, front) : null
+            const next = scrollAfterResize({ before, after, scroll: desiredOf(list), contentWidth: list.scrollWidth, active })
+            desired.set(list, scrollStripTo(list, next, active))
         }
         if (current) syncThumb()
     })
@@ -288,14 +309,9 @@ export function installTabStripScrollbar(api: DockviewApi, container: HTMLElemen
                 }
                 const tab = tabIn(list)
                 if (!tab) continue
-                const next = scrollToShow({
-                    scroll: list.scrollLeft,
-                    width: list.clientWidth,
-                    contentWidth: list.scrollWidth,
-                    tab: { start: tab.offsetLeft, end: tab.offsetLeft + tab.offsetWidth },
-                })
-                if (next !== list.scrollLeft) list.scrollLeft = next
-                desired.set(list, next)
+                const extent = extentOf(list, tab)
+                const next = scrollToShow({ scroll: list.scrollLeft, width: widthOf(list), contentWidth: list.scrollWidth, tab: extent })
+                desired.set(list, scrollStripTo(list, next, extent))
             }
             if (current) syncThumb()
             updateOverflowCounts()
@@ -316,10 +332,9 @@ export function installTabStripScrollbar(api: DockviewApi, container: HTMLElemen
         // The last tab scrolls fully right so its trailing margin (and the gap to
         // the overflow control) is visible; others align their right edge to the
         // visible right edge. Clamped to 0 when the tab is too early to right-align.
-        const target = isLast ? max : tab.offsetLeft + tab.offsetWidth - list.clientWidth
-        const next = Math.max(0, Math.min(max, target))
-        list.scrollLeft = next
-        desired.set(list, next)
+        const extent = extentOf(list, tab)
+        const target = isLast ? max : extent.end - widthOf(list)
+        desired.set(list, scrollStripTo(list, Math.max(0, Math.min(max, target)), extent))
         if (current === list) syncThumb()
     }
 

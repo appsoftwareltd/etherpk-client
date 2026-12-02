@@ -5,6 +5,24 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.6.1 - 2026-12-02
+
+### Client
+
+- **Fixes.**
+  - The account menu on the Client's home page offers **Delete account**, as the menu inside the
+    app does.
+  - The tab in front of a full row of tabs keeps its right edge in view when its pane is resized
+    or the tab is opened. Before, the edge could be cut by a fraction of a pixel.
+  - A row added to a table with Tab or Enter is scrolled into view when the table's last row was
+    at the top edge of the page or above it. Before, the new row could stay out of sight.
+  - Backspace on an empty folded bullet with no bullet above it now opens the fold first. Before,
+    it removed the bullet and moved its hidden children up a level without showing them. A second
+    Backspace removes the bullet and moves them up, as before.
+  - Shift+Backspace and the word and line deletes now open a fold where Backspace and Delete do,
+    and no longer join a line onto one the fold hides.
+- Updated dependencies.
+
 ## 1.6.0 - 2026-12-02
 
 ### Client

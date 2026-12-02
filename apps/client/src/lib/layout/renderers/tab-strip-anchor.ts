@@ -16,6 +16,11 @@
  * tab, and when it is pinned or unpinned and so moves to the pinned block at the front of the strip,
  * which may be out of view. The scroll moves the least distance that shows it.
  *
+ * Every scroll given back is a whole number of pixels. Layout puts a tab's edges and a strip's
+ * width between pixels, and a browser keeps a strip's scroll in whole ones, so a scroll worked out
+ * to the fraction loses it there and the tab is cut by what was lost. A scroll that goes to a
+ * tab's edge takes the whole pixel on the side that shows all of the tab.
+ *
  * Framework-free and DOM-free so the rules can be tested over many strips; the tab strip module
  * (`tab-strip-scrollbar.ts`) measures the strip and applies the result.
  */
@@ -52,6 +57,26 @@ function inView(scroll: number, width: number, tab: TabExtent): boolean {
     return tab.start >= scroll - SLACK && tab.end <= scroll + width + SLACK
 }
 
+/**
+ * Whole-pixel scrolls of a strip `width` wide over `contentWidth` of tabs: `clamp` brings any
+ * scroll to the nearest one the strip can have. A width between pixels ends the range on the next
+ * whole pixel, which a browser holds to its own limit.
+ */
+function wholeScrolls(contentWidth: number, width: number): (x: number) => number {
+    const max = Math.ceil(Math.max(0, contentWidth - width))
+    return (x) => Math.max(0, Math.min(max, Math.round(x)))
+}
+
+/**
+ * The scroll that brings `tab` into a strip `width` wide from `scroll`, moved the least distance:
+ * back to the whole pixel at or before its left edge, or on to the whole pixel at or past its
+ * right edge. A tab wider than the strip shows its left edge.
+ */
+function towards(tab: TabExtent, width: number, scroll: number): number {
+    const start = Math.floor(tab.start)
+    return tab.start < scroll ? start : Math.min(Math.ceil(tab.end - width), start)
+}
+
 /** The scroll the strip should have after the resize. */
 export function scrollAfterResize({ before, after, scroll, contentWidth, active }: StripResize): number {
     const oldWidth = widthOf(before)
@@ -59,19 +84,15 @@ export function scrollAfterResize({ before, after, scroll, contentWidth, active 
     // A strip that was hidden or is hidden now has no edge a person dragged: keep what it had.
     if (oldWidth <= 0 || newWidth <= 0) return scroll
 
-    const max = Math.max(0, contentWidth - newWidth)
-    const clamp = (x: number) => Math.max(0, Math.min(max, x))
+    const clamp = wholeScrolls(contentWidth, newWidth)
 
     // When both edges moved (a window resize, a Pane between two that changed), the one that
     // moved further is the one being dragged.
     const rightMoved = Math.abs(after.right - before.right) > Math.abs(after.left - before.left)
-    let next = clamp(rightMoved ? scroll + oldWidth - newWidth : scroll)
+    const next = clamp(rightMoved ? scroll + oldWidth - newWidth : scroll)
 
-    if (active && inView(scroll, oldWidth, active) && !inView(next, newWidth, active)) {
-        // Shift only as far as it takes; a tab wider than the strip shows its left edge.
-        next = active.start < next ? active.start : active.end - newWidth
-        next = clamp(Math.min(next, active.start))
-    }
+    // Shift only as far as it takes.
+    if (active && inView(scroll, oldWidth, active) && !inView(next, newWidth, active)) return clamp(towards(active, newWidth, next))
     return next
 }
 
@@ -93,9 +114,37 @@ export interface TabReveal {
  * fit rests at its start.
  */
 export function scrollToShow({ scroll, width, contentWidth, tab }: TabReveal): number {
-    const max = Math.max(0, contentWidth - width)
-    const clamp = (x: number) => Math.max(0, Math.min(max, x))
+    const clamp = wholeScrolls(contentWidth, width)
     if (inView(scroll, width, tab)) return clamp(scroll)
-    const next = tab.start < scroll ? tab.start : tab.end - width
-    return clamp(Math.min(next, tab.start))
+    return clamp(towards(tab, width, scroll))
+}
+
+/** A scroll a rule worked out, with the tab it was showing, if it was showing one. */
+export interface StripScroll {
+    /** The scroll worked out, which may be a fraction of a pixel. */
+    scroll: number
+    /** The strip's visible width, to the fraction the browser lays it out at. */
+    width: number
+    /** The width of all the strip's tabs (`scrollWidth`). */
+    contentWidth: number
+    /** The tab to keep whole, to the fraction it is laid out at: the active one, or the one revealed. */
+    tab: TabExtent | null
+}
+
+/**
+ * The whole-pixel scroll to give a strip for a scroll a rule worked out. A strip scrolls by whole
+ * pixels and its tabs are laid out at fractions of one, so rounding to the nearest can cut a
+ * fraction of a pixel off a tab that lies against an edge. When `scroll` shows `tab` to within a
+ * pixel and the tab fits, the scroll is rounded the way that shows the tab whole: up for a tab
+ * against the right edge, down for one against the left. A tab the scroll does not show is left
+ * where the scroll puts it, so a strip the person scrolled away from the tab stays there.
+ */
+export function wholePixelScroll({ scroll, width, contentWidth, tab }: StripScroll): number {
+    const max = Math.ceil(Math.max(0, contentWidth - width))
+    let next = Math.round(scroll)
+    if (tab && tab.end - tab.start <= width && tab.start >= scroll - 1 && tab.end <= scroll + width + 1) {
+        if (tab.end > next + width) next = Math.ceil(tab.end - width)
+        if (tab.start < next) next = Math.floor(tab.start)
+    }
+    return Math.max(0, Math.min(max, next))
 }

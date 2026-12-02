@@ -219,6 +219,46 @@ describe('folds under the person’s own keys', { timeout: 60_000 }, () => {
         )
     })
 
+    it('a key that deletes or types never rewrites the lines a fold hides: they stay as they were, or stay folded', () => {
+        // "No key types into hidden text", with empty bullets in the outline: Backspace on an empty
+        // folded bullet once pulled its hidden children up a level. Hidden lines may leave their
+        // fold only as they were written (the fold opened, or ended with its bullet), and may
+        // change their indent only while a fold still hides them (a folded child that came up
+        // with its branch).
+        const typing = ['Backspace', 'Delete', 'Shift-Backspace', 'Mod-Backspace', 'Mod-Delete', 'Enter', 'x'] as const
+        const withEmpties = fc.array(itemArb(fc.constantFrom(...repeatedWords, '', '')), { minLength: 2, maxLength: 9 })
+        /** What each fold hides, as written, and as its lines without their indentation. */
+        const hidden = (editor: HeadlessEditor) =>
+            allFolds(editor.state).map((f) => {
+                const written = editor.state.doc.sliceString(f.from, f.to)
+                return { written, bare: written.split('\n').map((l) => l.trim()).join('\n') }
+            })
+        fc.assert(
+            fc.property(
+                withEmpties,
+                fc.array(fc.nat(), { minLength: 1, maxLength: 3 }),
+                fc.array(fc.tuple(fc.nat(), fc.nat(), fc.constantFrom(...typing)), { minLength: 1, maxLength: 6 }),
+                (items, picks, steps) => {
+                    const editor = editorFixture('|' + render(items).join('\n'))
+                    foldSome(editor, picks)
+                    for (const [line, where, key] of steps) {
+                        placeCaret(editor, (line % editor.state.doc.lines) + 1, where)
+                        const before = hidden(editor)
+                        const was = shown(editor)
+                        if (key === 'x') editor.type('x')
+                        else editor.key(key)
+                        const text = editor.text()
+                        const stillFolded = new Set(hidden(editor).map((h) => h.bare))
+                        for (const h of before) {
+                            expect(text.includes(h.written) || stillFolded.has(h.bare), `${key} at ${was} → ${shown(editor)}: hidden lines rewritten: ${JSON.stringify(h.written)}`).toBe(true)
+                        }
+                    }
+                },
+            ),
+            fuzz(600),
+        )
+    })
+
     // Was MOVE_ACROSS_DEPTH: Alt+Up on a folded bullet that is its parent's first child (or Alt+Down
     // on a last child) moves it out of the parent and one level shallower, and the fold is lost, or
     // lands on the bullet that took the moved one's old line, hiding children that were showing (a hunt:

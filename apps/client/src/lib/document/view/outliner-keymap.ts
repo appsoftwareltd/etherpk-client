@@ -1075,6 +1075,36 @@ const backspaceInContinuation: StateCommand = (view) => {
 }
 
 /**
+ * An empty bullet with a subtree and no block above to re-flow it under: the line goes and the
+ * subtree is pulled up to the top level, the caret at its first line's content start (the same
+ * landing as deleting the group's first block line). Healed from the line down: the line above is a
+ * boundary or prose, never a parent.
+ *
+ * Folded, the children that would be pulled up are hidden: the fold opens and nothing else
+ * happens, and the next Backspace pulls them up where the person can see them (Editor Content
+ * Rules → Folds). No key changes hidden lines.
+ */
+function pullSubtreeUp(view: Parameters<StateCommand>[0], lines: readonly string[], index: number, lineFrom: number): void {
+    const fold = foldOfBullet(view.state, index + 1)
+    if (fold) {
+        dispatch(view, { effects: unfoldEffect.of(fold), userEvent: 'fold' })
+        return
+    }
+    const rest = healAfterRangeDelete(lines.slice(index + 1), 0).lines
+    // The heal moves a form-2 fence with its owner; with the owner gone and nothing above, the
+    // fence would keep the owner's column. It is top-level code now: to column 0, fences paired.
+    const fence = fencedBlocks(rest).find((b) => b.start === 0)
+    if (fence && !isBulletLine(rest[0]) && lineIndent(rest[0]) > 0) {
+        rest.splice(0, fence.end + 1, ...shiftLines(rest.slice(0, fence.end + 1), -lineIndent(rest[0])))
+    }
+    const healed = [...lines.slice(0, index), ...rest]
+    const first = rest[0]
+    const anchor = lineFrom + lineIndent(first) + (isBulletLine(first) ? markerLength(first) : 0)
+    const change = minimalReplacement(view.state.doc.toString(), healed.join('\n'))
+    dispatch(view, { changes: change ?? [], selection: { anchor }, userEvent: 'delete' })
+}
+
+/**
  * Backspace on an **empty bullet** (no content after the `- ` / `- [ ] ` marker, caret at its end):
  * delete the whole bullet as a block rather than nibbling the marker character-by-character, and land
  * the caret at the end of the previous line's content (its sibling or parent block above) — the
@@ -1107,22 +1137,7 @@ const backspaceEmptyBullet: StateCommand = (view) => {
     if (top || !mergeTargetAbove(lines, index)) {
         const { end } = branchRange(lines, index)
         if (lines.slice(index + 1, end + 1).some((l) => l.trim() !== '')) {
-            // A subtree with no block above to re-flow under: the line goes and the subtree is pulled
-            // up to the top level, the caret at its first line's content start (the same landing as
-            // deleting the group's first block line). Healed from this line down: the line above is a
-            // boundary or prose, never a parent.
-            const rest = healAfterRangeDelete(lines.slice(index + 1), 0).lines
-            // The heal moves a form-2 fence with its owner; with the owner gone and nothing above, the
-            // fence would keep the owner's column. It is top-level code now: to column 0, fences paired.
-            const fence = fencedBlocks(rest).find((b) => b.start === 0)
-            if (fence && !isBulletLine(rest[0]) && lineIndent(rest[0]) > 0) {
-                rest.splice(0, fence.end + 1, ...shiftLines(rest.slice(0, fence.end + 1), -lineIndent(rest[0])))
-            }
-            const healed = [...lines.slice(0, index), ...rest]
-            const first = rest[0]
-            const anchor = lineFrom + lineIndent(first) + (isBulletLine(first) ? markerLength(first) : 0)
-            const change = minimalReplacement(view.state.doc.toString(), healed.join('\n'))
-            dispatch(view, { changes: change ?? [], selection: { anchor }, userEvent: 'delete' })
+            pullSubtreeUp(view, lines, index, lineFrom)
             return true
         }
         if (top) {
@@ -1868,9 +1883,15 @@ export function outlinerBindings(): readonly KeyBinding[] {
         { key: 'Mod-Delete', mac: 'Alt-Delete', run: rangeDeleteHeal },
         { mac: 'Mod-Backspace', run: rangeDeleteHeal },
         { mac: 'Mod-Delete', run: rangeDeleteHeal },
-        // A merge into a folded branch opens the fold first.
+        // A join onto a hidden line, from below a fold or from the end of a folded bullet, opens the fold instead.
         { key: 'Backspace', run: backspaceBelowFold },
         { key: 'Delete', run: deleteAtFold },
+        // The word and line deletes, and Shift+Backspace, join the same lines from the same places.
+        { key: 'Shift-Backspace', run: backspaceBelowFold },
+        { key: 'Mod-Backspace', mac: 'Alt-Backspace', run: backspaceBelowFold },
+        { mac: 'Mod-Backspace', run: backspaceBelowFold },
+        { key: 'Mod-Delete', mac: 'Alt-Delete', run: deleteAtFold },
+        { mac: 'Mod-Delete', run: deleteAtFold },
         // A join across a fence edge is consumed before any merge can dissolve the block.
         { key: 'Backspace', run: backspaceAtFenceEdge },
         { key: 'Delete', run: deleteAtFenceEdge },

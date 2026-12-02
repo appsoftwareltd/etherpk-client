@@ -5341,6 +5341,75 @@ describe('folds', () => {
         expect(foldedBulletLines(editor.state)).toEqual([])
     })
 
+    it('Backspace on an empty folded bullet with no bullet above opens the fold and changes nothing else (EtherPK)', () => {
+        // Removing it would pull its hidden children up a level, out of sight.
+        const editor = folded('- |\n  - Beans\n  - Peas\n- Kitchen', [1])
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- |\n  - Beans\n  - Peas\n- Kitchen')
+        expect(foldedBulletLines(editor.state)).toEqual([])
+    })
+
+    it('a second Backspace on that bullet, its fold now open, removes it and pulls its children up (EtherPK)', () => {
+        const editor = folded('- |\n  - Beans\n  - Peas\n- Kitchen', [1])
+        editor.key('Backspace')
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- |Beans\n- Peas\n- Kitchen')
+    })
+
+    it('the same under a paragraph, where no bullet above can take the children (EtherPK)', () => {
+        const editor = folded('a paragraph\n- |\n  - Beans\n- Kitchen', [2])
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('a paragraph\n- |\n  - Beans\n- Kitchen')
+        expect(foldedBulletLines(editor.state)).toEqual([])
+    })
+
+    it('the fold is found by what the bullet owns: a bullet-shaped line of its code block is not its first child (EtherPK)', () => {
+        const editor = folded('- |\n  ```\n  - code\n  ```\n  - Beans\n- Kitchen', [1])
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- |\n  ```\n  - code\n  ```\n  - Beans\n- Kitchen')
+        expect(foldedBulletLines(editor.state)).toEqual([])
+    })
+
+    it('Backspace on an empty folded bullet under another bullet merges it up, and its children keep their lines (EtherPK)', () => {
+        // "A fold ends with its bullet": the hidden lines are not changed, and show under the bullet above.
+        const editor = folded('- Shed\n- |\n  - Beans\n- Kitchen', [2])
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- Shed|\n  - Beans\n- Kitchen')
+        expect(foldedBulletLines(editor.state)).toEqual([])
+    })
+
+    it('Backspace on an empty folded first child, which would strand its children, is refused and leaves the fold (EtherPK)', () => {
+        const editor = folded('- Garden\n  - |\n    - Beans\n- Kitchen', [2])
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- Garden\n  - |\n    - Beans\n- Kitchen')
+        expect(foldedBulletLines(editor.state)).toEqual([2])
+    })
+
+    it('Backspace on an empty bullet leaves a fold inside its branch as it was (EtherPK)', () => {
+        // The fold is the child's, which ends where the empty bullet's branch ends: not the empty bullet's own.
+        const editor = folded('- |\n  - Beans\n    - water the beans\n- Kitchen', [2])
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- |Beans\n  - water the beans\n- Kitchen')
+        // The child comes up a level with its branch, still folded.
+        expect(foldedBulletLines(editor.state)).toEqual([1])
+    })
+
+    for (const key of ['Shift-Backspace', 'Mod-Backspace'] as const) {
+        it(`${key} at the start of the line below a fold opens the fold and changes nothing else, as Backspace does (EtherPK)`, () => {
+            const editor = folded('- Garden\n  - Beans\n|prose', [1])
+            editor.key(key)
+            expect(editor.fixture()).toBe('- Garden\n  - Beans\n|prose')
+            expect(foldedBulletLines(editor.state)).toEqual([])
+        })
+    }
+
+    it('Mod-Delete at the end of a folded bullet opens the fold and changes nothing else, as Delete does (EtherPK)', () => {
+        const editor = folded('- Shed\n- Garden|\n  - Beans\n  - Peas\n- Kitchen', [2])
+        editor.key('Mod-Delete')
+        expect(editor.fixture()).toBe('- Shed\n- Garden|\n  - Beans\n  - Peas\n- Kitchen')
+        expect(foldedBulletLines(editor.state)).toEqual([])
+    })
+
     it('Delete at the end of a folded bullet opens the fold and changes nothing else (EtherPK)', () => {
         const editor = folded('- Garden|\n  - Beans\n- Kitchen', [1])
         editor.key('Delete')

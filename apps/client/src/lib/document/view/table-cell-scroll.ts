@@ -41,8 +41,22 @@ export function nearestScroll(box: Span, pane: Span, margin = REVEAL_MARGIN): nu
     return 0
 }
 
-/** Bring `cell`, the cell being edited, into view: the grid sideways, the editor's scroller up and down. */
+/**
+ * Bring `cell`, the cell being edited, into view: the grid sideways, the editor's scroller up and down.
+ *
+ * The editor measures first, as for a row held ({@link RowHold.settle}): that is when it scrolls to
+ * keep the top of the pane where it was through a change above it, and to show the caret a key
+ * moved. A row a key adds at the foot of a table is a line of the page. With that foot at the top
+ * of the pane or above it, the editor takes the new line for a change above what the pane shows,
+ * and moves the page down by the row's height. Scrolling before it had measured left the new row's
+ * cell that far behind the top of the pane.
+ *
+ * A cell longer than the pane cannot show whole. The editor's measure has shown the line the caret
+ * is on, so such a cell with any part of it in the pane stays where it is.
+ */
 export function revealCell(view: EditorView, cell: HTMLElement): void {
+    // Any read of the editor's layout runs the measure that is waiting.
+    view.lineBlockAtHeight(0)
     const sideways = cell.closest<HTMLElement>(`.${SCROLL_CLASS}`)
     if (sideways) {
         const box = cell.getBoundingClientRect()
@@ -52,6 +66,9 @@ export function revealCell(view: EditorView, cell: HTMLElement): void {
     const scroller = editorScroller(view)
     const box = cell.getBoundingClientRect()
     const pane = scroller.getBoundingClientRect()
+    const longerThanPane = box.height > pane.height - 2 * REVEAL_MARGIN
+    const partShown = box.bottom > pane.top && box.top < pane.bottom
+    if (longerThanPane && partShown) return
     scroller.scrollTop += nearestScroll({ start: box.top, end: box.bottom }, { start: pane.top, end: pane.bottom })
 }
 
