@@ -426,17 +426,48 @@ test('only a release is signed with the Android key', () => {
     assert.match(jobsOf('build.yaml').get('sign-android'), /\n {4}if: needs\.version\.outputs\.release == 'true'/)
 })
 
-test('the bundle for Google Play is built beside the APK, and signed with the same key by a release alone', () => {
+/** The steps of a job, each as its lines from its `- ` on, without the comments between steps. */
+const stepsOf = (job) => job.split(/\n(?= {6}- )/).slice(1).map((step) => step.split('\n').filter((line) => !/^ {6}#/.test(line)).join('\n'))
+const stepNamed = (job, name) => stepsOf(job).find((step) => step.includes(`name: ${name}\n`))
+
+test('the APK is signed with the app signing key, checked against ANDROID_CERT_SHA256', () => {
+    const step = stepNamed(jobsOf('build.yaml').get('sign-android'), 'Sign the APK')
+    assert.ok(step, 'sign-android has no step named "Sign the APK"')
+    assert.match(step, /apksigner" sign --ks "\$keystore" --ks-key-alias etherpk /)
+    assert.match(step, /secrets\.ANDROID_KEYSTORE_BASE64/)
+    assert.doesNotMatch(step, /UPLOAD/, 'the APK a person downloads is signed with the app signing key, never the upload key')
+})
+
+test('the bundle for Google Play is built beside the APK, and signed by a release alone with the upload key, never the app signing key', () => {
     const jobs = jobsOf('build.yaml')
     assert.match(jobs.get('package-android'), /:app:bundlePlayRelease/)
     const sign = jobs.get('sign-android')
+    const step = stepNamed(sign, 'Sign the bundle for Google Play')
+    assert.ok(step, 'sign-android has no step named "Sign the bundle for Google Play"')
+    // Play refuses an upload key that is also the app signing key ("the upload key must be different to
+    // the deployment key"), so the bundle has a key of its own.
+    assert.match(step, /\n {8}if: vars\.ANDROID_UPLOAD_CERT_SHA256 != ''/)
+    assert.match(step, /secrets\.ANDROID_UPLOAD_KEYSTORE_BASE64/)
+    assert.match(step, /secrets\.ANDROID_UPLOAD_KEYSTORE_PASSWORD/)
+    assert.doesNotMatch(step, /secrets\.ANDROID_KEYSTORE_/, 'the bundle is signed with the upload key: Play refuses an upload key that is also the app signing key')
     // apksigner signs an APK only; a bundle is a JAR, signed with the JDK's jarsigner.
-    assert.match(sign, /jarsigner/)
-    assert.match(sign, /EtherPK-android\.aab/)
+    assert.match(step, /jarsigner"? -keystore "\$keystore"[^\n]*\\\n[^\n]*-signedjar EtherPK-android\.aab app-play-release\.aab upload\n/)
     // jarsigner -verify -strict exits 4 on a self-signed certificate, which every Android key has.
     assert.doesNotMatch(sign, /-verify -strict/, 'jarsigner -verify -strict refuses every self-signed certificate: check for "jar verified." instead')
-    // The bundle's certificate is checked against the one Android developer verification registered.
-    assert.match(sign, /ANDROID_CERT_SHA256/)
+    // The bundle's certificate is checked against the upload certificate Play Console has.
+    assert.match(step, /vars\.ANDROID_UPLOAD_CERT_SHA256/)
+    assert.doesNotMatch(step, /ANDROID_CERT_SHA256/)
+    const kept = stepsOf(sign).find((one) => one.includes('name: play-bundle-android'))
+    assert.match(kept, /\n {8}if: vars\.ANDROID_UPLOAD_CERT_SHA256 != ''/)
+})
+
+test('a release set to upload to Google Play fails without an upload key, rather than uploading nothing', () => {
+    const step = stepNamed(jobsOf('build.yaml').get('sign-android'), 'Check for an upload key')
+    assert.ok(step, 'sign-android has no step named "Check for an upload key"')
+    assert.match(step, /\n {8}if: vars\.ANDROID_UPLOAD_CERT_SHA256 == ''/)
+    assert.match(step, /GOOGLE_PLAY_TRACK: \$\{\{ vars\.GOOGLE_PLAY_TRACK \}\}/)
+    assert.match(step, /::error /)
+    assert.match(step, /exit 1/)
 })
 
 test('only a release uploads the bundle to Google Play, from an environment of its own, installing nothing', () => {

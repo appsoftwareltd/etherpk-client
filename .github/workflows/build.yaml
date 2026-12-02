@@ -519,7 +519,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Restrict this environment to main in the repository settings. It holds the key every installed
-    # app's updates must be signed with.
+    # app's updates must be signed with, and the upload key Google Play takes bundles signed with.
     environment: android-signing
     permissions: {}
     steps:
@@ -529,11 +529,10 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: unsigned-android-bundle
-      - name: Sign
+      - name: Sign the APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
@@ -548,20 +547,48 @@ jobs:
           "$tools/apksigner" sign --ks "$keystore" --ks-key-alias etherpk --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --min-sdk-version 30 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
             --v4-signing-enabled false --out EtherPK-android.apk aligned.apk
-          # A bundle is signed as a JAR, which apksigner does not do. Play App Signing takes this key as
-          # the upload key, and signs what it installs with the same key, enrolled as the app signing key.
-          "${JAVA_HOME:?The runner has no JAVA_HOME}/bin/jarsigner" -keystore "$keystore" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD \
-            -sigalg SHA256withRSA -digestalg SHA-256 -signedjar EtherPK-android.aab app-play-release.aab etherpk
+      # Google Play signs what it installs with the app signing key above, enrolled in Play App Signing,
+      # and takes bundles signed with a different key: it refuses an upload key that is also the app
+      # signing key. Until ANDROID_UPLOAD_CERT_SHA256 names that upload key, no bundle is signed.
+      - name: Sign the bundle for Google Play
+        if: vars.ANDROID_UPLOAD_CERT_SHA256 != ''
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_CERT_SHA256: ${{ vars.ANDROID_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_UPLOAD_KEYSTORE_BASE64" ] || [ -z "$ANDROID_UPLOAD_KEYSTORE_PASSWORD" ]; then
+            echo "::error title=No upload key::ANDROID_UPLOAD_CERT_SHA256 is set and the environment android-signing has no ANDROID_UPLOAD_KEYSTORE_BASE64 or no ANDROID_UPLOAD_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/upload.p12"
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077; base64 -d <<<"$ANDROID_UPLOAD_KEYSTORE_BASE64" > "$keystore")
+          # A bundle is signed as a JAR, which apksigner does not do.
+          "${JAVA_HOME:?The runner has no JAVA_HOME}/bin/jarsigner" -keystore "$keystore" -storetype PKCS12 -storepass:env ANDROID_UPLOAD_KEYSTORE_PASSWORD \
+            -sigalg SHA256withRSA -digestalg SHA-256 -signedjar EtherPK-android.aab app-play-release.aab upload
           # Not -strict: it fails on any self-signed certificate, and an Android signing key's always is.
           verified=$("$JAVA_HOME/bin/jarsigner" -verify EtherPK-android.aab)
           grep -qx 'jar verified.' <<<"$verified"
-          # The certificate is the one Android developer verification registered for com.etherpk.app.
+          # The certificate is the upload certificate Play Console has for com.etherpk.app.
           signed=$("$JAVA_HOME/bin/keytool" -printcert -jarfile EtherPK-android.aab | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
-          expected=$(tr -d ': ' <<<"$ANDROID_CERT_SHA256" | tr '[:lower:]' '[:upper:]')
+          expected=$(tr -d ': ' <<<"$ANDROID_UPLOAD_CERT_SHA256" | tr '[:lower:]' '[:upper:]')
           if [ -z "$signed" ] || [ "$signed" != "$expected" ]; then
-            echo "::error title=Wrong bundle certificate::The bundle is signed with a certificate whose SHA-256 is not ANDROID_CERT_SHA256."
+            echo "::error title=Wrong bundle certificate::The bundle is signed with a certificate whose SHA-256 is not ANDROID_UPLOAD_CERT_SHA256."
             exit 1
           fi
+      # A release set to upload to Google Play stops here, rather than at an upload with no bundle.
+      - name: Check for an upload key
+        if: vars.ANDROID_UPLOAD_CERT_SHA256 == ''
+        env:
+          GOOGLE_PLAY_TRACK: ${{ vars.GOOGLE_PLAY_TRACK }}
+        run: |
+          if [ -n "$GOOGLE_PLAY_TRACK" ]; then
+            echo "::error title=No upload key::GOOGLE_PLAY_TRACK is set and ANDROID_UPLOAD_CERT_SHA256 is not, so there is no bundle to upload."
+            exit 1
+          fi
+          echo "::notice title=No bundle for Google Play::The variable ANDROID_UPLOAD_CERT_SHA256 is not set, so the bundle was not signed."
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: installer-android
@@ -569,9 +596,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
-      # Not attached to the GitHub Release: it is for Google Play alone. Kept a month for the app's first
-      # upload, which is made by hand in Play Console, since the API accepts none before it.
+      # Not attached to the GitHub Release: it is for Google Play alone. Kept a month, so a release's
+      # bundle can be uploaded in Play Console by hand when the API cannot.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: vars.ANDROID_UPLOAD_CERT_SHA256 != ''
         with:
           name: play-bundle-android
           path: EtherPK-android.aab

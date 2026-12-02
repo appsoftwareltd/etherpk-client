@@ -26,7 +26,8 @@ long one from a password manager. The key is good for 50 years.
 
 3. Register the package name `com.etherpk.app` with that certificate before the first public APK.
 4. If the app goes to Google Play later, choose to use this key as the app signing key. With a key of
-   Google's own, a copy from one channel cannot be updated from the other.
+   Google's own, a copy from one channel cannot be updated from the other. Play refuses an upload key
+   that is also the app signing key, so bundles for Play are signed with a second key, the upload key.
 
 ## Sign a release
 
