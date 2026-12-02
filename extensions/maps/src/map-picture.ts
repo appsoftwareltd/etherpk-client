@@ -23,7 +23,7 @@ import { Map as MapLibreMap, type StyleSpecification } from 'maplibre-gl'
 import { readMapBody } from '#lib/document/map-text.js'
 import type { MapPicture } from '#lib/document/publish/publish.js'
 
-import { attributionText } from './attribution-text'
+import { attributionText, mapCredits } from './attribution-text'
 import { blankStyle, fitName, type MapCamera, MapPictureError, NAMED_PLACES, routeLayers, SINGLE_PLACE_ZOOM, WORLD } from './map-drawing'
 import { frameRoom, itemsBounds, nearestCopy } from './map-geometry'
 import { pictureSize } from './map-size'
@@ -82,19 +82,12 @@ export interface PictureLogo {
     draw(context: CanvasRenderingContext2D, x: number, y: number): void
 }
 
-/**
- * The credit the basemap's sources ask for, as plain text: "© OpenStreetMap contributors". Read
- * from the sources as loaded, since a style often leaves it to the tile set's own description.
- */
+/** The credit the basemap's sources ask for, as plain text: "© OpenStreetMap contributors". */
 function credit(map: MapLibreMap): string {
-    const parts = new Set<string>()
-    for (const id of Object.keys(map.getStyle()?.sources ?? {})) {
-        const html = map.getSource(id)?.attribution
-        if (typeof html !== 'string' || html.trim() === '') continue
-        const text = attributionText(html)
-        if (text) parts.add(text)
-    }
-    return [...parts].join(' ')
+    return mapCredits(map)
+        .map(attributionText)
+        .filter((text) => text !== '')
+        .join(' ')
 }
 
 function drawPin(context: CanvasRenderingContext2D, x: number, y: number, palette: Palette): void {

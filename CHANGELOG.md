@@ -5,6 +5,21 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.4.0 - 2026-12-02
+
+### Client
+
+- **Open in tab in the task editor opens the task's page.** The link opens the page the task is
+  written in, scrolled to the task with the cursor on its line, as it did before 0.54.0. Use **Open
+  Block in tab** on a bullet's menu to see a task on its own.
+- **Map credits run along the bottom of the map.** The credits for a map's background, such as
+  © Mapbox and © OpenStreetMap, are in one row across the map's bottom edge, below the zoom
+  buttons and **Add a place**. They used to sit over the middle of a short map. On a narrow map
+  they wrap onto a second row. This applies to maps in documents and to Map Views.
+- **Fixes.**
+  - The outline's guide lines run down beside a picture while its markdown is being edited, as they
+    do beside the picture itself, instead of stopping at the markdown's first rows.
+
 ## 1.3.0 - 2026-12-01
 
 ### Client

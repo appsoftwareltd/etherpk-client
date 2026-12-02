@@ -25,6 +25,7 @@
     import { MAPBOX_REFUSED_NOTE } from './basemap'
     import { MAPS_OPEN_WHOLE } from './identity'
     import type { MapCamera } from './map-drawing'
+    import MapCredit from './MapCredit.svelte'
     import { type BasemapProblem, MapEngine } from './map-engine'
     import { formatDistance, routeLengthMeters } from './map-geometry'
     import {
@@ -57,8 +58,8 @@
     const LIST_PAGE = 200
     /** The filter waits for typing to pause. */
     const FILTER_DELAY_MS = 150
-    /** Room left round the framed items: the button across the top, the credit across the bottom. */
-    const FRAME_PADDING = { top: 56, bottom: 44, left: 40, right: 40 }
+    /** Room left round the framed items: the buttons across the top, and some above the credit strip (`bottomRoom`). */
+    const FRAME_PADDING = { top: 56, bottom: 16, left: 40, right: 40 }
 
     // ── Reading the index ────────────────────────────────────────────────────────────────
 
@@ -190,6 +191,9 @@
     let ready = false
     let engineFailed = $state(false)
     let basemapProblem = $state<BasemapProblem | null>(null)
+    /** The basemap's credits, as the engine read them from its sources, and how tall their strip is drawn. */
+    let credits: readonly string[] = $state([])
+    let creditHeight = $state(0)
     /** Where the map was looking when it was last let go, so it comes back there. */
     let camera: MapCamera | null = null
     /** An item chosen in the list before the map had drawn, shown once it has. */
@@ -213,6 +217,8 @@
                     showWhenReady = null
                 },
                 onBasemap: (problem) => (basemapProblem = problem),
+                onCredit: (list) => (credits = list),
+                bottomRoom: () => creditHeight,
                 onMapClick: () => (selection = null),
                 onItemClick: chooseOnMap,
                 onSpotClick: (keys) => void offerSpot(keys),
@@ -228,6 +234,7 @@
             if (engine === created) {
                 engine = null
                 ready = false
+                credits = []
             }
             created.destroy()
         }
@@ -410,13 +417,14 @@
         </div>
     {:else}
         <div class="layout">
-            <section class="map" aria-label="Map">
+            <section class="map" aria-label="Map" style:--gk-map-credit-height={`${creditHeight}px`}>
                 {#if engineFailed}
                     <div class="centred" data-testid="map-view-no-webgl">
                         <p>This browser can't draw maps. The places and routes are listed beside it.</p>
                     </div>
                 {:else if live}
                     <div class="canvas" data-testid="map-view-canvas" {@attach attachEngine}></div>
+                    <MapCredit {credits} bind:height={creditHeight} />
                 {:else}
                     <div class="canvas resting" aria-hidden="true"></div>
                 {/if}

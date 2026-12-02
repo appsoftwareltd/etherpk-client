@@ -14,7 +14,8 @@
  * is {@link guideThreads}: a thread whose tree ends in a quote runs on to the bottom of the quote's
  * panel, measured off the panel itself, and a top-level quote bullet that is last in its group gets
  * a thread of its own down the panel. A thread whose tree ends in a media line runs on to the bottom
- * of the player drawn under it, measured off the player.
+ * of the player drawn under it, measured off the player. One whose tree ends in an image line opened
+ * as text runs on to the bottom of the place the line holds open, measured off the line.
  *
  * A branch can be taller than the rendered viewport, so either end of a thread may lie outside the
  * DOM CodeMirror has built: `coordsAtPos` is null there. Those ends are placed from
@@ -53,6 +54,7 @@ import { allFolds, foldedBulletLines } from './outline-folds'
 import { quoteEndsAt } from './blockquote-core'
 import { bulletDotOffset, proseMetricsField } from './content-clamp'
 import { quotePanelBottom } from './markdown-format'
+import { heldImageBottom } from './image-embed'
 import { mediaPlayerBottom } from './media-embed'
 import { GUIDE_WIDTH_PX, type GuideThread, guideThreads } from './outline-guides-core'
 
@@ -138,8 +140,9 @@ function lineElementAt(view: EditorView, pos: number): Element | null {
 
 /**
  * The bottom (viewport px) of what is drawn below the text of a thread's last row and belongs to
- * it, or null when the row ends at its text: a quote's panel, which pads its last line, or the
- * audio or video player under a media line.
+ * it, or null when the row ends at its text: a quote's panel, which pads its last line, the place
+ * an image line holds open while its markdown is edited, or the audio or video player under a
+ * media line.
  *
  * `lastPos` is in the row the thread ends on: its last line, or the folded bullet that hides that
  * line. A hidden media line has no player and a folded bullet that is itself one keeps its own,
@@ -151,6 +154,9 @@ function belowRowBottom(view: EditorView, thread: GuideThread, folded: boolean, 
     if (!row) return null
     const panel = !folded && thread.toPanel() ? quotePanelBottom(row) : null
     if (panel !== null) return panel
+    // Opened as text, the line is as tall as the picture was, with its markdown at the top.
+    const held = heldImageBottom(row)
+    if (held !== null) return held
     return folded || thread.toPlayer() ? mediaPlayerBottom(row) : null
 }
 

@@ -17,12 +17,15 @@
  * - The basemap is the deployment's style, or one of Mapbox's with the person's own token
  *   (basemap.ts, mapbox.ts): read first, with Mapbox's addresses rewritten as MapLibre asks for
  *   them, and Mapbox's logo in the lower right while it draws.
+ * - The basemap's credits are the owner's to show, in a strip along the map's bottom edge
+ *   (MapCredit.svelte): the engine reads them from the style's sources and hands them over.
  */
-import { AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl'
+import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 import type { MapLine, MapPoint } from '#lib/document/map-text.js'
 
+import { mapCredits } from './attribution-text'
 import type { Basemap } from './basemap'
 import type { CurrentLocationFix } from './current-location'
 import { CurrentLocationControl } from './current-location-control'
@@ -72,6 +75,13 @@ export interface MapEngineOptions {
      * something: a narrow Map Block's search box and actions take two rows.
      */
     topRoom?(): number
+    /** How far up the map its credit strip reaches, in pixels, read each time the map frames something. */
+    bottomRoom?(): number
+    /**
+     * The credits the basemap's sources ask for, as their HTML, each time they change: none while
+     * the map is drawn without a basemap.
+     */
+    onCredit?(credits: readonly string[]): void
     /** Offer the Current location button, which calls this when pressed. */
     onLocate?(): void
     /** Called once the map has drawn for the first time, with the basemap or without it. */
@@ -120,6 +130,8 @@ export class MapEngine {
     /** The device's Current Location as last read, drawn as a dot in a circle, or null. */
     private here: CurrentLocationFix | null = null
     private hereMarker: Marker | null = null
+    /** The credits last handed to the owner, joined, so an unchanged list is not handed over again. */
+    private credited = ''
 
     constructor(container: HTMLElement, options: MapEngineOptions) {
         this.options = options
@@ -149,15 +161,13 @@ export class MapEngine {
         this.map.keyboard.disableRotation()
         const callbacks = { onItemClick: options.onItemClick, onItemMoved: options.onItemMoved, onSpotClick: options.onSpotClick }
         this.places = options.cluster ? new ClusteredPins(this.map, callbacks) : new AllPins(this.map, callbacks)
-        // Bottom right, beneath the map's own credit: the top right holds the block's actions. Each
-        // control added goes above the ones before it, so the Current location button sits on the
-        // zoom buttons and under the credit.
+        // Bottom right, above the credit strip: the top right holds the block's actions. Each control
+        // added goes above the ones before it, so the Current location button sits on the zoom buttons.
         this.map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right')
         if (options.onLocate) {
             this.locateControl = new CurrentLocationControl(options.onLocate)
             this.map.addControl(this.locateControl, 'bottom-right')
         }
-        this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right')
         if (startWithout) options.onBasemap(basemap === null ? 'none' : 'offline')
 
         this.map.on('style.load', () => {
@@ -166,6 +176,12 @@ export class MapEngine {
             this.addLayers()
         })
         this.map.on('load', () => options.onReady())
+        // When MapLibre's own credit control looked again: a style changed, or a source's
+        // description (which holds its credit) arrived.
+        this.map.on('styledata', () => this.updateCredit())
+        this.map.on('sourcedata', (event) => {
+            if (event.sourceDataType === 'metadata' || event.sourceDataType === 'visibility') this.updateCredit()
+        })
         this.map.on('error', (event) => {
             // A style that will not load leaves the map blank; draw without it. A tile that fails
             // on its own is the basemap's business, and MapLibre retries it. A Mapbox style is set
@@ -381,11 +397,31 @@ export class MapEngine {
         this.map.fitBounds(box, { padding, maxZoom: SINGLE_PLACE_ZOOM, animate: glide, duration: glide ? 180 : 0 })
     }
 
-    /** The room left round what the map frames, below its owner's controls however many rows they take. */
+    /**
+     * The room left round what the map frames: below its owner's controls however many rows they
+     * take, and above its credit strip however many rows that takes.
+     */
     private padding(): FramePadding {
         const room = this.options.framePadding ?? FRAME_PADDING
         const below = this.options.topRoom?.()
-        return below === undefined ? room : { ...room, top: Math.max(room.top, below + 16) }
+        const top = below === undefined ? room.top : Math.max(room.top, below + 16)
+        return { ...room, top, bottom: room.bottom + (this.options.bottomRoom?.() ?? 0) }
+    }
+
+    /**
+     * Hand the owner the basemap's credits when they change. A new style's sources carry their
+     * credits only once their descriptions arrive, so while a basemap is drawn an empty list keeps
+     * the credits already shown: switching to satellite would otherwise take the strip away and
+     * bring it back a moment later.
+     */
+    private updateCredit(): void {
+        if (this.destroyed) return
+        const credits = this.basemap === null ? [] : mapCredits(this.map)
+        if (credits.length === 0 && this.basemap !== null) return
+        const joined = credits.join('\n')
+        if (joined === this.credited) return
+        this.credited = joined
+        this.options.onCredit?.(credits)
     }
 
     /** Draw over a basemap: a style at its address at once, one of Mapbox's once it has been read. */
@@ -436,6 +472,7 @@ export class MapEngine {
         this.showLogo(false)
         this.options.onBasemap(problem)
         this.map.setStyle(blankStyle(this.dark))
+        this.updateCredit()
     }
 
     /** Our sources and layers, added again after every style change (a style swap drops them). */

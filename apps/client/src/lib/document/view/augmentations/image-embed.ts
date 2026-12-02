@@ -992,6 +992,16 @@ export function forgetImageFootprintsIn(text: string): void {
     store.flush()
 }
 
+/**
+ * The bottom (viewport px) of the place an image line holds open while its markdown is edited, or
+ * null when `line` (a rendered `.cm-line`) is not one. The markdown is a row or two at the top of
+ * the place, so the text's own coordinates stop short of it; the tint runs to the line's bottom.
+ * The outline guides end a thread here (outline-guides.ts).
+ */
+export function heldImageBottom(line: Element): number | null {
+    return line.classList.contains('cm-md-image-reveal') ? line.getBoundingClientRect().bottom : null
+}
+
 function buildDecorations(state: EditorState, options: ImageEmbedOptions): DecorationSet {
     const uploading = state.field(uploadingImagesField)
     const active = revealedLines(state) // line-kind reveal (reveal-policy.ts)

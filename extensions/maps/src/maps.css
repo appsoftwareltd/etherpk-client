@@ -138,7 +138,7 @@
     margin-left: auto;
 }
 
-/* Mapbox's logo (mapbox.ts), in the lower right with the credits while a Mapbox style draws. */
+/* Mapbox's logo (mapbox.ts), in the lower right above the credit strip while a Mapbox style draws. */
 .gk-mapbox-logo {
     display: block;
     width: 88px;
@@ -282,12 +282,12 @@
     color: var(--gk-text-muted);
 }
 
-/* Room on the right for MapLibre's zoom buttons and the map's credit. */
+/* Room on the right for MapLibre's zoom buttons, and above the credit strip. */
 .gk-map-bottom {
     position: absolute;
     top: 8px;
     right: 56px;
-    bottom: 8px;
+    bottom: calc(8px + var(--gk-map-credit-height, 0px));
     left: 8px;
     z-index: 2;
     display: flex;
@@ -409,9 +409,64 @@
     }
 }
 
-/* The map's own controls sit above the handle, on a map that shows one. */
+/* The map's own controls sit above the credit strip (MapCredit.svelte), which says how tall it is. */
+:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-bottom-right {
+    bottom: var(--gk-map-credit-height, 0px);
+}
+
+/* And above the handle, on a map that shows one, when there is no strip for the handle to sit in. */
 .gk-map-block--resizable .maplibregl-ctrl-bottom-right {
-    bottom: 24px;
+    bottom: max(24px, var(--gk-map-credit-height, 0px));
+}
+
+/* The basemap's credits, in one row along the map's bottom edge, inside its frame: on the map, where
+   Mapbox's attribution guide shows it, and clear of the middle, where MapLibre's credit stacked over the zoom buttons
+   covered a short map. On a map too narrow for one row the words wrap rather than being cut off,
+   since every credit must show. Over the map's own surface, a little of the map showing through. */
+.gk-map-credit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    padding: 4px 8px;
+    border-top: 1px solid var(--gk-border-soft);
+    background: color-mix(in srgb, var(--gk-surface-0) 90%, transparent);
+    color: var(--gk-text-muted);
+}
+
+/* The resize handle sits at the row's end, in a gap of its own. */
+.gk-map-block--resizable .gk-map-credit {
+    padding-right: 32px;
+}
+
+.gk-map-credit-text {
+    margin: 0;
+    line-height: 20px;
+}
+
+/* Every word is a credit and most are links, so a link is told by the pointer and a hover's
+   underline, as MapLibre's own credit was, rather than an underline on every word. */
+.gk-map-credit a {
+    border-radius: 2px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.gk-map-credit a:hover,
+.gk-map-credit a:focus-visible {
+    color: var(--gk-text-default);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.gk-map-credit a:focus-visible {
+    outline: 2px solid var(--gk-accent);
+    outline-offset: 2px;
+}
+
+.gk-map-credit-gap {
+    color: var(--gk-text-subtle);
 }
 
 .gk-map-resize-readout {
@@ -732,11 +787,9 @@
     pointer-events: none;
 }
 
-/* MapLibre's own controls (the zoom buttons and the map's credit) in the app's colours, so they
-   follow the theme rather than staying white in the dark. */
-:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-group,
-:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-attrib.maplibregl-compact,
-:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-attrib {
+/* MapLibre's own controls (the zoom buttons) in the app's colours, so they follow the theme rather
+   than staying white in the dark. */
+:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-group {
     background: var(--gk-surface-0);
     color: var(--gk-text-default);
 }
@@ -749,19 +802,6 @@
     border-top-color: var(--gk-border-soft);
 }
 
-:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-attrib a {
-    color: var(--gk-text-default);
-}
-
-/* MapLibre opens a compact credit with `visibility: visible`, which shows through any ancestor hidden
-   with `visibility: hidden`: a tab behind another, which the desktop keeps mounted that way, then
-   showed its map's credit over whatever was in front. Open or closed, the credit is drawn by its
-   `display`, so it can take its map's visibility. */
-:is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-attrib.maplibregl-compact-show {
-    visibility: inherit;
-}
-
-:root[data-theme='dark'] :is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-icon,
-:root[data-theme='dark'] :is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-attrib-button {
+:root[data-theme='dark'] :is(.gk-map-block, .gk-map-view) .maplibregl-ctrl-icon {
     filter: invert(0.9);
 }

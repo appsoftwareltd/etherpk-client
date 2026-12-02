@@ -24,6 +24,7 @@
     import { MAPBOX_REFUSED_NOTE } from './basemap'
     import { accuracyLine, type CurrentLocationFix, locationOutcome } from './current-location'
     import { readGpx } from './gpx'
+    import MapCredit from './MapCredit.svelte'
     import type { PlaceSearchCredit } from '@appsoftwareltd/etherpk-shared'
 
     import type { MapBlockServices, PlaceSearchResult } from './map-block-services'
@@ -178,6 +179,9 @@
     /** Saving the map as an image: while it draws, what to warn once it has, or why it could not. */
     let saveNote: 'drawing' | { warning: string } | { failed: string; again: () => void } | null = $state(null)
     let basemapProblem: BasemapProblem | null = $state(null)
+    /** The basemap's credits, as the engine read them from its sources, and how tall their strip is drawn. */
+    let credits: readonly string[] = $state([])
+    let creditHeight = $state(0)
     let engineFailed = $state(false)
     let menuOpen = $state(false)
     let listOpen = $state(false)
@@ -328,6 +332,8 @@
                     showWhenReady = false
                 },
                 onBasemap: (problem) => (basemapProblem = problem),
+                onCredit: (list) => (credits = list),
+                bottomRoom: () => creditHeight,
                 onMapClick: mapClicked,
                 onItemClick: (line) => itemClicked(line),
                 onItemMoved: (line, point) => moveItem(line, point),
@@ -344,6 +350,7 @@
             if (engine === created) {
                 engine = null
                 ready = false
+                credits = []
             }
             created.destroy()
         }
@@ -1117,6 +1124,7 @@
 <div
     class={['gk-map-block', { 'gk-map-block--folded': folded, 'gk-map-block--dropping': dropping, 'gk-map-block--resizable': editable && !folded, 'gk-map-block--resizing': resizing !== null }]}
     style:max-width={drawnWidth === null ? null : `${drawnWidth}px`}
+    style:--gk-map-credit-height={`${creditHeight}px`}
     data-testid="map-block"
     data-items={items.length}
     data-state={folded ? 'folded' : engineFailed ? 'no-map' : engine ? 'live' : 'resting'}
@@ -1141,6 +1149,7 @@
     {:else}
         {#if live && !engineFailed}
             <div class="gk-map-canvas" data-testid="map-canvas" {@attach attachEngine}></div>
+            <MapCredit {credits} bind:height={creditHeight} />
         {:else if engineFailed}
             <div class="gk-map-fallback" data-testid="map-no-webgl">
                 <p>This browser can't draw maps. The map's places and routes are listed here.</p>

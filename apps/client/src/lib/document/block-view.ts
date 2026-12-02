@@ -10,12 +10,9 @@
  */
 import { getActiveLayoutController, type ViewRef } from '#lib/layout/index.js'
 
-import { frontmatterSpan } from '#lib/storage/fs/frontmatter-span.js'
-import { currentWorkspaceServices } from '#lib/workspace/workspace-services.js'
-
 import { type GraphAddress } from '../navigation/graph-address'
-import { type BlockLink, blockFingerprintAt, blockLinkUrl, parseBlockLink } from './block-link'
-import { openConceptAtLine, openViewInPaneOf } from './open-concept'
+import { type BlockLink, blockLinkUrl, parseBlockLink } from './block-link'
+import { openViewInPaneOf } from './open-concept'
 
 /** The View kind of a Block View. */
 export const BLOCK_VIEW_KIND = 'block'
@@ -148,15 +145,6 @@ export function liveBlockView(target: string): LiveBlockView | undefined {
 }
 
 /**
- * The link to the bullet on 0-based `bodyLine` of a document whose body is `body`, or null when that
- * line is not a bullet.
- */
-export async function blockLinkAt(document: string, body: readonly string[], bodyLine: number): Promise<BlockLink | null> {
-    const fingerprint = await blockFingerprintAt(body, bodyLine)
-    return fingerprint === null ? null : { document, line: bodyLine, fingerprint }
-}
-
-/**
  * Open the Block a link names in a Block View, in the Pane holding `sourcePanelId`. A Block View
  * already showing that Block is brought forward instead: the one whose Block is on the link's line
  * of the same document now, or the one opened with this very link.
@@ -175,24 +163,4 @@ export function openBlockView(link: BlockLink, sourcePanelId?: string): boolean 
         }
     }
     return openViewInPaneOf({ kind: BLOCK_VIEW_KIND, target: blockViewTarget(link) }, sourcePanelId)
-}
-
-/**
- * Open the bullet on 0-based body line `bodyLine` of `document` in a Block View, in the Pane holding
- * `sourcePanelId`: the [[Task Editor]]'s **Open in tab** shows its task this way. A line that is not
- * a bullet, or a document that cannot be read, opens the document at the line instead.
- */
-export async function openBlockAtLine(document: string, bodyLine: number, sourcePanelId?: string): Promise<void> {
-    const store = currentWorkspaceServices()?.store
-    let link: BlockLink | null = null
-    try {
-        await store?.whenReady?.(document)
-        const text = store?.open(document).getText() ?? ''
-        const span = frontmatterSpan(text)
-        link = await blockLinkAt(document, (span ? text.slice(span.end) : text).split('\n'), bodyLine)
-    } catch (error) {
-        console.warn('[block-view] could not read', document, error)
-    }
-    if (link) openBlockView(link, sourcePanelId)
-    else openConceptAtLine(document, bodyLine, sourcePanelId)
 }
