@@ -5,6 +5,18 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **A link shows when its page is a favourite or protected.** A wikilink to a favourite is followed
+  by a star, and a wikilink to a protected page by a padlock, in a document, in a table's cell and
+  in the lines the Backlinks panel quotes. The icons are part of the link, so a click on one opens
+  the page and a right-click opens the link menu.
+- **Fixes.**
+  - A wikilink quoted in the Backlinks panel, or beneath a document, has its closing brackets at
+    the height of its opening ones. Before, they could sit a pixel lower.
+
 ## 1.6.1 - 2026-12-02
 
 ### Client

@@ -12,7 +12,9 @@
      * Every affordance here is read-only. Wikilinks navigate (opening a [[Draft]] where there is no
      * page yet, the editor's rule), hyperlinks open a tab, an asset downloads or opens in its own
      * tab — from the trailing icon cluster the editor's asset link carries, placed and shaded the
-     * same way, or from the [[Context Menu]] on right-click and long press. A wikilink's Context
+     * same way, or from the [[Context Menu]] on right-click and long press. A wikilink to a
+     * [[Favourite]] or a [[Protected Document]] ends in the star and the padlock the editor draws
+     * after it (`wikilink/indicators.ts`), inside the link, so they are pressed and focused with it. A wikilink's Context
      * Menu is the editor's (ADR 0065): Open in pane to the right and below, Show Backlinks and the
      * rest, from the panel the line is shown beside (`panelToOpenBeside`). A hyperlink keeps the
      * browser's own menu, with Copy link address. Nothing edits: a
@@ -20,11 +22,14 @@
      * editor. See `AssetActions.svelte`.
      */
     import { attachContextMenu } from "#lib/surface/index.js";
+    import { iconSvg } from "#lib/surface/icons.js";
 
     import { conceptIsMissing, openConcept, panelToOpenBeside } from "../open-concept";
     import { assetClickCommand, assetExtension, assetExtensionAction, runAssetCommand } from "../asset-affordances";
     import { LINK_COPY_PATH, fileLinkActions, runLinkCommand } from "../link-affordances";
     import { type InlineMark, type InlinePart, inlineParts } from "../inline-parts";
+    import { liveConceptIndicators } from "../live-concept-indicators";
+    import { closesWikilink, WIKILINK_INDICATORS } from "../wikilink/indicators";
     import AssetActions from "./AssetActions.svelte";
     import AssetImage from "./AssetImage.svelte";
     import InlineActions from "./InlineActions.svelte";
@@ -95,6 +100,17 @@
             });
     }
 
+    /**
+     * The icons a wikilink's piece ends in, in the order drawn: those of the page the link opens,
+     * for the piece that holds the link's closing brackets, and none for a piece before it. Read
+     * again when a favourite or the index changes, so a quoted line keeps up with its document.
+     */
+    function indicatorsOf(part: Extract<InlinePart, { kind: "wikilink" }>) {
+        if (!closesWikilink(part.text)) return [];
+        const indicators = liveConceptIndicators(part.concept);
+        return WIKILINK_INDICATORS.filter(({ indicator }) => indicators[indicator]);
+    }
+
     /** Right-click and long press on a reference raise the same actions its icons offer. */
     function assetMenu(ref: string) {
         return (node: HTMLElement) => attachContextMenu(node, () => ({ kind: "asset", ref }));
@@ -107,7 +123,7 @@
             info="math"
             source={part.tex}
             inline>{part.text}</RenderedSource
-        >{:else if part.kind === "wikilink"}<!-- Inline text in the link role, not a <button>: a button is one box, so a long
+        >{:else if part.kind === "wikilink"}{@const indicators = indicatorsOf(part)}<!-- Inline text in the link role, not a <button>: a button is one box, so a long
              link dropped whole onto its own line, wrapped inside the box with its text centred,
              and covered the row, leaving no body to click. The editor's link is inline text. --><span
             role="link"
@@ -124,7 +140,14 @@
                 if (event.key !== "Enter") return;
                 event.preventDefault();
                 openWikilink(part.concept, event);
-            }}>{part.text}</span
+            }}>{part.text}{#if indicators.length > 0}<span class="wikilink__indicators" data-testid="wikilink-indicators"
+                    >{#each indicators as { indicator, icon, label } (indicator)}<span
+                            class="wikilink__indicator"
+                            data-indicator={indicator}
+                            data-tooltip={label}
+                            ><!-- eslint-disable svelte/no-at-html-tags -- in-repo constant markup from the icon table, never document content; disabled in place because a line break here would be text in the link -->{@html iconSvg(icon, { size: 16, label })}<!-- eslint-enable svelte/no-at-html-tags --></span
+                        >{/each}</span
+                >{/if}</span
         >{:else if part.kind === "link"}<a
             class="hyperlink"
             href={part.href}
@@ -262,6 +285,27 @@
     .wikilink:focus-visible {
         outline: 2px solid var(--gk-accent, #2563eb);
         outline-offset: 1px;
+    }
+    /* The star and the padlock after a link's closing brackets, value for value as the editor draws
+       them (wikilink-indicators.ts): the link's colour, which they inherit, as tall as its text,
+       and no underline, since an icon is not text. */
+    .wikilink__indicators {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: 3px;
+        /* A whole number of pixels below the baseline, in proportion to the text where the browser
+           can round one: the editor's own two values, and its reason (wikilink-indicators.ts). */
+        vertical-align: -3px;
+        vertical-align: round(-0.1875em, 1px);
+        line-height: 0;
+    }
+    .wikilink__indicator {
+        display: inline-flex;
+    }
+    .wikilink__indicator :global(svg) {
+        width: 1em;
+        height: 1em;
     }
     /* Plain inline flow, as the editor's link and its trailing widget are: the label wraps like
        any other text and the icons follow its LAST word, wherever that falls — not the far corner

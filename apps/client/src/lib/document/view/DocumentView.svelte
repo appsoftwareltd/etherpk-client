@@ -47,7 +47,7 @@
     import { msUntilNextLocalMidnight, todayISO } from '../calendar/month-grid-core'
     import { isJournalConcept } from '../journal-concept'
     import { placeholderText } from '../placeholder-text'
-    import { conceptIsMissing, openConcept } from '../open-concept'
+    import { conceptIsMissing, conceptIndicators, onConceptIndicatorsChanged, openConcept } from '../open-concept'
     import { documentBody } from '../protection/cipher-fence'
     import { frontmatterLineOffset, type RevealRequest, subscribeReveal, takeReveal } from '../reveal'
     import { DocumentNotFoundError, type DocumentStore, type EditorDocument } from '../types'
@@ -1477,6 +1477,9 @@
                 },
                 editRefused: showRefusal,
                 conceptIsMissing,
+                // The star and the padlock after a link to a favourite or a Protected Document.
+                conceptIndicators,
+                onConceptIndicatorsChanged,
                 openConcept: (concept) => void openConcept(concept, panelId),
                 // Mod+Alt+Enter and Mod+Alt+Shift+Enter run the Commands the link menu's rows run,
                 // so each key and its row are one behaviour (ADR 0155): the page opens beside this

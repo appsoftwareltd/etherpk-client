@@ -9,11 +9,13 @@
  * follow a link at all. From the keyboard, Alt+Enter follows the link at the caret,
  * Mod+Alt+Enter opens it in the Pane to the right and Mod+Alt+Shift+Enter in the Pane below
  * (ADR 0155), and Shift+F10 or the
- * ContextMenu key opens its menu there. The model lives in
+ * ContextMenu key opens its menu there. A link to a [[Favourite]] or a [[Protected Document]] is
+ * followed by its indicators (`wikilink-indicators.ts`), which a press treats as the link. The model lives in
  * `#lib/document/wikilink/index.js` (see Wikilinks.md, ADR 0011).
  */
 
-import { type EditorState, type Extension, RangeSetBuilder, StateEffect, type Transaction } from '@codemirror/state'
+import { foldedRanges } from '@codemirror/language'
+import { type ChangeDesc, type EditorState, type Extension, type Range, RangeSetBuilder, StateEffect, type Transaction } from '@codemirror/state'
 import {
     type Command,
     Decoration,
@@ -37,6 +39,7 @@ import { isOwnEditing } from '../own-editing'
 import { editorHasKeyboard } from '../table-cell'
 import { isFindReplace } from '../../find/find-edit'
 import { type LinkAt, type WikilinkEdit, WikilinkEpisode } from './wikilink-episode'
+import { hasIndicators, WIKILINK_TARGET, type WikilinkIndicators, WikilinkIndicatorsWidget, wikilinkIndicatorsTheme } from './wikilink-indicators'
 
 export interface WikilinkIndexUpdate {
     full: boolean
@@ -46,6 +49,16 @@ export interface WikilinkIndexUpdate {
 export interface WikilinkAugmentationOptions {
     /** True if the concept has no document (→ `.cm-wikilink--missing`). */
     isMissing?: (concept: string) => boolean
+    /**
+     * What the page a link opens is, drawn as icons after the link's closing brackets
+     * (`wikilink-indicators.ts`): a [[Favourite]], a [[Protected Document]]. Absent, no link has any.
+     */
+    indicators?: (concept: string) => WikilinkIndicators
+    /**
+     * Subscribe to a change of indicators the index does not report, a favourite added or removed;
+     * returns an unsubscribe. A page protected or unprotected arrives through `onIndexUpdated`.
+     */
+    onIndicatorsChanged?: (listener: () => void) => () => void
     /** Open the concept (plain click). A missing concept opens as a [[Draft]] (ADR 0050). */
     onOpen?: (concept: string) => void
     /** Open the concept in the Pane to the right of the editor's (Mod+Alt+Enter, ADR 0155). */
@@ -225,7 +238,7 @@ function contextMenuHandlers(options: WikilinkAugmentationOptions): Extension {
         start = null
     }
     const conceptAt = (event: Event): string | null =>
-        (event.target as HTMLElement | null)?.closest?.('.cm-wikilink')?.getAttribute('data-concept') ?? null
+        (event.target as HTMLElement | null)?.closest?.(WIKILINK_TARGET)?.getAttribute('data-concept') ?? null
 
     return EditorView.domEventHandlers({
         contextmenu(event) {
@@ -302,42 +315,116 @@ export function resetWikilinkDecorationDiagnostics(): void {
     decorationBuildCount = 0
 }
 
-function buildDecorations(
-    view: EditorView,
+/**
+ * The decorations of one piece of a link: the mark over its text, and after the piece that holds
+ * the link's closing brackets, the indicators of the page the link opens, when it has any. A link with
+ * another written inside it is drawn in pieces, and the widget follows the last, so each link has
+ * its indicators once and a link inside another has them after its own brackets.
+ */
+function decorationsFor(
+    segment: EditorAnalysis['wikilinks'][number],
+    options: WikilinkAugmentationOptions,
+    hiddenEnds: ReadonlySet<number>,
+): Range<Decoration>[] {
+    const concept = segment.wikilink.concept
+    const missing = options.isMissing?.(concept) ?? false
+    const ranges = [
+        Decoration.mark({
+            class: missing ? 'cm-wikilink cm-wikilink--missing' : 'cm-wikilink',
+            attributes: { 'data-augmentation': 'wikilink', 'data-concept': concept },
+        }).range(segment.start, segment.end),
+    ]
+    // `wikilink.end` is the last bracket itself, so the piece that ends one past it closes the link.
+    if (segment.end !== segment.wikilink.end + 1 || hiddenEnds.has(segment.end)) return ranges
+    const indicators = options.indicators?.(concept)
+    // Before the caret at the link's end (`side: -1`), so the caret is drawn where typed text goes:
+    // after the indicators, which stay with their link.
+    if (indicators && hasIndicators(indicators)) ranges.push(Decoration.widget({ widget: new WikilinkIndicatorsWidget(concept, indicators), side: -1 }).range(segment.end))
+    return ranges
+}
+
+/**
+ * The offsets where text hidden from its end backwards stops: the end of each fold, and of each
+ * table a bullet holds, whose text the grid stands in for (base-renderer.ts). A widget standing at
+ * such an offset is not hidden with the text before it, so a link that ends there is given none,
+ * or its indicators would be drawn beside a folded bullet or after a grid, naming a link nobody can see.
+ * A bullet's table shown as text loses the indicators of a link at its very end; its grid's cell has them.
+ */
+function hiddenTextEnds(state: EditorState): Set<number> {
+    const ends = new Set<number>()
+    foldedRanges(state).between(0, state.doc.length, (_from, to) => {
+        ends.add(to)
+    })
+    for (const table of analysisFor(state).tables) {
+        if (table.headerStart > 0) ends.add(state.doc.line(table.endLine + 1).to)
+    }
+    return ends
+}
+
+/**
+ * Whether the folds differ between two states. An edit maps the folds to a set of its own whatever
+ * it holds, so across one only the count is compared: a fold the edit itself made or opened.
+ */
+function foldsChanged(before: EditorState, after: EditorState, docChanged: boolean): boolean {
+    const [was, now] = [foldedRanges(before), foldedRanges(after)]
+    return docChanged ? was.size !== now.size : was !== now
+}
+
+/**
+ * Every link's decorations, built from nothing, with the keys of the concepts linked to. Exported
+ * for the tests, which read what is drawn without a view.
+ */
+export function buildWikilinkDecorations(
+    state: EditorState,
     options: WikilinkAugmentationOptions,
 ): { decorations: DecorationSet; referencedKeys: Set<string> } {
+    const analysis = analysisFor(state)
+    const hiddenEnds = hiddenTextEnds(state)
     decorationBuildCount += 1
     const builder = new RangeSetBuilder<Decoration>()
     const referencedKeys = new Set<string>()
     // The shared analysis owns parsing and code suppression. This full decoration build
     // runs on mount and structural fallback edits; ordinary line edits use the mapped
-    // patch path in update().
-    for (const seg of analysisFor(view.state).wikilinks) {
-        const concept = seg.wikilink.concept
-        referencedKeys.add(conceptKey(concept))
-        const missing = options.isMissing?.(concept) ?? false
-        builder.add(
-            seg.start,
-            seg.end,
-            Decoration.mark({
-                class: missing ? 'cm-wikilink cm-wikilink--missing' : 'cm-wikilink',
-                attributes: { 'data-augmentation': 'wikilink', 'data-concept': concept },
-            }),
-        )
+    // patch path in nextWikilinkDecorations(). Pieces come in document order and a widget
+    // sorts ahead of a mark that starts where it stands, so the builder takes them as they come.
+    for (const seg of analysis.wikilinks) {
+        referencedKeys.add(conceptKey(seg.wikilink.concept))
+        for (const range of decorationsFor(seg, options, hiddenEnds)) builder.add(range.from, range.to, range.value)
     }
     return { decorations: builder.finish(), referencedKeys }
 }
 
-function decorationFor(
-    segment: EditorAnalysis['wikilinks'][number],
+/**
+ * The decorations after a change to the text. An edit the analysis kept to one line
+ * (`analysis.incremental`) takes that line's decorations out, moves the rest with the text and
+ * draws the line's links again; any other is a build from nothing. A link's indicators stand at its
+ * end, which is never past the end of its line, so the line's range holds every one of them.
+ *
+ * `edits` is how many transactions changed the text to give `changes`. The analysis describes
+ * the last alone, so more than one is a build from nothing.
+ */
+export function nextWikilinkDecorations(
+    current: DecorationSet,
+    changes: ChangeDesc,
+    state: EditorState,
     options: WikilinkAugmentationOptions,
-) {
-    const concept = segment.wikilink.concept
-    const missing = options.isMissing?.(concept) ?? false
-    return Decoration.mark({
-        class: missing ? 'cm-wikilink cm-wikilink--missing' : 'cm-wikilink',
-        attributes: { 'data-augmentation': 'wikilink', 'data-concept': concept },
-    }).range(segment.start, segment.end)
+    edits = 1,
+): DecorationSet {
+    // Nothing moved. The analysis still describes the last edit, which was drawn when it happened.
+    if (changes.empty) return current
+    const analysis = analysisFor(state)
+    const change = analysis.incremental
+    if (!change || edits !== 1) return buildWikilinkDecorations(state, options).decorations
+    const hiddenEnds = hiddenTextEnds(state)
+    const withoutOldLine = current.update({
+        filterFrom: change.oldFrom,
+        filterTo: change.oldTo,
+        filter: () => false,
+    })
+    const additions = analysis.wikilinks
+        .filter((segment) => segment.start >= change.newFrom && segment.end <= change.newTo)
+        .flatMap((segment) => decorationsFor(segment, options, hiddenEnds))
+    return withoutOldLine.map(changes).update({ add: additions, sort: true })
 }
 
 function referencedKeyCounts(analysis: EditorAnalysis): Map<string, number> {
@@ -349,19 +436,50 @@ function referencedKeyCounts(analysis: EditorAnalysis): Map<string, number> {
     return counts
 }
 
+/**
+ * Bring the count of links to each concept up to date after an edit kept to one line: the links
+ * the line held before come off, and the ones it holds now go on.
+ */
+function recountEditedLine(
+    counts: Map<string, number>,
+    previous: EditorAnalysis,
+    analysis: EditorAnalysis,
+    change: NonNullable<EditorAnalysis['incremental']>,
+): void {
+    for (const segment of previous.wikilinks) {
+        if (segment.start < change.oldFrom || segment.end > change.oldTo) continue
+        const key = conceptKey(segment.wikilink.concept)
+        const next = (counts.get(key) ?? 1) - 1
+        if (next > 0) counts.set(key, next)
+        else counts.delete(key)
+    }
+    for (const segment of analysis.wikilinks) {
+        if (segment.start < change.newFrom || segment.end > change.newTo) continue
+        const key = conceptKey(segment.wikilink.concept)
+        counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+}
+
 export function wikilinkAugmentation(options: WikilinkAugmentationOptions = {}): Extension {
     const plugin = ViewPlugin.fromClass(
         class {
             decorations: DecorationSet
             private unsubscribe?: () => void
+            private unsubscribeIndicators?: () => void
             private destroyed = false
             private referencedKeys = new Set<string>()
             private referencedKeyCounts: Map<string, number>
             constructor(view: EditorView) {
-                const built = buildDecorations(view, options)
+                const built = buildWikilinkDecorations(view.state, options)
                 this.decorations = built.decorations
                 this.referencedKeys = built.referencedKeys
                 this.referencedKeyCounts = referencedKeyCounts(analysisFor(view.state))
+                // Deferred: the index can fire mid-update, and CM forbids re-entrant
+                // dispatches. The effect makes update() rebuild the decorations.
+                const refresh = () =>
+                    queueMicrotask(() => {
+                        if (!this.destroyed) view.dispatch({ effects: refreshWikilinks.of(null) })
+                    })
                 this.unsubscribe = options.onIndexUpdated?.((change) => {
                     if (
                         !change.full &&
@@ -369,61 +487,26 @@ export function wikilinkAugmentation(options: WikilinkAugmentationOptions = {}):
                     ) {
                         return
                     }
-                    // Deferred: the index can fire mid-update, and CM forbids re-entrant
-                    // dispatches. The effect makes update() rebuild the decorations.
-                    queueMicrotask(() => {
-                        if (!this.destroyed) view.dispatch({ effects: refreshWikilinks.of(null) })
-                    })
+                    refresh()
                 })
+                // A favourite added or removed: rare, and a link may reach the page by an alias, so
+                // every link is drawn again and not only the ones naming the favourite.
+                this.unsubscribeIndicators = options.onIndicatorsChanged?.(refresh)
             }
             update(update: ViewUpdate) {
-                const refreshed = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshWikilinks)))
+                // A fold made or opened hides or shows the link at its end, and with it the link's indicators.
+                const refreshed =
+                    update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshWikilinks))) ||
+                    foldsChanged(update.startState, update.state, update.docChanged)
                 const analysis = analysisFor(update.state)
-                if (update.docChanged && !refreshed && analysis.incremental) {
-                    const change = analysis.incremental
+                const edits = update.transactions.filter((tr) => tr.docChanged).length
+                if (update.docChanged && !refreshed && analysis.incremental && edits === 1) {
                     const previous = update.startState.field(editorAnalysisField)
-                    const withoutOldLine = this.decorations.update({
-                        filterFrom: change.oldFrom,
-                        filterTo: change.oldTo,
-                        filter: () => false,
-                    })
-                    const additions = analysis.wikilinks
-                        .filter(
-                            (segment) =>
-                                segment.start >= change.newFrom && segment.end <= change.newTo,
-                        )
-                        .map((segment) => decorationFor(segment, options))
-                    this.decorations = withoutOldLine
-                        .map(update.changes)
-                        .update({ add: additions, sort: true })
-                    for (const segment of previous.wikilinks) {
-                        if (
-                            segment.start < change.oldFrom ||
-                            segment.end > change.oldTo
-                        ) {
-                            continue
-                        }
-                        const key = conceptKey(segment.wikilink.concept)
-                        const next = (this.referencedKeyCounts.get(key) ?? 1) - 1
-                        if (next > 0) this.referencedKeyCounts.set(key, next)
-                        else this.referencedKeyCounts.delete(key)
-                    }
-                    for (const segment of analysis.wikilinks) {
-                        if (
-                            segment.start < change.newFrom ||
-                            segment.end > change.newTo
-                        ) {
-                            continue
-                        }
-                        const key = conceptKey(segment.wikilink.concept)
-                        this.referencedKeyCounts.set(
-                            key,
-                            (this.referencedKeyCounts.get(key) ?? 0) + 1,
-                        )
-                    }
+                    this.decorations = nextWikilinkDecorations(this.decorations, update.changes, update.state, options, edits)
+                    recountEditedLine(this.referencedKeyCounts, previous, analysis, analysis.incremental)
                     this.referencedKeys = new Set(this.referencedKeyCounts.keys())
                 } else if (update.docChanged || refreshed) {
-                    const built = buildDecorations(update.view, options)
+                    const built = buildWikilinkDecorations(update.state, options)
                     this.decorations = built.decorations
                     this.referencedKeys = built.referencedKeys
                     this.referencedKeyCounts = referencedKeyCounts(analysis)
@@ -432,6 +515,7 @@ export function wikilinkAugmentation(options: WikilinkAugmentationOptions = {}):
             destroy() {
                 this.destroyed = true
                 this.unsubscribe?.()
+                this.unsubscribeIndicators?.()
             }
         },
         { decorations: (v) => v.decorations },
@@ -447,7 +531,8 @@ export function wikilinkAugmentation(options: WikilinkAugmentationOptions = {}):
     const clickHandler = EditorView.domEventHandlers({
         mousedown(event) {
             if (event.metaKey || event.ctrlKey || event.button !== 0) return false
-            const el = (event.target as HTMLElement | null)?.closest('.cm-wikilink')
+            // The link's text or its indicators: both name the concept.
+            const el = (event.target as HTMLElement | null)?.closest(WIKILINK_TARGET)
             const concept = el?.getAttribute('data-concept')
             if (!concept) return false
             event.preventDefault()
@@ -475,5 +560,5 @@ export function wikilinkAugmentation(options: WikilinkAugmentationOptions = {}):
 
     // The context-menu handlers precede the click handler so a fired long-press swallows the
     // mousedown before it can open the link.
-    return [plugin, contextMenuHandlers(options), clickHandler, keys, episodePlugin(options), theme]
+    return [plugin, contextMenuHandlers(options), clickHandler, keys, episodePlugin(options), theme, wikilinkIndicatorsTheme]
 }

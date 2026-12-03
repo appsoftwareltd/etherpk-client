@@ -155,7 +155,7 @@ describe('remote graph index — the pushed caches', () => {
         index.dispose()
     })
 
-    it('a delta adds and removes concepts, and reports only the ones whose existence changed', () => {
+    it('a delta adds and removes concepts, and reports the ones whose existence changed', () => {
         const worker = scriptedWorker()
         const index = createRemoteGraphIndex(fakeSource([]).source, worker.transport, { graphId: 'g1' })
         worker.push({ type: 'snapshot', revision: 1, existing: ['garden'], candidates: [page('kitchen'), page('garden')] })
@@ -180,6 +180,38 @@ describe('remote graph index — the pushed caches', () => {
         expect(index.conceptExists('Garden')).toBe(false)
         expect(index.candidate('Kitchen')).toBeUndefined()
         expect(index.allConcepts().map((c) => c.key)).toEqual(['garden', 'shed'])
+        index.dispose()
+    })
+
+    // What a link to the concept is drawn with (its padlock, and the favourite an alias reaches)
+    // changes with these, and its existence does not: an open editor redraws on this alone.
+    it('a delta reports a concept whose page was protected or unprotected, and an alias moved to another page', () => {
+        const worker = scriptedWorker()
+        const index = createRemoteGraphIndex(fakeSource([]).source, worker.transport, { graphId: 'g1' })
+        const alias = (canonical: string) => ({ display: 'Veg Patch', key: 'veg patch', kind: 'alias' as const, canonical })
+        worker.push({
+            type: 'snapshot',
+            revision: 1,
+            existing: ['garden', 'diary', 'veg patch'],
+            candidates: [page('garden'), { ...page('diary'), protected: true }, alias('Garden'), { display: 'Shed', key: 'shed', kind: 'pageless', references: 1 }],
+        })
+        const updates: IndexUpdate[] = []
+        index.onUpdated((update) => updates.push(update))
+
+        worker.push({
+            type: 'delta',
+            revision: 2,
+            existingAdded: [],
+            existingRemoved: [],
+            // Garden protected, Diary unprotected, the alias moved, and one more link to Shed.
+            candidateUpserts: [{ ...page('garden'), protected: true }, page('diary'), alias('Diary'), { display: 'Shed', key: 'shed', kind: 'pageless', references: 2 }],
+            candidateRemoved: [],
+            backlinkTargetsChanged: [],
+            mapsChanged: false,
+        })
+
+        expect(updates.map((update) => [...update.changedConceptKeys].sort())).toEqual([['diary', 'garden', 'veg patch']])
+        expect(index.candidate('Garden')?.protected).toBe(true)
         index.dispose()
     })
 

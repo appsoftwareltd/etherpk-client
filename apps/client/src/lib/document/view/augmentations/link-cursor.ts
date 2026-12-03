@@ -16,8 +16,11 @@
 import { type Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin } from '@codemirror/view'
 
-/** Every decoration that a plain click acts on. Keep in step with the three click handlers. */
-export const LINK_SELECTORS = ['.cm-wikilink', '.cm-md-link', '.cm-asset-link']
+/**
+ * Every decoration that a plain click acts on. Keep in step with the three click handlers. A
+ * wikilink's indicators (wikilink-indicators.ts) are part of the link, and a click on them is one on it.
+ */
+export const LINK_SELECTORS = ['.cm-wikilink', '.cm-wikilink-indicators', '.cm-md-link', '.cm-asset-link']
 
 const HELD_CLASS = 'cm-mod-held'
 

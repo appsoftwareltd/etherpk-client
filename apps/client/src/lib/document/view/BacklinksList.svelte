@@ -359,6 +359,10 @@
          * Rows are the editor's pitch: 1.7 lines, rounded to a whole pixel where the browser can
          * (cm-document.ts), so every row, and every dot on it, lands on the pixel grid alike.
          */
+        /* A reference quotes a document's source, so each character is drawn as itself, as the
+           editor draws it (cm-document.ts): Inter's contextual alternates lift or drop a bracket
+           by the letters beside it, and a link closed a pixel lower than it opened. */
+        font-variant-ligatures: no-contextual;
         --ref-content: calc(var(--ref-dash, 0.457em) + var(--ref-space, 0.2778em) + var(--content-gutter));
         --ref-step: calc(2 * var(--ref-space, 0.2778em) + var(--ref-indent-step));
         --ref-indent-step: var(--indent-step-desktop);

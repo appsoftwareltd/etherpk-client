@@ -17,12 +17,43 @@ import { getActiveLayoutController, type LayoutController, type PaneSide, type V
 
 import { getActiveGraphIndex } from './backlinks'
 import { conceptKey } from './backlinks/backlink-index'
+import { isFavourite, subscribeFavourites } from './favourites'
+import type { WikilinkIndicators } from './wikilink/indicators'
 import { revealDocumentLine, revealLine, revealTop } from './reveal'
 
 /** True when the index knows of no document for this concept (→ missing styling). */
 export function conceptIsMissing(concept: string): boolean {
     const index = getActiveGraphIndex()
     return index ? !index.conceptExists(concept) : false
+}
+
+/**
+ * What the page a link to `concept` opens is, for the indicators after the link (the editor's
+ * `wikilink-indicators.ts`): a [[Favourite]], a [[Protected Document]].
+ *
+ * Both are asked of the page the link opens, so a link written as an alias wears the indicators of the
+ * page it names. Protection is the [[Derived Index]]'s flag, which an alias row carries too: the
+ * same answer the Favourites padlock gives, and one ingest behind a page protected a moment ago.
+ * A concept with no page can be a favourite and is never protected.
+ */
+export function conceptIndicators(concept: string): WikilinkIndicators {
+    const candidate = getActiveGraphIndex()?.candidate(concept)
+    const page = candidate?.kind === 'alias' && candidate.canonical ? candidate.canonical : concept
+    return { favourite: isFavourite(page), protected: candidate?.protected === true }
+}
+
+/**
+ * Hear a favourite being added, removed or renamed, which changes what {@link conceptIndicators}
+ * answers with no word from the index. Returns an unsubscribe. The list as it stands when
+ * subscribing is no change, so the listener is not called for it.
+ */
+export function onConceptIndicatorsChanged(listener: () => void): () => void {
+    let subscribed = false
+    const unsubscribe = subscribeFavourites(() => {
+        if (subscribed) listener()
+    })
+    subscribed = true
+    return unsubscribe
 }
 
 /**

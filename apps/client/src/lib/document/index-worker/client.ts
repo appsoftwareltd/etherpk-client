@@ -240,10 +240,30 @@ export interface IndexPersistenceStatus {
 
 export interface IndexUpdate {
     full: boolean
+    /**
+     * The concepts a link to which may now be drawn differently: one that came to exist or ceased
+     * to, one whose page was protected or unprotected, and an alias moved to another page. Every
+     * concept of both generations for a full update.
+     */
     changedConceptKeys: ReadonlySet<string>
     backlinkTargetsChanged: ReadonlySet<string>
     /** A place or route may have changed: always true for a full update (`IndexDelta.mapsChanged`). */
     mapsChanged: boolean
+}
+
+/**
+ * The concepts among `upserts` that a link to is now drawn differently, though they exist as they
+ * did: one whose page was protected or unprotected (the link's padlock), and an alias that now
+ * names another page (the star of the page it reaches). A row rewritten for anything else, such
+ * as one more link to a pageless concept, changes no link.
+ */
+function redrawnConcepts(known: ReadonlyMap<string, ConceptCandidate>, upserts: readonly ConceptCandidate[]): string[] {
+    return upserts
+        .filter((candidate) => {
+            const previous = known.get(candidate.key)
+            return previous !== undefined && (previous.protected !== candidate.protected || previous.canonical !== candidate.canonical)
+        })
+        .map((candidate) => candidate.key)
 }
 
 export interface RemoteIndexOptions {
@@ -425,6 +445,7 @@ export function createRemoteGraphIndex(
                 }
                 for (const key of response.existingAdded) existing.add(key)
                 for (const key of response.existingRemoved) existing.delete(key)
+                const redrawn = redrawnConcepts(candidates, response.candidateUpserts)
                 for (const candidate of response.candidateUpserts) {
                     candidates.set(candidate.key, candidate)
                 }
@@ -432,6 +453,7 @@ export function createRemoteGraphIndex(
                 const changedConceptKeys = new Set([
                     ...response.existingAdded,
                     ...response.existingRemoved,
+                    ...redrawn,
                 ])
                 const update: IndexUpdate = {
                     full: false,

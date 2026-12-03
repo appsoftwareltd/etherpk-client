@@ -473,6 +473,32 @@ describe('a table cell renders its inline markdown (Obsidian)', () => {
         expect(after.eq(before)).toBe(false)
         expect(fernClasses(after)).toEqual(['cm-wikilink'])
     })
+
+    // EtherPK: the star of a favourite and the padlock of a Protected Document follow a link's
+    // closing brackets in a cell as on a line (Editor Content Rules → Following a link). The
+    // line's rows are in `augmentations/wikilink-indicators.test.ts`.
+    it('a link wears the indicators of its page after its closing brackets, drawn again when they change', () => {
+        const favourites = new Set<string>()
+        const { editor, rows } = render(TABLE, { indicators: (concept) => ({ favourite: favourites.has(concept), protected: concept === 'Fern' }) })
+        const before = tableWidget(editor)
+        const fernCell = (widget: WidgetType) => (rows(widget)[1][0].children as FakeElement[]).map((el) => el.className)
+        const indicatorsOf = (widget: WidgetType) => all(rows(widget)[1][0]).find((el) => el.className === 'cm-wikilink-indicators')
+        expect(fernCell(before)).toEqual(['cm-wikilink', 'cm-wikilink-indicators'])
+        expect(indicatorsOf(before)?.attrs.get('data-concept')).toBe('Fern')
+        expect(indicatorsOf(before)?.children.map((indicator) => (indicator as FakeElement).attrs.get('data-indicator'))).toEqual(['protected'])
+
+        favourites.add('Fern')
+        editor.dispatch(editor.state.update({ effects: refreshWikilinks.of(null) }))
+
+        const after = tableWidget(editor)
+        expect(after.eq(before)).toBe(false)
+        expect(indicatorsOf(after)?.children.map((indicator) => (indicator as FakeElement).attrs.get('data-indicator'))).toEqual(['favourite', 'protected'])
+    })
+
+    it('a link to a page with no mark is followed by nothing', () => {
+        const [, [fern]] = render(TABLE, { indicators: () => ({ favourite: false, protected: false }) }).rows()
+        expect((fern.children as FakeElement[]).map((el) => el.className)).toEqual(['cm-wikilink'])
+    })
 })
 
 table('prose is deliberately boring', [

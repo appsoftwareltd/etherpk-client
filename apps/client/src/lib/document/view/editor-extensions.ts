@@ -67,6 +67,7 @@ import { taskCheckboxAugmentation } from './augmentations/task-checkbox'
 import { taskTagCompletion } from './augmentations/task-tag-complete'
 import { templateVariablesAugmentation } from './augmentations/template-variables'
 import { wikilinkAugmentation } from './augmentations/wikilink'
+import type { WikilinkIndicators } from './augmentations/wikilink-indicators'
 import type { WikilinkEdit } from './augmentations/wikilink-episode'
 import { wikilinkCompletion } from './augmentations/wikilink-complete'
 import { blockSelection } from './block-select'
@@ -90,6 +91,13 @@ export interface EditorExtensionServices {
     graphIndex: () => RemoteGraphIndex | null
     /** Whether a wikilinked concept has no page yet (styles the link as missing). */
     conceptIsMissing: (concept: string) => boolean
+    /**
+     * What the page a wikilink opens is, a [[Favourite]] or a [[Protected Document]]: the icons
+     * after the link (wikilink-indicators.ts). Absent, as in a harness with no graph, no link has any.
+     */
+    conceptIndicators?: (concept: string) => WikilinkIndicators
+    /** Subscribe to a favourite being added or removed, which changes a link's indicators; returns an unsubscribe. */
+    onConceptIndicatorsChanged?: (listener: () => void) => () => void
     /** Open a wikilinked concept (a click on the link). */
     openConcept: (concept: string) => void
     /** Open a wikilinked concept in the Pane to the right (Mod+Alt+Enter, ADR 0155). */
@@ -358,6 +366,8 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
             name: 'wikilink',
             extension: graphOnly(wikilinkAugmentation({
                 isMissing: services.conceptIsMissing,
+                indicators: services.conceptIndicators,
+                onIndicatorsChanged: services.onConceptIndicatorsChanged,
                 onOpen: services.openConcept,
                 onOpenToTheRight: services.openConceptToTheRight,
                 onOpenBelow: services.openConceptBelow,
@@ -553,7 +563,7 @@ export function cellEditorExtensions(services: EditorExtensionServices): Extensi
  * line's features, and the View's focus hook on the document's editor), and the menus its handles raise.
  */
 function tableGridOptions(services: EditorExtensionServices): MarkdownTableOptions {
-    const options: MarkdownTableOptions = { isMissing: services.conceptIsMissing, menu: services.tableMenu }
+    const options: MarkdownTableOptions = { isMissing: services.conceptIsMissing, indicators: services.conceptIndicators, menu: services.tableMenu }
     if (!services.tableCell) options.cell = { extensions: () => cellEditorExtensions(services), onFocus: services.onFocus }
     return options
 }

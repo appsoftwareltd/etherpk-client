@@ -41,10 +41,13 @@ import { gridHeightAt, tableGridHeights } from './table-grid-heights'
 import { CONTROL_ATTRIBUTE, type GridControl, gridControlCell, gridControls, LIVE_CLASS, SCROLL_CLASS } from './table-grid-controls'
 import { CELL_EDITOR_CLASS, type CellEditorOptions, cellEditorAttached, cellEditorHostElement, cellEditorOf, focusCellNext, tableCellEditor } from './table-cell-editor'
 import { refreshWikilinks } from './wikilink'
+import { closesWikilink, hasIndicators, sameIndicators, type WikilinkIndicators, wikilinkIndicatorsElement } from './wikilink-indicators'
 
 export interface MarkdownTableOptions {
     /** Whether a linked concept has no page yet: its link in a cell is dashed, as on a line. */
     isMissing?: (concept: string) => boolean
+    /** What the page a link opens is: the icons after its link in a cell, as on a line (wikilink-indicators.ts). */
+    indicators?: (concept: string) => WikilinkIndicators
     /** What the editor of the cell being edited is given (table-cell-editor.ts). */
     cell?: CellEditorOptions
     /**
@@ -87,11 +90,11 @@ function span(className: string, attributes: Record<string, string>, text: strin
  * decorate a line with, so their click handlers act on them here too. The rest is text: an asset's
  * label, an image's alt text (its file name when it has none), and inline maths as its source.
  */
-function partNode(part: InlinePart, missing: ReadonlySet<string>): Node {
+function partNode(part: InlinePart, looks: LinkLooks): Node {
     switch (part.kind) {
         case 'wikilink':
             return span(
-                missing.has(part.concept) ? 'cm-wikilink cm-wikilink--missing' : 'cm-wikilink',
+                looks.missing.has(part.concept) ? 'cm-wikilink cm-wikilink--missing' : 'cm-wikilink',
                 { 'data-augmentation': 'wikilink', 'data-concept': part.concept },
                 part.text,
             )
@@ -112,9 +115,9 @@ function cellParts(source: string): InlinePart[] {
 }
 
 /** Fill a cell with its source's parts, each inside the spans of the marks over it. */
-function fillCell(cell: HTMLElement, source: string, missing: ReadonlySet<string>): void {
+function fillCell(cell: HTMLElement, source: string, looks: LinkLooks): void {
     for (const part of cellParts(source)) {
-        let node = partNode(part, missing)
+        let node = partNode(part, looks)
         for (const mark of [...(part.marks ?? [])].reverse()) {
             const wrap = document.createElement('span')
             wrap.className = INLINE_MARK_CLASS[mark]
@@ -122,23 +125,58 @@ function fillCell(cell: HTMLElement, source: string, missing: ReadonlySet<string
             node = wrap
         }
         cell.appendChild(node)
+        // A favourite's star and a Protected Document's padlock, after the link's closing brackets.
+        if (part.kind !== 'wikilink' || !closesWikilink(part.text)) continue
+        const linkIndicators = looks.indicators.get(part.concept)
+        if (linkIndicators) cell.appendChild(wikilinkIndicatorsElement(part.concept, linkIndicators))
     }
 }
 
-/** The concepts a table's cells link to that have no page yet, header included. */
-function missingIn(table: MarkdownTable, isMissing: ((concept: string) => boolean) | undefined): Set<string> {
-    const missing = new Set<string>()
-    if (!isMissing) return missing
+/**
+ * How a table's links are drawn, beyond their text: which have no page yet, and which wear indicators.
+ * Held by the grid's widget, so a page made, favourited or protected elsewhere redraws the grid.
+ */
+interface LinkLooks {
+    /** The cells' linked concepts with no page yet. */
+    missing: ReadonlySet<string>
+    /** The cells' linked concepts whose page has a mark, with what it has. */
+    indicators: ReadonlyMap<string, WikilinkIndicators>
+}
+
+/** The concepts a table's cells link to, header included, each once. */
+function linkedConcepts(table: MarkdownTable): Set<string> {
+    const concepts = new Set<string>()
     for (const cell of [...table.header, ...table.rows.flat()]) {
-        for (const part of cellParts(cell)) {
-            if (part.kind === 'wikilink' && isMissing(part.concept)) missing.add(part.concept)
-        }
+        for (const part of cellParts(cell)) if (part.kind === 'wikilink') concepts.add(part.concept)
     }
-    return missing
+    return concepts
+}
+
+/** The looks of the links in a table's cells, header included. */
+function looksIn(table: MarkdownTable, options: MarkdownTableOptions): LinkLooks {
+    const { isMissing, indicators: indicatorsOf } = options
+    const concepts = isMissing || indicatorsOf ? [...linkedConcepts(table)] : []
+    const indicators = new Map<string, WikilinkIndicators>()
+    for (const concept of concepts) {
+        const linkIndicators = indicatorsOf?.(concept)
+        if (linkIndicators && hasIndicators(linkIndicators)) indicators.set(concept, linkIndicators)
+    }
+    return { missing: new Set(isMissing ? concepts.filter(isMissing) : []), indicators }
 }
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
     return a.size === b.size && [...a].every((item) => b.has(item))
+}
+
+function sameLooks(a: LinkLooks, b: LinkLooks): boolean {
+    return (
+        sameSet(a.missing, b.missing) &&
+        a.indicators.size === b.indicators.size &&
+        [...a.indicators].every(([concept, linkIndicators]) => {
+            const other = b.indicators.get(concept)
+            return other !== undefined && sameIndicators(linkIndicators, other)
+        })
+    )
 }
 
 /** Whether two tables have the same rows and columns, whatever their cells hold. */
@@ -179,8 +217,8 @@ class TableWidget extends WidgetType {
         readonly indent: string | null,
         /** Inline variant: the table is a bullet's content, rendered after the marker (no padding). */
         readonly inline: boolean,
-        /** The cells' linked concepts with no page yet: a page created elsewhere redraws the grid. */
-        readonly missing: ReadonlySet<string>,
+        /** How the cells' links are drawn: a page made, favourited or protected elsewhere redraws the grid. */
+        readonly looks: LinkLooks,
         /** The cell being edited, which holds the cell's editor (table-cell-editor.ts), or null. */
         readonly active: CellAddress | null,
         /** Whether the table is edited in its grid: a cell shows the text cursor and takes a press. */
@@ -232,7 +270,7 @@ class TableWidget extends WidgetType {
             // Where the caret may be: spaces typed at a cell's end move it and leave the table as it was.
             sameRoom(this.caret, other.caret) &&
             sameRect(this.selected, other.selected) &&
-            sameSet(this.missing, other.missing) &&
+            sameLooks(this.looks, other.looks) &&
             JSON.stringify(this.table) === JSON.stringify(other.table)
         )
     }
@@ -309,7 +347,7 @@ class TableWidget extends WidgetType {
                 const host = this.hostFor(address, view)
                 cell.className = this.classOf(address, host !== null)
                 if (host) this.hold(cell, host, view)
-                else fillCell(cell, this.source(address), this.missing)
+                else fillCell(cell, this.source(address), this.looks)
             }
         }
         row(table.appendChild(document.createElement('thead')), 'th', HEADER_ROW, this.table.header.length)
@@ -333,7 +371,7 @@ class TableWidget extends WidgetType {
 
     /** The same rows and columns as before: each cell that differs is drawn again, in place. */
     private patch(table: HTMLTableElement, view: EditorView, before: TableWidget): void {
-        const redrawAll = !sameSet(before.missing, this.missing)
+        const redrawAll = !sameLooks(before.looks, this.looks)
         for (const cell of table.querySelectorAll<HTMLElement>('[data-col]')) {
             const address = { row: Number(cell.dataset.row), column: Number(cell.dataset.col) }
             cell.style.textAlign = this.table.align[address.column] ?? ''
@@ -346,7 +384,7 @@ class TableWidget extends WidgetType {
             }
             if (!redrawAll && !wasEdited && before.source(address) === this.source(address)) continue
             cell.replaceChildren()
-            fillCell(cell, this.source(address), this.missing)
+            fillCell(cell, this.source(address), this.looks)
         }
     }
 
@@ -378,7 +416,7 @@ function tableField(options: MarkdownTableOptions) {
             const active = cell && cell.tableFrom === from ? { row: cell.row, column: cell.column } : null
             const block = active ? cellBlock(state) : null
             const caret = cell && active ? { from: cell.open - from, to: cell.close - from } : null
-            return new TableWidget(t, from, inline ? null : blockWidgetIndent(state, from), inline, missingIn(t, options.isMissing), active, gridEditable(state), block?.rect ?? null, gridHeightAt(state, from), caret)
+            return new TableWidget(t, from, inline ? null : blockWidgetIndent(state, from), inline, looksIn(t, options), active, gridEditable(state), block?.rect ?? null, gridHeightAt(state, from), caret)
         },
         // A bullet's grid is beside its hidden text: a place in that text is where the grid draws it.
         caretBox: (line, offset) => {
