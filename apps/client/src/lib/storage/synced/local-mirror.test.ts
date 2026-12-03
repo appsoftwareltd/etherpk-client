@@ -835,6 +835,115 @@ describe('local mirror', () => {
         mirror.dispose()
     })
 
+    it('writes both of two documents with one name on the pass that first confirms the earlier one', async () => {
+        // Found by the exclusion property test (2026-12-03). The second document was written as
+        // `Garden (2).md` while the first could not be confirmed. Once it could, the plan read that
+        // file as the first document's, removed it to free the name, and wrote only the first: the
+        // second was missing from the folder until the next pass.
+        const adapter = tickingAdapter()
+        const docs: FakeDocument[] = [
+            { docId: 'p0', kind: 'page', concept: 'Garden', text: 'first\n', settled: false },
+            { docId: 'p2', kind: 'page', concept: 'Garden', text: 'second\n' },
+        ]
+        const mirror = createLocalMirror(source(docs), adapter)
+        await mirror.sync()
+        expect(await namesIn(adapter, 'pages')).toEqual(['Garden (2).md'])
+
+        docs[0].settled = true
+        await mirror.sync()
+        expect(await namesIn(adapter, 'pages')).toEqual(['Garden (2).md', 'Garden.md'])
+        expect(await textOf(adapter, 'pages', 'Garden.md')).toContain('first')
+        expect(await textOf(adapter, 'pages', 'Garden (2).md')).toContain('second')
+        expect(mirror.status()).toMatchObject({ documents: 2, skipped: [] })
+        mirror.dispose()
+    })
+
+    it('keeps every document of three with one name when the earliest is confirmed last', async () => {
+        // Found by the exclusion property test (2026-12-03). With three documents of one title, the
+        // plan read the second one's file as the first's. The first was written to its own name and
+        // then removed "its old file", which the second had just been written to.
+        const adapter = tickingAdapter()
+        const docs: FakeDocument[] = [
+            { docId: 'p1', kind: 'page', concept: 'Attic', text: 'first\n', settled: false },
+            { docId: 'p2', kind: 'page', concept: 'Attic', text: 'second\n' },
+            { docId: 'p3', kind: 'page', concept: 'Attic', text: 'third\n' },
+        ]
+        const mirror = createLocalMirror(source(docs), adapter)
+        await mirror.sync()
+        docs[0].settled = true
+        await mirror.sync()
+
+        const names = await namesIn(adapter, 'pages')
+        expect(names).toHaveLength(3)
+        const texts = await Promise.all(names.map((name) => textOf(adapter, 'pages', name)))
+        expect(texts.map((text) => text.split('---\n')[2]).sort()).toEqual(['first\n', 'second\n', 'third\n'])
+        mirror.dispose()
+    })
+
+    it('leaves no second file behind when a name is written in another case', async () => {
+        // Found by the exclusion property test (2026-12-03). On a filesystem that tells `garden (2).md`
+        // from `Garden (2).md`, writing one beside the other left both, and the mirror never saw
+        // the older one again: its model of the folder holds one file for each name without case.
+        const adapter = tickingAdapter()
+        const docs: FakeDocument[] = [
+            { docId: 'p0', kind: 'page', concept: 'Garden', text: 'beans\n' },
+            { docId: 'p1', kind: 'page', concept: 'Cellar', text: 'jars\n' },
+        ]
+        const mirror = createLocalMirror(source(docs), adapter)
+        await mirror.sync()
+        docs.push({ docId: 'p2', kind: 'page', concept: 'Garden', text: 'peas\n' })
+        await mirror.sync()
+        docs[1].concept = 'garden'
+        await mirror.sync()
+        docs[0].concept = 'Cellar'
+        await mirror.sync()
+
+        const names = await namesIn(adapter, 'pages')
+        expect(names).toHaveLength(3)
+        expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(3)
+        mirror.dispose()
+    })
+
+    it('ends with one file for each of two documents of one title and one text, whatever case the old files were in', async () => {
+        const adapter = tickingAdapter()
+        await adapter.ensureSkeleton()
+        await adapter.write('pages', 'garden.md', '---\ntitle: Garden\n---\nbeans\n')
+        await adapter.write('pages', 'Garden (2).md', '---\ntitle: Garden\n---\nbeans\n')
+        // The plan pairs the first with `garden.md`, which is renamed, and the second with
+        // `Garden (2).md`, which is already its name.
+        const docs: FakeDocument[] = [
+            { docId: 'p0', kind: 'page', concept: 'Garden', text: 'beans\n' },
+            { docId: 'p1', kind: 'page', concept: 'Garden', text: 'beans\n' },
+        ]
+        const mirror = createLocalMirror(source(docs), adapter)
+        await mirror.sync()
+        expect(await namesIn(adapter, 'pages')).toEqual(['Garden (2).md', 'Garden.md'])
+        mirror.dispose()
+    })
+
+    it('removes the file of a deleted document that shared its name with others', async () => {
+        // Found by the exclusion property test (2026-12-03). The plan read the deleted document's
+        // file as the old file of one that was not due a write, and a document's old file was kept
+        // whenever its content had not been read on the pass, so the stray stayed for good.
+        const adapter = tickingAdapter()
+        const docs: FakeDocument[] = [
+            { docId: 'p0', kind: 'page', concept: 'Garden', text: 'beans\n' },
+            { docId: 'p1', kind: 'page', concept: 'garden', text: 'jars\n' },
+        ]
+        const mirror = createLocalMirror(source(docs), adapter)
+        await mirror.sync()
+        docs.push({ docId: 'p2', kind: 'page', concept: 'Garden', text: 'peas\n' })
+        await mirror.sync()
+        expect(await namesIn(adapter, 'pages')).toHaveLength(3)
+
+        docs.pop()
+        await mirror.sync()
+        const names = await namesIn(adapter, 'pages')
+        expect(names).toHaveLength(2)
+        expect((await Promise.all(names.map((name) => textOf(adapter, 'pages', name)))).join('')).not.toContain('peas')
+        mirror.dispose()
+    })
+
     it('carries the copier’s protection record as etherpk/protection.json, and removes it only when the graph has none (ADR 0093)', async () => {
         const RECORD: ProtectionRecord = {
             v: 1,

@@ -69,7 +69,16 @@
     import type { ExtensionHost } from "#lib/extensions/host.js";
     import type { SpellingTabProps } from "#lib/document/spelling/ui/spelling-tab.js";
     import type { ProtectionTabProps } from "#lib/document/protection/ui/protection-tab.js";
-    import { describeExportEstimate, type MirrorTabProps } from "./mirror-tab";
+    import {
+        BOTH_EXCLUDED_NOTE,
+        EXCLUDE_FROM_EXPORT_HINT,
+        EXCLUDE_FROM_EXPORT_LABEL,
+        EXCLUDE_FROM_MIRROR_HINT,
+        EXCLUDE_FROM_MIRROR_LABEL,
+        describeExcludedProtected,
+        describeExportEstimate,
+        type MirrorTabProps,
+    } from "./mirror-tab";
     import type { TemplateEntry } from "#lib/document/index-db.js";
     import type { PublishTabProps } from "./publish-tab";
     import PublishSettingsTab from "./PublishSettingsTab.svelte";
@@ -717,6 +726,26 @@
                         from it - so it is a readable backup you own, not a
                         second place to edit.
                     </p>
+                    <!-- The one setting on this tab (ADR 0216). It applies as it is ticked, like the
+                         tab's buttons, so the footer still offers Done. Drawn above each state's
+                         buttons, and before a folder is chosen too, so the first pass never
+                         writes the files. -->
+                    {#snippet mirrorExclusion(checked: boolean, onchange: (exclude: boolean) => void)}
+                        <div class="grid gap-1.5">
+                            <label class="flex items-start gap-2 text-sm text-(--gk-text-strong)">
+                                <input
+                                    type="checkbox"
+                                    class="gk-checkbox mt-0.5"
+                                    {checked}
+                                    aria-describedby="mirror-exclude-protected-hint"
+                                    data-testid="mirror-exclude-protected"
+                                    onchange={(event) => onchange(event.currentTarget.checked)}
+                                />
+                                <span>{EXCLUDE_FROM_MIRROR_LABEL}</span>
+                            </label>
+                            <p class="gk-hint" id="mirror-exclude-protected-hint">{EXCLUDE_FROM_MIRROR_HINT}</p>
+                        </div>
+                    {/snippet}
                     {#if mirror.heldElsewhere && !mirror.status}
                         <p
                             role="status"
@@ -727,6 +756,7 @@
                             Only one tab writes to the folder at a time - this
                             one takes over by itself if that tab closes.
                         </p>
+                        {@render mirrorExclusion(mirror.excludeProtected, mirror.onexcludeprotected)}
                         <div class="flex flex-wrap gap-2">
                             <button
                                 type="button"
@@ -779,6 +809,9 @@
                                 {mirror.status.assets === 1
                                     ? "attachment"
                                     : "attachments"} are in the folder.
+                                {#if mirror.status.excludedProtected > 0}
+                                    <span data-testid="mirror-excluded-protected">{describeExcludedProtected(mirror.status.excludedProtected)}</span>
+                                {/if}
                                 <!-- "Complete" only when it is: nothing waiting, and the server
                                      answered the question of what changed on other devices. -->
                                 {#if mirror.status.skipped.length === 0 && mirror.status.missingAssets.length === 0 && !mirror.status.changesElsewhereUnchecked}
@@ -846,6 +879,7 @@
                             picks up where it left off next time you open it on
                             this device.
                         </p>
+                        {@render mirrorExclusion(mirror.excludeProtected, mirror.onexcludeprotected)}
                         <div class="flex flex-wrap gap-2">
                             {#if mirror.status.paused}
                                 <button
@@ -891,6 +925,7 @@
                             If the folder you pick already has files in it,
                             you'll be asked before it's taken over.
                         </p>
+                        {@render mirrorExclusion(mirror.excludeProtected, mirror.onexcludeprotected)}
                         <button
                             type="button"
                             onclick={mirror.onenable}
@@ -929,7 +964,7 @@
                                 are downloaded from it, so an export can't run
                                 right now. Try again once you are connected.
                             {:else}
-                                {describeExportEstimate(exportGraph.estimate)}
+                                {describeExportEstimate(exportGraph.estimate, exportGraph.excludeProtected)}
                                 {#if !exportGraph.savePicker}
                                     The archive is built on this device first,
                                     then downloaded.
@@ -980,6 +1015,25 @@
                                 </div>
                             </div>
                         {:else}
+                            <div class="grid gap-1.5">
+                                <label class="flex items-start gap-2 text-sm text-(--gk-text-strong)">
+                                    <input
+                                        type="checkbox"
+                                        class="gk-checkbox mt-0.5"
+                                        checked={exportGraph.excludeProtected}
+                                        aria-describedby="export-exclude-protected-hint"
+                                        data-testid="export-exclude-protected"
+                                        onchange={(event) => exportGraph.onexcludeprotected(event.currentTarget.checked)}
+                                    />
+                                    <span>{EXCLUDE_FROM_EXPORT_LABEL}</span>
+                                </label>
+                                <p class="gk-hint" id="export-exclude-protected-hint">
+                                    {EXCLUDE_FROM_EXPORT_HINT}
+                                    {#if exportGraph.excludeProtected && mirror.excludeProtected}
+                                        <span data-testid="both-excluded-note">{BOTH_EXCLUDED_NOTE}</span>
+                                    {/if}
+                                </p>
+                            </div>
                             <div class="flex flex-wrap gap-2">
                                 <button
                                     type="button"

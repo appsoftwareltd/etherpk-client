@@ -67,7 +67,7 @@ function source(docs: Doc[]): MirrorSource {
     }
 }
 
-async function exportToFile(): Promise<File> {
+async function exportToFile(options: { docs?: Doc[]; excludeProtected?: boolean } = {}): Promise<File> {
     const chunks: Uint8Array[] = []
     const sink: ExportSink = {
         write: async (c) => void chunks.push(c.slice()),
@@ -75,10 +75,11 @@ async function exportToFile(): Promise<File> {
         discard: async () => {},
     }
     const report = await runGraphExport({
-        source: source(GRAPH),
+        source: source(options.docs ?? GRAPH),
         sink,
         rootName: 'Recovered Graph',
         retry: { attempts: 1, sleep: async () => {} },
+        ...(options.excludeProtected ? { excludeProtected: true } : {}),
     }).done
     expect(report.complete).toBe(true)
     return new File(chunks as BlobPart[], 'Recovered Graph 2026-09-22.zip')
@@ -113,5 +114,17 @@ describe('export to import round trip', () => {
         expect(graph.documents.find((d) => d.concept === 'Router')!.text).toContain(CIPHER_FENCE)
         const entry = graph.report.find((r) => r.concept === 'Router')!
         expect(entry.detail).toContain('protection record')
+    })
+    it('brings back no protected document and no record from an export that excluded them (ADR 0216)', async () => {
+        const docs: Doc[] = [...GRAPH, { docId: 'p3', kind: 'page', concept: 'Cellar', text: CIPHER_FENCE }]
+        const whole = await convertEtherpk((await prepareZipSource(await exportToFile({ docs })))!.files)
+        expect(whole.documents.map((d) => d.concept)).toContain('Cellar')
+        expect(whole.protection).toEqual(RECORD)
+
+        const graph = await convertEtherpk((await prepareZipSource(await exportToFile({ docs, excludeProtected: true })))!.files)
+        // Router only holds a fence below other text, which is not protection, so it stays.
+        expect(graph.documents.map((d) => d.concept).sort()).toEqual(['2026-09-09', 'Quantum Mechanics', 'Router'])
+        expect(graph.protection).toBeUndefined()
+        expect(graph.assets.map((a) => a.fileName)).toEqual([`diagram.${ASSET_ID}.png`])
     })
 })

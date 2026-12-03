@@ -236,14 +236,19 @@
         type NewPublicationInput,
     } from "#lib/workspace/publish-service.js";
     import {
+        copyExclusionsGraphOf,
         readAddFrontmatterKeys,
+        readCopyExclusions,
         readLastPublication,
         readSettingsTab,
         writeAddFrontmatterKeys,
+        writeCopyExclusions,
         writeLastPublication,
         writeSettingsTab,
+        type CopyExclusions,
         type SettingsTab,
     } from "#lib/workspace/device-memory.js";
+    import { protectedIdentities } from "#lib/workspace/protected-copy.js";
     import { agentsSettingsUrl, SETTINGS_PARAM, settingsTabFromUrl, withSettingsTab, withoutSettingsTab } from "#lib/workspace/settings-url.js";
     import { WORKSPACE_LAUNCH_PARAM, withoutParams, workspaceLaunchFrom } from "#lib/navigation/launch-shortcuts.js";
     import { claimInstallOfferHere } from "#lib/install/install-notices.js";
@@ -577,7 +582,7 @@
         sweepExportScratch,
         type ScratchFile,
     } from "#lib/storage/synced/export/export-scratch.js";
-    import type { ExportTabProps } from "#lib/sync/ui/mirror-tab.js";
+    import { EXCLUSION_NOT_KEPT, withExcludedProtected, type ExportTabProps } from "#lib/sync/ui/mirror-tab.js";
     import { describeDeviceStorage } from "#lib/storage/storage-persistence.js";
     import { formatBytes } from "@appsoftwareltd/etherpk-shared";
     import {
@@ -1502,6 +1507,12 @@
     let cancelMirrorClaim: (() => void) | undefined;
     /** True while another tab of this browser holds the folder. */
     let mirrorHeldElsewhere = $state(false);
+    /**
+     * Whether this graph's mirror and its export exclude Protected Documents (ADR 0216): kept on
+     * this device for the graph, and followed from another tab of this browser through the
+     * `storage` event, since the tab that holds the mirror may not be the one that ticks the box.
+     */
+    let copyExclusions = $state.raw<CopyExclusions>(readCopyExclusions(graphId));
     // ── Export (ADR 0092): the tab's other half ──────────────────────────────────────────
     /** What the archive would hold, counted from the server's asset list when the tab opens. */
     let exportEstimate = $state<ExportTabProps["estimate"]>(null);
@@ -7765,12 +7776,19 @@
                 () => notify(`Checking “${handle.name}” before mirroring to it…`),
                 400,
             );
+            // With protected documents excluded (ADR 0216), a file one has in the folder is
+            // deleted on the first pass, and the confirmation counts it as that.
+            const excludedDocs = copyExclusions.mirror
+                ? await protectedIdentities(s, graphIndex?.allConcepts() ?? [])
+                : [];
+            const excludedIds = new Set(excludedDocs.map((doc) => doc.docId));
             const decision = await checkMirrorTakeover({
                 handle,
                 folder: handle.name,
                 known: await readKnownGraphFolders(graphId),
                 reader: readOnlyFolder(handle),
-                docs: s.listIdentities(),
+                docs: s.listIdentities().filter((doc) => !excludedIds.has(doc.docId)),
+                excludedDocs,
                 heldAssetIds: async () =>
                     listMirrorAssetIds ? await listMirrorAssetIds() : null,
             });
@@ -7824,7 +7842,7 @@
         mirror = createLocalMirror(
             createMirrorSource(mirrorSourceDeps(s)),
             directoryAdapterFor(handle),
-            { folder },
+            { folder, excludeProtected: copyExclusions.mirror },
         );
         const own = mirror;
         session.own(() => {
@@ -7904,7 +7922,10 @@
                       title: `Mirroring to “${status.folder}” stopped`,
                   }
                 : {
-                      detail: `${status.documents} ${status.documents === 1 ? "document" : "documents"} and ${status.assets} ${status.assets === 1 ? "attachment" : "attachments"} are in the folder.`,
+                      detail: withExcludedProtected(
+                          `${status.documents} ${status.documents === 1 ? "document" : "documents"} and ${status.assets} ${status.assets === 1 ? "attachment" : "attachments"} are in the folder.`,
+                          status.excludedProtected,
+                      ),
                       title: `Mirrored to “${status.folder}”`,
                   },
         );
@@ -8111,10 +8132,19 @@
         exportEstimate = null;
         const s = store as ServerDocumentStore | undefined;
         const documents = s?.listIdentities().length ?? 0;
+        // Counted whether or not the export excludes them (ADR 0216), so ticking the option
+        // changes the sentence without counting again. A read that fails counts none: the
+        // export itself decides from each document's text.
+        const protectedDocuments = s
+            ? await protectedIdentities(s, graphIndex?.allConcepts() ?? []).then(
+                  (found) => found.length,
+                  () => 0,
+              )
+            : 0;
         // A graph reached with no asset storage (the dev harness) has nothing to download, and
         // exports its documents; a server that will not answer is the one case that stops it.
         if (!listExportAssets) {
-            exportEstimate = { documents, assets: 0, bytes: 0 };
+            exportEstimate = { documents, assets: 0, bytes: 0, protectedDocuments };
         } else {
             try {
                 const assets = (await listExportAssets()).filter(
@@ -8124,6 +8154,7 @@
                     documents,
                     assets: assets.length,
                     bytes: assets.reduce((sum, asset) => sum + asset.size, 0),
+                    protectedDocuments,
                 };
             } catch {
                 exportEstimate = "offline";
@@ -8243,6 +8274,7 @@
                         source: createMirrorSource(mirrorSourceDeps(s)),
                         sink,
                         rootName: stem,
+                        excludeProtected: copyExclusions.export,
                         onProgress: (status) => {
                             const progress = status.pass?.progress;
                             if (!progress) return;
@@ -8265,7 +8297,10 @@
                     } finally {
                         exportRunning = false;
                     }
-                    const summary = `${report.documents} ${report.documents === 1 ? "document" : "documents"} and ${report.assets} ${report.assets === 1 ? "attachment" : "attachments"}, ${formatBytes(report.bytes)}.`;
+                    const summary = withExcludedProtected(
+                        `${report.documents} ${report.documents === 1 ? "document" : "documents"} and ${report.assets} ${report.assets === 1 ? "attachment" : "attachments"}, ${formatBytes(report.bytes)}.`,
+                        report.excludedProtected,
+                    );
                     if (report.complete) {
                         try {
                             await sink.handOver(fileName);
@@ -8301,6 +8336,29 @@
             await sink.discard().catch(() => {});
             notify(`Could not start the export: ${(err as Error).message}`);
         }
+    }
+
+    /**
+     * Switch whether the mirror or the export excludes Protected Documents (ADR 0216). The choice
+     * is kept on this device for the graph; when it cannot be kept, the person is told it lasts
+     * for this tab only, since the next session would copy what they asked to keep out. A
+     * running mirror takes its pass at once.
+     */
+    function setCopyExclusion(copy: keyof CopyExclusions, exclude: boolean): void {
+        if (copyExclusions[copy] === exclude) return;
+        copyExclusions = { ...copyExclusions, [copy]: exclude };
+        if (!writeCopyExclusions(graphId, copyExclusions)) notify(EXCLUSION_NOT_KEPT);
+        if (copy === "mirror") mirror?.setExcludeProtected(exclude);
+    }
+
+    /**
+     * Another tab of this browser changed the choice. The tab that holds the mirror's folder may
+     * be this one, so the mirror follows; a tab that holds no mirror only redraws its checkbox.
+     */
+    function followCopyExclusions(event: StorageEvent): void {
+        if (copyExclusionsGraphOf(event.key) !== graphId) return;
+        copyExclusions = readCopyExclusions(graphId);
+        mirror?.setExcludeProtected(copyExclusions.mirror);
     }
 
     async function keepPendingExport(): Promise<void> {
@@ -8374,6 +8432,7 @@
             documents: 0,
             assets: 0,
             skipped: [],
+            excludedProtected: 0,
             collisions: [],
             missingAssets: [],
             danglingLinks: [],
@@ -8770,9 +8829,11 @@
             if (signal.type === "ended") endSyncFromElsewhere(signal.reason, signal.serverOrigin);
         });
         window.addEventListener("storage", watchSyncConnections);
+        window.addEventListener("storage", followCopyExclusions);
         session.own(() => {
             stopAccountSignals();
             window.removeEventListener("storage", watchSyncConnections);
+            window.removeEventListener("storage", followCopyExclusions);
         });
         // The sync status reads the browser's online flag; a refused write is tried again when the
         // connection returns and when the person comes back to the tab, which is when a plan
@@ -9157,6 +9218,8 @@
                       void stopMirror();
                   },
                   onresume: () => void reconnectMirror(),
+                  excludeProtected: copyExclusions.mirror,
+                  onexcludeprotected: (exclude) => setCopyExclusion("mirror", exclude),
                   exportGraph: {
                       estimate: exportEstimate,
                       running: exportRunning,
@@ -9175,6 +9238,8 @@
                             }
                           : null,
                       savePicker: saveFilePickerAvailable(),
+                      excludeProtected: copyExclusions.export,
+                      onexcludeprotected: (exclude) => setCopyExclusion("export", exclude),
                       onexport: () => void startExport(),
                   },
               }

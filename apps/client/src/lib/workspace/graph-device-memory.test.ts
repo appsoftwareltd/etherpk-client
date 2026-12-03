@@ -83,6 +83,8 @@ describe('forgetGraphOnDevice', () => {
             'etherpk-task-filter:g1',
             'etherpk-settings-tab:g1',
             'etherpk-last-publication:g1',
+            // Whether the mirror and the export exclude protected documents (ADR 0216).
+            'etherpk-copy-exclusions:g1',
             'etherpk:spelling-languages:g1',
             'etherpk:protection:g1',
             'etherpk-folder-path:g1',

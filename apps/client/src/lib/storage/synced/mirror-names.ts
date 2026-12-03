@@ -65,6 +65,11 @@ export interface MirrorNamePlan {
      * document has no file yet, or already has the right one.
      */
     renameFrom: Map<string, string>
+    /**
+     * docId → the file it has NOW, whatever that file is called. A document with no file yet has
+     * no entry. How the mirror finds the file of a document it excludes (ADR 0216).
+     */
+    currentFile: Map<string, string>
     /** Every name this plan claims, lower-cased, per subdir: everything else is a stray. */
     claimed: Map<Subdir, Set<string>>
     collisions: MirrorNameCollision[]
@@ -121,6 +126,7 @@ export function planMirrorNames(
 ): MirrorNamePlan {
     const byDocId = new Map<string, string>()
     const renameFrom = new Map<string, string>()
+    const currentFile = new Map<string, string>()
     const claimed = new Map<Subdir, Set<string>>([
         ['journals', new Set<string>()],
         ['pages', new Set<string>()],
@@ -164,7 +170,9 @@ export function planMirrorNames(
             )
             for (const [index, doc] of group.entries()) {
                 const file = held[index]
-                if (file) current.set(doc.docId, file)
+                if (!file) continue
+                current.set(doc.docId, file)
+                currentFile.set(doc.docId, file.name)
             }
         }
         // Allocation. A document already sitting on its own bare name is served first, so a
@@ -204,5 +212,5 @@ export function planMirrorNames(
         }
     }
 
-    return { byDocId, renameFrom, claimed, collisions }
+    return { byDocId, renameFrom, currentFile, claimed, collisions }
 }

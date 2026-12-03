@@ -28,11 +28,12 @@
  * (the user may still say no), and handles are anything with `isSameEntry`.
  */
 import type { Subdir } from '#lib/storage/fs/directory-adapter.js'
+import { conceptKey } from '#lib/storage/fs/identity.js'
 import type { GraphRecord } from '#lib/storage/graph-registry.js'
 import type { MirrorFolderRecord } from '#lib/storage/mirror-folder-idb.js'
 
 import { assetFileFates, isMirrorMetadataFileName } from './local-mirror'
-import { type MirrorDocument, type MirrorFile, claimedConcept, planMirrorNames } from './mirror-names'
+import { type MirrorDocument, type MirrorFile, claimedConcept, mirrorSubdir, planMirrorNames } from './mirror-names'
 import { assetIdFromRef } from './server-asset-store'
 
 /** A graph whose folder this device knows: a folder graph's own folder, or a synced graph's mirror. */
@@ -78,6 +79,12 @@ export interface MirrorFolderImpact {
     deletedDocuments: number
     /** Markdown files a document of this graph claims: rewritten with the graph's text. */
     replacedDocuments: number
+    /**
+     * Markdown files that hold a [[Protected Document]] the mirror is set to exclude (ADR 0216):
+     * deleted. Counted apart from `deletedDocuments`, whose wording says the file is no document
+     * of this graph, which is untrue of these.
+     */
+    excludedDocuments: number
     /** Attachment files in the mirror's own name shape that this graph does not hold: deleted. */
     deletedAssets: number
     /** False when the graph's attachment list could not be fetched: `deletedAssets` is then an upper bound. */
@@ -164,30 +171,17 @@ export async function findFolderOwner(
 }
 
 /**
- * What the mirror's first pass would do to the folder, read without changing it. The Markdown
- * rule is the mirror's own: `planMirrorNames` over the files' claimed concepts says which files
- * are this graph's documents (kept, or renamed onto the document's name) and which are strays.
+ * Count what the first pass does to the Markdown files: replaced when a document of the copy
+ * claims the file, deleted as a protected document's when the mirror excludes that document
+ * (ADR 0216), and deleted as a stray otherwise.
  */
-export async function inspectMirrorFolder(
+async function countDocumentFiles(
     folder: FolderReader,
+    listings: ReadonlyMap<Subdir, string[]>,
     docs: readonly MirrorDocument[],
-    heldAssetIds: readonly string[] | null,
-): Promise<MirrorFolderImpact> {
-    const listings = new Map<Subdir, string[]>()
-    for (const subdir of MANAGED) listings.set(subdir, await folder.list(subdir).catch(() => []))
-    const present = [...listings.values()].reduce((sum, names) => sum + names.length, 0)
-    const impact: MirrorFolderImpact = {
-        present,
-        deletedDocuments: 0,
-        replacedDocuments: 0,
-        deletedAssets: 0,
-        assetsKnown: heldAssetIds !== null,
-        replacedMetadata: 0,
-        keptAssets: 0,
-        untouched: 0,
-    }
-    if (present === 0) return impact
-
+    excludedDocs: readonly MirrorDocument[],
+    impact: MirrorFolderImpact,
+): Promise<void> {
     const existing = new Map<Subdir, MirrorFile[]>()
     for (const subdir of ['journals', 'pages'] as const) {
         const files: MirrorFile[] = []
@@ -204,14 +198,50 @@ export async function inspectMirrorFolder(
     }
     const plan = planMirrorNames(docs, existing)
     const renamed = new Set([...plan.renameFrom.values()].map((name) => name.toLowerCase()))
-    for (const [subdir, files] of existing) {
-        for (const file of files) {
-            const key = file.name.toLowerCase()
-            if (plan.claimed.get(subdir)!.has(key) || renamed.has(key)) impact.replacedDocuments += 1
-            else impact.deletedDocuments += 1
-        }
+    // A file no document of the copy claims, holding a concept an excluded document has.
+    const excludedConcepts = new Map<Subdir, Set<string>>([
+        ['journals', new Set<string>()],
+        ['pages', new Set<string>()],
+    ])
+    for (const doc of excludedDocs) excludedConcepts.get(mirrorSubdir(doc.kind))!.add(conceptKey(doc.concept))
+    const fateOf = (subdir: Subdir, file: MirrorFile): 'replacedDocuments' | 'excludedDocuments' | 'deletedDocuments' => {
+        const key = file.name.toLowerCase()
+        if (plan.claimed.get(subdir)!.has(key) || renamed.has(key)) return 'replacedDocuments'
+        return excludedConcepts.get(subdir)!.has(conceptKey(file.concept)) ? 'excludedDocuments' : 'deletedDocuments'
     }
+    for (const [subdir, files] of existing) {
+        for (const file of files) impact[fateOf(subdir, file)] += 1
+    }
+}
 
+/**
+ * What the mirror's first pass would do to the folder, read without changing it. The Markdown
+ * rule is the mirror's own: `planMirrorNames` over the files' claimed concepts says which files
+ * are this graph's documents (kept, or renamed onto the document's name) and which are strays.
+ */
+export async function inspectMirrorFolder(
+    folder: FolderReader,
+    docs: readonly MirrorDocument[],
+    heldAssetIds: readonly string[] | null,
+    excludedDocs: readonly MirrorDocument[] = [],
+): Promise<MirrorFolderImpact> {
+    const listings = new Map<Subdir, string[]>()
+    for (const subdir of MANAGED) listings.set(subdir, await folder.list(subdir).catch(() => []))
+    const present = [...listings.values()].reduce((sum, names) => sum + names.length, 0)
+    const impact: MirrorFolderImpact = {
+        present,
+        deletedDocuments: 0,
+        replacedDocuments: 0,
+        excludedDocuments: 0,
+        deletedAssets: 0,
+        assetsKnown: heldAssetIds !== null,
+        replacedMetadata: 0,
+        keptAssets: 0,
+        untouched: 0,
+    }
+    if (present === 0) return impact
+
+    await countDocumentFiles(folder, listings, docs, excludedDocs, impact)
     // The asset pass's own rule. Without the list, every attachment-named file counts as one the
     // graph might not hold ("up to"). Without the documents' references, no copy is judged
     // stale, so held files are reported as kept under the documents' names rather than as
@@ -245,13 +275,18 @@ function joinAnd(parts: readonly string[]): string {
     return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
-/** The confirmation for a folder that holds something, saying exactly what would happen to it. */
-export function takeoverConfirmation(folder: string, impact: MirrorFolderImpact): MirrorTakeover & { kind: 'confirm' } {
+/** What mirroring into the folder deletes, replaces and overwrites, as the clauses of one sentence. */
+function takeoverEffects(impact: MirrorFolderImpact): string[] {
     const effects: string[] = []
-    const { deletedDocuments, deletedAssets, replacedDocuments, replacedMetadata, keptAssets, untouched } = impact
+    const { deletedDocuments, excludedDocuments, deletedAssets, replacedDocuments, replacedMetadata } = impact
     if (deletedDocuments > 0) {
         effects.push(
             `deletes ${count(deletedDocuments, 'Markdown file')} that ${deletedDocuments === 1 ? 'is not a document' : 'are not documents'} of this graph`,
+        )
+    }
+    if (excludedDocuments > 0) {
+        effects.push(
+            `deletes ${count(excludedDocuments, 'Markdown file')} of ${excludedDocuments === 1 ? 'a protected document' : 'protected documents'}`,
         )
     }
     if (deletedAssets > 0) {
@@ -261,7 +296,13 @@ export function takeoverConfirmation(folder: string, impact: MirrorFolderImpact)
     }
     if (replacedDocuments > 0) effects.push(`replaces ${count(replacedDocuments, 'Markdown file')} with this graph’s version`)
     if (replacedMetadata > 0) effects.push(`overwrites or removes up to ${count(replacedMetadata, 'EtherPK file')} in etherpk/`)
+    return effects
+}
 
+/** The confirmation for a folder that holds something, saying exactly what would happen to it. */
+export function takeoverConfirmation(folder: string, impact: MirrorFolderImpact): MirrorTakeover & { kind: 'confirm' } {
+    const effects = takeoverEffects(impact)
+    const { keptAssets, untouched } = impact
     const destructive = effects.length > 0
     const sentences = [
         `“${folder}” already has ${count(impact.present, 'file')} in journals/, pages/, assets/ or etherpk/.`,
@@ -350,8 +391,13 @@ export interface MirrorTakeoverCheck {
     known: readonly KnownFolder[]
     /** The same folder, read without creating anything. */
     reader: FolderReader
-    /** The graph's documents, as the mirror will name them. */
+    /** The graph's documents, as the mirror will name them, without those in `excludedDocs`. */
     docs: readonly MirrorDocument[]
+    /**
+     * The [[Protected Document]]s the mirror is set to exclude (ADR 0216), so a file one has in
+     * the folder is counted as deleted. Absent or empty when the option is off.
+     */
+    excludedDocs?: readonly MirrorDocument[]
     /** The graph's attachments by id, or null when the server cannot say. Asked only when needed. */
     heldAssetIds: () => Promise<readonly string[] | null>
 }
@@ -365,6 +411,6 @@ export async function checkMirrorTakeover(check: MirrorTakeoverCheck): Promise<M
     const listed = await Promise.all(MANAGED.map((subdir) => check.reader.list(subdir).catch(() => [])))
     if (listed.every((names) => names.length === 0)) return { kind: 'start' }
     const held = await check.heldAssetIds().catch(() => null)
-    const impact = await inspectMirrorFolder(check.reader, check.docs, held)
+    const impact = await inspectMirrorFolder(check.reader, check.docs, held, check.excludedDocs)
     return impact.present === 0 ? { kind: 'start' } : takeoverConfirmation(check.folder, impact)
 }

@@ -8,6 +8,11 @@
  * holds, so the folder is a complete [[Export]] the user can back up with their own
  * sync service or version control, and can import to recreate the graph.
  *
+ * One thing the graph holds can be left out on purpose (ADR 0216): with `excludeProtected`, no
+ * [[Protected Document]] is written, a file one has is removed, and the protection record and the
+ * Favourites that name one stay out too. Their attachments are still written: protection covers a
+ * document's text and nothing else.
+ *
  * A browser tab hears live updates only for the documents it shows, so the mirror also asks the
  * server which documents changed elsewhere: on every full pass (Mirror now included) and on a
  * timer while it runs.
@@ -46,6 +51,7 @@ import type { GraphTheme } from '#lib/document/publish/theme/graph-theme.js'
 import { serialiseProtectionRecord, type ProtectionRecord } from '#lib/crypto/index.js'
 import { PROTECTION_FILE } from '#lib/document/protection/protection-store.js'
 import { documentProtection } from '#lib/document/protection/cipher-fence.js'
+import { type Favourite, favouriteConcept } from '#lib/document/favourite-entry.js'
 import { withFrontmatterIdentity } from '#lib/document/frontmatter/identity.js'
 import { conceptKey, fileStem } from '#lib/storage/fs/identity.js'
 import type { DirectoryAdapter, Subdir } from '#lib/storage/fs/directory-adapter.js'
@@ -56,6 +62,7 @@ import {
     type MirrorDocument,
     type MirrorFile,
     type MirrorNameCollision,
+    type MirrorNamePlan,
     claimedConcept,
     mirrorSubdir,
     planMirrorNames,
@@ -221,6 +228,11 @@ export interface MirrorStatus {
     assets: number
     /** Concepts whose content could not be confirmed, so their files were left alone. */
     skipped: string[]
+    /**
+     * How many [[Protected Document]]s the copy excludes (ADR 0216). A count and never their
+     * names: the option exists to keep them out of sight. Zero while the option is off.
+     */
+    excludedProtected: number
     /** Documents whose file name had to be suffixed to avoid a collision. */
     collisions: MirrorNameCollision[]
     /** Assets the graph holds that could not be downloaded on the last pass. Retried. */
@@ -247,6 +259,12 @@ export interface LocalMirror {
     onStatus(listener: (status: MirrorStatus) => void): () => void
     /** Clear a pause and try again - after the user re-granted permission, say. */
     resume(): void
+    /**
+     * Exclude every [[Protected Document]] from the folder, or stop excluding them (ADR 0216). A
+     * running mirror takes a full pass for it at once; a pass already under way finishes as it
+     * started, and the next one applies the change.
+     */
+    setExcludeProtected(exclude: boolean): void
 }
 
 export interface LocalMirrorOptions {
@@ -262,6 +280,12 @@ export interface LocalMirrorOptions {
     catchUpIntervalMs?: number
     /** How soon it asks again after a check the server could not answer. */
     catchUpRetryMs?: number
+    /**
+     * Exclude every [[Protected Document]], the protection record and the Favourites that name
+     * such a page from the copy (ADR 0216). Off unless set; {@link LocalMirror.setExcludeProtected}
+     * changes it on a running mirror.
+     */
+    excludeProtected?: boolean
     /** Injectable for tests. */
     now?: () => number
 }
@@ -290,6 +314,35 @@ interface WrittenDocument {
     identity: string
     /** Asset file names this document references, for the folder-wide wanted set. */
     refs: string[]
+    /** Whether the text written is a [[Protected Document]]'s, so switching the exclusion on needs no read. */
+    protected: boolean
+}
+
+/**
+ * What a pass has decided before it writes: which documents the copy holds, what each is called,
+ * and which are due a write.
+ */
+interface PassPlan {
+    excluding: boolean
+    /** The documents the copy holds: all of them, or all but the excluded ones. */
+    included: readonly MirrorDocument[]
+    names: MirrorNamePlan
+    /** The documents due a write on this pass, by id. */
+    targets: Set<string>
+    texts: Map<string, MirrorText>
+    /** Every file name the plan gives out, lower-cased. */
+    targetKeys: Set<string>
+    /** Old files of documents that could not be confirmed, per subdir: nothing else takes those names this pass. */
+    kept: Map<Subdir, Set<string>>
+}
+
+/**
+ * What deciding a pass's exclusions found (ADR 0216): whether a document joined or left the
+ * excluded ones, and whether one that stayed excluded changed.
+ */
+interface ExclusionOutcome {
+    changed: boolean
+    protectedChanged: boolean
 }
 
 const DEFAULT_DEBOUNCE_MS = 5000
@@ -480,6 +533,15 @@ export function createLocalMirror(
     let stateFilesLeftOut: string[] = []
     let collisions: MirrorNameCollision[] = []
     let assetCount = 0
+    /** Whether [[Protected Document]]s are excluded (ADR 0216). A pass reads it once, as it starts. */
+    let excludeProtected = options.excludeProtected ?? false
+    /**
+     * The documents excluded because their confirmed text is a [[Protected Document]]'s. One is
+     * read again only when it changes, as a written document is. Empty while the option is off.
+     */
+    const excluded = new Set<string>()
+    /** The names (concepts and aliases) only excluded documents answer to, as concept keys. */
+    let excludedNames = new Set<string>()
 
     let timer: ReturnType<typeof setTimeout> | undefined
     /** The next timed check for edits made elsewhere; armed only while mirroring continuously. */
@@ -521,6 +583,7 @@ export function createLocalMirror(
             documents: written.size,
             assets: assetCount,
             skipped: [...skipped, ...stateFilesLeftOut],
+            excludedProtected: excluded.size,
             collisions: [...collisions],
             missingAssets: [...missingAssets],
             danglingLinks: [...danglingLinks],
@@ -676,127 +739,38 @@ export function createLocalMirror(
      * `check` asks the server which documents changed elsewhere before choosing what to write.
      */
     async function runSync(sweep: boolean, check: boolean): Promise<boolean> {
+        // Read once: a switch made while this pass runs is the next pass's (ADR 0216).
+        const excluding = excludeProtected
         await adapter.ensureSkeleton()
         // A targeted pass writes one document's own change, so the folder cannot have moved
         // under it in a way that pass would act on; a full one always looks first.
         if (sweep || !disk) await refreshDisk()
         const docs = source.listDocuments()
-        const plan = planMirrorNames(docs, existingFiles())
-        collisions = plan.collisions
 
         if (check) {
             await markChangedElsewhere(docs)
             if (halted()) return false
         }
+        markNamedChanges(docs)
 
-        if (dirtyConcepts.size > 0) {
-            for (const doc of docs) {
-                if (dirtyConcepts.has(conceptKey(doc.concept))) dirty.add(doc.docId)
-            }
-            dirtyConcepts.clear()
-        }
-
-        const targets = new Set(
-            docs.filter((doc) => needsWrite(doc, plan.byDocId.get(doc.docId)!)).map((doc) => doc.docId),
-        )
-        progress('reading', 0, targets.size)
-        const texts =
-            targets.size > 0
-                ? await source.readTexts([...targets], (done, total) => progress('reading', done, total))
-                : new Map<string, MirrorText>()
-        if (halted()) return false
-        progress('writing', 0, targets.size)
-
-        // A rename is a remove and a write, and the order matters twice over. A file whose old
-        // name is what some document is about to be written as - including its own name in
-        // another case, which a case-insensitive filesystem treats as the same file - has to go
-        // BEFORE that write, or the write lands in it and the later remove destroys the result.
-        // Every other rename writes first and removes after, so a failure part way leaves the
-        // old copy rather than nothing. And a document whose content cannot be confirmed keeps
-        // its old file untouched, which means nothing else may take that name this pass.
-        const targetKeys = new Set([...plan.byDocId.values()].map((name) => name.toLowerCase()))
-        const kept = new Map<Subdir, Set<string>>([
-            ['journals', new Set<string>()],
-            ['pages', new Set<string>()],
-        ])
-        for (const doc of docs) {
-            const old = plan.renameFrom.get(doc.docId)
-            if (!old) continue
-            const settled = targets.has(doc.docId) && texts.get(doc.docId)?.settled
-            if (!settled) kept.get(mirrorSubdir(doc.kind))!.add(old.toLowerCase())
-        }
-        for (const doc of docs) {
-            const old = plan.renameFrom.get(doc.docId)
-            if (!old || !targets.has(doc.docId) || !texts.get(doc.docId)?.settled) continue
-            if (!targetKeys.has(old.toLowerCase())) continue
-            if (halted()) return false
-            const subdir = mirrorSubdir(doc.kind)
-            await adapter.remove(subdir, old)
-            disk!.get(subdir)!.delete(old.toLowerCase())
-        }
-
-        const nextSkipped: string[] = []
-        let considered = 0
-        /** Whether any document's asset references changed, which is what the asset pass is for. */
-        let refsChanged = false
-        for (const doc of docs) {
-            const fileName = plan.byDocId.get(doc.docId)!
-            const subdir = mirrorSubdir(doc.kind)
-            if (!targets.has(doc.docId)) continue
-            if (halted()) return false
-            progress('writing', ++considered, targets.size)
-            const got = texts.get(doc.docId)
-            if (!got || !got.settled) {
-                // Never put an unconfirmed body on disk: on a warm cache an unread document
-                // reads empty, and writing that would replace real content with nothing.
-                nextSkipped.push(doc.concept)
-                continue
-            }
-            if (kept.get(subdir)!.has(fileName.toLowerCase())) {
-                // The name is still held by a document that could not be confirmed this pass.
-                nextSkipped.push(doc.concept)
-                continue
-            }
-            const text = mirrorFileText(doc, fileName, got.text)
-            const hash = await hashText(text)
-            const old = plan.renameFrom.get(doc.docId)
-            const current = disk!.get(subdir)!.get(fileName.toLowerCase())
-            if (old || !current || current.hash !== hash) {
-                const { lastModified } = await adapter.write(subdir, fileName, text)
-                disk!.get(subdir)!.set(fileName.toLowerCase(), {
-                    name: fileName,
-                    concept: claimedConcept(fileName, text),
-                    hash,
-                    mtime: lastModified,
-                })
-            }
-            if (old && old.toLowerCase() !== fileName.toLowerCase() && disk!.get(subdir)!.has(old.toLowerCase())) {
-                await adapter.remove(subdir, old)
-                disk!.get(subdir)!.delete(old.toLowerCase())
-            }
-            // A document that moved to another name leaves its old file behind. It is not
-            // touched here: it claims a concept nothing holds now, so the sweep takes it, and
-            // hiding it from the sweep is what left renamed pages duplicated in the folder.
-            const refs = referencedAssetNames(text)
-            const previous = written.get(doc.docId)
-            if (!previous || previous.refs.join('\n') !== refs.join('\n')) refsChanged = true
-            // A protected document is mirrored as ciphertext, where no reference can be read: any
-            // change to one may have added or dropped an attachment, so it counts as a moved one.
-            if (previous && previous.hash !== hash && documentProtection(got.text).kind === 'document') refsChanged = true
-            written.set(doc.docId, { fileName, concept: doc.concept, hash, identity: identityOf(doc), refs })
-            dirty.delete(doc.docId)
-        }
-        skipped = nextSkipped
-
-        const live = new Set(docs.map((doc) => doc.docId))
-        for (const docId of [...written.keys()]) if (!live.has(docId)) written.delete(docId)
+        // Which documents the copy excludes has to be known before any name is planned: an
+        // excluded document claims no file name, so nothing is suffixed to make room for it.
+        const texts = new Map<string, MirrorText>()
+        const exclusion = await decideExclusions(excluding, docs, texts)
+        if (!exclusion) return false
+        const pass = await planWrites(excluding, docs, texts)
+        if (!pass || !(await vacateNames(pass))) return false
+        const wrote = await writeDocuments(pass)
+        if (!wrote) return false
+        settleExclusions(docs, sweep, exclusion, wrote.excludedLate)
+        forgetUnwritten(pass.included)
 
         const registryConfirmed = sweep ? await source.confirmRegistry() : false
         if (halted()) return false
         if (registryConfirmed) {
             const claimed = new Map<Subdir, Set<string>>()
             for (const subdir of MIRRORED_SUBDIRS) {
-                claimed.set(subdir, new Set([...plan.claimed.get(subdir)!, ...kept.get(subdir)!]))
+                claimed.set(subdir, new Set([...pass.names.claimed.get(subdir)!, ...pass.kept.get(subdir)!]))
             }
             await removeStrays(claimed)
         }
@@ -804,11 +778,362 @@ export function createLocalMirror(
         // references moved - pasting an image is a content change like any other, and waiting
         // for the next registry change to fetch its bytes would leave the folder holding a link
         // to a file that is not in it - and otherwise costs no listing and no server call at all.
+        // An excluded document counts as moved when it changed or was excluded on this pass: its
+        // references cannot be read, and its attachments stay in the folder.
+        const refsChanged = wrote.refsChanged || wrote.excludedLate || exclusion.changed || exclusion.protectedChanged
         if (sweep || refsChanged) {
             if (!(await syncAssets())) return false
         }
-        if (sweep) await writeGraphMetadata()
+        if (sweep) await writeGraphMetadata(excluding)
         return true
+    }
+
+    /** Resolve the concepts a change named to the documents that hold them now. */
+    function markNamedChanges(docs: readonly MirrorDocument[]): void {
+        if (dirtyConcepts.size === 0) return
+        for (const doc of docs) {
+            if (dirtyConcepts.has(conceptKey(doc.concept))) dirty.add(doc.docId)
+        }
+        dirtyConcepts.clear()
+    }
+
+    /** The pass's exclusions: decided from the documents with the option on, none with it off. Null when halted. */
+    async function decideExclusions(
+        excluding: boolean,
+        docs: readonly MirrorDocument[],
+        texts: Map<string, MirrorText>,
+    ): Promise<ExclusionOutcome | null> {
+        if (excluding) return excludeProtectedDocuments(docs, texts)
+        excluded.clear()
+        excludedNames = new Set()
+        return { changed: false, protectedChanged: false }
+    }
+
+    /**
+     * Name the documents the copy holds, choose the ones due a write, and read those not read
+     * yet. Resolves null when the pass was halted.
+     */
+    async function planWrites(
+        excluding: boolean,
+        docs: readonly MirrorDocument[],
+        texts: Map<string, MirrorText>,
+    ): Promise<PassPlan | null> {
+        const included = excluding ? docs.filter((doc) => !excluded.has(doc.docId)) : docs
+        const names = planMirrorNames(included, existingFiles())
+        collisions = names.collisions
+
+        const targets = new Set(
+            included.filter((doc) => needsWrite(doc, names.byDocId.get(doc.docId)!)).map((doc) => doc.docId),
+        )
+        // The exclusion has read every new and changed document already; what is left is a
+        // document written before whose name, identity or file moved.
+        const unread = [...targets].filter((docId) => !texts.has(docId))
+        progress('reading', 0, unread.length)
+        if (unread.length > 0) {
+            const more = await source.readTexts(unread, (done, total) => progress('reading', done, total))
+            for (const [docId, text] of more) texts.set(docId, text)
+        }
+        if (halted()) return null
+        progress('writing', 0, targets.size)
+
+        const targetKeys = new Set([...names.byDocId.values()].map((name) => name.toLowerCase()))
+        return { excluding, included, names, targets, texts, targetKeys, kept: heldNames(included, names, targets, texts) }
+    }
+
+    /**
+     * The old files that stay untouched this pass: a document whose content cannot be confirmed
+     * keeps its old file, which means nothing else may take that name.
+     */
+    function heldNames(
+        included: readonly MirrorDocument[],
+        names: MirrorNamePlan,
+        targets: ReadonlySet<string>,
+        texts: ReadonlyMap<string, MirrorText>,
+    ): Map<Subdir, Set<string>> {
+        const kept = new Map<Subdir, Set<string>>([
+            ['journals', new Set<string>()],
+            ['pages', new Set<string>()],
+        ])
+        for (const doc of included) {
+            const old = names.renameFrom.get(doc.docId)
+            // A document not due a write already has its file under the planned name. What the
+            // plan read as its old file is a second file claiming its title (left by a document
+            // of the same title that has since gone), and the sweep takes it like any stray.
+            if (!old || !targets.has(doc.docId)) continue
+            if (!texts.get(doc.docId)?.settled) kept.get(mirrorSubdir(doc.kind))!.add(old.toLowerCase())
+        }
+        return kept
+    }
+
+    /**
+     * Remove the files that have to go before anything is written, and bring in the documents
+     * that displaces. Resolves false when the pass was halted.
+     *
+     * A rename is a remove and a write, and the order matters twice over. A file whose old name
+     * is what some document is about to be written as - including its own name in another case,
+     * which a case-insensitive filesystem treats as the same file - has to go BEFORE that write,
+     * or the write lands in it and the later remove destroys the result. Every other rename
+     * writes first and removes after, so a failure part way leaves the old copy rather than
+     * nothing.
+     */
+    async function vacateNames(pass: PassPlan): Promise<boolean> {
+        const { included, names, targets, texts, targetKeys } = pass
+        /** Names removed ahead of the writes, per subdir. */
+        const vacated = new Map<Subdir, Set<string>>([
+            ['journals', new Set<string>()],
+            ['pages', new Set<string>()],
+        ])
+        for (const doc of included) {
+            const old = names.renameFrom.get(doc.docId)
+            if (!old || !targets.has(doc.docId) || !texts.get(doc.docId)?.settled) continue
+            if (!targetKeys.has(old.toLowerCase())) continue
+            if (halted()) return false
+            const subdir = mirrorSubdir(doc.kind)
+            await adapter.remove(subdir, old)
+            disk!.get(subdir)!.delete(old.toLowerCase())
+            vacated.get(subdir)!.add(old.toLowerCase())
+        }
+        // A name vacated above may be the name of a document that was not due a write: two
+        // documents with one title, where the folder cannot say whose file is whose and the plan
+        // took the second one's file for the first's. That document is written again on this
+        // pass. Left for the next one, its file was missing from the folder until then.
+        const displaced = included.filter(
+            (doc) => !targets.has(doc.docId) && vacated.get(mirrorSubdir(doc.kind))!.has(names.byDocId.get(doc.docId)!.toLowerCase()),
+        )
+        if (displaced.length === 0) return true
+        const more = await source.readTexts(displaced.map((doc) => doc.docId))
+        if (halted()) return false
+        for (const doc of displaced) {
+            targets.add(doc.docId)
+            const text = more.get(doc.docId)
+            if (text) texts.set(doc.docId, text)
+        }
+        return true
+    }
+
+    /**
+     * Write every document due one. Resolves whether any document's asset references moved and
+     * whether one was found protected only now, or null when the pass was halted.
+     */
+    async function writeDocuments(pass: PassPlan): Promise<{ refsChanged: boolean; excludedLate: boolean } | null> {
+        const nextSkipped: string[] = []
+        const result = { refsChanged: false, excludedLate: false }
+        let considered = 0
+        for (const doc of pass.included) {
+            if (!pass.targets.has(doc.docId)) continue
+            if (halted()) return null
+            progress('writing', ++considered, pass.targets.size)
+            const outcome = await writeDocument(doc, pass)
+            if (outcome === 'skipped') nextSkipped.push(doc.concept)
+            result.excludedLate ||= outcome === 'excluded'
+            result.refsChanged ||= outcome === 'refs-moved'
+        }
+        skipped = nextSkipped
+        return result
+    }
+
+    /** Write one document due a write, or say why it was not written. */
+    async function writeDocument(doc: MirrorDocument, pass: PassPlan): Promise<'skipped' | 'excluded' | 'refs-moved' | 'written'> {
+        const fileName = pass.names.byDocId.get(doc.docId)!
+        const got = pass.texts.get(doc.docId)
+        // Never put an unconfirmed body on disk: on a warm cache an unread document reads empty,
+        // and writing that would replace real content with nothing. Nor is a name taken that a
+        // document which could not be confirmed this pass still holds.
+        if (!got?.settled || pass.kept.get(mirrorSubdir(doc.kind))!.has(fileName.toLowerCase())) return 'skipped'
+        const isProtected = documentProtection(got.text).kind === 'document'
+        if (pass.excluding && isProtected) {
+            // Protected on another device since this tab last read it, and read now only
+            // because its file or name moved. It is excluded like any other; the name the plan
+            // gave it stays taken until the full pass this sets off.
+            await removeFileOf(doc, written.get(doc.docId)?.fileName ?? pass.names.currentFile.get(doc.docId))
+            excluded.add(doc.docId)
+            written.delete(doc.docId)
+            dirty.delete(doc.docId)
+            return 'excluded'
+        }
+        const text = mirrorFileText(doc, fileName, got.text)
+        const hash = await hashText(text)
+        await putFile(doc, fileName, text, hash, pass)
+        // A document that moved to another name leaves its old file behind. It is not
+        // touched here: it claims a concept nothing holds now, so the sweep takes it, and
+        // hiding it from the sweep is what left renamed pages duplicated in the folder.
+        const refs = referencedAssetNames(text)
+        const previous = written.get(doc.docId)
+        // A protected document is mirrored as ciphertext, where no reference can be read: any
+        // change to one may have added or dropped an attachment, so it counts as a moved one.
+        const moved = !previous || previous.refs.join('\n') !== refs.join('\n') || (previous.hash !== hash && isProtected)
+        written.set(doc.docId, { fileName, concept: doc.concept, hash, identity: identityOf(doc), refs, protected: isProtected })
+        dirty.delete(doc.docId)
+        return moved ? 'refs-moved' : 'written'
+    }
+
+    /** Put one document's text in its file, and take its old file away when the plan renamed it. */
+    async function putFile(doc: MirrorDocument, fileName: string, text: string, hash: string, pass: PassPlan): Promise<void> {
+        const files = disk!.get(mirrorSubdir(doc.kind))!
+        const subdir = mirrorSubdir(doc.kind)
+        const old = pass.names.renameFrom.get(doc.docId)
+        let current = files.get(fileName.toLowerCase())
+        if (current && current.name !== fileName) {
+            // A file under this name in another case. A filesystem that tells the two apart
+            // would keep both, and the folder's model, keyed without case, would then lose
+            // sight of the other one for good. The plan gave this name to this document, and a
+            // document still waiting on that file holds the name through `kept`. The file is
+            // gone now, so the write below happens whatever it held.
+            await adapter.remove(subdir, current.name)
+            files.delete(fileName.toLowerCase())
+            current = undefined
+        }
+        if (old || !current || current.hash !== hash) {
+            const { lastModified } = await adapter.write(subdir, fileName, text)
+            files.set(fileName.toLowerCase(), { name: fileName, concept: claimedConcept(fileName, text), hash, mtime: lastModified })
+        }
+        if (!old || old.toLowerCase() === fileName.toLowerCase() || !files.has(old.toLowerCase())) return
+        // A name the plan gives to a document went before the writes, when it had to go. A file
+        // under it now is the one its own document has just been written to, so it stays: with
+        // two documents of one title, the plan can read that document's file as this one's.
+        if (pass.targetKeys.has(old.toLowerCase())) return
+        await adapter.remove(subdir, old)
+        files.delete(old.toLowerCase())
+    }
+
+    /**
+     * After the writes: a document found protected only now joins the excluded names, and a
+     * document that left or rejoined the copy outside a full pass still owes one, for the
+     * Favourites in etherpk/ and the names of the documents it shared a file name with.
+     */
+    function settleExclusions(docs: readonly MirrorDocument[], sweep: boolean, exclusion: ExclusionOutcome, excludedLate: boolean): void {
+        if (excludedLate) excludedNames = namesOnlyExcludedHave(docs)
+        if (!continuous || !(excludedLate || (exclusion.changed && !sweep))) return
+        sweepPending = true
+        queued = true
+    }
+
+    /** Forget what was written for a document the graph or the copy no longer holds. */
+    function forgetUnwritten(included: readonly MirrorDocument[]): void {
+        const live = new Set(included.map((doc) => doc.docId))
+        for (const docId of [...written.keys()]) if (!live.has(docId) || excluded.has(docId)) written.delete(docId)
+    }
+
+    /**
+     * Decide which documents this pass excludes as [[Protected Document]]s (ADR 0216), and remove
+     * the file of each one that joins them. Resolves null when the pass was halted.
+     *
+     * Whether a document is protected is known from its text alone, so every document that is new
+     * to the mirror or has changed is read here, into `texts`, where the write that follows finds
+     * it. One whose content cannot be confirmed stays as it was: a file it has is kept, and it is
+     * named as waiting like any other. A document already written as protected text (the option was
+     * just switched on) needs no read.
+     *
+     * The file goes on this pass, without waiting for the registry to be confirmed. That wait
+     * guards a file whose document may only be missing from a partial view; here the document is
+     * in the registry and its own content says to exclude it. A page protected while no mirror
+     * ran has its readable text in the folder until this runs.
+     */
+    async function excludeProtectedDocuments(
+        docs: readonly MirrorDocument[],
+        texts: Map<string, MirrorText>,
+    ): Promise<ExclusionOutcome | null> {
+        const live = new Set(docs.map((doc) => doc.docId))
+        for (const docId of [...excluded]) if (!live.has(docId)) excluded.delete(docId)
+
+        const joining = new Set<string>()
+        for (const [docId, record] of written) if (record.protected) joining.add(docId)
+        const outcome: ExclusionOutcome = { changed: false, protectedChanged: false }
+
+        const unknown = docs.filter((doc) => dirty.has(doc.docId) || (!written.has(doc.docId) && !excluded.has(doc.docId)))
+        if (unknown.length > 0 && !(await classifyUnknown(unknown, texts, joining, outcome))) return null
+        if (joining.size > 0) {
+            if (!(await removeJoining(docs, joining, texts))) return null
+            outcome.changed = true
+        }
+        excludedNames = namesOnlyExcludedHave(docs)
+        return outcome
+    }
+
+    /** Read the documents whose kind is not known, and sort each by its confirmed text. False when halted. */
+    async function classifyUnknown(
+        unknown: readonly MirrorDocument[],
+        texts: Map<string, MirrorText>,
+        joining: Set<string>,
+        outcome: ExclusionOutcome,
+    ): Promise<boolean> {
+        progress('reading', 0, unknown.length)
+        const read = await source.readTexts(
+            unknown.map((doc) => doc.docId),
+            (done, total) => progress('reading', done, total),
+        )
+        if (halted()) return false
+        for (const doc of unknown) {
+            const got = read.get(doc.docId)
+            if (got) texts.set(doc.docId, got)
+            if (got?.settled) classify(doc, got.text, joining, outcome)
+        }
+        return true
+    }
+
+    /** Sort one document by its confirmed text: protected (joining, or still excluded), or part of the copy. */
+    function classify(doc: MirrorDocument, text: string, joining: Set<string>, outcome: ExclusionOutcome): void {
+        if (documentProtection(text).kind !== 'document') {
+            joining.delete(doc.docId)
+            if (excluded.delete(doc.docId)) outcome.changed = true
+            return
+        }
+        if (excluded.has(doc.docId)) outcome.protectedChanged = true
+        else joining.add(doc.docId)
+        dirty.delete(doc.docId)
+    }
+
+    /** Exclude the documents that join, removing the file each has. False when halted. */
+    async function removeJoining(docs: readonly MirrorDocument[], joining: ReadonlySet<string>, texts: Map<string, MirrorText>): Promise<boolean> {
+        // Which file is whose is read from the folder, as a rename's is.
+        const held = planMirrorNames(docs.filter((doc) => !excluded.has(doc.docId)), existingFiles()).currentFile
+        for (const doc of docs) {
+            if (!joining.has(doc.docId)) continue
+            if (halted()) return false
+            await removeFileOf(doc, written.get(doc.docId)?.fileName ?? held.get(doc.docId))
+            excluded.add(doc.docId)
+            written.delete(doc.docId)
+            texts.delete(doc.docId)
+        }
+        return true
+    }
+
+    /** Remove a document's file from the folder, when it has one there. */
+    async function removeFileOf(doc: MirrorDocument, fileName: string | undefined): Promise<void> {
+        if (!fileName) return
+        const files = disk!.get(mirrorSubdir(doc.kind))!
+        const file = files.get(fileName.toLowerCase())
+        if (!file) return
+        await adapter.remove(mirrorSubdir(doc.kind), file.name)
+        files.delete(fileName.toLowerCase())
+    }
+
+    /**
+     * The names, as concept keys, that only excluded documents answer to. A name a document in
+     * the copy still has (two registry entries with one title, or an alias another page shares)
+     * is not one: a Favourite under it still leads somewhere.
+     */
+    function namesOnlyExcludedHave(docs: readonly MirrorDocument[]): Set<string> {
+        const namesOf = (doc: MirrorDocument) => [doc.concept, ...(doc.aliases ?? [])].map(conceptKey)
+        const kept = new Set(docs.filter((doc) => !excluded.has(doc.docId)).flatMap(namesOf))
+        return new Set(docs.filter((doc) => excluded.has(doc.docId)).flatMap(namesOf).filter((name) => !kept.has(name)))
+    }
+
+    /**
+     * The settings as the copy carries them: with the option on, without the Favourites that name
+     * an excluded page, as a document or as a View of it. Everything else is as given.
+     */
+    function settingsForCopy(settings: Record<string, unknown>, excluding: boolean): Record<string, unknown> {
+        const { favourites } = settings
+        if (!excluding || !Array.isArray(favourites)) return settings
+        const names = (entry: unknown): entry is Favourite => typeof entry === 'string' || (typeof entry === 'object' && entry !== null)
+        return {
+            ...settings,
+            favourites: favourites.filter((entry: unknown) => {
+                const concept = names(entry) ? favouriteConcept(entry) : undefined
+                return typeof concept !== 'string' || !excludedNames.has(conceptKey(concept))
+            }),
+        }
     }
 
     /** Faithful reflection: any `.md` the server graph no longer contains goes. */
@@ -950,9 +1275,12 @@ export function createLocalMirror(
      * travel with the folder - which is what makes it a complete Export rather than only its
      * documents. Written under the same compare-first rule as everything else.
      */
-    async function writeGraphMetadata(): Promise<void> {
+    async function writeGraphMetadata(excluding: boolean): Promise<void> {
         await writePersonStateFiles()
         const meta = source.metadata?.()
+        // With the documents excluded, the record would offer nothing but a passphrase to guess
+        // (ADR 0216), so it goes whatever the graph holds, and whether or not that is known.
+        if (excluding && (await adapter.exists('etherpk', PROTECTION_FILE))) await adapter.remove('etherpk', PROTECTION_FILE)
         if (!meta) return
         // The settings carry the copier's own favourites (ADR 0159), so the file follows them even
         // when they leave nothing in it: a folder mirrored before per-person lists holds the shared
@@ -960,7 +1288,7 @@ export function createLocalMirror(
         // settings, no file: a folder that never had one does not grow an empty one. Settings that
         // are not known right now (undefined) leave the file alone.
         if (meta.settings && (Object.keys(meta.settings).length > 0 || (await hasMetadataFile('settings.json')))) {
-            await writeTextIfChanged('settings.json', `${JSON.stringify(meta.settings, null, 2)}\n`)
+            await writeTextIfChanged('settings.json', `${JSON.stringify(settingsForCopy(meta.settings, excluding), null, 2)}\n`)
         }
         await writeIfChanged('graph.json', meta.name ? { name: meta.name } : undefined)
         // Quick Notes are content that has not reached a journal yet (ADR 0078); the folder
@@ -977,29 +1305,39 @@ export function createLocalMirror(
                 await writeTextIfChanged(DICTIONARY_FILE, dictionaryFileText(meta.spellingDictionary))
             }
         }
-        // Themes are graph content too (ADR 0082): one file each, and a file for a theme the
-        // graph no longer has is a stray, removed like any other.
-        if (meta.themes) {
-            const keep = new Set<string>()
-            for (const theme of meta.themes) {
-                keep.add(themeFileName(theme.id))
-                await writeTextIfChanged(themeFileName(theme.id), graphThemeFileText(theme))
-            }
-            let entries: { name: string }[] = []
-            try {
-                entries = await adapter.list('etherpk')
-            } catch {
-                // No etherpk/ yet: nothing stale to remove.
-            }
-            for (const entry of entries) {
-                if (themeIdOfFileName(entry.name) !== null && !keep.has(entry.name)) await adapter.remove('etherpk', entry.name)
-            }
+        if (meta.themes) await writeThemeFiles(meta.themes)
+        if (!excluding) await writeProtectionRecord(meta.protection)
+    }
+
+    /**
+     * Themes are graph content too (ADR 0082): one file each, and a file for a theme the graph no
+     * longer has is a stray, removed like any other.
+     */
+    async function writeThemeFiles(themes: readonly GraphTheme[]): Promise<void> {
+        const keep = new Set<string>()
+        for (const theme of themes) {
+            keep.add(themeFileName(theme.id))
+            await writeTextIfChanged(themeFileName(theme.id), graphThemeFileText(theme))
         }
-        // The copier's own protection record (ADR 0093): the one thing that lets the protected
-        // documents in this folder be opened again without the account, by whoever holds the
-        // passphrase. A record that cannot be read right now is not the same as no record.
-        if (meta.protection) await writeTextIfChanged(PROTECTION_FILE, `${serialiseProtectionRecord(meta.protection)}\n`)
-        else if (meta.protection === null && (await adapter.exists('etherpk', PROTECTION_FILE))) await adapter.remove('etherpk', PROTECTION_FILE)
+        let entries: { name: string }[] = []
+        try {
+            entries = await adapter.list('etherpk')
+        } catch {
+            // No etherpk/ yet: nothing stale to remove.
+        }
+        for (const entry of entries) {
+            if (themeIdOfFileName(entry.name) !== null && !keep.has(entry.name)) await adapter.remove('etherpk', entry.name)
+        }
+    }
+
+    /**
+     * The copier's own protection record (ADR 0093): the one thing that lets the protected
+     * documents in this folder be opened again without the account, by whoever holds the
+     * passphrase. A record that cannot be read right now is not the same as no record.
+     */
+    async function writeProtectionRecord(protection: ProtectionRecord | null | undefined): Promise<void> {
+        if (protection) await writeTextIfChanged(PROTECTION_FILE, `${serialiseProtectionRecord(protection)}\n`)
+        else if (protection === null && (await adapter.exists('etherpk', PROTECTION_FILE))) await adapter.remove('etherpk', PROTECTION_FILE)
     }
 
     /** The copier's own PDF and EBook bookmarks. Not known right now (undefined) leaves a file alone. */
@@ -1228,6 +1566,18 @@ export function createLocalMirror(
         onStatus(listener) {
             statusListeners.add(listener)
             return () => statusListeners.delete(listener)
+        },
+        setExcludeProtected(exclude) {
+            if (disposed || exclude === excludeProtected) return
+            excludeProtected = exclude
+            // Every name, stray and file in etherpk/ is reconsidered, as after a registry change.
+            sweepPending = true
+            if (!running || paused) return
+            if (timer) {
+                clearTimeout(timer)
+                timer = undefined
+            }
+            void pump()
         },
         resume() {
             if (disposed) return

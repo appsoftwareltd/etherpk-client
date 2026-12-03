@@ -28,6 +28,36 @@ export interface ExportEstimate {
      * is decrypted, so it is not in here: the attachments are nearly all of an archive that has any.
      */
     bytes: number
+    /**
+     * How many of `documents` are [[Protected Document]]s, which the archive leaves out when the
+     * person has chosen to exclude them (ADR 0216). Counted when the tab opens, so ticking the
+     * option changes the sentence without counting again.
+     */
+    protectedDocuments: number
+}
+
+/** The two options' labels and help (ADR 0216). One wording each, wherever the option is named. */
+export const EXCLUDE_FROM_MIRROR_LABEL = 'Exclude protected documents from the mirror'
+export const EXCLUDE_FROM_MIRROR_HINT =
+    'With this option on, the mirror removes protected documents from the folder, with the passphrase-locked copy of your Protection Key, and writes neither again. Attachments used in protected documents stay in the folder as ordinary files, and links to protected documents stay as written.'
+export const EXCLUDE_FROM_EXPORT_LABEL = 'Exclude protected documents from the export'
+export const EXCLUDE_FROM_EXPORT_HINT =
+    'With this option on, the zip holds no protected documents and no passphrase-locked copy of your Protection Key. Attachments used in protected documents are still in the zip as ordinary files, and links to protected documents stay as written.'
+/** Shown under the export's option while the mirror's is on too: what is then the only copy. */
+export const BOTH_EXCLUDED_NOTE =
+    'With both options on, the mirror folder and new exports hold no protected documents. The Sync Server then keeps the only copy you can restore protected documents from.'
+/** What a tab is told when the choice could not be written to this device's storage. */
+export const EXCLUSION_NOT_KEPT =
+    'This device could not save the option to exclude protected documents, so the option applies only until this tab is closed. Check that the browser allows this site to store data.'
+
+/** A report's sentence, followed by how many protected documents the copy excluded when it excluded any. */
+export function withExcludedProtected(sentence: string, count: number): string {
+    return count > 0 ? `${sentence} ${describeExcludedProtected(count)}` : sentence
+}
+
+/** How many protected documents a copy excluded, as a sentence. A count and never their names. */
+export function describeExcludedProtected(count: number): string {
+    return `${count} protected ${count === 1 ? 'document is' : 'documents are'} excluded.`
 }
 
 /**
@@ -35,11 +65,13 @@ export interface ExportEstimate {
  * measures, and is left out when there are none: "about 0 B" for a graph of documents read as
  * though the archive would be empty.
  */
-export function describeExportEstimate(estimate: ExportEstimate): string {
-    const documents = `${estimate.documents} ${estimate.documents === 1 ? 'document' : 'documents'}`
-    if (estimate.assets === 0) return `${documents} and no attachments.`
+export function describeExportEstimate(estimate: ExportEstimate, excludeProtected = false): string {
+    const excluded = excludeProtected ? estimate.protectedDocuments : 0
+    const count = estimate.documents - excluded
+    const documents = `${count} ${count === 1 ? 'document' : 'documents'}`
+    if (estimate.assets === 0) return withExcludedProtected(`${documents} and no attachments.`, excluded)
     const attachments = `${estimate.assets} ${estimate.assets === 1 ? 'attachment' : 'attachments'}`
-    return `${documents} and ${attachments}. The attachments are about ${formatBytes(estimate.bytes)}.`
+    return withExcludedProtected(`${documents} and ${attachments}. The attachments are about ${formatBytes(estimate.bytes)}.`, excluded)
 }
 
 export interface ExportTabProps {
@@ -74,6 +106,10 @@ export interface ExportTabProps {
      * on a desktop) or be written on the device and then downloaded. Only the wording changes.
      */
     savePicker: boolean
+    /** Whether an export excludes [[Protected Document]]s (ADR 0216), kept on this device for the graph. */
+    excludeProtected: boolean
+    /** Change it. It applies to the next export; one under way finishes as it started. */
+    onexcludeprotected: (exclude: boolean) => void
     onexport: () => void
 }
 
@@ -111,6 +147,13 @@ export interface MirrorTabProps {
      * user gesture this click provides; for anything else it simply tries again.
      */
     onresume: () => void
+    /** Whether the mirror excludes [[Protected Document]]s (ADR 0216), kept on this device for the graph. */
+    excludeProtected: boolean
+    /**
+     * Change it. A running mirror takes a pass for it at once: on removes the files and the
+     * protection record from the folder, off writes them back. Reversible, so nothing confirms it.
+     */
+    onexcludeprotected: (exclude: boolean) => void
     /** The one-shot half of the tab: the graph as a zip, on any browser. */
     exportGraph: ExportTabProps
 }

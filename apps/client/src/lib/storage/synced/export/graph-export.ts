@@ -40,12 +40,17 @@ export interface ExportReport {
     bytes: number
     /** Concepts whose content could not be confirmed, so they are not in the archive. */
     skipped: string[]
+    /** How many [[Protected Document]]s were excluded because the person asked for that (ADR 0216). */
+    excludedProtected: number
     /** Attachments the graph holds that could not be downloaded, so they are not in the archive. */
     missingAssets: string[]
     /** Links to attachments the graph does not hold: a fact about the graph, not a gap in the copy. */
     danglingLinks: MirrorDanglingLink[]
     collisions: MirrorNameCollision[]
-    /** True when nothing the graph holds was left out. */
+    /**
+     * True when nothing the graph holds was left out for want of a read or a download. Protected
+     * documents excluded by choice do not make an archive incomplete.
+     */
     complete: boolean
 }
 
@@ -56,6 +61,8 @@ export interface GraphExportDeps {
     rootName: string
     now?: () => number
     assetConcurrency?: number
+    /** Exclude every [[Protected Document]], the protection record and the Favourites naming one (ADR 0216). */
+    excludeProtected?: boolean
     /** How a failed download is retried within the run. Tests inject an instant sleep. */
     retry?: Pick<RetryOptions, 'attempts' | 'baseDelayMs' | 'sleep'>
     onProgress?: (status: MirrorStatus) => void
@@ -119,6 +126,7 @@ export function runGraphExport(deps: GraphExportDeps): GraphExportRun {
                 retryDelaysMs: [],
                 ...(deps.assetConcurrency ? { assetConcurrency: deps.assetConcurrency } : {}),
                 ...(deps.now ? { now: deps.now } : {}),
+                excludeProtected: deps.excludeProtected === true,
             })
             const unsubscribe = mirror.onStatus((status) => deps.onProgress?.(status))
             await mirror.sync()
@@ -133,6 +141,7 @@ export function runGraphExport(deps: GraphExportDeps): GraphExportRun {
                 assets: status.assets,
                 bytes: writer.bytesWritten,
                 skipped: status.skipped,
+                excludedProtected: status.excludedProtected,
                 missingAssets: status.missingAssets,
                 danglingLinks: status.danglingLinks,
                 collisions: status.collisions,

@@ -221,4 +221,38 @@ describe('graph export', () => {
         }).done
         expect(phases).toEqual(['scanning', 'reading', 'writing', 'assets'])
     })
+    it('excludes protected documents and the protection record when asked, and is still complete (ADR 0216)', async () => {
+        const sealedPage = { docId: 'p2', kind: 'page' as const, concept: 'Cellar', text: '```etherpk-cipher\nc2VhbGVk\n```' }
+        const record = { v: 1 as const, fingerprint: 'ZmluZ2VycHJpbnQ', kdf: { m: 8192, t: 1, p: 1, salt: 'AAAAAAAAAAAAAAAAAAAAAA' }, wrapped: 'd3JhcHBlZA' }
+        const graph = source([...GRAPH, sealedPage], {
+            metadata: () => ({ name: 'Graph', settings: { favourites: ['Cellar', 'QM'] }, protection: record }),
+        })
+
+        const whole = fakeSink()
+        const wholeReport = await runGraphExport({ source: graph, sink: whole, rootName: 'Graph', now: () => 0, retry: noRetryDelay }).done
+        expect(wholeReport).toMatchObject({ documents: 3, excludedProtected: 0, complete: true })
+        expect((await archiveOf(whole)).entries.map((e) => e.path)).toEqual(
+            expect.arrayContaining(['Graph/pages/Cellar.md', 'Graph/etherpk/protection.json']),
+        )
+
+        const sink = fakeSink()
+        const report = await runGraphExport({
+            source: graph,
+            sink,
+            rootName: 'Graph',
+            now: () => 0,
+            retry: noRetryDelay,
+            excludeProtected: true,
+        }).done
+        expect(report).toMatchObject({ documents: 2, assets: 1, excludedProtected: 1, skipped: [], complete: true })
+        const { entries, text } = await archiveOf(sink)
+        expect(entries.map((e) => e.path).sort()).toEqual([
+            `Graph/assets/diagram.${ASSET_ID}.png`,
+            'Graph/etherpk/graph.json',
+            'Graph/etherpk/settings.json',
+            'Graph/journals/2026-09-09.md',
+            'Graph/pages/Quantum Mechanics.md',
+        ])
+        expect(JSON.parse(await text('Graph/etherpk/settings.json'))).toEqual({ favourites: ['QM'] })
+    })
 })

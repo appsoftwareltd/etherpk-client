@@ -63,13 +63,17 @@ const docs: MirrorDocument[] = [
     { docId: 'd2', kind: 'journal', concept: '2026-09-24' },
 ]
 
-function check(reader: FolderReader, options: { owner?: KnownFolder[]; held?: string[] | null } = {}) {
+function check(
+    reader: FolderReader,
+    options: { owner?: KnownFolder[]; held?: string[] | null; docs?: MirrorDocument[]; excluded?: MirrorDocument[] } = {},
+) {
     return checkMirrorTakeover({
         handle: handle('/chosen'),
         folder: 'chosen',
         known: options.owner ?? [],
         reader,
-        docs,
+        docs: options.docs ?? docs,
+        ...(options.excluded ? { excludedDocs: options.excluded } : {}),
         heldAssetIds: async () => (options.held === undefined ? [ASSET] : options.held),
     })
 }
@@ -225,6 +229,32 @@ describe('checkMirrorTakeover', () => {
             'Mirroring here replaces 2 Markdown files with this graph’s version.',
         )
         expect(decision.kind === 'confirm' && decision.message).not.toContain('deletes')
+    })
+
+    it('counts the file of a protected document the mirror excludes as deleted, and says which kind (ADR 0216)', async () => {
+        const reader = await folder({
+            pages: {
+                'Report_ Draft.md': '---\ntitle: Report: Draft\n---\nbody',
+                'Cellar.md': '---\ntitle: Cellar\n---\n```etherpk-cipher\nYQ\n```',
+                'Attic.md': '---\ntitle: Attic\n---\n```etherpk-cipher\nYg\n```',
+            },
+        })
+        const cellar: MirrorDocument = { docId: 'd3', kind: 'page', concept: 'Cellar' }
+        const attic: MirrorDocument = { docId: 'd4', kind: 'page', concept: 'Attic' }
+
+        // Not excluded: all three files are this graph's, and are replaced.
+        const whole = await check(reader, { docs: [...docs, cellar, attic] })
+        expect(whole.kind === 'confirm' && whole.message).toContain('Mirroring here replaces 3 Markdown files with this graph’s version.')
+
+        const one = await check(reader, { docs: [...docs, attic], excluded: [cellar] })
+        expect(one.kind === 'confirm' && one.message).toContain(
+            'Mirroring here deletes 1 Markdown file of a protected document and replaces 2 Markdown files with this graph’s version.',
+        )
+        const both = await check(reader, { excluded: [cellar, attic] })
+        expect(both.kind === 'confirm' && both.message).toContain(
+            'Mirroring here deletes 2 Markdown files of protected documents and replaces 1 Markdown file with this graph’s version.',
+        )
+        expect(both.kind === 'confirm' && both.destructive).toBe(true)
     })
 
     it('refuses a folder graph’s folder, naming the graph, without reading it', async () => {

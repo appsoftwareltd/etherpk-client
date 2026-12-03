@@ -13,9 +13,22 @@ starts at 0.9.3.
   by a star, and a wikilink to a protected page by a padlock, in a document, in a table's cell and
   in the lines the Backlinks panel quotes. The icons are part of the link, so a click on one opens
   the page and a right-click opens the link menu.
+- **A Local Mirror and an export can exclude protected documents.** Settings > Mirror and Export
+  has two options for a synced graph, **Exclude protected documents from the mirror** and
+  **Exclude protected documents from the export**, both off until you select them. A copy made
+  with its option on holds no protected document and no `etherpk/protection.json`, and the tab
+  says how many documents were excluded. Attachments used in protected documents are still
+  copied, and links to protected documents stay as written. Each option is kept on the device
+  for the graph.
 - **Fixes.**
   - A wikilink quoted in the Backlinks panel, or beneath a document, has its closing brackets at
     the height of its opening ones. Before, they could sit a pixel lower.
+  - A Local Mirror now writes every document on the pass that first reads a document sharing its
+    title, and removes the file of a deleted document that shared its title with others. Before,
+    one of them could be missing from the folder until the next pass, or the deleted one could
+    stay.
+  - A Local Mirror on a filesystem that tells `Garden.md` from `garden.md` no longer leaves a
+    second file behind when it writes a name in another case.
 
 ## 1.6.1 - 2026-12-02
 

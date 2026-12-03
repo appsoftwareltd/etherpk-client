@@ -37,7 +37,7 @@ import { deleteGraphCache } from '#lib/sync/local-cache.js'
 import { deleteAssetCopies } from '#lib/storage/synced/asset-copies.js'
 import { deleteGraphRecords } from '#lib/extensions/graph-records.js'
 
-import { LAST_PUBLICATION_KEY_PREFIX, SETTINGS_TAB_KEY_PREFIX } from './device-memory'
+import { COPY_EXCLUSIONS_KEY_PREFIX, LAST_PUBLICATION_KEY_PREFIX, SETTINGS_TAB_KEY_PREFIX } from './device-memory'
 
 /** Every localStorage key the Client keeps for one graph. */
 export function graphDeviceMemoryKeys(graphId: string): string[] {
@@ -49,6 +49,7 @@ export function graphDeviceMemoryKeys(graphId: string): string[] {
         `${TASK_FILTER_KEY_PREFIX}${graphId}`,
         `${SETTINGS_TAB_KEY_PREFIX}${graphId}`,
         `${LAST_PUBLICATION_KEY_PREFIX}${graphId}`,
+        `${COPY_EXCLUSIONS_KEY_PREFIX}${graphId}`,
         `${SPELLING_LANGUAGES_KEY_PREFIX}${graphId}`,
         localProtectionKey(graphId),
         `${FOLDER_PATH_KEY_PREFIX}${graphId}`,

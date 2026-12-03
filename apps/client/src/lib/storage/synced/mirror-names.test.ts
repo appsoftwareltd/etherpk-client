@@ -163,6 +163,18 @@ describe('planMirrorNames', () => {
         expect(plan.collisions).toEqual([])
     })
 
+    it('says which file each document has now, whether or not it is being renamed', () => {
+        const existing = folder({
+            pages: [
+                { name: 'accessibility.md', concept: 'Accessibility' },
+                { name: 'Garden.md', concept: 'Garden' },
+            ],
+        })
+        const plan = planMirrorNames([page('p1', 'Accessibility'), page('p2', 'Garden'), page('p3', 'Kitchen')], existing)
+        // p3 has no file yet, so it has no entry.
+        expect(Object.fromEntries(plan.currentFile)).toEqual({ p1: 'accessibility.md', p2: 'Garden.md' })
+    })
+
     it('names nothing for renaming when the file is already called what its title says', () => {
         const existing = folder({ pages: [{ name: 'Accessibility.md', concept: 'Accessibility' }] })
         const plan = planMirrorNames([page('p1', 'Accessibility')], existing)

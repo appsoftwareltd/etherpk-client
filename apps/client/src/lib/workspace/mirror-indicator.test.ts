@@ -13,6 +13,7 @@ function status(overrides: Partial<MirrorStatus> = {}): MirrorStatus {
         documents: 3,
         assets: 0,
         skipped: [],
+        excludedProtected: 0,
         collisions: [],
         missingAssets: [],
         danglingLinks: [],
