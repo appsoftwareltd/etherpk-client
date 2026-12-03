@@ -27,6 +27,12 @@ export interface Keybinding {
      * way anywhere else.
      */
     when?: () => boolean
+    /**
+     * Whether the chord gives way to a control that took the key for itself (a key event whose
+     * default was already prevented when it reached the window). Alt with an arrow goes Back, but on
+     * a Kanban card it moves the card, and one press must not do both.
+     */
+    yields?: boolean
 }
 
 /** The shape of a keyboard event the matcher needs (a real KeyboardEvent satisfies it). */
@@ -199,6 +205,7 @@ export function attachKeybindings(
             if (!eventMatches(binding.key, event)) continue
             if (!registry.has(binding.command)) continue
             if (binding.when && !binding.when()) continue
+            if (binding.yields && event.defaultPrevented) continue
             event.preventDefault()
             void registry.execute(binding.command, binding.arg)
             return

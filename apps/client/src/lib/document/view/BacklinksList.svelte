@@ -409,10 +409,16 @@
        picture or a link that does not fit BESIDE the bullet stays on the bullet's row and breaks
        within the column, rather than dropping whole to the line below and leaving the dot on its
        own. `flow-root` keeps a first line's top margin (a quote panel's) inside the row, so the
-       dot stays at the row's top as the editor pins it. */
+       dot stays at the row's top as the editor pins it.
+
+       A block is at least one row tall, as the editor's line is: a bullet with nothing typed in it
+       has no text to give it a height, and its dot, which is out of the flow, would be drawn over
+       the next row or below the reference's panel, with no row for its parent's thread to reach. */
     .ref__block {
         position: relative;
         display: flow-root;
+        min-height: 1.7em;
+        min-height: 1lh;
         padding-left: var(--ref-content);
         word-break: break-word;
         overflow-wrap: anywhere;

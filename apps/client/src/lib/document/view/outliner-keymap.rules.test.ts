@@ -15,9 +15,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { toggleComment, undoDepth } from '@codemirror/commands'
+import { cursorGroupLeft, cursorGroupRight, cursorSyntaxLeft, cursorSyntaxRight, defaultKeymap, selectSyntaxLeft, selectSyntaxRight, toggleComment, undoDepth } from '@codemirror/commands'
 import { EditorSelection, EditorState, type Extension, type StateCommand, type Transaction, type TransactionSpec } from '@codemirror/state'
-import { EditorView, keymap, showTooltip, type WidgetType } from '@codemirror/view'
+import { EditorView, type KeyBinding, keymap, showTooltip, type WidgetType } from '@codemirror/view'
 
 import { createCommandRegistry, createContributionRegistry, editorLineOf, registerCommandMenuItem, setActiveCommandRegistry, setActiveContributionRegistry } from '#lib/surface/index.js'
 
@@ -52,7 +52,7 @@ import { wikilinkCompletion } from './augmentations/wikilink-complete'
 import { refreshWikilinks, wikilinkAugmentation } from './augmentations/wikilink'
 import { displayNameForRef } from '../../storage/fs/asset-store'
 import { collaborative, isEdit } from './cm-document'
-import { editorDefaultKeymap } from './editor-default-keymap'
+import { editorDefaultKeymap, withoutBackForwardKeys } from './editor-default-keymap'
 import { editorDocument } from './editor-document'
 import { bookmarkMarks, bookmarkedLines, syncBookmarkMarks } from './augmentations/bookmark-marks'
 import { captureAnchor } from '../bookmarks/anchor'
@@ -929,6 +929,77 @@ describe('the comment chords write nothing (EtherPK: Mod+/ belongs to the Keyboa
         const editor = fixture('- water the be|ans')
         expect(toggleComment(editor)).toBe(true)
         expect(editor.text()).toBe('<!-- - water the beans -->')
+    })
+})
+
+describe('Alt+Left and Alt+Right move no caret (a browser’s Back and Forward; VS Code on Windows)', () => {
+    /** The platforms CodeMirror names keys for; `key` is the one it falls back to (a BSD, or none it knows). */
+    type Platform = 'mac' | 'win' | 'linux' | 'key'
+    /** A key name with its modifiers spelt one way and in one order, as CodeMirror reads `A-`, `Alt-` and any order alike. */
+    const normal = (name: string) => {
+        const parts = name.split('-')
+        const key = parts.pop()!
+        const modifiers = parts.map((part) => ({ a: 'Alt', alt: 'Alt', c: 'Ctrl', ctrl: 'Ctrl', control: 'Ctrl', s: 'Shift', shift: 'Shift', m: 'Meta', meta: 'Meta', cmd: 'Meta', mod: 'Mod' })[part.toLowerCase()] ?? part)
+        return [...modifiers.sort(), key].join('-')
+    }
+    /** Every binding an editor loads: the default keymap, and every keymap of the outliner's stack under it. */
+    const loaded = (): readonly KeyBinding[] => [...editorDefaultKeymap, ...editorFixture('- water the be|ans', { extensions: [markdownWithCodeHighlight()] }).state.facet(keymap).flat()]
+    const named = (binding: KeyBinding, platform: Platform) => (platform === 'key' ? binding.key : (binding[platform] ?? binding.key))
+    /** The commands `bindings` run for `key`, as `platform` names its keys. */
+    const bound = (key: string, platform: Platform, bindings: readonly KeyBinding[] = loaded()) =>
+        bindings.filter((binding) => named(binding, platform) !== undefined && normal(named(binding, platform)!) === normal(key)).map((binding) => binding.run)
+
+    // The caret commands need a drawn editor, so the rows read what the keymaps bind; the browser
+    // suite presses the keys (tests-client/page-address.test.ts).
+    for (const row of [
+        { rule: 'Alt+Left is left unhandled on Windows', key: 'Alt-ArrowLeft', platform: 'win' },
+        { rule: 'Alt+Left is left unhandled on Linux', key: 'Alt-ArrowLeft', platform: 'linux' },
+        { rule: 'Alt+Left is left unhandled on a platform CodeMirror does not know', key: 'Alt-ArrowLeft', platform: 'key' },
+        { rule: 'Alt+Right is left unhandled on Windows', key: 'Alt-ArrowRight', platform: 'win' },
+        { rule: 'Alt+Right is left unhandled on Linux', key: 'Alt-ArrowRight', platform: 'linux' },
+        { rule: 'Alt+Right is left unhandled on a platform CodeMirror does not know', key: 'Alt-ArrowRight', platform: 'key' },
+    ] satisfies Array<{ rule: string; key: string; platform: Platform }>) {
+        it(`${row.key}: ${row.rule}`, () => {
+            // No binding in any keymap: the key goes on to the window, which goes Back or Forward.
+            expect(bound(row.key, row.platform)).toEqual([])
+        })
+    }
+
+    it('a Mac keeps both caret moves on its own keys, since the window binds nothing there', () => {
+        expect(bound('Ctrl-ArrowLeft', 'mac')).toEqual([cursorSyntaxLeft])
+        expect(bound('Ctrl-ArrowRight', 'mac')).toEqual([cursorSyntaxRight])
+        // Option with an arrow moves by word there, as in every Mac text field.
+        expect(bound('Alt-ArrowLeft', 'mac')).toEqual([cursorGroupLeft])
+        expect(bound('Alt-ArrowRight', 'mac')).toEqual([cursorGroupRight])
+    })
+
+    it('extending the selection by a syntax unit keeps its keys on every platform', () => {
+        for (const platform of ['win', 'linux', 'key'] as const) {
+            expect(bound('Shift-Alt-ArrowLeft', platform)).toEqual([selectSyntaxLeft])
+            expect(bound('Shift-Alt-ArrowRight', platform)).toEqual([selectSyntaxRight])
+        }
+        expect(bound('Shift-Ctrl-ArrowLeft', 'mac')).toEqual([selectSyntaxLeft])
+        expect(bound('Shift-Ctrl-ArrowRight', 'mac')).toEqual([selectSyntaxRight])
+    })
+
+    it('the theme editor’s keymap, CodeMirror’s own wrapped the same way, leaves the two keys unhandled too', () => {
+        const wrapped = withoutBackForwardKeys(defaultKeymap)
+        for (const platform of ['win', 'linux', 'key'] as const) {
+            expect(bound('Alt-ArrowLeft', platform, wrapped)).toEqual([])
+            expect(bound('Alt-ArrowRight', platform, wrapped)).toEqual([])
+        }
+        // Nothing else is taken out or added: every other binding is the one CodeMirror wrote.
+        const kept = defaultKeymap.filter((binding) => binding.run !== cursorSyntaxLeft && binding.run !== cursorSyntaxRight)
+        expect(wrapped.filter((binding) => kept.includes(binding))).toEqual(kept)
+        expect(wrapped.length).toBe(kept.length + 4)
+    })
+
+    it('CodeMirror’s own keymap binds the same keys to a caret move, so the rows above can fail', () => {
+        expect(bound('Alt-ArrowLeft', 'linux', defaultKeymap)).toEqual([cursorSyntaxLeft])
+        expect(bound('Alt-ArrowRight', 'win', defaultKeymap)).toEqual([cursorSyntaxRight])
+        // And the name is matched however a keymap spells it.
+        expect(bound('A-ArrowLeft', 'linux', [{ key: 'Alt-ArrowLeft', run: cursorSyntaxLeft }])).toEqual([cursorSyntaxLeft])
+        expect(bound('Alt-Shift-ArrowLeft', 'linux', [{ key: 'Shift-Alt-ArrowLeft', run: selectSyntaxLeft }])).toEqual([selectSyntaxLeft])
     })
 })
 

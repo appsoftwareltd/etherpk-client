@@ -39,6 +39,8 @@
     import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
     import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, type LanguageSupport } from "@codemirror/language";
     import { languages } from "@codemirror/language-data";
+
+    import { withoutBackForwardKeys } from "./editor-default-keymap";
     import { strToU8, zipSync } from "fflate";
 
     import type { ViewRef } from "#lib/layout/index.js";
@@ -136,7 +138,7 @@
             syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
             support ?? [],
             EditorState.readOnly.of(path === null),
-            keymap.of([{ key: "Mod-s", run: () => (void save(), true) }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
+            keymap.of([{ key: "Mod-s", run: () => (void save(), true) }, indentWithTab, ...withoutBackForwardKeys(defaultKeymap), ...historyKeymap]),
             EditorView.updateListener.of((update) => {
                 if (!update.docChanged || path === null || selected !== path) return;
                 const next = new Map(drafts);

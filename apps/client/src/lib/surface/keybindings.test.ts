@@ -147,6 +147,16 @@ describe('attachKeybindings', () => {
         expect(press(bindings, ev({ key: 'f', ctrlKey: true })).prevented).toBe(true)
     })
 
+    it('gives a yielding chord up to a control that already took the key, and no other chord', () => {
+        const taken = (event: KeyEventLike) => ({ ...event, defaultPrevented: true }) as KeyEventLike
+        const back: Keybinding[] = [{ key: 'Alt+ArrowLeft', command: 'navigation.back', yields: true }]
+        expect(press(back, ev({ key: 'ArrowLeft', altKey: true })).ran).toEqual(['navigation.back'])
+        expect(press(back, taken(ev({ key: 'ArrowLeft', altKey: true }))).ran).toEqual([])
+        // A chord that does not yield runs whatever the page did with the key, as it always has.
+        const card: Keybinding[] = [{ key: 'Mod+/', command: 'help.openShortcuts' }]
+        expect(press(card, taken(ev({ key: '/', ctrlKey: true }))).ran).toEqual(['help.openShortcuts'])
+    })
+
     it('skips a binding whose command is not registered, and detaches cleanly', () => {
         const reg = createCommandRegistry()
         const target = fakeTarget()

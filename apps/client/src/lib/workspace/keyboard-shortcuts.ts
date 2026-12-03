@@ -19,6 +19,7 @@ import type { Keybinding } from '#lib/surface/index.js'
 
 import { printKeyAvailable } from '#lib/document/commands/print-commands.js'
 import { findKeysAvailable } from '#lib/document/find/find-events.js'
+import { HISTORY_BACK, HISTORY_FORWARD } from '#lib/navigation/history-step-commands.js'
 
 /** The parts of the focused element {@link focusLeavesChordFree} reads. */
 interface FocusedElement {
@@ -83,6 +84,13 @@ export const APP_KEYBINDINGS: AppKeybinding[] = [
     { key: 'Alt+F', command: 'search.open', label: 'Search the graph', group: 'Go to' },
     // The browser's own key, which would print the workspace around the document (ADR 0207).
     { key: 'Mod+P', command: 'document.print', label: 'Print or save as PDF', group: 'Go to', when: printKeyAvailable },
+    // A browser's own keys for its Back and Forward. Bound here so they also work where no browser
+    // handles them (a Native App) and with the caret in a document, where the editor would otherwise
+    // take them (document/view/editor-default-keymap.ts). Not on a Mac: Option with an arrow moves
+    // the caret by a word there, and Cmd+[ is outdent. They yield to a control that uses the same
+    // keys for itself: on a Kanban card they move the card a lane.
+    { key: 'Alt+ArrowLeft', command: HISTORY_BACK, label: 'Back', group: 'Go to', platform: 'other', yields: true },
+    { key: 'Alt+ArrowRight', command: HISTORY_FORWARD, label: 'Forward', group: 'Go to', platform: 'other', yields: true },
     // ── Sidebars ──────────────────────────────────────────────────────────────────────────
     // One letter per Sidebar (L, R) to toggle it, and one per resident (G, B, T, N, K) to get to it: a
     // reveal ends with the View in front of an expanded Sidebar, a toggle collapses as often as it

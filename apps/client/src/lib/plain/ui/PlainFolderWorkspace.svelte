@@ -70,6 +70,7 @@
     import { createKeybindingTable, isApplePlatform } from '#lib/surface/keybindings.js'
     import ContextMenu from '#lib/surface/ui/ContextMenu.svelte'
     import KeyboardShortcutsDialog from '#lib/workspace/KeyboardShortcutsDialog.svelte'
+    import PageHistoryButtons from '#lib/workspace/PageHistoryButtons.svelte'
     import WorkspaceToolbar from '#lib/workspace/WorkspaceToolbar.svelte'
     import { plainHeading } from '#lib/workspace/workspace-heading.js'
     import { chosenGraphState } from '#lib/workspace/chosen-graph.js'
@@ -78,7 +79,9 @@
     import { type FileHandle, type FolderHandle, singleFileTreeFor, treeAdapterFor } from '#lib/storage/folder-access.js'
     import { attachFolderRescan, type ChangedPaths } from '#lib/storage/fs/folder-rescan.js'
     import { graphUrl } from '#lib/navigation/document-url.js'
+    import { subscribeAppInstall } from '#lib/storage/app-install.js'
     import { graphAddressOf } from '#lib/navigation/graph-address.js'
+    import { historyStepCommand, registerHistoryStepCommands } from '#lib/navigation/history-step-commands.js'
     import { APP_KEYBINDINGS, EDITOR_SHORTCUTS, TEXT_EDITOR_SHORTCUTS, type ShortcutBinding } from '#lib/workspace/keyboard-shortcuts.js'
     import ActivityBar from '#lib/layout/renderers/ActivityBar.svelte'
     import { registerSidebarCommands, WORKSPACE_RESET } from '#lib/layout/sidebar-commands.js'
@@ -203,6 +206,13 @@
     let controller = $state<LayoutController>()
     let mobileRenderer = $state<MobileRenderer>()
     let useMobile = $state(false)
+    /**
+     * The window has no buttons for Back and Forward: an installed web app, or a Native App. The
+     * desktop toolbar then shows a pair of its own (PageHistoryButtons.svelte). A Plain Folder shows
+     * no address beside them.
+     */
+    let installedDisplay = $state(false)
+    $effect(() => subscribeAppInstall((install) => (installedDisplay = install.installed)))
     let ready = $state(false)
     let openError = $state<string | null>(null)
     let shortcutsOpen = $state(false)
@@ -1041,6 +1051,7 @@
                         onError: (text) => showNotice({ id: 'plain-bookmarks', tone: 'error', text }),
                     }),
                     registerAugmentationRenderers(contributions),
+                    registerHistoryStepCommands(commands, contributions),
                     attachKeybindings(commands, keybindings.bindings),
                     watchMobileLayout((mobile) => void switchPresenter(mobile)),
                 )
@@ -1144,7 +1155,14 @@
             leftLabel={sidebars.toggleLabel('left')}
             rightLabel={sidebars.toggleLabel('right')}
             heading={plainHeading(folderName, Boolean(onlyFile))}
-        />
+        >
+            <!-- Back and Forward, where the window has no buttons for them. -->
+            {#snippet history()}
+                {#if installedDisplay}
+                    <PageHistoryButtons {keybindings} onstep={(step) => void commands.execute(historyStepCommand(step))} />
+                {/if}
+            {/snippet}
+        </WorkspaceToolbar>
         <div class={['layout-row', { 'primary-right': activityBar?.side === 'right' }]}>
             {#if activityBar}
                 <ActivityBar

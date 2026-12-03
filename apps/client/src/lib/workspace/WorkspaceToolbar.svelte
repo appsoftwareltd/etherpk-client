@@ -10,8 +10,11 @@
      * each in the column of the Activity Bar's icons when the bar is under it. With nothing but
      * the two of them to press, a border round each only added weight.
      *
-     * In an installed web app or a Native App, which show no address bar, the page's address follows
-     * the heading (`address`, PageAddressField.svelte): read, copied and edited there.
+     * In an installed web app or a Native App, which show no address bar and no buttons for Back
+     * and Forward, those two follow the heading (`history`, PageHistoryButtons.svelte), and then
+     * the page's address where the workspace has one (`address`, PageAddressField.svelte): read,
+     * copied and edited there. The buttons come first so that they keep their place: the address is
+     * as wide as its text, and what follows it moves with every page.
      *
      * It holds nothing else to press. Settings and Keyboard shortcuts are rows of the Activity
      * Bar's menu (sidebar-commands.ts), Tasks is an icon of the Activity Bar, and a synced
@@ -38,6 +41,7 @@
         indexing = false,
         leftLabel = 'Toggle document tree',
         rightLabel = 'Toggle backlinks',
+        history,
         address,
     }: {
         ontoggleleft: () => void
@@ -50,6 +54,8 @@
         leftLabel?: string
         /** What the right toggle shows and hides, where it is not Backlinks. */
         rightLabel?: string
+        /** Back and Forward, where the window has no buttons for them. */
+        history?: Snippet
         /** The page's address, where the window has no address bar to show it. */
         address?: Snippet
     } = $props()
@@ -70,6 +76,7 @@
          While the name is not known the heading is the kind in words. The icons are never clipped. -->
     <h1 class="heading" data-testid="ws-heading" data-named={heading.name !== null}>{headingText(heading)}</h1>
     <span class="kind"><KindIcons kind={heading.kind} coloured /></span>
+    {@render history?.()}
     {@render address?.()}
     <span class="spacer"></span>
     {#if indexing}

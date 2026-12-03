@@ -644,7 +644,9 @@
     import KeyboardShortcutsDialog from "./KeyboardShortcutsDialog.svelte";
     import PageAddressDialog from "./PageAddressDialog.svelte";
     import PageAddressField from "./PageAddressField.svelte";
+    import PageHistoryButtons from "./PageHistoryButtons.svelte";
     import { registerPageAddressCommands } from "#lib/navigation/page-address-commands.js";
+    import { historyStepCommand, registerHistoryStepCommands } from "#lib/navigation/history-step-commands.js";
     import { pageLink } from "#lib/navigation/page-address.js";
     import { currentAddressPath } from "#lib/navigation/current-address.js";
     import { copyPageAddress, sayLinkCopied } from "#lib/navigation/page-link-copy.js";
@@ -1597,7 +1599,8 @@
     let shortcutsDialogOpen = $state(false);
     /**
      * The window has no address bar of its own: an installed web app, or a Native App. The desktop
-     * toolbar then shows the page's address (PageAddressField.svelte); a browser tab has its own.
+     * toolbar then shows Back and Forward (PageHistoryButtons.svelte) and the page's address
+     * (PageAddressField.svelte); a browser tab has its own.
      */
     let installedDisplay = $state(false);
     $effect(() => subscribeAppInstall((install) => (installedDisplay = install.installed)));
@@ -5705,10 +5708,14 @@
         // Copy link to page and Go to address…: the toolbar's field where it shows the address,
         // and a dialog everywhere else.
         const detachPageAddressRows = registerPageAddressCommands(commandRegistry, contributions, { copyLink: copyPageLink, goToAddress });
+        // Back and Forward: the Command Menu's rows, the keys, and the toolbar's buttons in a
+        // window that has none of its own.
+        const detachHistoryStepRows = registerHistoryStepCommands(commandRegistry, contributions);
         detachTabCommands = () => {
             detachTabRows();
             detachSidebarRows();
             detachPageAddressRows();
+            detachHistoryStepRows();
         };
         // The built-in Augmentation renderers (mermaid, math) — ADR 0022.
         detachRenderers = registerAugmentationRenderers(contributions);
@@ -9374,7 +9381,11 @@
     />
 {/if}
 
-<!-- The page's address after the toolbar's heading, where the window has no address bar. -->
+<!-- Back and Forward after the toolbar's heading, where the window has no buttons for them, and
+     then the page's address, which such a window does not show either. -->
+{#snippet toolbarHistory()}
+    <PageHistoryButtons keybindings={keybindingTable} onstep={(step) => void commandRegistry?.execute(historyStepCommand(step))} />
+{/snippet}
 {#snippet toolbarAddress()}
     <PageAddressField bind:this={addressField} small asText floatingError ongo={goToPagePath} />
 {/snippet}
@@ -9392,6 +9403,7 @@
             rightLabel={sidebars.toggleLabel("right")}
             heading={toolbarHeading}
             indexing={indexingIconShown}
+            history={addressInToolbar ? toolbarHistory : undefined}
             address={addressInToolbar ? toolbarAddress : undefined}
         />
         <!-- The Activity Bar stands beside the Layout, on the Primary Sidebar's side, and stays

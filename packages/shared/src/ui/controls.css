@@ -174,10 +174,14 @@
         background: var(--gk-menu-hover);
         color: var(--gk-text-strong);
     }
+    /* A disabled icon is 45% of the icon's own ink. The subtle grey a disabled labelled button
+       takes is held to 4.5:1 for the words on it, and is the same grey as an icon at rest, so it
+       would leave a disabled icon looking like one that can be pressed. An icon is not text. A
+       button drawn in another ink (a graph's toolbar colour) mixes that ink in its own rule. */
     .gk-icon-button:disabled,
     .gk-icon-button[aria-disabled='true'] {
         background: transparent;
-        color: var(--gk-text-subtle);
+        color: color-mix(in srgb, var(--gk-text-muted) 45%, transparent);
         cursor: not-allowed;
     }
 

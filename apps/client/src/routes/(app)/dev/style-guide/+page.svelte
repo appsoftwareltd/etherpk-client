@@ -118,7 +118,7 @@
             <!-- The hover look, held still for the guide's picture. -->
             {@render specimen("Hover", { style: "background: var(--gk-menu-hover); color: var(--gk-text-strong)" }, "pin")}
             {@render specimen("Pressed", { "aria-pressed": "true", "data-testid": "style-guide-icon-button-pressed" }, "filter")}
-            {@render specimen("Disabled", { disabled: true }, "close")}
+            {@render specimen("Disabled", { disabled: true, "data-testid": "style-guide-icon-button-disabled" }, "close")}
             <div class="flex flex-col items-center gap-1.5">
                 <button type="button" class="gk-icon-button gk-button--raised" aria-label="Raised" data-tooltip="Raised" data-testid="style-guide-icon-button-raised">{@html iconSvg("search")}</button>
                 <span class="gk-hint">Raised</span>

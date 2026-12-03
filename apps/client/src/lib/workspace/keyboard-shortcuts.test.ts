@@ -84,6 +84,17 @@ describe('APP_KEYBINDINGS', () => {
         expect(APP_KEYBINDINGS.filter((b) => b.group === 'Find').every((b) => typeof b.when === 'function')).toBe(true)
     })
 
+    it('goes Back and Forward on Alt with the left and right arrows, off a Mac only', () => {
+        const steps = APP_KEYBINDINGS.filter((binding) => binding.command.startsWith('navigation.'))
+        expect(steps.map((binding) => [binding.key, binding.command, binding.label, binding.group, binding.platform])).toEqual([
+            ['Alt+ArrowLeft', 'navigation.back', 'Back', 'Go to', 'other'],
+            ['Alt+ArrowRight', 'navigation.forward', 'Forward', 'Go to', 'other'],
+        ])
+        // On a Kanban card the same keys move the card, and they do that alone.
+        expect(steps.every((binding) => binding.yields === true)).toBe(true)
+        expect(APP_KEYBINDINGS.filter((binding) => binding.yields).map((binding) => binding.command)).toEqual(['navigation.back', 'navigation.forward'])
+    })
+
     it('has a chord that opens the card itself', () => {
         expect(APP_KEYBINDINGS.some((b) => b.command === 'help.openShortcuts')).toBe(true)
     })

@@ -5,7 +5,7 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
-## Unreleased
+## 1.7.0 - 2026-12-03
 
 ### Client
 
@@ -13,9 +13,22 @@ starts at 0.9.3.
   by a star, and a wikilink to a protected page by a padlock, in a document, in a table's cell and
   in the lines the Backlinks panel quotes. The icons are part of the link, so a click on one opens
   the page and a right-click opens the link menu.
+- **Back and Forward in an installed app.** An installed app and the EtherPK apps have no browser
+  buttons, so on a desktop the bar above the tabs shows **Back** and **Forward** after the graph's
+  or the Plain Folder's name. They step through the documents you have had in front, as a
+  browser's buttons do, and a button is greyed while there is no document to go to.
+- **Alt+Left and Alt+Right go back and forward** on Windows and Linux, in every window and with the
+  cursor in a document. They no longer move the cursor by a syntax unit there. Shift+Alt with an
+  arrow still extends the selection, and on a Kanban card the keys still move the card. **Back**
+  and **Forward** are in the Command Menu too.
+- **A disabled icon button looks disabled.** Its icon is paler than one you can press. Before, the
+  two looked the same.
 - **Fixes.**
   - A wikilink quoted in the Backlinks panel, or beneath a document, has its closing brackets at
     the height of its opening ones. Before, they could sit a pixel lower.
+  - A bullet with nothing typed in it has a row of its own where the Backlinks panel, or the list
+    beneath a document, quotes it. Before, its dot was drawn over the next row or below the
+    reference, and the line beside the rows above it could be missing.
 
 ## 1.6.1 - 2026-12-02
 
