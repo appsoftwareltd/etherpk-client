@@ -105,7 +105,7 @@
 
     const previewSrcdoc = $derived.by(() => (previewBundle && !previewSession ? (previewDocument(previewBundle, previewPage) ?? "") : ""));
     const previewUrl = $derived(previewSession ? previewSession.urlFor(previewPage) : null);
-    const previewPageList = $derived(previewBundle ? previewPages(previewBundle) : []);
+    const previewPageList = $derived(previewBundle ? previewPages(previewBundle, previewReport?.redirects) : []);
 
     const manifest = $derived.by(() => {
         const json = theme?.files["theme.json"];

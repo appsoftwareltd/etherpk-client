@@ -5,6 +5,22 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.7.1 - 2026-12-03
+
+### Client
+
+- **A published site redirects from a page's aliases.** Each alias of a published document is an
+  address on the site that sends the browser on to the document: a page named Garden Tools with
+  the alias `Shed` is at `garden-tools.html`, and `shed.html` redirects to it. Rename a published
+  page with **Keep the old name working** and links to its old address still arrive. A redirect
+  never replaces a page, and search, the sitemap, the feed and `llms.txt` do not list one. The
+  publish report lists them under **Redirects from aliases**.
+
+### Headless Client
+
+- **`publish` writes the same redirects** and returns them as `redirects`, each with the address
+  it is at and the page it leads to.
+
 ## 1.7.0 - 2026-12-03
 
 ### Client

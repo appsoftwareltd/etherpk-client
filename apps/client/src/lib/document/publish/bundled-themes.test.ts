@@ -46,7 +46,8 @@ describe.each(bundledThemeNames())('bundled theme %s', (name) => {
         expect(report.errors).toEqual([])
         expect(report.theme?.name).toBe(name)
         for (const [path, content] of bundle) {
-            if (!path.endsWith('.html')) continue
+            // A redirect is the publisher's own file, with nothing of the theme in it.
+            if (!path.endsWith('.html') || report.redirects.some((r) => r.path === path)) continue
             const html = content as string
             expect(html, path).not.toMatch(/\{\{|\}\}/)
             expect(html, path).toContain('<!DOCTYPE html>')
@@ -158,9 +159,9 @@ describe.each(bundledThemeNames())('bundled theme %s', (name) => {
         // layouts (a contents page, a post list), and every one of them must carry the icon.
         const kinds = (JSON.parse(bundledTheme(name)?.files.get('theme.json') ?? '{}') as { kinds?: string[] }).kinds ?? []
         for (const kind of kinds) {
-            const { bundle } = await publishPublication(source, kind === 'blog' ? { ...blog, theme: name } : { ...docs, theme: name }, env)
+            const { bundle, report } = await publishPublication(source, kind === 'blog' ? { ...blog, theme: name } : { ...docs, theme: name }, env)
             for (const [path, content] of bundle) {
-                if (!path.endsWith('.html')) continue
+                if (!path.endsWith('.html') || report.redirects.some((r) => r.path === path)) continue
                 expect(content as string, `${kind} ${path}`).toContain('<link rel="icon" href="theme/favicon.svg" type="image/svg+xml">')
             }
             // The same icon the apps show in their tabs, copied in with the theme's other assets.

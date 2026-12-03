@@ -225,6 +225,19 @@ describe.each(backends)('%s backend', (_name, openGraph) => {
         const second = await publish(g, { id: 'docs' }, host)
         expect(second.written).toMatchObject({ written: 0, deleted: { total: 0 } })
         expect(second.written!.unchanged).toBeGreaterThan(0)
+        expect(second.redirects).toEqual({ total: 0, first: [] })
+
+        // An alias of a published page is an address that leads to the page, and the result and
+        // the command line both say so. Without the alias the address goes at the next publish.
+        await setAliases(g, { concept: 'Guide', aliases: ['Handbook'] })
+        const aliased = await publish(g, { id: 'docs' }, host)
+        expect(aliased.redirects).toEqual({ total: 1, first: [{ from: 'handbook.html', to: 'guide.html' }] })
+        expect(cliPublishOutput(aliased).redirects).toEqual(aliased.redirects)
+        expect(await readFile(join(site, 'handbook.html'), 'utf8')).toContain('<meta http-equiv="refresh" content="0; url=guide.html">')
+        await setAliases(g, { concept: 'Guide', aliases: [] })
+        const unaliased = await publish(g, { id: 'docs' }, host)
+        expect(unaliased.written!.deleted.first).toEqual(['handbook.html'])
+        expect(existsSync(join(site, 'handbook.html'))).toBe(false)
     })
 
     // A Publish Repository (ADR 0152): only the person's own command commits to it, with the token

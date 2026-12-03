@@ -423,6 +423,8 @@ export async function publish(graph: HeadlessGraph, args: PublishArgs, host?: Pu
             missingLinks: { ...head(run.report.missingLinks), byStatus: countBy(run.report.missingLinks, (link) => link.status) },
             assets: { copied: run.report.assets.copied.length, missing: run.report.assets.missing },
             collisions: run.report.collisions,
+            // The addresses that lead on to a page, one for each alias of a published document.
+            redirects: head(run.report.redirects.map((r) => ({ from: r.path, to: r.to }))),
             publicInNoPublication: run.report.publicInNoPublication,
             ...(unsettled.length > 0 ? { unsettled } : {}),
         }

@@ -7,7 +7,8 @@
  * Order of work, and why: selection first (protection wins before anything else looks at a
  * document); slugs and the resolver next (every link and every name goes through them);
  * a pre-render pass for the asynchronous bits (diagrams, code); then rendering, includes, the
- * theme, the derived files. Everything derived is computed from the included documents alone.
+ * theme, the redirects from aliases, the derived files. Everything derived is computed from the
+ * included documents alone.
  */
 
 import { parseFrontmatter } from '#lib/storage/fs/frontmatter.js'
@@ -36,6 +37,7 @@ import { highlightCode as defaultHighlight } from './highlight'
 import { type DocumentRenderer, type FenceOutputRef, type RenderedDocument, type TocItem, createDocumentRenderer } from './markdown/render'
 import { type NavNode, buildNav } from './nav'
 import { discoverPublications, readPageDate } from './publication'
+import { type AliasRedirect, allocateRedirects, redirectHtml } from './redirects'
 import { type PublicationResolver, createPublicationResolver, titleText } from './resolve'
 import { type ExcludedDocument, includeStatus, publicDocumentsInNoPublication, selectDocuments } from './selection'
 import { type SlugCollision, allocateSlugs, explicitSlugOf } from './slugs'
@@ -200,6 +202,8 @@ export interface PublishReport {
     included: IncludedDocument[]
     excluded: ExcludedDocument[]
     collisions: SlugCollision[]
+    /** The addresses that lead on to a page: one for each alias of an included document (`redirects.ts`). */
+    redirects: AliasRedirect[]
     missingLinks: MissingLink[]
     assets: { copied: string[]; missing: { name: string; from: string }[] }
     theme?: { source: ThemeSourceKind; name: string; version: string }
@@ -268,6 +272,7 @@ export async function publishPublication(
         included: [],
         excluded: [],
         collisions: [],
+        redirects: [],
         missingLinks: [],
         assets: { copied: [], missing: [] },
         includes: [],
@@ -370,6 +375,10 @@ export async function publishPublication(
 
     progress('writing', 0, pages.length + 3)
     writeLayouts({ pages, hasHome: homeDoc !== undefined, hasJournals: journals.length > 0, hasPostsArchive, publication, nav, pageSummaries, journalSummaries, postSummaries, themeRenderer, viewFor, bundle })
+
+    // The addresses a page's other names had, each leading on to the page. After the pages, which
+    // come first: a redirect never takes an address one of them has.
+    writeRedirects(included, slugs, publication, bundle, report, info)
 
     // 8. Assets: reachable from a rendered document or an include, and nothing else.
     await copyReferencedAssets(pages, includeDocs, renderer, source, bundle, report, warnings, progress)
@@ -584,6 +593,35 @@ function writeLayouts({ pages, hasHome, hasJournals, hasPostsArchive, publicatio
         bundle.set('posts.html', themeRenderer.render('archive', viewFor(null, { title: 'Posts', titleHtml: 'Posts', url: 'posts.html', isArchive: true, isPostsArchive: true, content: postsArchiveHtml(postSummaries) })))
     }
     bundle.set('404.html', themeRenderer.render('404', viewFor(null, { title: 'Not published', titleHtml: 'Not published', url: '404.html', is404: true, content: '<p class="not-published">This page is not published.</p>' })))
+}
+
+/**
+ * Write a redirect for each alias of an included document (`redirects.ts`), and say which aliases
+ * have none, and why. They are information, as a derived address that gave way is: nothing a
+ * person asked for was refused.
+ */
+function writeRedirects(
+    included: readonly PublishDocument[],
+    slugs: ReadonlyMap<string, string>,
+    publication: Publication,
+    bundle: SiteBundle,
+    report: PublishReport,
+    info: PublishIssue[],
+): void {
+    const allocation = allocateRedirects(included, slugs)
+    for (const redirect of allocation.redirects) {
+        bundle.set(redirect.path, redirectHtml({ to: redirect.to, title: titleText(redirect.concept), ...(publication.url === undefined ? {} : { siteUrl: publication.url }) }))
+    }
+    report.redirects = allocation.redirects
+    for (const s of allocation.skipped) {
+        const why = {
+            'no-address': 'leaves nothing once made into an address, so it has no redirect',
+            page: `has no redirect, because "${s.takenBy}" has the address ${s.wanted}.html`,
+            generated: `has no redirect, because ${s.wanted}.html is a name the site uses for a generated page`,
+            alias: `has no redirect, because an alias of "${s.takenBy}" has the address ${s.wanted}.html`,
+        }[s.reason]
+        info.push({ level: 'info', code: 'redirect-skipped', message: `The alias "${s.alias}" of "${s.concept}" ${why}.`, concept: s.concept })
+    }
 }
 
 /** Say which documents did not get the address they wanted, and why. */

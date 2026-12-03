@@ -80,9 +80,14 @@ const NAVIGATE_SCRIPT = `<script>
 })();
 </script>`
 
-/** The paths of the bundle's pages, the home first, then pages by name, the archive and the 404 last. */
-export function previewPages(bundle: SiteBundle): string[] {
-    const pages = [...bundle.keys()].filter((p) => p.endsWith('.html') && !p.includes('/'))
+/**
+ * The paths of the bundle's pages, the home first, then pages by name, the archive and the 404
+ * last. `redirects` are the publish report's: a redirect is a file of the site but no page of the
+ * theme, and in a frame it would leave at once for the page it leads to.
+ */
+export function previewPages(bundle: SiteBundle, redirects: readonly { path: string }[] = []): string[] {
+    const redirected = new Set(redirects.map((r) => r.path))
+    const pages = [...bundle.keys()].filter((p) => p.endsWith('.html') && !p.includes('/') && !redirected.has(p))
     const rank = (p: string) => (p === 'index.html' ? 0 : p === 'journal.html' ? 2 : p === '404.html' ? 3 : 1)
     return pages.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 }

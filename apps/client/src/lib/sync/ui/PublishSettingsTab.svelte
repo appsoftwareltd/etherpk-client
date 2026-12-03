@@ -1258,6 +1258,14 @@
                                             {/each}
                                         </ul>
                                     {/if}
+                                    {#if r.redirects.length > 0}
+                                        <p class="text-neutral-700 dark:text-neutral-300">Redirects from aliases:</p>
+                                        <ul class="list-disc pl-5 text-neutral-600 dark:text-neutral-400" data-testid="publication-{p.id}-redirects">
+                                            {#each r.redirects as redirect (redirect.path)}
+                                                <li>{redirect.path} → {redirect.to}</li>
+                                            {/each}
+                                        </ul>
+                                    {/if}
                                     {#if r.missingLinks.length > 0}
                                         <p class="text-neutral-700 dark:text-neutral-300">Links to pages that are not on the site:</p>
                                         <ul class="list-disc pl-5 text-neutral-600 dark:text-neutral-400">

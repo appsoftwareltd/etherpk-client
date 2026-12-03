@@ -46,4 +46,9 @@ describe('previewPages', () => {
     it('lists the pages home first, then by name, the archive and the 404 last', () => {
         expect(previewPages(bundle)).toEqual(['index.html', 'guide.html', 'journal.html', '404.html'])
     })
+
+    it('leaves out a redirect, which has nothing of the theme to show', () => {
+        const withRedirect = new Map(bundle).set('handbook.html', '<html><head><meta http-equiv="refresh" content="0; url=guide.html"></head></html>')
+        expect(previewPages(withRedirect, [{ path: 'handbook.html' }])).toEqual(['index.html', 'guide.html', 'journal.html', '404.html'])
+    })
 })

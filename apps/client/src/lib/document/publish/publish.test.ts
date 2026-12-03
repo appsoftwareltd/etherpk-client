@@ -58,6 +58,8 @@ describe('publishPublication', () => {
                 'index.html',
                 'journal.html',
                 'llms.txt',
+                // Physics also answers to Phys, so the address that name would have leads to it.
+                'phys.html',
                 'physics.html',
                 'search-index.js',
                 'search.json',
@@ -69,6 +71,9 @@ describe('publishPublication', () => {
         )
         expect(bundle.has('welcome.html')).toBe(false)
         expect(bundle.get('index.html')).toContain('Welcome to the docs')
+        expect(report.redirects).toEqual([{ alias: 'Phys', concept: 'Physics', path: 'phys.html', to: 'physics.html' }])
+        expect(bundle.get('phys.html')).toContain('<meta http-equiv="refresh" content="0; url=physics.html">')
+        expect(bundle.get('phys.html')).toContain('<link rel="canonical" href="https://docs.example.com/physics.html">')
     })
 
     it('never lets a private or protected document into any file of the site', async () => {
@@ -629,6 +634,7 @@ describe('publish contracts', () => {
             expect(report.info).toEqual([])
             expect(report.excluded).toEqual([expect.objectContaining({ concept: 'Site' })])
             expect(report.collisions).toEqual([])
+            expect(report.redirects).toEqual([])
             expect(report.missingLinks).toEqual([])
             expect(report.external).toEqual([])
             expect(report.publicInNoPublication).toEqual([])
@@ -814,6 +820,71 @@ describe('publish contracts', () => {
             expect(report.warnings.find((w) => w.concept === 'Shed')?.message).toContain('generated page')
             expect(report.warnings.find((w) => w.concept === 'Barn')?.message).toContain('leaves nothing')
             expect(codes(report.info)).toEqual(expect.arrayContaining(['slug-collision:Kitchen!', 'home-slug-ignored:Garden']))
+        })
+    })
+
+    describe('redirects from aliases', () => {
+        it('writes a redirect for each alias of a page, to wherever the page is, and lists it in no derived file', async () => {
+            const { source: s, publication } = site('  home: Garden\n  url: https://garden.example.com/\n', [
+                pageDoc('Garden', '- water the beans\n', undefined, ['Allotment']),
+                pageDoc('Kitchen', '- wash the pots\n', 'public: true\npublications: [site]\nslug: cooking', ['Pantry', 'Larder']),
+            ])
+            const { bundle, report } = await publishPublication(s, publication, probe())
+            expect(report.redirects).toEqual([
+                { alias: 'Allotment', concept: 'Garden', path: 'allotment.html', to: 'index.html' },
+                { alias: 'Pantry', concept: 'Kitchen', path: 'pantry.html', to: 'cooking.html' },
+                { alias: 'Larder', concept: 'Kitchen', path: 'larder.html', to: 'cooking.html' },
+            ])
+            expect(text(bundle.get('pantry.html'))).toContain('<meta http-equiv="refresh" content="0; url=cooking.html">')
+            expect(text(bundle.get('pantry.html'))).toContain('<link rel="canonical" href="https://garden.example.com/cooking.html">')
+            expect(text(bundle.get('pantry.html'))).toContain('<a href="cooking.html">Kitchen</a>')
+            expect(text(bundle.get('allotment.html'))).toContain('url=index.html')
+            // A redirect is no page of the site: nothing that lists the pages names one.
+            for (const derived of ['search.json', 'search-index.js', 'sitemap.xml', 'llms.txt', 'index.html', 'cooking.html']) {
+                expect(text(bundle.get(derived)), derived).not.toMatch(/pantry|larder|allotment/i)
+            }
+            expect(report.included.map((d) => d.url)).toEqual(['index.html', 'cooking.html'])
+            expect(report.info).toEqual([])
+        })
+
+        it('writes no canonical address on a site without a url', async () => {
+            const { source: s, publication } = site('', [pageDoc('Kitchen', '- wash the pots\n', undefined, ['Pantry'])])
+            const { bundle } = await publishPublication(s, publication, probe())
+            expect(text(bundle.get('pantry.html'))).toContain('url=kitchen.html')
+            expect(text(bundle.get('pantry.html'))).not.toContain('canonical')
+        })
+
+        it('writes none for a document the site leaves out, whatever names it has', async () => {
+            const { source: s, publication } = site('  includes:\n    footer: Site Footer\n', [
+                pageDoc('Kitchen', '- wash the pots, see [[Cellar Door]]\n'),
+                // Private, an include page, and the publication page's own alias.
+                pageDoc('Cellar', '- the wine\n', 'public: false', ['Cellar Door']),
+                pageDoc('Site Footer', 'the footer\n', undefined, ['Small Print']),
+            ])
+            s.documents[0].aliases = ['Site Settings']
+            const { bundle, report } = await publishPublication(s, publication, probe())
+            expect(report.redirects).toEqual([])
+            expect([...bundle.keys()].filter((path) => path.endsWith('.html')).sort()).toEqual(['404.html', 'index.html', 'kitchen.html'])
+        })
+
+        it('keeps a page on its address when an alias makes the same one, and says so', async () => {
+            const { source: s, publication } = site('', [
+                pageDoc('Pots Pans', '- the page\n'),
+                pageDoc('Kitchen', '- wash the pots\n', undefined, ['Pots & Pans', 'Journal', '???']),
+                pageDoc('Garden', '- water the beans\n', undefined, ['Shed']),
+                pageDoc('Garage', '- oil the hinges\n', undefined, ['shed!']),
+            ])
+            const { bundle, report } = await publishPublication(s, publication, probe())
+            expect(text(bundle.get('pots-pans.html'))).toContain('the page')
+            expect(bundle.has('journal.html')).toBe(false)
+            expect(report.redirects).toEqual([{ alias: 'Shed', concept: 'Garden', path: 'shed.html', to: 'garden.html' }])
+            expect(report.info.filter((i) => i.code === 'redirect-skipped').map((i) => i.message)).toEqual([
+                'The alias "Pots & Pans" of "Kitchen" has no redirect, because "Pots Pans" has the address pots-pans.html.',
+                'The alias "Journal" of "Kitchen" has no redirect, because journal.html is a name the site uses for a generated page.',
+                'The alias "???" of "Kitchen" leaves nothing once made into an address, so it has no redirect.',
+                'The alias "shed!" of "Garage" has no redirect, because an alias of "Garden" has the address shed.html.',
+            ])
+            expect(report.warnings).toEqual([])
         })
     })
 

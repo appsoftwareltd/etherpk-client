@@ -134,7 +134,10 @@ AGENTS.md                                     this file
   published document and is then a snippet: it fills its slot and is never published as a page
   of its own. A `slug: privacy-policy` key
   chooses the document's address on the site instead of one derived from its name, and a page's
-  `date: 2026-09-28` dates it on a blog. `public` is the boolean `true`, never the quoted text
+  `date: 2026-09-28` dates it on a blog. Each alias of a published document is an address on the
+  site that redirects to the document (the alias `Shed` gives `shed.html`), so when you rename a
+  published page or merge it into another, keep the old name as an alias and links to the old
+  address still work. `public` is the boolean `true`, never the quoted text
   `"true"`. To publish a document,
   add the two keys to its block. To make a publication, write such a page. The user runs the
   publish from EtherPK.

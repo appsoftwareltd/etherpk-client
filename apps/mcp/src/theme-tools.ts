@@ -437,7 +437,7 @@ export async function previewTheme(graph: HeadlessGraph, args: PreviewThemeArgs,
         const folder = await toolFolder(graph, args.out_dir, join('previews', themeRef.replace(/[^A-Za-z0-9._-]/g, '_')))
         if (scratch) await rm(folder, { recursive: true, force: true })
         await writeBundle(folder, bundle)
-        const pages = previewPages(bundle)
+        const pages = previewPages(bundle, report.redirects)
         const screenshots = args.screenshots ? await photograph(env, folder, pages) : undefined
         const chromium = args.screenshots && !screenshots ? await chromiumStatus(env, cmd) : null
         return {
