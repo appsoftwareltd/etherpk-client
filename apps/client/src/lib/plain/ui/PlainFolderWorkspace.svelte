@@ -1138,6 +1138,12 @@
     </div>
 {/if}
 
+<!-- Back and Forward, handed to the toolbar only where the window has no buttons for them: the
+     toolbar draws a rule before whatever it is handed, so it is handed nothing in a browser tab. -->
+{#snippet toolbarHistory()}
+    <PageHistoryButtons {keybindings} onstep={(step) => void commands.execute(historyStepCommand(step))} />
+{/snippet}
+
 <div class={['workspace', { hidden: !ready && !container }]} data-testid="plain-folder-workspace" data-folder={folderName}>
     {#if onlyFile}
         <!-- One file, opened on its own: what is missing without its folder, and the way to get it. -->
@@ -1155,14 +1161,8 @@
             leftLabel={sidebars.toggleLabel('left')}
             rightLabel={sidebars.toggleLabel('right')}
             heading={plainHeading(folderName, Boolean(onlyFile))}
-        >
-            <!-- Back and Forward, where the window has no buttons for them. -->
-            {#snippet history()}
-                {#if installedDisplay}
-                    <PageHistoryButtons {keybindings} onstep={(step) => void commands.execute(historyStepCommand(step))} />
-                {/if}
-            {/snippet}
-        </WorkspaceToolbar>
+            history={installedDisplay ? toolbarHistory : undefined}
+        />
         <div class={['layout-row', { 'primary-right': activityBar?.side === 'right' }]}>
             {#if activityBar}
                 <ActivityBar

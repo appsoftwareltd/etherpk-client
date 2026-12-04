@@ -30,6 +30,7 @@
  */
 
 import { ChangeSet, type ChangeSpec, EditorSelection, EditorState, type Extension, Prec, type SelectionRange, type StateCommand, StateEffect, StateField, type Text, Transaction, type TransactionSpec } from '@codemirror/state'
+import { invertedEffects } from '@codemirror/commands'
 import { EditorView, type KeyBinding, type LayerMarker, type MouseSelectionStyle, ViewPlugin, keymap, layer } from '@codemirror/view'
 
 import { isApplePlatform } from '../../surface'
@@ -556,46 +557,211 @@ export function codeCarets(): Extension {
         columnField,
         EditorState.transactionFilter.of(confineCarets),
         EditorState.transactionFilter.of(pasteAtOneCaret),
-        confineAfterHistory,
+        columnHistory,
+        afterHistory,
         // Ahead of the other input handlers: text typed into a rectangle is the rules' to place.
         Prec.high(EditorView.inputHandler.of(columnInput)),
         leaveColumnFirst,
     ]
 }
 
+// ── Undo and redo ────────────────────────────────────────────────────────────────────────────
+
 /**
- * Undo and redo are dispatched past every transaction filter, and a step back can restore several
- * carets where the text no longer has their block (the document was rewritten from outside in
- * between). So after a history step, carets that are not all in the code of one block go back to
- * the main one, as the filter would have left them.
+ * A column selection as a history step keeps it: the rules' selection, and which code of the block
+ * it was counted in, as a key of that code ({@link codeKey}) so a step that runs over many keys keeps
+ * no copy of the block for each. It holds no place in the document, so nothing has to carry it
+ * through the changes made since: it stands again only where the block's code is that code once more.
  */
-const confineAfterHistory = EditorView.updateListener.of((update) => {
-    if (!update.transactions.some((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'))) return
-    const held = selectionHeldAfterHistory(update.state)
-    if (held) update.view.dispatch({ selection: held, userEvent: 'select' })
+export interface SavedColumns {
+    sel: ColumnSel
+    code: string
+}
+
+/** A short key for a block's code: its length and a 53-bit hash of it (cyrb53), unequal for any two codes a person would meet. */
+export function codeKey(text: string): string {
+    let h1 = 0xdeadbeef
+    let h2 = 0x41c6ce57
+    for (let i = 0; i < text.length; i++) {
+        const ch = text.charCodeAt(i)
+        h1 = Math.imul(h1 ^ ch, 2654435761)
+        h2 = Math.imul(h2 ^ ch, 1597334677)
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+    return `${text.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`
+}
+
+/** The column selection before a step and after it, kept with the step. */
+interface StepColumns {
+    before: SavedColumns | null
+    after: SavedColumns | null
+}
+
+/**
+ * Kept through the history's own joining of steps, which maps a step's effects through the changes
+ * of the step it joins, and let go through any change made outside the history (another member's,
+ * or the file's on disk), which the history maps its steps through. Holding no place, the columns
+ * need no mapping. But a step the history would drop because such a change took all of its text
+ * away is kept while it has an effect, and an undo of it would change nothing; letting the columns
+ * go lets the step go. The history passes its joins a ChangeSet and an outside change's mapping a
+ * ChangeDesc, which is how the two are told apart (`code-carets.test.ts` pins both).
+ */
+const stepColumns = StateEffect.define<StepColumns>({
+    map: (value, mapping) => (mapping instanceof ChangeSet || mapping.empty ? value : undefined),
 })
 
 /**
- * The selection a history step's carets go back to, or null when they may stand: one caret, or
- * several in the code of one block. What the listener dispatches (and `spec/code-carets` models as
- * the second half of its Undo step).
- *
- * A step can also leave a range that ends before it starts. The history carries a selection
- * through its own changes, and CodeMirror maps the two ends of a range to opposite sides of a
- * replacement: with touching ranges each typed over, their changes are one replacement, and a range
- * inside it comes out back to front. Typing into that throws, so each such range becomes a caret.
+ * The column selection `state` holds, as a history step keeps it, or null where the editor's own
+ * selection says all of it: no rectangle and no place past the end of a line is held.
  */
-export function selectionHeldAfterHistory(state: EditorState): EditorSelection | null {
-    const { ranges, mainIndex, main } = state.selection
-    if (ranges.some((range) => range.from > range.to)) {
-        return EditorSelection.create(
-            ranges.map((range) => (range.from > range.to ? EditorSelection.cursor(range.to) : range)),
-            mainIndex,
-        )
-    }
-    if (ranges.length === 1 || state.facet(isTextFile) || bodyOfCarets(state)) return null
-    return EditorSelection.create([main])
+export function savedColumnsOf(state: EditorState): SavedColumns | null {
+    const held = state.field(columnField, false)
+    if (!held) return null
+    const columns = columnsOf(state)
+    return columns && columns.state.sel === held.sel ? { sel: held.sel, code: codeKey(held.text) } : null
 }
+
+/**
+ * What CodeMirror's history keeps with a step, beside the selection it keeps itself (Notepad++'s
+ * selection history, `SCI_SETUNDOSELECTIONHISTORY`). An edit keeps the column selection that stood
+ * before it and the one the rules left after it. An undo or a redo keeps what it carried, turned
+ * the other way, so that the step it puts on the other stack goes back to where this one came from.
+ *
+ * The history keeps the editor's selection itself, but not a rectangle or a place past the end of
+ * a line, and on redo it carries the selection before the step forward through the step's changes,
+ * which over text typed in place of selected text is not the selection the step left.
+ */
+const columnHistory = invertedEffects.of((tr) => {
+    if (!tr.docChanged) return []
+    if (tr.isUserEvent('undo') || tr.isUserEvent('redo')) {
+        return tr.effects.flatMap((effect) => (effect.is(stepColumns) ? [stepColumns.of({ before: effect.value.after, after: effect.value.before })] : []))
+    }
+    const before = savedColumnsOf(tr.startState)
+    const after = columnsLeftBy(tr)
+    return before || after ? [stepColumns.of({ before, after })] : []
+})
+
+/**
+ * The column selection `tr` leaves, as a history step keeps it: what the rules held after their
+ * edit, or the editor's own ranges when it typed at several carets itself. Null for one caret, and
+ * outside code. Read from the transaction, since the history keeps it while the state after it is
+ * still being made: the block is the one the carets were in, its lines carried through the change.
+ */
+function columnsLeftBy(tr: Transaction): SavedColumns | null {
+    const held = tr.effects.reduce<Held | null>((last, effect) => (effect.is(holdColumns) ? effect.value : last), null)
+    // As the field takes it: only where it is the selection that results.
+    if (held) return tr.newSelection.eq(held.projection) ? { sel: held.sel, code: codeKey(held.text) } : null
+    const { ranges, mainIndex } = tr.newSelection
+    const was = ranges.length > 1 ? bodyOfCarets(tr.startState) : null
+    if (!was) return null
+    const doc = tr.newDoc
+    const first = doc.lineAt(tr.changes.mapPos(tr.startState.doc.line(was.first).from, -1)).number
+    const last = doc.lineAt(tr.changes.mapPos(tr.startState.doc.line(was.last).to, 1)).number
+    const body: CodeBody = { first, last, column: was.column }
+    if (!ranges.every((range) => insideBody(doc, body, range))) return null
+    const text = codeText(doc, body)
+    const sel = streamOf(
+        text,
+        ranges.map((range) => ({ anchor: toFlat(doc, body, range.anchor), head: toFlat(doc, body, range.head) })),
+        mainIndex,
+        tr.startState.tabSize,
+    )
+    return { sel, code: codeKey(text) }
+}
+
+/**
+ * The column selections an undo or a redo can give back: the selection before each step it went
+ * back over, or after each step it went forward over. Steps typed one after another undo as one,
+ * so there can be several; {@link selectionAfterHistory} takes the one whose code is the code now.
+ */
+export function columnsGivenBack(tr: Transaction): SavedColumns[] {
+    return tr.effects.flatMap((effect) => (effect.is(stepColumns) && effect.value.before ? [effect.value.before] : []))
+}
+
+/**
+ * After an undo or a redo, the selection it gives back, as Notepad++ gives it back: every caret,
+ * and the rectangle with its places past the ends of lines, held again. `columns` are what the step
+ * kept, and one of them stands when the block's code at the main caret is the code it was counted
+ * in. `selection` is the editor's selection the step restored (the state's own by default).
+ *
+ * Otherwise the editor's selection stands, held to the code of one block as the confinement holds
+ * any other: undo and redo pass no transaction filter, and a step back can restore several carets
+ * where the text no longer has their block. A range that ends before it starts becomes a caret:
+ * CodeMirror maps the two ends of a range to opposite sides of a replacement, and with touching
+ * ranges each typed over, a range inside the one replacement comes out back to front.
+ *
+ * Null when the selection may stand as it is. What the listener dispatches after an undo or a redo
+ * of the local history, and what the collaborative history's selection keeper dispatches
+ * (collab-selection-history.ts). `spec/code-carets` models it as the second half of its Undo.
+ */
+export function selectionAfterHistory(
+    state: EditorState,
+    given: { selection?: EditorSelection; columns?: readonly SavedColumns[] } = {},
+): { selection: EditorSelection; effects?: StateEffect<Held | null> } | null {
+    const selection = forwards(given.selection ?? state.selection)
+    const back = columnsBack(state, selection, given.columns ?? [])
+    if (back) return back
+    const kept = confined(state, selection)
+    return kept.eq(state.selection) ? null : { selection: kept }
+}
+
+/** `selection` with every range that ends before it starts turned into a caret. */
+function forwards(selection: EditorSelection): EditorSelection {
+    if (!selection.ranges.some((range) => range.from > range.to)) return selection
+    return EditorSelection.create(
+        selection.ranges.map((range) => (range.from > range.to ? EditorSelection.cursor(range.to) : range)),
+        selection.mainIndex,
+    )
+}
+
+/**
+ * `selection` as the confinement leaves the ranges of any transaction ({@link confineCarets}):
+ * several only in the code of the block the main caret is in, the others let go, and with no
+ * block, or none in it, the main caret alone.
+ */
+function confined(state: EditorState, selection: EditorSelection): EditorSelection {
+    if (selection.ranges.length === 1 || state.facet(isTextFile)) return selection
+    const body = codeBodyAt(state, selection.main.head)
+    const kept = body ? selection.ranges.filter((range) => insideBody(state.doc, body, range)) : []
+    if (kept.length === selection.ranges.length) return selection
+    return kept.length === 0 ? EditorSelection.create([selection.main]) : EditorSelection.create(kept, nearestTo(kept, selection.main))
+}
+
+/**
+ * The column selection of `columns` that stands again: one counted in the code that is now in the
+ * block at the main caret of `selection`. Where several do (a step that left the code as it found
+ * it), the one the editor's selection already shows.
+ */
+function columnsBack(state: EditorState, selection: EditorSelection, columns: readonly SavedColumns[]): { selection: EditorSelection; effects: StateEffect<Held | null> } | null {
+    if (columns.length === 0 || state.facet(isTextFile)) return null
+    const body = codeBodyAt(state, selection.main.head)
+    if (!body) return null
+    const text = codeText(state.doc, body)
+    const code = codeKey(text)
+    const standing = columns.filter((saved) => saved.code === code).map((saved) => ({ saved, projection: projectionOf(state.doc, body, text, saved.sel) }))
+    if (standing.length === 0) return null
+    const { saved, projection } = standing.find((one) => one.projection.eq(selection)) ?? standing[0]
+    const held: Held = { sel: saved.sel, text, projection, from: state.doc.line(body.first).from, to: state.doc.line(body.last).to }
+    return { selection: projection, effects: holdColumns.of(held) }
+}
+
+/**
+ * What follows an undo or a redo of CodeMirror's own history, `step`, which left `state`: the
+ * selection it gives back ({@link selectionAfterHistory}), in a transaction the history does not
+ * keep. Null when the selection the step restored stands.
+ */
+export function afterHistoryStep(state: EditorState, step: Transaction): TransactionSpec | null {
+    const after = selectionAfterHistory(state, { columns: columnsGivenBack(step) })
+    return after && { ...after, userEvent: 'select', scrollIntoView: true, annotations: Transaction.addToHistory.of(false) }
+}
+
+/** Runs {@link afterHistoryStep} after an undo or a redo: they pass no transaction filter, so this comes after them. */
+const afterHistory = EditorView.updateListener.of((update) => {
+    const step = update.transactions.findLast((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'))
+    const after = step && afterHistoryStep(update.state, step)
+    if (after) update.view.dispatch(after)
+})
 
 // ── The pointer ──────────────────────────────────────────────────────────────────────────────
 

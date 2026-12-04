@@ -14,7 +14,10 @@
      * and Forward, those two follow the heading (`history`, PageHistoryButtons.svelte), and then
      * the page's address where the workspace has one (`address`, PageAddressField.svelte): read,
      * copied and edited there. The buttons come first so that they keep their place: the address is
-     * as wide as its text, and what follows it moves with every page.
+     * as wide as its text, and what follows it moves with every page. A rule, the Activity Bar's rule
+     * stood on end, stands before each of the two, so the heading that says what is open, the buttons
+     * that step through it and the address of where you are read as three parts. Each rule is drawn
+     * with what it introduces, and a window that shows neither has none.
      *
      * It holds nothing else to press. Settings and Keyboard shortcuts are rows of the Activity
      * Bar's menu (sidebar-commands.ts), Tasks is an icon of the Activity Bar, and a synced
@@ -54,9 +57,9 @@
         leftLabel?: string
         /** What the right toggle shows and hides, where it is not Backlinks. */
         rightLabel?: string
-        /** Back and Forward, where the window has no buttons for them. */
+        /** Back and Forward, where the window has no buttons for them. Left out elsewhere: a rule is drawn before each part given. */
         history?: Snippet
-        /** The page's address, where the window has no address bar to show it. */
+        /** The page's address, where the window has no address bar to show it. Left out elsewhere, as `history` is. */
         address?: Snippet
     } = $props()
 </script>
@@ -76,8 +79,14 @@
          While the name is not known the heading is the kind in words. The icons are never clipped. -->
     <h1 class="heading" data-testid="ws-heading" data-named={heading.name !== null}>{headingText(heading)}</h1>
     <span class="kind"><KindIcons kind={heading.kind} coloured /></span>
-    {@render history?.()}
-    {@render address?.()}
+    {#if history}
+        <span class="rule" role="separator" aria-orientation="vertical" data-testid="ws-rule-history"></span>
+        {@render history()}
+    {/if}
+    {#if address}
+        <span class="rule before-address" role="separator" aria-orientation="vertical" data-testid="ws-rule-address"></span>
+        {@render address()}
+    {/if}
     <span class="spacer"></span>
     {#if indexing}
         <!-- Not a live region: indexing comes and goes with every rename, and announcing each
@@ -134,6 +143,26 @@
         flex: none;
         margin-left: -0.125rem;
         color: var(--gk-toolbar-ink, var(--gk-text-muted));
+    }
+    /* The Activity Bar's rule stood on end: 1px by 24px, in the theme's strong border colour, or on a
+       graph's toolbar colour in a mix of the ink that reads on it (toolbar-accent.ts).
+       Each stands midway between what is drawn on either side of it, 14px from each. Back and Forward
+       hold 10px of room round their arrows, so a rule is 4px from either button's box (the toolbar's
+       8px gap less 4), which is how far apart two icon buttons are. The heading's icons hold 2px, so
+       the rule after them stands 12px on (the gap and 4 more). The address holds 9px before its text,
+       so the rule before it stands 5px off (the gap less 3). */
+    .rule {
+        flex: none;
+        width: 1px;
+        height: 1.5rem;
+        margin: 0 -0.25rem;
+        background: var(--gk-toolbar-rule, var(--gk-border-strong));
+    }
+    .kind + .rule {
+        margin-left: 0.25rem;
+    }
+    .rule.before-address {
+        margin-right: -0.1875rem;
     }
     .indexing {
         display: inline-flex;

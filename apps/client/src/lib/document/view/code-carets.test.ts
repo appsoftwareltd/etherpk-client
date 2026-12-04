@@ -3,7 +3,9 @@ import { EditorView, type KeyBinding } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 
 import { EXTERNAL } from './cm-document'
-import { COLUMN_KEYS, chordLeavesColumn, columnInput, selectionHeldAfterHistory } from './code-carets'
+import { COLUMN_KEYS, chordLeavesColumn, columnInput } from './code-carets'
+import { historyStep } from './testing/history-step'
+import { historyField, undoDepth } from '@codemirror/commands'
 import { editorFixture, type HeadlessEditor } from './testing/editor-state-fixture'
 
 /**
@@ -87,11 +89,9 @@ const peer = (change: (text: string) => { from: number; to?: number; insert?: st
     editor.dispatch(editor.state.update({ changes: change(editor.text()), annotations: [EXTERNAL.of(true), Transaction.addToHistory.of(false)] }))
 }
 
-/** Undo or redo, then what the editor's listener does after a history step (a headless editor has no view to run it). */
+/** Undo or redo, then what the editor's listener does after a history step. */
 const history = (key: 'Mod-z' | 'Mod-y') => (editor: HeadlessEditor) => {
-    editor.key(key)
-    const held = selectionHeldAfterHistory(editor.state)
-    if (held) editor.dispatch(editor.state.update({ selection: held, userEvent: 'select' }))
+    historyStep(editor, key)
 }
 
 /** Put one caret at the end of the line holding `text`. */
@@ -217,13 +217,99 @@ rows('going back to one caret', [
 rows('several carets through undo and redo', [
     // CodeMirror maps a range's two ends to opposite sides of a replacement, so a range inside one comes out back to front.
     {
-        rule: 'redo after touching ranges were each typed over leaves carets that can be typed at',
-        precedent: 'EtherPK',
+        rule: 'redo after touching ranges were each typed over gives back the carets the step left, which can be typed at',
+        precedent: 'Notepad++',
         before: '```\none\n|two\n|three\n|four\n```',
         steps: ['Shift-ArrowUp', 'Enter', history('Mod-z'), history('Mod-y'), { type: 'x' }],
-        after: '```\nx¦\n\n\nx|four\n```',
+        after: '```\n\nx¦\nx|\nx|four\n```',
     },
 ])
+
+/**
+ * Undo and redo give the selection back as Notepad++ does (`SCI_SETUNDOSELECTIONHISTORY`, which it
+ * turns on): undo the selection that stood before the step, redo the one that stood after it,
+ * every caret and the rectangle with its places past the ends of lines. Each case says so by what
+ * is typed next: after an undo it lands as it would have had the step never been made, and after
+ * a redo as it would have had nothing been undone.
+ */
+describe('undo and redo give the column selection back (Notepad++)', () => {
+    const SHORT = '```\nabcd|ef\nab\nabcdef\n```'
+    const WIDE = '```\na|bcd\nefgh\n```'
+    const COLUMN = '```\nab|c\nde\nfghi\n```'
+    const RECT = ['Alt-Shift-ArrowDown', 'Alt-Shift-ArrowDown', 'Alt-Shift-ArrowRight', 'Alt-Shift-ArrowRight']
+    /** The document and its carets after `steps`, from `before`. */
+    const after = (before: string, steps: Step[]) => {
+        const editor = carets(before)
+        for (const step of steps) run(editor, step)
+        return shown(editor)
+    }
+    const cases: { name: string; before: string; made: Step[]; undone: Step[]; same: Step[] }[] = [
+        { name: 'a rectangle past the ends of short lines, typed into', before: SHORT, made: RECT, undone: [{ type: 'y' }, history('Mod-z')], same: [] },
+        { name: 'a rectangle with width, typed over', before: WIDE, made: ['Alt-Shift-ArrowDown', 'Alt-Shift-ArrowRight', 'Alt-Shift-ArrowRight'], undone: [{ type: 'x' }, history('Mod-z')], same: [] },
+        { name: 'a rectangle with width typed over a key at a time, which undo as one step', before: WIDE, made: ['Alt-Shift-ArrowDown', 'Alt-Shift-ArrowRight', 'Alt-Shift-ArrowRight'], undone: [{ type: 'x' }, { type: 'y' }, history('Mod-z')], same: [] },
+        { name: 'several characters typed at a column, which undo as one step', before: COLUMN, made: ['Alt-Shift-ArrowDown', 'Alt-Shift-ArrowDown'], undone: [{ type: 'a' }, { type: 'b' }, { type: 'c' }, history('Mod-z')], same: [] },
+        { name: 'Backspace at a column', before: COLUMN, made: ['Alt-Shift-ArrowDown', 'Alt-Shift-ArrowDown'], undone: ['Backspace', history('Mod-z')], same: [] },
+        { name: 'Enter at every caret', before: COLUMN, made: ['Alt-Shift-ArrowDown', 'Alt-Shift-ArrowDown'], undone: ['Enter', history('Mod-z')], same: [] },
+        { name: 'carets added with the keyboard and moved apart by a word', before: COLUMN, made: ['Alt-Shift-ArrowDown', 'Mod-ArrowRight'], undone: [{ type: 'w' }, history('Mod-z')], same: [] },
+        // The editor types over ranges of its own (no rectangle held), and its history would give back the typed text selected.
+        { name: 'ranges selected by the editor itself and typed over', before: '```\na«bc»d\ne«fg»h\n```', made: [], undone: [{ type: 'x' }, history('Mod-z')], same: [] },
+    ]
+    for (const c of cases) {
+        it(`undo after ${c.name} gives back the selection before it`, () => {
+            expect(after(c.before, [...c.made, ...c.undone, { type: 'q' }])).toBe(after(c.before, [...c.made, ...c.same, { type: 'q' }]))
+        })
+        it(`redo after ${c.name} gives back the selection after it`, () => {
+            const made = c.undone.slice(0, -1)
+            expect(after(c.before, [...c.made, ...c.undone, history('Mod-y'), { type: 'q' }])).toBe(after(c.before, [...c.made, ...made, { type: 'q' }]))
+        })
+    }
+
+    it('a second undo goes back over the step before, to the rectangle that stood then', () => {
+        // The arrow ends the first step, so the comment typed after it is a step of its own.
+        const steps: Step[] = [...RECT, { type: 'y' }, 'End', { type: 'z' }, history('Mod-z'), history('Mod-z'), { type: 'q' }]
+        expect(after(SHORT, steps)).toBe(after(SHORT, [...RECT, { type: 'q' }]))
+    })
+
+    it('redo after two undos gives back each step in turn, with the selection after it', () => {
+        const steps: Step[] = [...RECT, { type: 'y' }, 'End', { type: 'z' }, history('Mod-z'), history('Mod-z'), history('Mod-y'), { type: 'q' }]
+        expect(after(SHORT, steps)).toBe(after(SHORT, [...RECT, { type: 'y' }, { type: 'q' }]))
+    })
+
+    it('an undo that gives back carets some of which the block no longer holds keeps those it holds, as the confinement keeps any', () => {
+        // Another member closes the block between the second and third caret's lines after the step.
+        const steps: Step[] = [{ type: 'x' }, peer((text) => ({ from: text.indexOf('cx'), insert: '```\n' })), history('Mod-z'), { type: 'q' }]
+        expect(after('```\na|\nb¦\nc|\n```', steps)).toBe('```\naq|\nbq¦\n```\nc\n```')
+    })
+
+    it('a step whose text another member has taken away is no step: undo goes on to the one before it', () => {
+        const editor = carets('```\nab|\ncd|\nef|\n```')
+        editor.type('x')
+        // The three x's go again, written from outside this editor.
+        peer(() => ({ from: 0, insert: '' }))(editor)
+        const typed = editor.text()
+        editor.dispatch(editor.state.update({ changes: [...typed.matchAll(/x/g)].map((m) => ({ from: m.index, to: m.index + 1 })), annotations: [EXTERNAL.of(true), Transaction.addToHistory.of(false)] }))
+        expect(undoDepth(editor.state)).toBe(0)
+        expect(historyStep(editor, 'Mod-z')).toBe(false)
+    })
+
+    it('several keys typed at a column keep the code of the block once for the step, not once a key', () => {
+        const block = Array.from({ length: 200 }, (_, i) => `line ${i} of the water table`).join('\n')
+        const editor = carets(`\`\`\`\n${block.replace('line 0', '|line 0').replace('line 1 ', '|line 1 ').replace('line 2 ', '|line 2 ')}\n\`\`\``)
+        for (const key of 'abcdefghij') editor.type(key)
+        // What the history keeps with its steps beside the text: its own record keeps none of it.
+        const done = (editor.state.field(historyField) as unknown as { done: { effects: { value: unknown }[] }[] }).done
+        const kept = JSON.stringify(done.flatMap((step) => step.effects.map((effect) => effect.value)))
+        expect(done.at(-1)?.effects.length).toBeGreaterThan(0)
+        expect(kept.length).toBeLessThan(block.length)
+    })
+
+    it('a change another member makes in the block between the step and the undo gives back the carets, without the places past the ends of lines', () => {
+        const steps: Step[] = [...RECT, { type: 'y' }, peer((text) => ({ from: text.lastIndexOf('```'), insert: 'peer\n' })), history('Mod-z'), { type: 'q' }]
+        // The block's code is not the code the rectangle was counted in, so the editor's own ranges
+        // stand: the short line's ends at the line's end, where the editor has a place for them.
+        expect(after(SHORT, steps)).toBe('```\nabcdq|\nabq|\nabcdq¦\npeer\n```')
+    })
+})
 
 rows('where several carets may stand', [
     { rule: 'carets set in two blocks keep those of the block the main caret is in', precedent: 'EtherPK', before: '```\na¦b\n```\n\n```\nc|d\n```', after: '```\na|b\n```\n\n```\ncd\n```' },

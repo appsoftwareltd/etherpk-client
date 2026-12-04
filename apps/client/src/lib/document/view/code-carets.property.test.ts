@@ -9,13 +9,15 @@
  * `../code-columns.ts`, which are Notepad++'s: whatever a key does to the block is what the rules say.
  */
 
-import { EditorSelection, Transaction } from '@codemirror/state'
+import { isolateHistory } from '@codemirror/commands'
+import { EditorSelection, type EditorState, Transaction } from '@codemirror/state'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { fencedBlocks } from '../fenced-code'
 import { EXTERNAL } from './cm-document'
-import { COLUMN_KEYS, codeBodyAt, columnsOf, selectionHeldAfterHistory } from './code-carets'
+import { COLUMN_KEYS, type SavedColumns, codeBodyAt, columnsOf, savedColumnsOf } from './code-carets'
+import { historyStep } from './testing/history-step'
 import { inVirtualSpace, pressColumnKey, projected, typeText } from '../code-columns'
 import { editorFixture, type HeadlessEditor } from './testing/editor-state-fixture'
 
@@ -212,13 +214,59 @@ describe('any keys at several carets in a block of code', { timeout: 30_000 }, (
             fuzz(300),
         )
     })
+
+    // Notepad++ gives a step's selection back with its text (`SCI_SETUNDOSELECTIONHISTORY`): undo the
+    // selection that stood before the step, redo the one that stood after it, every caret and the
+    // rectangle with its places past the ends of lines. Each edit here is a step of its own, so a
+    // step's two selections are the states either side of it.
+    it('undo every step and each gives back the text and the selection before it; redo each and it gives back the selection the rules left after it', () => {
+        fc.assert(
+            fc.property(scenarioArb, fc.array(stepArb, { minLength: 1, maxLength: 8 }), (s, steps) => {
+                const editor = placed(s)
+                type Side = { text: string; selection: string; columns: SavedColumns | null }
+                const side = (state: EditorState): Side => ({ text: state.doc.toString(), selection: JSON.stringify(state.selection.toJSON()), columns: savedColumnsOf(state) })
+                const made: { before: Side; after: Side; by: string; fences: boolean }[] = []
+                const blocks = (state: EditorState) => JSON.stringify(fencedBlocks(state.doc.toString().split('\n')))
+                const dispatch = editor.dispatch
+                editor.dispatch = (tr) => {
+                    dispatch(tr)
+                    if (!tr.docChanged) return
+                    made.push({ before: side(tr.startState), after: side(tr.state), by: trail.at(-1) ?? '', fences: blocks(tr.startState) !== blocks(tr.state) })
+                    // Each edit a step of its own, so nothing typed joins the step before it.
+                    dispatch(editor.state.update({ annotations: isolateHistory.of('full') }))
+                }
+                const trail: string[] = [JSON.stringify(editor.text())]
+                for (const step of steps) {
+                    trail.push(show(step))
+                    press(editor, step)
+                }
+                editor.dispatch = dispatch
+                const says = () => `${trail.join(', ')}\n${JSON.stringify(made.map((m) => m.by))}`
+                for (const step of [...made].reverse()) {
+                    historyStep(editor, 'Mod-z')
+                    expect(side(editor.state), `undo of ${step.by}\n${says()}`).toEqual(step.before)
+                }
+                for (const step of made) {
+                    historyStep(editor, 'Mod-y')
+                    expect(editor.text(), `redo of ${step.by}\n${says()}`).toBe(step.after.text)
+                    // The rules' edits give back the column selection they held; the editor's own, at several
+                    // carets, the carets they left. With one caret the history's own rule stands, and so it
+                    // does where the step made or broke a fence: the carets were kept by their block's code.
+                    if (step.fences) continue
+                    if (step.after.columns) expect(side(editor.state), `redo of ${step.by}\n${says()}`).toEqual(step.after)
+                    else if (JSON.parse(step.after.selection).ranges.length > 1) expect(side(editor.state).selection, `redo of ${step.by}\n${says()}`).toBe(step.after.selection)
+                }
+            }),
+            fuzz(400),
+        )
+    })
 })
 
 /**
  * The same rule with the document changing from three sides at once: the person's keys, another
  * member's edits, and undo and redo. A history step passes no transaction filter, so a listener
- * holds the carets after one (`selectionHeldAfterHistory`); a headless editor has no view to run
- * it, so the test dispatches what the listener would. `spec/code-carets` checks the same rule over
+ * holds the carets after one (`selectionAfterHistory`); a headless editor has no view to run
+ * it, so the test dispatches what the listener would (`testing/history-step.ts`). `spec/code-carets` checks the same rule over
  * every order of the three, on a document of three lines; this presses the real keys.
  */
 describe('several carets while the document changes under them', { timeout: 30_000 }, () => {
@@ -266,9 +314,7 @@ describe('several carets while the document changes under them', { timeout: 30_0
             if (change) editor.dispatch(editor.state.update({ changes: change, annotations: [EXTERNAL.of(true), Transaction.addToHistory.of(false)] }))
             return `peer: ${event.peer}`
         }
-        editor.key(event.history)
-        const held = selectionHeldAfterHistory(editor.state)
-        if (held) editor.dispatch(editor.state.update({ selection: held, userEvent: 'select' }))
+        historyStep(editor, event.history)
         return event.history
     }
 

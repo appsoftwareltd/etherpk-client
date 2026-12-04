@@ -26,6 +26,7 @@ import { textFileExtensions } from './text-file'
 import { deleteHeal } from './delete-heal'
 import { editorDefaultKeymap } from './editor-default-keymap'
 import { leaveTidy } from './leave-tidy'
+import { collabSelectionHistory } from './collab-selection-history'
 import { carriedHistory, collabEditorHistory, editorHistory, joinableUndoStepField, localHistoryExtension } from './editor-history'
 import { fenceGuard } from './fence-guard'
 import { pasteClamp } from './paste-clamp'
@@ -178,6 +179,11 @@ function collabHistory(collab: NonNullable<DocumentEditorOptions['collab']>): Ex
     return [
         undoGrouping(undoManager),
         yCollab(collab.ytext, collab.awareness ?? null, { undoManager }),
+        // After yCollab: the whole selection kept with each step and given back by undo and redo,
+        // where y-codemirror.next gives back the main range alone. After it so its update sees each
+        // edit in the Y.Text, and so its undo listener runs after y-codemirror.next's
+        // (collab-selection-history.ts).
+        collabSelectionHistory(undoManager),
         // So a surface holding only a view (the Command Bar's undo / redo buttons) runs this
         // manager's undo, not CodeMirror history's (editor-history.ts).
         editorHistory.of(collabEditorHistory(undoManager)),

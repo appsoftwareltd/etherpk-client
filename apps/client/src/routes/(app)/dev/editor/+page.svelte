@@ -187,8 +187,26 @@
         // Test hooks (e2e only): seed arbitrary document content, and read the caret's position
         // relative to its line — so a Playwright test can assert exactly where a click lands.
         const w = window as unknown as Record<string, unknown>
-        w.__setDoc = (text: string) => store.setText('doc-a', text)
+        w.__setDoc = (text: string) => {
+            store.setText('doc-a', text)
+            // Over a Y.Text the buffer is the Y.Text: written under an origin of its own, which the
+            // undo manager does not track, so the seed is no step to undo.
+            if (ydoc && ytext && ytext.toString() !== text) {
+                ydoc.transact(() => {
+                    ytext.delete(0, ytext.length)
+                    ytext.insert(0, text)
+                }, 'harness seed')
+            }
+        }
         w.__getDoc = () => getActiveEditorView()?.state.doc.toString() ?? null
+        // Every range of the selection, the main one, and whether a caret stands past the end of its
+        // line (code-carets.ts draws those itself): what a history step must give back whole.
+        w.__getSelection = () => {
+            const view = getActiveEditorView()
+            if (!view) return null
+            const { ranges, mainIndex } = view.state.selection
+            return { ranges: ranges.map((range) => [range.anchor, range.head]), main: mainIndex, virtual: view.dom.classList.contains('gk-virtual-carets') }
+        }
         // A document that cannot be written, as nothing else in this harness makes one.
         w.__setReadOnly = () => getActiveEditorView()?.dispatch({ effects: StateEffect.appendConfig.of(EditorState.readOnly.of(true)) })
         // Raw change (no keymap) — e2e uses it to simulate a paste and prove the fence-guard backstop.

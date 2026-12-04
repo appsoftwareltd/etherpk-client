@@ -99,6 +99,12 @@
     let keepSelection = false
 
     const errorId = $derived(`${id}-error`)
+    /**
+     * In the toolbar the copy buttons follow the address as the heading's icons follow its name, so
+     * their icons take those icons' 1px line (KindIcons.svelte), and the 16px the CSS below holds
+     * them to. In a dialog they keep the table's own weight.
+     */
+    const copyIcon = $derived(asText ? { size: 16, strokeWidth: 1 } : { size: 16 })
 
     /** Put the caret in the field, with the whole address selected. */
     export function focus(): void {
@@ -218,7 +224,7 @@
         onclick={() => void copy('link')}
     >
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
-        {@html iconSvg(copied === 'link' ? 'check' : 'copy', { size: 16 })}
+        {@html iconSvg(copied === 'link' ? 'check' : 'copy', copyIcon)}
     </button>
     {#if webAddress !== null}
         <button
@@ -230,7 +236,7 @@
             onclick={() => void copy('web')}
         >
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
-            {@html iconSvg(copied === 'web' ? 'check' : 'globe', { size: 16 })}
+            {@html iconSvg(copied === 'web' ? 'check' : 'globe', copyIcon)}
         </button>
     {/if}
     <!-- A copy shows only as a tick, which a screen reader does not see change on a button it left. -->
@@ -287,6 +293,20 @@
     .field.sized > input.address-text {
         position: absolute;
         inset: 0 auto auto 0;
+    }
+    /*
+     * After the address drawn as text, the copy buttons' icons are 16px, as an icon beside text is
+     * (Style Guide, Icon buttons), where the toolbar draws its other icon buttons' at 20px. The first
+     * button reaches 6px under the end of the field, so its icon stands as far after the text as the
+     * text stands after the rule before it, about 14px: the field holds 9px after its text, and the
+     * button 10.5px before its icon's lines.
+     */
+    .field.sized ~ .gk-icon-button > :global(svg) {
+        width: 1rem;
+        height: 1rem;
+    }
+    .field.sized + .gk-icon-button {
+        margin-left: -0.625rem;
     }
     /* The icon buttons on a graph's toolbar colour take the ink that reads on it, as the toggles do. */
     .address.small > .gk-icon-button {

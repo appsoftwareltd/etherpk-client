@@ -5,6 +5,19 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **Undo and redo keep your cursors in a code block.** After typing at several cursors, undo gives
+  back every cursor and a column that reached past the ends of short lines, so you can edit again
+  straight away, as in Notepad++. Redo gives back the cursors the edit left. In a synced graph undo
+  gave back one cursor before.
+- **Fixes.**
+  - In an installed app, thin vertical lines set **Back** and **Forward** apart from the graph's
+    name and icons before them and from the page's address after them. **Copy link** sits closer
+    to the address, with a smaller, lighter icon.
+
 ## 1.9.0 - 2026-12-04
 
 ### Client
