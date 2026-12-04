@@ -3,7 +3,7 @@
    in the middle, widgets on the right, rounded corners and a faint shadow on every card, and
    the sidebar folding into a header with a hamburger on a phone. System fonts, so the site
    loads nothing from anywhere. Classes the publisher emits and this file styles: .wikilink,
-   .wikilink-missing, .task, .task-tag, .toc, .backlinks, .site-nav-list, .diagram, .math,
+   .wikilink-missing, .task, .task-tag, .toc, .backlinks, .site-nav-list, .diagram, .app, .math,
    .tok-* (code). */
 
 :root {
@@ -184,6 +184,9 @@ img { max-width: 100%; height: auto; display: block; }
 .article-content img { margin: 1.5em auto; border-radius: var(--card-border-radius); }
 .article-content .diagram { margin: 1.5em 0; text-align: center; }
 .article-content .diagram svg { max-width: 100%; height: auto; }
+/* An app in a page (an `app` block): a frame the publisher sandboxes, with a border so it reads as a thing apart. */
+.article-content .app { margin: 1.5em 0; }
+.article-content .app-frame { display: block; width: 100%; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 8px; }
 .article-content blockquote { margin: 1.5em 0; padding: 15px 22px; border-left: 4px solid var(--accent-color); background: var(--card-background-selected); border-radius: 0 var(--tag-border-radius) var(--tag-border-radius) 0; }
 .article-content blockquote p { margin: 0; }
 .article-content table { width: 100%; border-collapse: collapse; margin: 1.5em 0; }

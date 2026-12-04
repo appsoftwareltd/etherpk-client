@@ -87,6 +87,7 @@ describe('an installed release in the catalogue', () => {
         ['the id of a built-in', installed(orchard({ id: 'kanban' }), { id: 'kanban' }), /taken by another extension/],
         ['a fence word the Client draws itself', installed(orchard({ id: 'mermaid' }), { id: 'mermaid' }), /"mermaid" names a block the Client draws itself/],
         ["the Maps extension's fence word", installed(orchard({ id: 'map' }), { id: 'map' }), /"map" names a block the Client draws itself/],
+        ['the App Block’s fence word', installed(orchard({ id: 'app' }), { id: 'app' }), /"app" names a block the Client draws itself/],
     ])('is refused for %s, and listed as broken with why', (_case, release, reason) => {
         expect(admitInstalled(builtIns, release, '0.9.6')).toMatchObject({ ok: false, errors: [expect.stringMatching(reason)] })
         const catalogue = withInstalled(builtIns, [release], '0.9.6')

@@ -237,6 +237,8 @@ describe('the check on a finished Installed Build', () => {
         ['service-worker.js', 'y()'],
         ['__etherpk-ebook/reader.html', '<!doctype html>'],
         ['__etherpk-ebook/reader.html.csp.txt', "default-src 'none'"],
+        ['__etherpk-app/frame.html', '<!doctype html>'],
+        ['__etherpk-app/frame.html.csp.txt', "sandbox allow-scripts; default-src 'none'"],
     ])
     const problems = (change: (files: Map<string, string | Uint8Array>) => void, secrets: Record<string, string> = {}) => {
         const files = good()

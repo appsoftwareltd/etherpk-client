@@ -76,6 +76,14 @@ describe('a document as it prints', () => {
         expect(html.indexOf('Video not printed')).toBeLessThan(html.indexOf('after'))
     })
 
+    it('never prints an app’s code, and says which app was left out', async () => {
+        const { html } = await print('before\n\n```app\n<title>Bean counter</title>\n<script>const secret = 1</script>\n```\n\nafter')
+        expect(html).toContain('App not printed. Open &quot;Garden&quot; in EtherPK to use &quot;Bean counter&quot;.')
+        expect(html).not.toContain('secret')
+        expect(html).not.toContain('iframe')
+        expect(html.indexOf('before')).toBeLessThan(html.indexOf('App not printed'))
+    })
+
     it('prints a task with its box and its tags, code as it is, and a table', async () => {
         const { html } = await print('- [x] #P1 water the beans\n\n```js\nconst a = 1 < 2\n```\n\n| bed | width |\n| --- | --- |\n| one | 2 |\n')
         expect(html).toContain('type="checkbox"')

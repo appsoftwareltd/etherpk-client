@@ -25,10 +25,10 @@ interface ManagedClientSsoRequest {
  * request is the only standards-based way for Client to recover Corporate browser SSO state.
  */
 /**
- * Paths a silent check never runs on. The page an EBook reads in is framed by the app, so a redirect
- * through the account site would leave a tab showing that site in place of an EBook.
+ * Paths a silent check never runs on. The page an EBook reads in and the page an App Frame opens are
+ * framed by the app, so a redirect through the account site would leave a frame showing that site.
  */
-const NEVER_REDIRECTED = ['/auth/', '/_app/', '/__etherpk-ebook/']
+const NEVER_REDIRECTED = ['/auth/', '/_app/', '/__etherpk-ebook/', '/__etherpk-app/']
 
 export function shouldAttemptManagedClientSso(request: ManagedClientSsoRequest): boolean {
     if (!request.configured

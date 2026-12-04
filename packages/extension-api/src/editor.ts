@@ -452,7 +452,7 @@ export interface ExtensionEditor {
      * that is taken.
      *
      * An extension listed in the Extension Directory may not have an id that is one of the words the
-     * Client draws blocks for itself: `map`, `math`, `mermaid` and `etherpk-cipher`.
+     * Client draws blocks for itself: `app`, `map`, `math`, `mermaid` and `etherpk-cipher`.
      */
     registerFence(info: string, widget: FenceWidget, options?: FenceOptions): () => void
     /**

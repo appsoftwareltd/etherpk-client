@@ -351,3 +351,45 @@ describe('excerptOf', () => {
         expect(e).not.toContain('  ')
     })
 })
+
+// An App Block is published as the frame the publisher made of it (ADR 0219), never as markup of
+// the page's own and never as its code.
+describe('an App Block', () => {
+    const app = '```app\n<title>Bean counter</title>\n<p id="count">0</p>\n<script>const sown = 1</script>\n```\n'
+    const frame = (follows: 'content' | 'fixed') => `<figure class="app"><iframe class="app-frame" data-app-height="${follows}" srcdoc="x"></iframe></figure>\n`
+
+    it('is written as the frame it was given, with the script that sets its height once on the page', () => {
+        const r = renderer({ appFrame: () => frame('content'), appFramesScript: 'app-frames.js' }).render(`${app}\nBetween\n\n${app}`)
+        expect(r.html).toBe(`${frame('content')}<script src="app-frames.js" defer></script>\n<p>Between</p>\n${frame('content')}`)
+        expect(r.hasApps).toBe(true)
+    })
+
+    it('needs no script where the app names its own height', () => {
+        const r = renderer({ appFrame: () => frame('fixed'), appFramesScript: 'app-frames.js' }).render(app)
+        expect(r.html).toBe(frame('fixed'))
+        expect(r.hasApps).toBe(false)
+    })
+
+    it('is asked for by its body, as written', () => {
+        const asked: string[] = []
+        renderer({ appFrame: (code) => (asked.push(code), frame('fixed')) }).render(app)
+        expect(asked).toEqual(['<title>Bean counter</title>\n<p id="count">0</p>\n<script>const sown = 1</script>\n'])
+    })
+
+    it('is left out where no frame was made, and never written as markup or as code', () => {
+        const r = renderer().render(`Before\n\n${app}\nAfter\n`)
+        expect(r.html).toBe('<p>Before</p>\n<p>After</p>\n')
+    })
+
+    it('is read as its name alone by the search index and the excerpt', () => {
+        for (const options of [{ appFrame: () => frame('content') }, {}]) {
+            const r = renderer(options).render(`Before\n\n${app}\nAfter\n`)
+            expect(r.text).toBe('Before\nBean counter\nAfter')
+            expect(r.excerpt).not.toContain('sown')
+        }
+    })
+
+    it('is found by the pass that reads a body’s fences, beneath a bullet too', () => {
+        expect(renderer().fences(`- Tools\n  ${app.replaceAll('\n', '\n  ')}`)).toEqual([{ lang: 'app', code: '<title>Bean counter</title>\n<p id="count">0</p>\n<script>const sown = 1</script>\n' }])
+    })
+})

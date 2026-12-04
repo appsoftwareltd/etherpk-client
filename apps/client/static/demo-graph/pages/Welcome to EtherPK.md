@@ -23,6 +23,7 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 - Look at [[Watering]] for maths, a diagram and a code block rendered in place, and [[Monstera]] for images and a PDF.
 - Open the whole **Graph View**: right-click this tab, or on a phone long-press its name in the top bar, and choose **Show in Graph View**. Every page is a dot, every link a line, and each cluster of closely linked pages gets a colour of its own.
 - Open any plant, such as [[Coffee]], to see where it grows wild on a map. From the same menu on its tab, choose **Open Map View** for its map alone, or open the Map View of [[Where to Learn About Plants]] for gardens gathered from across the graph.
+- Open [[Interactive Apps]] for a Monstera in 3D that you can turn, and a watering calculator. Each is a few lines of HTML in a fenced block, running in a frame of its own.
 - [[Where I hide the good fertiliser]] is a protected page. The passphrase is `monstera`. Unlock it from the padlock, have a read, then lock it again.
 
 **The pages**
@@ -36,6 +37,7 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 - [[Season Guide]] - what to do and when
 - [[Houseplant Handbook]] - 14 pages of the above, as a PDF to read and mark up
 - [[Where to Learn About Plants]] - gardens worth a visit, gathered onto one map
+- [[Interactive Apps]] - small apps that run inside a page
 - [[Plant Index]] - every species in the graph, a page each, from [[Aloe Vera]] to [[ZZ Plant]]
 
 - [ ] #P2 Add a page for [[Yellow Leaves]] before the [[Monstera]] notices

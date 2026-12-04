@@ -93,6 +93,9 @@ describe('forgetGraphOnDevice', () => {
             'etherpk:image-footprints:g1',
             // The bullets folded in each document, by line and fingerprint (fold-memory.ts).
             'etherpk:folds:g1',
+            // The apps Run was pressed for, and an app that was starting when the page stopped (app-run-memory.ts).
+            'etherpk-app-approved:g1',
+            'etherpk-app-starting:g1',
         ])
     })
 })

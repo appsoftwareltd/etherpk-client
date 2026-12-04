@@ -35,7 +35,8 @@ const serverBuild = join(work, 'server-build')
 /** Assembled here and moved into place once it passes its check, so a failed run leaves no half of one. */
 const staging = join(work, 'staging')
 
-const EBOOK_PAGE = '__etherpk-ebook/reader.html'
+/** The pages that answer with a policy of their own: the one an EBook reads in and the one an App Frame opens. */
+const OWN_POLICY_PAGES = ['__etherpk-ebook/reader.html', '__etherpk-app/frame.html']
 /** How long the built server may take to answer its first request. */
 const SERVER_START_MS = 60_000
 
@@ -108,9 +109,11 @@ async function captureServedPages() {
         const page = staticPage(await shell.text(), policyOf(shell))
         save('index.html', page.html)
         save('csp.txt', page.policy)
-        const ebook = await answered(`${origin}/${EBOOK_PAGE}`, server)
-        save(EBOOK_PAGE, await ebook.text())
-        save(`${EBOOK_PAGE}.csp.txt`, policyOf(ebook))
+        for (const path of OWN_POLICY_PAGES) {
+            const page = await answered(`${origin}/${path}`, server)
+            save(path, await page.text())
+            save(`${path}.csp.txt`, policyOf(page))
+        }
         save('_app/env.js', await (await answered(`${origin}/_app/env.js`, server)).text())
         save(SETTINGS_FILE, settingsFileOf(settings))
     } finally {

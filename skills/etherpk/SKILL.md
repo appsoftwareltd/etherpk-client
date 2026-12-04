@@ -76,7 +76,7 @@ the renamed publication page, and every `publications:` list names the new id.
 
 Read the folder's `AGENTS.md` in full before you write a file in it. Its EtherPK section is the
 format reference: page names and identity, frontmatter, outliner bullets, tasks and their comments, links, assets,
-protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
+maps, apps (an `app` block is an HTML document EtherPK runs in the page), protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
 section to match the version the user runs, so where it and this skill differ, follow
 `AGENTS.md`. The format has a name and a version, the EtherPK Format, and its specification is at
 <https://docs.etherpk.com/etherpk-format>.

@@ -28,6 +28,8 @@ import { isProtectedDocumentFacet } from './augmentations/protected-document'
 import { isColumnCommand } from './code-carets'
 import { endOfDocument, type EndKind, startAfterCaret, startAtEnd, takeBackIfLeft } from './end-of-document'
 import { type InteractiveFence, registerInteractiveFence } from './augmentations/interactive-fence-contract'
+import { APP_BAR_HEIGHT, createAppFence } from './app/app-fence'
+import { createAppRunMemory } from './app/app-run-memory'
 import { keepCaretAfterPaste, PasteMoment } from './augmentations/paste-caret-guard'
 import { pasteAsFence } from './augmentations/paste-to-fence'
 import { markdownWithCodeHighlight } from './augmentations/code-highlight'
@@ -4007,6 +4009,48 @@ describe('the caret at an interactive fence', () => {
             expect(editor.fixture()).toBe(doc)
         }
     })
+})
+
+// App Blocks (Editor Content Rules → Interactive fences, ADR 0219): an `app` fence is drawn as its
+// app, in a frame, while no selection touches it, and shows its code while the caret is in it, as a
+// rendered fence does. It is the Client's own block, so it needs no extension to be drawn.
+describe('the caret at an App Block', () => {
+    beforeEach(() => {
+        const registry = createContributionRegistry()
+        registerInteractiveFence(registry, 'app', createAppFence({ assets: () => null, shared: async () => false, memory: () => createAppRunMemory('garden', null) }))
+        setActiveContributionRegistry(registry)
+    })
+    afterEach(() => setActiveContributionRegistry(null))
+
+    const app = '```app\n<title>Bean counter</title>\n<p>0</p>\n```'
+    const tall = '```app\n<meta name="etherpk:height" content="240">\n<p>0</p>\n```'
+    const open = (doc: string, extra: Extension[] = []) => editorFixture(doc, { extensions: [interactiveFenceAugmentation(), ...extra] })
+
+    /** Each widget drawn: what it stands in for, and the height it reserves. */
+    function drawn(editor: ReturnType<typeof open>): { text: string; height: number }[] {
+        const out: { text: string; height: number }[] = []
+        for (const source of editor.state.facet(EditorView.decorations)) {
+            if (typeof source === 'function') continue
+            source.between(0, editor.state.doc.length, (from, to, value) => {
+                const widget = value.spec.widget as (WidgetType & { height?: number }) | undefined
+                if (widget) out.push({ text: editor.state.sliceDoc(from, to), height: widget.height ?? 0 })
+            })
+        }
+        return out
+    }
+
+    const rows: { rule: string; precedent: Rule['precedent']; doc: string; extra?: Extension[]; drawn: { text: string; height: number }[] }[] = [
+        { rule: 'an app is drawn in place of its code while the caret is on another line', precedent: 'Obsidian', doc: `Int|ro\n${app}\nAfter`, drawn: [{ text: app, height: 320 + APP_BAR_HEIGHT + 2 }] },
+        { rule: 'the caret on a line of its code shows the code', precedent: 'Obsidian', doc: `Intro\n\`\`\`app\n<title>Bean |counter</title>\n<p>0</p>\n\`\`\`\nAfter`, drawn: [] },
+        { rule: 'a selection reaching into it shows the code', precedent: 'Obsidian', doc: `In«tro\n\`\`\`app\n<tit»le>Bean counter</title>\n<p>0</p>\n\`\`\`\nAfter`, drawn: [] },
+        { rule: 'an app that names its height reserves it under the bar', precedent: 'EtherPK', doc: `Int|ro\n${tall}\nAfter`, drawn: [{ text: tall, height: 240 + APP_BAR_HEIGHT + 2 }] },
+        { rule: 'in a Protected Document an app is its code, and nothing runs', precedent: 'EtherPK', doc: `Int|ro\n${app}\nAfter`, extra: [isProtectedDocumentFacet.of(() => true)], drawn: [] },
+    ]
+    for (const row of rows) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            expect(drawn(open(row.doc, row.extra))).toEqual(row.drawn)
+        })
+    }
 })
 
 // Extension Fences (Editor Content Rules → Extension Fences, ADR 0138): a fence named

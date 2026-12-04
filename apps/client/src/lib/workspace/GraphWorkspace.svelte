@@ -107,6 +107,7 @@
         acknowledgeIndexNotice,
         indexNoticeAcknowledged,
         clearAugmentationRenderCaches,
+        registerAppBlock,
         registerAugmentationRenderers,
         registerEditorCommands,
         registerLinkCommands,
@@ -5718,7 +5719,13 @@
             detachHistoryStepRows();
         };
         // The built-in Augmentation renderers (mermaid, math) — ADR 0022.
-        detachRenderers = registerAugmentationRenderers(contributions);
+        // And the App Block: an `app` fence runs in a sandboxed frame (ADR 0219).
+        const detachRendered = registerAugmentationRenderers(contributions);
+        const detachAppBlock = registerAppBlock(contributions);
+        detachRenderers = () => {
+            detachRendered();
+            detachAppBlock();
+        };
         // The one list: the same rows the Keyboard Shortcuts card shows (keyboard-shortcuts.ts),
         // live, so a chord an extension adds as it starts works at once.
         detachKeybindings = attachKeybindings(commandRegistry, keybindingTable.bindings);

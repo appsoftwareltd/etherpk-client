@@ -2,7 +2,7 @@
    view - the same quiet single column, entry cards, top menu, sun / moon toggle and post
    pagination. System fonts, so the site loads nothing from anywhere. Classes the publisher
    emits and this file styles: .wikilink, .wikilink-missing, .task, .task-tag, .toc, .backlinks,
-   .site-nav-list, .diagram, .math, .tok-* (code). */
+   .site-nav-list, .diagram, .app, .math, .tok-* (code). */
 
 :root {
     --gap: 24px;
@@ -213,6 +213,9 @@ img { max-width: 100%; height: auto; display: block; border-radius: 4px; }
 .post-content img { margin: 1rem 0; }
 .post-content figure, .post-content .diagram { margin: 1rem auto; text-align: center; }
 .post-content .diagram svg { max-width: 100%; height: auto; }
+/* An app in a page (an `app` block): a frame the publisher sandboxes, with a border so it reads as a thing apart. */
+.post-content .app { margin: 1rem auto; }
+.post-content .app-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; }
 .post-content blockquote { margin: 20px 0; padding: 0 14px; border-left: 3px solid var(--primary); color: var(--secondary); }
 .post-content hr { margin: 30px 0; height: 2px; background: var(--tertiary); border: 0; }
 .post-content table { margin: 20px 0; width: 100%; border-collapse: collapse; font-size: 16px; }

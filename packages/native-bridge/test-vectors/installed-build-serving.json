@@ -10,6 +10,8 @@
         "a name.png": "png",
         "__etherpk-ebook/reader.html": "<p>reader</p>",
         "__etherpk-ebook/reader.html.csp.txt": "default-src 'none'",
+        "__etherpk-app/frame.html": "<p>frame</p>",
+        "__etherpk-app/frame.html.csp.txt": "sandbox allow-scripts; default-src 'none'",
         "demo-graph/pages/Tea & Cake.md": "tea"
     },
     "shellPolicy": "default-src 'self'; require-trusted-types-for 'script'",
@@ -30,6 +32,8 @@
         { "path": "/a%20name.png", "navigation": false, "status": 200, "body": "png", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
         { "path": "/demo-graph/pages/Tea%20&%20Cake.md", "navigation": false, "status": 200, "body": "tea", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
         { "path": "/__etherpk-ebook/reader.html", "navigation": true, "status": 200, "body": "<p>reader</p>", "policy": "default-src 'none'" },
+        { "path": "/__etherpk-app/frame.html", "navigation": true, "status": 200, "body": "<p>frame</p>", "policy": "sandbox allow-scripts; default-src 'none'" },
+        { "path": "/__etherpk-app/frame.html.csp.txt", "navigation": false, "status": 404, "policy": "default-src 'none'" },
         { "path": "/graphs", "navigation": false, "status": 404, "policy": "default-src 'none'" },
         { "path": "/missing.js", "navigation": false, "status": 404, "policy": "default-src 'none'" },
         { "path": "/_app/missing.js", "navigation": true, "status": 404, "policy": "default-src 'none'" },

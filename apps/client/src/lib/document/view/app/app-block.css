@@ -1,0 +1,99 @@
+/*
+ * An App Block in a document (app-fence.ts, ADR 0219): the border and the bar the Client draws round
+ * an app, so a person can tell an app from EtherPK. The buttons are the Client's controls
+ * (controls.css). Text is at least 14px and recedes by colour, never by opacity.
+ */
+
+.gk-app-block {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--gk-border-strong);
+    border-radius: 8px;
+    background: var(--gk-surface-1);
+    color: var(--gk-text-default);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+/* The bar is the Client's, and the app cannot draw over it: the frame sits under it. */
+.gk-app-block-bar {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.5rem;
+    height: 44px;
+    box-sizing: border-box;
+    padding: 0 0.375rem 0 0.75rem;
+    border-bottom: 1px solid var(--gk-border-soft);
+}
+
+.gk-app-block-kind {
+    flex: 0 0 auto;
+    color: var(--gk-text-strong);
+    font-weight: 600;
+}
+
+.gk-app-block-title,
+.gk-app-block-status {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gk-app-block-title {
+    flex: 0 1 auto;
+    color: var(--gk-text-muted);
+}
+
+.gk-app-block-status {
+    flex: 1 1 0;
+}
+
+.gk-app-block-bar .gk-button {
+    flex: 0 0 auto;
+}
+
+.gk-app-block-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    background: var(--gk-surface-0);
+}
+
+.gk-app-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+/* What stands where the app would: why it is not running, and what to press. */
+.gk-app-block-panel {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 1rem;
+    text-align: center;
+}
+
+.gk-app-block-panel p {
+    max-width: 34rem;
+    margin: 0;
+}
+
+.gk-app-block-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+}

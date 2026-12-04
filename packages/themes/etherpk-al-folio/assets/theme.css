@@ -4,7 +4,7 @@
    page with a "news" list, plain post lists, and a footer that stays out of the way. System
    fonts, so the site loads nothing from anywhere. Classes the publisher emits and this file
    styles: .wikilink, .wikilink-missing, .task, .task-tag, .toc, .backlinks, .site-nav-list,
-   .diagram, .math, .tok-* (code). */
+   .diagram, .app, .math, .tok-* (code). */
 
 :root {
     --global-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -181,6 +181,9 @@ img { max-width: 100%; height: auto; }
 .post-content img { margin: 1rem 0; border-radius: 4px; }
 .post-content .diagram { margin: 1rem 0; text-align: center; }
 .post-content .diagram svg { max-width: 100%; height: auto; }
+/* An app in a page (an `app` block): a frame the publisher sandboxes, with a border so it reads as a thing apart. */
+.post-content .app { margin: 1rem 0; }
+.post-content .app-frame { display: block; width: 100%; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 8px; }
 .post-content blockquote { margin: 1rem 0; padding: 0.5rem 1rem; border-left: 5px solid var(--global-theme-color); color: var(--global-text-color-light); font-size: 1.1rem; }
 .post-content hr { border: 0; border-top: 1px solid var(--global-divider-color); margin: 2rem 0; }
 .post-content table { width: 100%; border-collapse: collapse; margin: 1rem 0; }

@@ -174,6 +174,9 @@ describe('the MCP server', () => {
         const { client } = await connected()
         const instructions = client.getInstructions() ?? ''
         expect(instructions).toContain('etherpk:/graph/sync/<graph id>/d/<document>#task=<line>-<fingerprint>')
+        // An app is a block an agent can write: what it holds, and that its library is an asset.
+        expect(instructions).toContain('a fenced block marked app holds an HTML document')
+        expect(instructions).toContain('name it in an import map inside the block')
         expect(instructions).toContain('not a web address')
         expect(instructions).toContain('read each with read_asset')
         expect(instructions).toContain('Leave its status as it is unless the user asks')

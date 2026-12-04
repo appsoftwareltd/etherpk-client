@@ -4,7 +4,7 @@
    underlined titles, framed boxes and bordered buttons. Uses Fira Code
    or the system monospace, so the site loads nothing from anywhere. Classes the publisher emits
    and this file styles: .wikilink, .wikilink-missing, .task, .task-tag, .toc, .backlinks,
-   .site-nav-list, .diagram, .math, .tok-* (code). */
+   .site-nav-list, .diagram, .app, .math, .tok-* (code). */
 
 :root {
     --accent: #f2f2f2;
@@ -158,6 +158,9 @@ img { max-width: 100%; height: auto; display: block; }
 .post-content img { margin: 20px 0; border: 1px solid var(--border-color); }
 .post-content .diagram { margin: 20px 0; text-align: center; }
 .post-content .diagram svg { max-width: 100%; height: auto; }
+/* An app in a page (an `app` block): a frame the publisher sandboxes, with a border so it reads as a thing apart. */
+.post-content .app { margin: 20px 0; }
+.post-content .app-frame { display: block; width: 100%; border: 1px solid var(--border-color); border-radius: 8px; }
 .post-content blockquote {
     position: relative;
     margin: 40px 0;

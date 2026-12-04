@@ -1049,3 +1049,81 @@ describe('publish contracts', () => {
         })
     })
 })
+
+// An App Block is published as a sandboxed frame holding the app's document (ADR 0219, ADR 0220).
+// Its imports are the copies kept in the graph, written into that document: a frame with no origin
+// can fetch nothing from the site.
+describe('an App Block in a published page', () => {
+    const page = (concept: string, text: string): PublishDocument => ({ concept, kind: 'page', text, aliases: [] })
+    const app = (imports: string) =>
+        ['```app', '<title>Bean counter</title>', `<script type="importmap">{"imports":${imports}}</script>`, '<p id="count">0</p>', '<script type="module">import { sow } from "seeds"</script>', '```', ''].join('\n')
+    const docsWith = (block: string) => [page('Site', '---\npublication:\n  id: site\n---\n- [[Tools]]\n'), page('Tools', `---\npublic: true\npublications: [site]\n---\nCount the beans.\n\n${block}`)]
+    const published = async (block: string, readAsset: PublishSource['readAsset'] = async () => null) => {
+        const documents = docsWith(block)
+        const site = discoverPublications(documents).publications.find((p) => p.id === 'site')!
+        return publishPublication({ documents, readAsset }, site, environment())
+    }
+    const text = (value: string | Uint8Array | undefined) => (typeof value === 'string' ? value : value === undefined ? '' : new TextDecoder().decode(value))
+    const unescape = (value: string) => value.replace(/&(amp|quot|lt|gt);/g, (_all, name: string) => ({ amp: '&', quot: '"', lt: '<', gt: '>' })[name] ?? '')
+    const srcdocOf = (html: string) => unescape(/<iframe class="app-frame"[^>]* srcdoc="([^"]*)">/.exec(html)?.[1] ?? '')
+
+    it('is a sandboxed frame with the app’s document inside it, its kept import read from the graph', async () => {
+        const asked: string[] = []
+        const { bundle, report } = await published(app('{"seeds":"../assets/seeds.a1b2c3d4.js"}'), async (ref) => {
+            asked.push(ref)
+            return { bytes: new TextEncoder().encode('export const sow = () => 1'), name: 'seeds.js', type: 'text/javascript' }
+        })
+        expect(report.errors).toEqual([])
+        expect(report.warnings.filter((w) => w.code.startsWith('app-'))).toEqual([])
+        expect(asked).toEqual(['../assets/seeds.a1b2c3d4.js'])
+        const html = text(bundle.get('tools.html'))
+        expect(html).toContain('<figure class="app"><iframe class="app-frame" title="Bean counter" sandbox="allow-scripts" allow="" loading="lazy"')
+        const document = srcdocOf(html)
+        expect(document).toContain("default-src 'none'")
+        expect(document).toContain('<p id="count">0</p>')
+        expect(JSON.parse(/id="etherpk-app-modules">(.*?)<\/script>/s.exec(document)?.[1] ?? '{}')).toEqual({ seeds: 'export const sow = () => 1' })
+    })
+
+    it('copies no import into the site as a file, and writes the script that sets a frame’s height', async () => {
+        const { bundle } = await published(app('{"seeds":"../assets/seeds.a1b2c3d4.js"}'), async () => ({ bytes: new TextEncoder().encode('export const sow = 1'), name: 'seeds.js', type: 'text/javascript' }))
+        expect([...bundle.keys()].filter((path) => path.startsWith('assets/'))).toEqual([])
+        expect(text(bundle.get('app-frames.js'))).toContain("d.type!=='height'")
+        expect(text(bundle.get('tools.html'))).toContain('<script src="app-frames.js" defer></script>')
+    })
+
+    it('puts the app’s name, and none of its code, in the search index, the feed and llms.txt', async () => {
+        const { bundle } = await published(app('{}'))
+        for (const path of ['search.json', 'search-index.js', 'feed.xml', 'llms.txt']) {
+            const file = text(bundle.get(path))
+            expect(file, path).not.toContain('import { sow }')
+            expect(file, path).not.toContain('importmap')
+        }
+        expect(text(bundle.get('search.json'))).toContain('Bean counter')
+    })
+
+    it('never fetches an import with no copy in the graph, and says which it is', async () => {
+        const asked: string[] = []
+        const { bundle, report } = await published(app('{"seeds":"https://cdn.example/seeds@1.2.3/seeds.js"}'), async (ref) => (asked.push(ref), null))
+        expect(asked).toEqual([])
+        expect(report.warnings).toContainEqual(expect.objectContaining({ code: 'app-import-not-kept', concept: 'Tools', message: expect.stringContaining('https://cdn.example/seeds@1.2.3/seeds.js') }))
+        expect(srcdocOf(text(bundle.get('tools.html')))).toContain('id="etherpk-app-modules">{}</script>')
+    })
+
+    it('says which kept import could not be read', async () => {
+        const { report } = await published(app('{"seeds":"../assets/seeds.a1b2c3d4.js"}'))
+        expect(report.warnings).toContainEqual(expect.objectContaining({ code: 'app-import-missing', concept: 'Tools', message: expect.stringContaining('seeds.a1b2c3d4.js') }))
+    })
+
+    it('says so when the import map cannot be used', async () => {
+        const { report } = await published('```app\n<script type="importmap">{ imports }</script>\n```\n')
+        expect(report.warnings).toContainEqual(expect.objectContaining({ code: 'app-import-map', concept: 'Tools' }))
+    })
+
+    it('asks no extension to publish it and highlights none of it as code', async () => {
+        const asked: string[] = []
+        const documents = docsWith(app('{}'))
+        const site = discoverPublications(documents).publications.find((p) => p.id === 'site')!
+        await publishPublication({ documents, readAsset: async () => null }, site, environment({ publishFence: (fence) => (asked.push(fence.info), undefined), highlightCode: async (lang) => (asked.push(lang), null) }))
+        expect(asked).toEqual([])
+    })
+})

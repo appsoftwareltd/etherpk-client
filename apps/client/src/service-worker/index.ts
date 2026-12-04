@@ -11,7 +11,8 @@
  * 2. **Keeps extension files.** A file under `/extensions/` is fetched from the network first, so
  *    a release taken out of the directory is still refused, and kept for use offline.
  * 3. **Hosts the Theme editor's preview** (ADR 0082), unchanged from before.
- * 4. **Keeps the page an EBook reads in** (ADR 0181), so an EBook kept on the device opens with no network.
+ * 4. **Keeps the page an EBook reads in** (ADR 0181), so an EBook kept on the device opens with no network,
+ *    and the page an App Frame opens (ADR 0219), so an app in a document runs with none.
  * 5. **Receives a share** (ADR 0186). The share target is a form post. The worker keeps the files
  *    it carries on the device and sends the window to the share page's address.
  *
@@ -42,6 +43,7 @@ import {
     shellMatchesBuild,
     splitAppFiles,
 } from '#lib/offline/app-shell.js'
+import { APP_FRAME_PATH } from '#lib/document/app/app-frame-policy.js'
 import { EBOOK_FRAME_PATH } from '#lib/document/ebook/ebook-frame-policy.js'
 import { SHARE_FILES_DROPPED, shareAddress, sharedFilesOf } from '#lib/share/share-post.js'
 import { withinShareLimits } from '#lib/share/share-limits.js'
@@ -111,7 +113,8 @@ async function cacheAppFiles(): Promise<void> {
     // The shell is not worth failing the install for: the next app page refreshes it.
     await refreshShell().catch(() => {})
     // Nor is the page an EBook reads in: it is kept when first opened instead.
-    await refreshEbookFrame().catch(() => {})
+    await refreshFramePage(EBOOK_FRAME_PATH).catch(() => {})
+    await refreshFramePage(APP_FRAME_PATH).catch(() => {})
 }
 
 /**
@@ -191,27 +194,31 @@ async function refreshShell(): Promise<void> {
     await (await caches.open(APP_CACHE)).put(SHELL_PATH, response)
 }
 
-/** Fetch the page an EBook reads in, for this version's cache. Its name has no hash, so no earlier copy will do. */
-async function refreshEbookFrame(): Promise<void> {
-    const response = await fetch(EBOOK_FRAME_PATH, { cache: 'no-store' })
-    if (response.ok) await (await caches.open(APP_CACHE)).put(EBOOK_FRAME_PATH, response)
+/**
+ * Fetch a page the app frames, for this version's cache: the page an EBook reads in or the page an App
+ * Frame opens. Its name has no hash, so no earlier copy will do.
+ */
+async function refreshFramePage(path: string): Promise<void> {
+    const response = await fetch(path, { cache: 'no-store' })
+    if (response.ok) await (await caches.open(APP_CACHE)).put(path, response)
 }
 
 /**
- * The page an EBook reads in, with the headers it was served with (ADR 0181): this version's copy, else the
- * network, kept for next time. With no network it falls back on an older version's copy, and if that one
- * speaks an older protocol the tab says to reload.
+ * A page the app frames, with the headers it was served with, which carry its own policy (ADR 0181,
+ * ADR 0219): this version's copy, else the network, kept for next time. With no network it falls back
+ * on an older version's copy. An older page an EBook reads in may speak an older protocol, and the tab
+ * then says to reload.
  */
-async function ebookFrame(request: Request): Promise<Response> {
+async function framePage(request: Request, path: string): Promise<Response> {
     const cache = await caches.open(APP_CACHE)
-    const held = await cache.match(EBOOK_FRAME_PATH)
+    const held = await cache.match(path)
     if (held) return held
     try {
         const response = await fetch(request)
-        if (response.ok) await cache.put(EBOOK_FRAME_PATH, response.clone())
+        if (response.ok) await cache.put(path, response.clone())
         return response
     } catch (error) {
-        const older = await caches.match(EBOOK_FRAME_PATH)
+        const older = await caches.match(path)
         if (older) return older
         throw error
     }
@@ -334,7 +341,7 @@ sw.addEventListener('fetch', (event) => {
 /** The answer to a request for one of the app's own files or pages, or null to leave it to the browser. */
 function appAnswer(event: FetchEvent, url: URL): Promise<Response> | null {
     const { request } = event
-    if (url.pathname === EBOOK_FRAME_PATH) return ebookFrame(request)
+    if (url.pathname === EBOOK_FRAME_PATH || url.pathname === APP_FRAME_PATH) return framePage(request, url.pathname)
     if (APP_FILES.has(url.pathname) || isImmutableAppFile(url.pathname)) return appFile(request)
     if (request.mode === 'navigate' && isAppPagePath(url.pathname)) return appPage(event)
     return url.pathname.startsWith('/extensions/') ? extensionFile(request) : null

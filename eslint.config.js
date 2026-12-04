@@ -244,6 +244,11 @@ export default tseslint.config(
             'apps/android/.gradle/**',
             '**/dist/**',
             '**/.svelte-kit/**',
+            // The files of the Demo Graph and of this repository's two graph folders: a library an app there
+            // imports is another project's built file, kept as it was published.
+            'apps/client/static/demo-graph/assets/**',
+            'blog/assets/**',
+            'docs/public/assets/**',
             '**/playwright-report*/**',
             '**/test-results/**',
             // Generated: the dated report tree and the v8 coverage HTML it copies in.

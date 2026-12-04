@@ -20,13 +20,13 @@ import { type ExtensionModule, type ExtensionPackage, readExtensionPackage } fro
 export const RESERVED_SEGMENTS: readonly string[] = ['d', 'a', 't', 'x']
 
 /**
- * The info words of the fenced blocks the Client and its built-in extensions draw: Mermaid diagrams
- * and maths (`renderers/register.ts`), a Protected Document's ciphertext (`CIPHER_FENCE_INFO`) and the
- * Maps extension's Map Block. An extension may name a fence by its own id (`registerFence`), so an
+ * The info words of the fenced blocks the Client and its built-in extensions draw: an App Block
+ * (`APP_FENCE_INFO`), Mermaid diagrams and maths (`renderers/register.ts`), a Protected Document's
+ * ciphertext (`CIPHER_FENCE_INFO`) and the Maps extension's Map Block. An extension may name a fence by its own id (`registerFence`), so an
  * extension from the Extension Directory may not take one of these as its id, or it could draw and
  * publish those blocks in place of the Client.
  */
-export const CLIENT_FENCE_WORDS: readonly string[] = ['map', 'math', 'mermaid', 'etherpk-cipher']
+export const CLIENT_FENCE_WORDS: readonly string[] = ['app', 'map', 'math', 'mermaid', 'etherpk-cipher']
 
 /** One extension the catalogue accepted. */
 export type CatalogueEntry =

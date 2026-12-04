@@ -67,7 +67,7 @@ To ask for one, open an issue on
 
 | Field | What it is |
 | --- | --- |
-| `id` | The extension's id: lowercase letters, digits and hyphens, starting with a letter. The ids of everything it registers start with it. An extension in the Extension Directory can't use `map`, `math`, `mermaid` or `etherpk-cipher`, the words of blocks the Client draws itself. |
+| `id` | The extension's id: lowercase letters, digits and hyphens, starting with a letter. The ids of everything it registers start with it. An extension in the Extension Directory can't use `app`, `map`, `math`, `mermaid` or `etherpk-cipher`, the words of blocks the Client draws itself. |
 | `displayName` | The name Settings shows, and the name a dialog it opens gives. |
 | `publisher` | Who publishes the extension. |
 | `minClientVersion` | The oldest Client version the extension runs on, as `x.y.z`. An extension in the Extension Directory must give one. |

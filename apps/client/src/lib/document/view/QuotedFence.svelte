@@ -29,6 +29,7 @@
 
     import { tryGetActiveContributionRegistry } from "#lib/surface/index.js";
 
+    import { APP_FENCE_INFO, readAppSource } from "../app/app-block";
     import { extensionOfFence, isExtensionFenceInfo } from "../extension-fence";
     import { appIsDark } from "./app-theme.svelte";
     import { type InteractiveFence, INTERACTIVE_FENCE_KIND, lookupInteractiveFence } from "./augmentations/interactive-fence-contract";
@@ -67,6 +68,8 @@
     });
     const extensionFence = $derived(isExtensionFenceInfo(info));
     const extension = $derived(extensionFence ? extensionOfFence(info) : info);
+    /** The name of the app an `app` fence holds, or null for any other fence. */
+    const appTitle = $derived(info === APP_FENCE_INFO ? readAppSource(code).title : null);
     const dark = $derived(appIsDark());
     const body = $derived(code === "" ? [] : code.split("\n"));
 
@@ -158,6 +161,12 @@
             <span class="quoted-fence__note quoted-fence__loading">Loading…</span>
         </div>
     {/if}
+{:else if appTitle !== null}
+    <!-- An app runs only in its own document, and its code is not that document's words (ADR 0219):
+         a note naming it. -->
+    <p class="quoted-fence__note quoted-fence__placeholder" data-testid="reference-app-note">
+        The app "{appTitle}". Open the document to use it.
+    </p>
 {:else if extensionFence}
     <!-- Never the data an Extension Fence holds (ADR 0138): a note naming its extension, as the
          editor's placeholder does. -->

@@ -42,6 +42,7 @@ export {
 export { registerEditorCommands } from './commands/editor-commands'
 export { registerLinkCommands } from './commands/link-commands'
 export { clearAugmentationRenderCaches, registerAugmentationRenderers } from './view/augmentations/renderers/register'
+export { registerAppBlock } from './view/app/register'
 export {
     type BacklinkGroup,
     type BacklinkIndex,

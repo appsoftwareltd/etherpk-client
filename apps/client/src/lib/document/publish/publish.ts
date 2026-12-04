@@ -13,6 +13,9 @@
 
 import { parseFrontmatter } from '#lib/storage/fs/frontmatter.js'
 
+import { APP_FENCE_INFO, type AppSource, importsNotKept, readAppSource } from '../app/app-block'
+import { APP_FRAMES_SCRIPT, APP_FRAMES_SCRIPT_PATH, publishedAppFrame } from '../app/app-document'
+import { type AppModules, readAppModules } from '../app/app-imports'
 import { backlinksFor, conceptKey } from '../backlinks/backlink-index'
 import { extensionOfFence, isExtensionFenceInfo } from '../extension-fence'
 import { checkedFenceAnswer } from '../fence-answer'
@@ -326,6 +329,7 @@ export async function publishPublication(
     // A map that could not be drawn stops the publish (ADR 0084's rule): the alternative is a
     // page that silently lacks it.
     if (errors.length > 0) return { bundle, report }
+    const appFrames = await prerenderApps(bodies, probe, source, warnings)
     // Each drawn diagram gets an id of its own where it is placed (diagram-id.ts):
     // `mermaid_<page slug>_<n>` in a page's body and `mermaid__<slot>_<n>` in an include. A slug
     // is never empty and never holds `_`, so the two forms cannot meet on one page, and neither
@@ -349,6 +353,8 @@ export async function publishPublication(
             return picture && { src: picture.path, alt: picture.alt, width: picture.width, height: picture.height }
         },
         fenceOutput: (lang, code) => fenceOutputs.get(`${lang}\n${code}`),
+        appFrame: (code) => appFrames.get(code),
+        appFramesScript: APP_FRAMES_SCRIPT_PATH,
     })
 
     // 5. Render every document.
@@ -383,6 +389,7 @@ export async function publishPublication(
     // 8. Assets: reachable from a rendered document or an include, and nothing else.
     await copyReferencedAssets(pages, includeDocs, renderer, source, bundle, report, warnings, progress)
     await copySiteFiles({ mapPictures, fencePictures, theme, customCss, hasMath, env, bundle, warnings })
+    copyAppFramesScript(pages.map((p) => p.rendered.hasApps), includes, bundle)
 
     // 9. Derived files, from the included documents alone.
     writeDerivedFiles(pages, dated, publication, journals.length > 0, hasPostsArchive, bundle, info)
@@ -714,7 +721,8 @@ export async function prerenderFences(
     }
     const highlight = env.highlightCode ?? defaultHighlight
     for (const { doc, body } of bodies) {
-        for (const fence of probe.fences(body)) {
+        // An App Block is the publisher's own to write (`prerenderApps`): no extension publishes it, and it is not code.
+        for (const fence of probe.fences(body).filter(notAnApp)) {
             if (await settleExtensionFence(fence, doc, env, made, warnings)) continue
             if (fence.lang === 'mermaid') await drawDiagram(fence.code, doc, env, made, warnings)
             else if (fence.lang === MAP_FENCE_INFO) await drawMap(fence.code, doc, env, made, errors)
@@ -727,6 +735,54 @@ export async function prerenderFences(
         }
     }
     return made
+}
+
+const notAnApp = (fence: Fence): boolean => fence.lang !== APP_FENCE_INFO
+
+/** The script that sets a frame's height to what its app reports, for a site with such an app in a page or an include. */
+function copyAppFramesScript(pagesWithApps: readonly boolean[], includes: ReadonlyMap<string, string>, bundle: SiteBundle): void {
+    const inAnInclude = [...includes.values()].some((html) => html.includes('data-app-height="content"'))
+    if (pagesWithApps.includes(true) || inAnInclude) bundle.set(APP_FRAMES_SCRIPT_PATH, APP_FRAMES_SCRIPT)
+}
+
+/**
+ * The frame each App Block is published as, by its fence's body (ADR 0219, ADR 0220). An app's imports
+ * are the copies kept in the graph, read through the publish's source and written into the app's own
+ * document: a frame with no origin can fetch nothing from the site. An import with no copy is not
+ * fetched here either, and the report says which.
+ */
+async function prerenderApps(
+    bodies: ReadonlyArray<{ doc: PublishDocument; body: string }>,
+    probe: DocumentRenderer,
+    source: PublishSource,
+    warnings: PublishIssue[],
+): Promise<Map<string, string>> {
+    const frames = new Map<string, string>()
+    for (const { doc, body } of bodies) {
+        for (const fence of probe.fences(body).filter((found) => found.lang === APP_FENCE_INFO && !frames.has(found.code))) {
+            const app = readAppSource(fence.code)
+            const { modules, missing } = await readAppModules(app, (reference) => source.readAsset(reference))
+            warnings.push(...appImportWarnings(app, missing, doc.concept))
+            frames.set(fence.code, publishedAppFrame(app, modules))
+        }
+    }
+    return frames
+}
+
+/** What the report says of an app's imports that will fail on the site: the app is published all the same. */
+function appImportWarnings(app: AppSource, missing: AppModules['missing'], concept: string): PublishIssue[] {
+    const where = `The app "${app.title}" in "${concept}"`
+    const said = (code: string, message: string): PublishIssue => ({ level: 'warning', code, message, concept })
+    return [
+        ...(app.importMapProblem === null ? [] : [said('app-import-map', `${where} has an import map that cannot be used. ${app.importMapProblem}`)]),
+        ...missing.map((entry) => said('app-import-missing', `${where} imports "${entry.specifier}" from ${entry.name}, which could not be read, so that import fails on the site. ${entry.reason}`)),
+        ...importsNotKept(app).map((entry) =>
+            said('app-import-not-kept', `${where} imports "${entry.specifier}" from ${entry.address}. The graph has no copy of that file, so that import fails on the site. Open the document in EtherPK and keep a copy.`),
+        ),
+        ...app.imports
+            .filter((entry) => entry.kind === 'unsupported')
+            .map((entry) => said('app-import-map', `${where} imports "${entry.specifier}" from ${entry.address}, which is not a file kept in the graph, so that import fails on the site.`)),
+    ]
 }
 
 /**

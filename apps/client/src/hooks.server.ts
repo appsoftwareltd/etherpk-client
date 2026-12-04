@@ -5,6 +5,7 @@ import { building } from '$app/env'
 import { SIGNED_IN_STATUS_PATH, applySecurityHeaders } from '@appsoftwareltd/etherpk-shared'
 import { createHandleError, logRequest } from '@appsoftwareltd/etherpk-shared/server/request-log'
 import * as env from '$app/env/private'
+import { APP_FRAME_PATH } from '#lib/document/app/app-frame-policy.js'
 import { EBOOK_FRAME_PATH } from '#lib/document/ebook/ebook-frame-policy.js'
 import { initLoggerFromEnv, logger, shutdownLogger } from '#lib/server/logger.js'
 import { parseOptionalManagedClientAuthConfig } from '#lib/server/auth/config.js'
@@ -82,9 +83,12 @@ export const handle: Handle = async ({ event, resolve }) => {
     return response
 }
 
-/** The app frames the page an EBook reads in, and only the app: its own policy says so too (ADR 0181). */
-function letAppFrameEbookPage(pathname: string, response: Response): void {
-    if (pathname === EBOOK_FRAME_PATH) response.headers.set('X-Frame-Options', 'SAMEORIGIN')
+/**
+ * The app frames the page an EBook reads in and the page an App Frame opens, and only the app: each
+ * page's own policy says so too (ADR 0181, ADR 0219).
+ */
+function letAppFrameItsOwnPages(pathname: string, response: Response): void {
+    if (pathname === EBOOK_FRAME_PATH || pathname === APP_FRAME_PATH) response.headers.set('X-Frame-Options', 'SAMEORIGIN')
 }
 
 async function respond(event: RequestEvent, resolve: Parameters<Handle>[0]['resolve']): Promise<Response> {
@@ -155,6 +159,6 @@ async function respond(event: RequestEvent, resolve: Parameters<Handle>[0]['reso
     // own inline scripts. Everything static is set here. A Map Block may ask for the device's
     // location (its Current location button), so the Client's pages may ask the browser for it.
     applySecurityHeaders(response, { https: event.url.protocol === 'https:', geolocation: true })
-    letAppFrameEbookPage(event.url.pathname, response)
+    letAppFrameItsOwnPages(event.url.pathname, response)
     return response
 }

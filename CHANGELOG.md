@@ -9,6 +9,19 @@ starts at 0.9.3.
 
 ### Client
 
+- **Apps in documents.** A fenced block marked `app` holds an HTML document, and EtherPK runs it
+  as a small app where the block is: a calculator, a quiz, a chart, a 3D model. The app runs in a
+  frame with no network and no way to read the graph. **Edit code** in the bar above it shows the
+  block, and **Run again** starts it from the beginning. In a graph with other members, an app
+  waits for **Run** the first time each version of it is seen on a device. An app does not run in
+  a protected document.
+- **Libraries for apps are kept in the graph.** An app imports a library through an import map
+  that names a file under `assets/`. For a web address, EtherPK shows **Keep a copy**, fetches the
+  file once and saves it with the graph. EtherPK does not fetch a library when a document opens.
+- **A published site runs apps.** A published page holds each app, with its libraries, in a frame
+  of the same kind. The site's search and feed list an app by its name.
+- **The demo graph has an Interactive Apps page**, with a Monstera drawn in 3D and a watering
+  calculator.
 - **Code blocks show line numbers.** Each line of code in a fenced block has its number beside it,
   counted from 1 in every block. The numbers are not part of the document, so they are never
   selected or copied with the code.
@@ -32,6 +45,13 @@ starts at 0.9.3.
     in the editor, on a published site and in a quoted block.
   - An Agent Chat panel whose line ends up inside a code block or a table is shown after it, and no
     longer in the middle of the block or hidden under the table.
+
+### Headless Client
+
+- The instructions and the `AGENTS.md` section describe the `app` block, so an agent can write an
+  app into a document. The EtherPK Format specification has a section on app blocks, and the
+  format's example folder holds one. A published site built by the Headless Client holds apps as
+  the Client's does.
 
 ## 1.7.1 - 2026-12-03
 

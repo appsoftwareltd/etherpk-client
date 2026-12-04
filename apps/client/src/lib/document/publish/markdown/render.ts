@@ -12,6 +12,7 @@
 import MarkdownIt, { type Token } from 'markdown-it'
 
 import { isSafeAssetName } from '../../../storage/fs/asset-names'
+import { APP_FENCE_INFO, readAppSource } from '../../app/app-block'
 import { isExtensionFenceInfo } from '../../extension-fence'
 import { MAP_FENCE_INFO, readMapBody } from '../../map-text'
 import { type ParsedAlt, displayMaxWidth, parseImageDisplaySizeHint } from '../../view/augmentations/image-display-size'
@@ -43,6 +44,14 @@ export interface RendererOptions {
      * [[Extension Fence]] with no output is left out, never printed as its data (ADR 0138).
      */
     fenceOutput?(lang: string, code: string): FenceOutputRef | null | undefined
+    /**
+     * The frame an App Block is published as, by its fence's body: markup the publisher made, with the
+     * app's document inside it (ADR 0219). Absent, or with no answer, an app is left out: it is never
+     * written into a page as markup of the page's own, and never printed as its code.
+     */
+    appFrame?(code: string): string | undefined
+    /** The address of the script that sets a frame's height to what its app reports, written once into a page that needs it. */
+    appFramesScript?: string
     /** Write a wikilink as its words, with no link: for a print (ADR 0207). */
     wikilinksAsText?: boolean
     /** Whether HTML in the document is markup, as on a site, or the text the editor shows it as. Default: markup. */
@@ -55,7 +64,7 @@ export interface RendererOptions {
 }
 
 /** Something a document shows that has no picture to print. */
-export type Omitted = { kind: 'extension'; info: string } | { kind: 'map' } | { kind: 'video' | 'audio'; name: string }
+export type Omitted = { kind: 'extension'; info: string } | { kind: 'map' } | { kind: 'app'; title: string } | { kind: 'video' | 'audio'; name: string }
 
 /** A fence an extension published, as a page shows it: its picture, or a link with a picture from the web. */
 export type FenceOutputRef =
@@ -101,6 +110,8 @@ export interface RenderedDocument {
     toc: TocItem[]
     hasMath: boolean
     hasMermaid: boolean
+    /** The document holds an app whose frame follows its content's height, so the page needs the script that sets it. */
+    hasApps: boolean
     /** A Mermaid fence the host could not pre-render was left as `<pre class="mermaid">`. */
     mermaidFallback: boolean
     /** The body as plain text, for the search index and the feed. */
@@ -171,15 +182,21 @@ function plainText(tokens: readonly Token[]): string {
             }
             if (line.trim() !== '') lines.push(line.trim())
         } else if (token.type === 'fence' || token.type === 'code_block') {
-            const info = token.info.trim().split(/\s+/)[0] ?? ''
-            if (info === MAP_FENCE_INFO) {
-                const names = mapNames(token.content)
-                if (names !== '') lines.push(names)
-                // An Extension Fence's body is its extension's data, never a site's text (ADR 0138).
-            } else if (info !== 'mermaid' && info !== 'math' && !isExtensionFenceInfo(info)) lines.push(token.content.trim())
+            const text = fenceText(token.info.trim().split(/\s+/)[0] ?? '', token.content)
+            if (text !== '') lines.push(text)
         }
     }
     return lines.join('\n')
+}
+
+/** What a fenced block adds to a page's plain text: nothing for a diagram, maths or an extension's data. */
+function fenceText(info: string, content: string): string {
+    if (info === MAP_FENCE_INFO) return mapNames(content)
+    // An app is read as its name: its markup and script are not a page's words (ADR 0220).
+    if (info === APP_FENCE_INFO) return readAppSource(content).title
+    // An Extension Fence's body is its extension's data, never a site's text (ADR 0138).
+    if (info === 'mermaid' || info === 'math' || isExtensionFenceInfo(info)) return ''
+    return content.trim()
 }
 
 /**
@@ -208,7 +225,7 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
     taskRule(md)
 
     // Per-render state the rules below write into; reset by `render`.
-    let state = { toc: [] as TocItem[], ids: new Set<string>(), hasMath: false, hasMermaid: false, mermaidFallback: false, assets: [] as string[] }
+    let state = { toc: [] as TocItem[], ids: new Set<string>(), hasMath: false, hasMermaid: false, hasApps: false, mermaidFallback: false, assets: [] as string[] }
 
     /** Where the site serves the asset `name`, noted as one the page uses; null when it is none or is not published. */
     function publishedAsset(name: string | null): string | null {
@@ -235,6 +252,16 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
         const picture = options.mapPicture?.(code)
         if (!picture) return omitted({ kind: 'map' })
         return `<figure class="map"><img src="${escapeHtml(picture.src)}" alt="${escapeHtml(picture.alt)}" width="${picture.width}" height="${picture.height}" loading="lazy"></figure>\n`
+    }
+
+    /** An App Block's frame, and after the first one that follows its content, the script that sets its height. */
+    function appFence(code: string): string {
+        const frame = options.appFrame?.(code)
+        if (frame === undefined) return omitted({ kind: 'app', title: readAppSource(code).title })
+        const follows = frame.includes('data-app-height="content"')
+        const script = follows && !state.hasApps && options.appFramesScript !== undefined ? `<script src="${escapeHtml(options.appFramesScript)}" defer></script>\n` : ''
+        if (follows) state.hasApps = true
+        return frame + script
     }
 
     const defaultImage = md.renderer.rules.image
@@ -299,6 +326,7 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
         }
         if (lang === 'etherpk-cipher') return '' // never reached: such a document is excluded before rendering
         if (lang === MAP_FENCE_INFO) return mapFence(code)
+        if (lang === APP_FENCE_INFO) return appFence(code)
         const output = options.fenceOutput?.(lang, code)
         if (output) return fenceOutputHtml(output)
         // Left out, or published by nothing: an Extension Fence is never printed as its data.
@@ -332,7 +360,7 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
     }
 
     function render(body: string): RenderedDocument {
-        state = { toc: [], ids: new Set(), hasMath: false, hasMermaid: false, mermaidFallback: false, assets: [] }
+        state = { toc: [], ids: new Set(), hasMath: false, hasMermaid: false, hasApps: false, mermaidFallback: false, assets: [] }
         const env = {}
         const tokens = md.parse(body, env)
         const html = md.renderer.render(tokens, md.options, env)
@@ -343,6 +371,7 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
             toc: state.toc,
             hasMath,
             hasMermaid: state.hasMermaid,
+            hasApps: state.hasApps,
             mermaidFallback: state.mermaidFallback,
             text,
             excerpt: excerptOf(text),

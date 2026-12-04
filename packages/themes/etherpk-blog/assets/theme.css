@@ -1,7 +1,7 @@
 /* EtherPK blog theme. Tokens follow the app's own (agent blue, the gk surface scale); the font
    is the system stack so the site loads nothing from anywhere. Dark mode follows the reader's
    preference. Classes the publisher emits and this file styles: .wikilink, .wikilink-missing,
-   .task, .task-tag, .toc, .backlinks, .site-nav-list, .diagram, .math, .tok-* (code). */
+   .task, .task-tag, .toc, .backlinks, .site-nav-list, .diagram, .app, .math, .tok-* (code). */
 
 :root {
     --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -163,6 +163,9 @@ li.task.done { color: var(--text-muted); }
 .toc li.toc-level-4 { padding-left: 2rem; }
 .diagram { margin: 1rem 0; text-align: center; }
 .diagram svg { max-width: 100%; height: auto; }
+/* An app in a page (an `app` block): a frame the publisher sandboxes, with a border so it reads as a thing apart. */
+.app { margin: 1rem 0; }
+.app-frame { display: block; width: 100%; border: 1px solid var(--border-strong); border-radius: 8px; }
 .math-block { overflow-x: auto; margin: 1rem 0; }
 
 /* Linked references, beneath the content. */

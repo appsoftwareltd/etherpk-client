@@ -258,6 +258,26 @@ and `tex` are not), and ` ```etherpk-cipher ` is a protected document (below). T
 inside a block, open it with four. Inline maths is `$...$` on one line - there is no `$$`
 block form.
 
+**Apps.** A ` ```app ` block holds an HTML document that EtherPK runs as a small app, where the
+block is, while the cursor is outside it: markup, `<style>` and `<script>`, as a browser reads
+them. Use one for a calculator, a quiz, a chart or a diagram that moves. Give it a `<title>`,
+which names it. `<meta name="etherpk:height" content="480">` sets its height in pixels, and
+without it the app is as tall as its content. The app runs in a frame with no network and no
+way to read the graph, so it cannot fetch anything and must hold everything it needs. The CSS
+variables `--app-background`, `--app-text`, `--app-muted`, `--app-border` and `--app-accent` are
+the colours of the page around it. To import a library, put a single-file ES module build of it
+in `assets/` and name it in an import map inside the block:
+
+```html
+<script type="importmap">
+  { "imports": { "seeds": "../assets/seeds-1-2-3.0f0f0f0f.js" } }
+</script>
+```
+
+An `https` address in the import map is never fetched when the document opens: the app waits
+until a person keeps a copy in EtherPK. Nothing in the block is a link, a task or a concept. A
+published site shows the app in the same kind of frame.
+
 **Maps.** A ` ```map ` block is a map EtherPK draws in place. It holds one line for each place
 or route, and a size line once the map has been resized:
 

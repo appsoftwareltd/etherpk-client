@@ -42,6 +42,7 @@ const leftOut = (what: string, name: string, see: string) => `${what} not printe
 export function omittedLine(omitted: Omitted, name: string): string {
     if (omitted.kind === 'extension') return leftOut(`Content from the ${extensionOfFence(omitted.info)} extension`, name, 'see the content')
     if (omitted.kind === 'map') return leftOut('Map', name, 'see the map')
+    if (omitted.kind === 'app') return leftOut('App', name, `use "${omitted.title}"`)
     if (omitted.kind === 'video') return leftOut('Video', name, `watch "${omitted.name}"`)
     return leftOut('Recording', name, `listen to "${omitted.name}"`)
 }

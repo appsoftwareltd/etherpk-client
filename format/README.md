@@ -12,7 +12,8 @@ This folder holds what a program needs to check that it reads the format as Ethe
 | `expected.json` | The names, links and tasks a reader gets from `example/` |
 
 The example covers a page named by its `title`, a page named by its file name, an alias, a scoped
-concept, a link inside code, tasks with priority, state and date tags, subtasks and task comments. The
+concept, a link inside code, an app block, tasks with priority, state and date tags, subtasks and
+task comments. The
 specification describes each field of `expected.json`.
 
 EtherPK's own tests read `example/` with the code the app runs and compare what they get with

@@ -183,7 +183,7 @@ export function isShippedFile(path: string): boolean {
     return !NOT_FOR_A_SHELL.test(path) && !LEFT_OUT.some((pattern) => pattern.test(path))
 }
 
-const NEEDED = ['index.html', 'csp.txt', SETTINGS_FILE, '_app/env.js', 'service-worker.js', '__etherpk-ebook/reader.html', '__etherpk-ebook/reader.html.csp.txt']
+const NEEDED = ['index.html', 'csp.txt', SETTINGS_FILE, '_app/env.js', 'service-worker.js', '__etherpk-ebook/reader.html', '__etherpk-ebook/reader.html.csp.txt', '__etherpk-app/frame.html', '__etherpk-app/frame.html.csp.txt']
 
 export interface BuildCheck {
     /** Private settings of the machine that built it, by name: their values must be in no file. */

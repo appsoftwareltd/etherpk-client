@@ -14,6 +14,7 @@
         inlineTransport,
         getActiveEditorView,
         getActiveGraphSettings,
+        registerAppBlock,
         registerAugmentationRenderers,
         registerEditorCommands,
         registerLinkCommands,
@@ -116,6 +117,9 @@
     const detachBlockCommands = registerBlockCommands(commandRegistry, contributions)
     // The built-in Augmentation renderers (mermaid, math) — ADR 0022.
     const detachRenderers = registerAugmentationRenderers(contributions)
+    // The App Block: an `app` fence runs in a sandboxed frame (ADR 0219).
+    // `?appShared` stands in for a graph with other members, which the harness has no way to be.
+    const detachAppBlock = registerAppBlock(contributions, typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('appShared') ? { shared: async () => true } : {})
     // Every extension, started as a graph starts them, so a Map Block draws over its `map` fence and
     // `/map` is offered, and an extension side-loaded in development (`ETHERPK_DEV_EXTENSIONS`) draws
     // its fences here too. The harness has no Layout, so a View an extension supplies is never drawn,
@@ -386,6 +390,7 @@
         })()
         return () => {
             detachRenderers()
+            detachAppBlock()
             extensionHost.stop()
             detachExtensionIcons()
             detachEditorCommands()
