@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildCatalogue, RESERVED_SEGMENTS } from './catalogue'
+import { buildCatalogue, reservedIds, RESERVED_SEGMENTS } from './catalogue'
 
 const activate = () => {}
 
@@ -102,6 +102,42 @@ describe('buildCatalogue', () => {
             { where: 'extensions/maps', errors: ['The address "/k" is taken by kanban.'] },
             { where: 'extensions/docs', errors: ['The address "/d" is the Client\'s own.'] },
         ])
+    })
+
+    it('leaves out a built-in the app is told to leave out, compiled in or loaded, without listing it as broken', () => {
+        const catalogue = buildCatalogue({
+            clientVersion: '0.8.54',
+            compiledIn: [
+                { folder: 'kanban', packageJson: packageJson('kanban'), module: { activate } },
+                { folder: 'orchard', packageJson: packageJson('orchard'), module: { activate } },
+            ],
+            loaded: [{ packageJson: packageJson('graph-view', { main: './dist/main.js', minClientVersion: '0.8.54' }), base: '/extensions/graph-view/0.8.54/' }],
+            leaveOut: ['orchard', 'graph-view'],
+        })
+        expect(catalogue.extensions.map((entry) => entry.id)).toEqual(['kanban'])
+        expect(catalogue.broken).toEqual([])
+        expect(catalogue.leftOut).toEqual(['orchard', 'graph-view'])
+    })
+
+    it('frees nothing a left-out extension would have taken: its id stays reserved, and its address is not held', () => {
+        const view = (kind: string, segment: string) => ({ kind, title: 'T', region: 'main', address: { segment } })
+        const catalogue = buildCatalogue({
+            clientVersion: '0.8.54',
+            compiledIn: [
+                { folder: 'orchard', packageJson: packageJson('orchard', { views: [view('orchard.trees', 'k')] }), module: { activate } },
+                { folder: 'kanban', packageJson: packageJson('kanban', { views: [view('kanban.board', 'k')] }), module: { activate } },
+            ],
+            loaded: [],
+            leaveOut: ['orchard'],
+        })
+        expect(catalogue.extensions.map((entry) => entry.id)).toEqual(['kanban'])
+        expect(reservedIds(catalogue)).toEqual(['kanban', 'orchard'])
+    })
+
+    it('reserves the ids of its own extensions alone when it leaves none out', () => {
+        const catalogue = buildCatalogue({ clientVersion: '0.8.54', compiledIn: [{ folder: 'kanban', packageJson: packageJson('kanban'), module: { activate } }], loaded: [] })
+        expect(catalogue.leftOut).toEqual([])
+        expect(reservedIds(catalogue)).toEqual(['kanban'])
     })
 
     it('keeps the addresses of the Client\'s own routes', () => {

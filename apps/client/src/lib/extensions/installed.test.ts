@@ -94,6 +94,16 @@ describe('an installed release in the catalogue', () => {
         expect(catalogue.broken).toEqual([{ where: expect.stringMatching(/from the Extension Directory$/), errors: [expect.stringMatching(reason)] }])
     })
 
+    it('is refused for the id of a built-in this app leaves out, which no other extension may take', () => {
+        const store = buildCatalogue({ clientVersion: '0.9.6', compiledIn: [{ folder: 'orchard', packageJson: orchard({ main: './src/extension.ts' }), module: { activate: () => {} } }], loaded: [], leaveOut: ['orchard'] })
+        expect(store.extensions).toEqual([])
+        expect(admitInstalled(store, installed(), '0.9.6')).toEqual({ ok: false, errors: ['This app leaves out the extension "orchard", and no other extension may use its id.'] })
+        const catalogue = withInstalled(store, [installed()], '0.9.6')
+        expect(catalogue.extensions).toEqual([])
+        expect(catalogue.leftOut).toEqual(['orchard'])
+        expect(catalogue.broken).toEqual([{ where: expect.stringMatching(/from the Extension Directory$/), errors: [expect.stringMatching(/leaves out the extension "orchard"/)] }])
+    })
+
     it('may declare View addresses, under its own id, whatever segments the built-ins or the Client use', () => {
         const views = [
             { kind: 'orchard.trees', title: 'Trees', region: 'main', address: { segment: 'trees', target: 'concept' } },

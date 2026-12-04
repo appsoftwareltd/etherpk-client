@@ -8,11 +8,15 @@
  * - **loaded:** the prebuilt bundles the Client's package.json names, which the Vite plugin serves
  *   from the Client's own origin (extensions-plugin.ts).
  *
+ * An app from a store leaves some of them out (`store-rules.ts`): they are compiled in, as in every
+ * build, and the catalogue holds nothing of them, so none of their code is started.
+ *
  * The only module that imports anything from `extensions/`, which the lint rule allows here and
  * nowhere else. Kept apart from the catalogue's logic so tests never compile an extension.
  */
 import loaded from 'virtual:etherpk-loaded-extensions'
 
+import { extensionsLeftOut } from '#lib/native/store-rules.js'
 import { buildCatalogue, type Catalogue } from './catalogue'
 
 const packages = import.meta.glob<unknown>('../../../../../extensions/*/package.json', { eager: true, import: 'default' })
@@ -30,6 +34,7 @@ export const builtInCatalogue: Catalogue = buildCatalogue({
         return { folder, packageJson: packages[`../../../../../extensions/${folder}/package.json`], module }
     }),
     loaded,
+    leaveOut: extensionsLeftOut(),
 })
 
 if (builtInCatalogue.broken.length > 0) console.error('[extensions] some built-in extensions could not be read', builtInCatalogue.broken)

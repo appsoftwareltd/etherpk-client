@@ -5,6 +5,15 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.9.0 - 2026-12-04
+
+### Client
+
+- **The Android app for Google Play has no Agent Chat.** Google Play asks an app with an AI chat
+  for a way to report an answer inside the app, and Agent Chat has none. That build has no Agent
+  button, no `/Agent` and no Agent Chat settings. The Android app downloaded directly, the desktop
+  apps and the web keep Agent Chat.
+
 ## 1.8.0 - 2026-12-04
 
 ### Client

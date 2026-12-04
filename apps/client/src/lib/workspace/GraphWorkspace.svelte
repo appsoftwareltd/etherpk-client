@@ -442,7 +442,8 @@
     import { personSettings } from "#lib/person-settings/person-settings.js";
     import { createKeybindingTable, isApplePlatform } from "#lib/surface/keybindings.js";
     import { builtInCatalogue } from "#lib/extensions/built-ins.js";
-    import { withInstalled } from "#lib/extensions/catalogue.js";
+    import { reservedIds, withInstalled } from "#lib/extensions/catalogue.js";
+    import { closeViewsOfLeftOut } from "#lib/extensions/left-out-views.js";
     import { EXTENSION_ADDRESS_KIND } from "#lib/extensions/addresses.js";
     import ExtensionAddressView from "#lib/extensions/ExtensionAddressView.svelte";
     import ExtensionView from "#lib/extensions/ExtensionView.svelte";
@@ -3725,7 +3726,8 @@
         installed: installedExtensions,
         settings: personSettings(),
         clientVersion: RELEASE_VERSION,
-        builtIns: builtInCatalogue.extensions.map((entry) => entry.id),
+        // With the ids of the built-ins this app leaves out, which no release may take either.
+        builtIns: reservedIds(builtInCatalogue),
         notify: (text) => notify(text),
     });
     onMount(() => installedSync.start());
@@ -6234,6 +6236,8 @@
         suppressSave = true;
         suppressNav = true;
         controller.restore(initial);
+        // A Layout saved by an app that had an extension this one leaves out still holds its tabs.
+        closeViewsOfLeftOut(controller, builtInCatalogue.leftOut ?? []);
         // A restored Layout brings the title its tab was saved with, and one saved before the
         // toolbar named the graph says "Explorer: " and the graph's name. The View's name is the truth.
         renderer?.setTitleForKind?.("document-tree", EXPLORER_NAME);

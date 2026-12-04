@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ShellInfo } from '@appsoftwareltd/etherpk-native-bridge'
-import { STORE_PLAN_TEXT, storeRulesOf } from './store-rules'
+import { extensionsLeftOutOf, STORE_LEFT_OUT_EXTENSIONS, STORE_PLAN_TEXT, storeRulesOf } from './store-rules'
 
 const info = (store?: string | null): ShellInfo => ({
     bridgeVersion: 1,
@@ -39,5 +39,30 @@ describe('what a store build says in place of an offer', () => {
             expect(text).toContain('example.test')
             expect(text).not.toMatch(/Billing|pricing|trial|£|\$|€/i)
         }
+    })
+})
+
+describe('the Built-in Extensions an app from a store leaves out', () => {
+    it('are none in a browser, and in an app downloaded directly', () => {
+        expect(extensionsLeftOutOf(null)).toEqual([])
+        expect(extensionsLeftOutOf(info())).toEqual([])
+        expect(extensionsLeftOutOf(info(null))).toEqual([])
+    })
+
+    it('are Agent Chat in the Play build, and in a build for a store this page does not know', () => {
+        expect(extensionsLeftOutOf(info('google-play'))).toEqual(['agent-chat'])
+        expect(extensionsLeftOutOf(info('another-store'))).toEqual(['agent-chat'])
+    })
+
+    it('do not wait for an account site, which only what is said about Sync+ needs', () => {
+        expect(storeRulesOf(info('google-play'), null)).toBe(null)
+        expect(extensionsLeftOutOf(info('google-play'))).toEqual(['agent-chat'])
+    })
+
+    it('each name an extension the Client is built with, so a renamed one is not put back by its new id', () => {
+        const manifests = import.meta.glob<{ etherpk?: { id?: string } }>('../../../../../extensions/*/package.json', { eager: true, import: 'default' })
+        const ids = Object.values(manifests).map((manifest) => manifest.etherpk?.id)
+        expect(ids.length).toBeGreaterThan(0)
+        for (const id of STORE_LEFT_OUT_EXTENSIONS) expect(ids).toContain(id)
     })
 })

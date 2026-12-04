@@ -9,6 +9,10 @@
  * This module only judges them: a package whose manifest is wrong, whose module cannot start, or
  * which asks for a newer Client, is listed as broken with every reason, so Settings can say why
  * it is missing rather than the Client failing to open a graph.
+ *
+ * An app may leave a built-in out (`leaveOut`), as an app from a store leaves out Agent Chat
+ * (`store-rules.ts`). The catalogue then holds nothing of it, and keeps its id from any other
+ * extension.
  */
 import { type ExtensionModule, type ExtensionPackage, readExtensionPackage } from '@appsoftwareltd/etherpk-extension-api'
 
@@ -62,6 +66,11 @@ export interface BrokenExtension {
 export interface Catalogue {
     extensions: CatalogueEntry[]
     broken: BrokenExtension[]
+    /**
+     * The ids of the Built-in Extensions this app leaves out (`CatalogueInput.leaveOut`). None of
+     * them is in `extensions` or `broken`, and no other extension may take one of their ids.
+     */
+    leftOut?: readonly string[]
 }
 
 export interface CatalogueInput {
@@ -71,6 +80,12 @@ export interface CatalogueInput {
     compiledIn: { folder: string; packageJson: unknown; module: unknown }[]
     /** Each loaded package: its package.json, the address its root is served at, and whether it is a Built-in Extension. */
     loaded: { packageJson: unknown; base: string; builtIn?: boolean }[]
+    /**
+     * The ids of extensions this app is built with and leaves out, as an app from a store leaves out
+     * Agent Chat (`store-rules.ts`). A package with one of these ids is as if it were not there: it
+     * is not started, not listed in Settings and not reported as broken.
+     */
+    leaveOut?: readonly string[]
 }
 
 /** Read and check every built-in extension. Pure, so it is tested without a build. */
@@ -79,6 +94,7 @@ export function buildCatalogue(input: CatalogueInput): Catalogue {
     const broken: BrokenExtension[] = []
     const ids = new Set<string>()
     const segments = new Map<string, string>()
+    const leftOut = [...(input.leaveOut ?? [])]
 
     const admit = (where: string, packageJson: unknown, make: (extension: ExtensionPackage) => CatalogueEntry | string[]) => {
         const read = readExtensionPackage(packageJson)
@@ -86,6 +102,9 @@ export function buildCatalogue(input: CatalogueInput): Catalogue {
             broken.push({ where, errors: read.errors })
             return
         }
+        // Before anything of it is judged or taken: a left-out extension holds no id's place in the
+        // order and no address, and a fault in it is not this app's to report.
+        if (leftOut.includes(read.extension.manifest.id)) return
         const made = make(read.extension)
         if (Array.isArray(made)) {
             broken.push({ where, errors: made })
@@ -119,7 +138,15 @@ export function buildCatalogue(input: CatalogueInput): Catalogue {
             return { id: extension.manifest.id, package: extension, source: 'loaded', base, builtIn }
         })
     }
-    return { extensions, broken }
+    return { extensions, broken, leftOut }
+}
+
+/**
+ * The ids no release from the Extension Directory may take: those of the extensions that come with
+ * EtherPK in this app, and of the ones this app leaves out.
+ */
+export function reservedIds(catalogue: Catalogue): string[] {
+    return [...catalogue.extensions.filter(comesWithEtherpk).map((entry) => entry.id), ...(catalogue.leftOut ?? [])]
 }
 
 /** A release installed from the Extension Directory, as the device keeps it (installed.ts). */
@@ -144,6 +171,7 @@ export function admitInstalled(catalogue: Catalogue, installed: InstalledPackage
     if (!read.ok) return { ok: false, errors: read.errors }
     const { manifest } = read.extension
     if (manifest.id !== installed.id) return { ok: false, errors: [`Its package is the extension "${manifest.id}", not "${installed.id}".`] }
+    if (catalogue.leftOut?.includes(manifest.id)) return { ok: false, errors: [`This app leaves out the extension "${manifest.id}", and no other extension may use its id.`] }
     if (CLIENT_FENCE_WORDS.includes(manifest.id)) return { ok: false, errors: [`Its id "${manifest.id}" names a block the Client draws itself.`] }
     if (read.extension.version !== installed.version) return { ok: false, errors: [`Its package is version ${read.extension.version}, not the ${installed.version} that was installed.`] }
     const minimum = manifest.minClientVersion
@@ -160,7 +188,7 @@ export function admitInstalled(catalogue: Catalogue, installed: InstalledPackage
  * broken, with why.
  */
 export function withInstalled(catalogue: Catalogue, installed: readonly InstalledPackage[], clientVersion: string): Catalogue {
-    const result: Catalogue = { extensions: [...catalogue.extensions], broken: [...catalogue.broken] }
+    const result: Catalogue = { extensions: [...catalogue.extensions], broken: [...catalogue.broken], leftOut: catalogue.leftOut ?? [] }
     for (const release of installed) {
         const admitted = admitInstalled(result, release, clientVersion)
         if (admitted.ok) result.extensions.push(admitted.entry)

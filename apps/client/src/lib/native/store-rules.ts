@@ -1,5 +1,6 @@
 /**
- * What a Native App built for an app store may say about Sync+.
+ * What a Native App built for an app store may say about Sync+, and which Built-in Extensions it
+ * leaves out.
  *
  * Google Play's Payments policy forbids an app on Play to lead people to pay anywhere but Play: no
  * price, no offer of a plan, and no link to a page that sells one. EtherPK sells Sync+ only on its
@@ -7,6 +8,11 @@
  * pricing, Billing and account-site link (`layout-data.ts`) and, where the web offers Sync+, states
  * the account's plan and names the account site in plain text, which Google allows an app that
  * sells nothing.
+ *
+ * Google Play's AI-Generated Content policy asks an app that generates content with AI to let people
+ * report an answer from inside the app. Agent Chat calls the person's own model provider and has no
+ * such report, so an app from a store leaves Agent Chat out (`extensionsLeftOut`): no chat, no Agent
+ * button, no Agent Chats View and no Model Connections. The apps downloaded directly and the web keep it.
  *
  * The shell says which store it was built for in `ShellInfo.store`. Read once, as the bridge is.
  */
@@ -47,6 +53,27 @@ const rules = shellInfo?.store ? storeRulesOf(shellInfo, __INSTALLED_BUILD__?.ac
 /** The store rules this page follows, or null where none apply. */
 export function storeRules(): StoreRules | null {
     return rules
+}
+
+/** The ids of the Built-in Extensions an app from a store leaves out. */
+export const STORE_LEFT_OUT_EXTENSIONS: readonly string[] = ['agent-chat']
+
+/**
+ * The Built-in Extensions the app in this shell leaves out: none in a browser and in an app
+ * downloaded directly. Unlike `storeRulesOf`, it does not depend on an account site, since a build
+ * with no Sync+ to sell is still an app from the store.
+ *
+ * A store this page does not know is still a store: its rules are followed rather than guessed at.
+ * Exported for tests.
+ */
+export function extensionsLeftOutOf(info: ShellInfo | null): readonly string[] {
+    const store = info?.store
+    return store === undefined || store === null ? [] : STORE_LEFT_OUT_EXTENSIONS
+}
+
+/** The ids of the Built-in Extensions this page leaves out (`built-ins.ts`). */
+export function extensionsLeftOut(): readonly string[] {
+    return extensionsLeftOutOf(shellInfo)
 }
 
 /**
