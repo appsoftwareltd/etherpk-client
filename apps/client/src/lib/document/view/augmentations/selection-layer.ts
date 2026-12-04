@@ -35,7 +35,9 @@ import { continuationColumn, isBulletLine, lineIndent } from '../../outliner'
 import { analysisFor } from '../analysis/editor-analysis'
 import { isBlockSelection } from '../block-select'
 import { SELECTION_PAD } from '../cm-document'
+import { drawsColumnSelection } from '../code-carets'
 import { visibleFencedBlockAt } from '../outliner-context'
+import { codeClipInset } from './code-number-column'
 import { isTextFile } from '../text-file-facet'
 
 const CLASS = 'gk-selection'
@@ -76,7 +78,10 @@ function paintedRight(lineEl: HTMLElement): number {
     return rect.width > 0 ? rect.right : lineEl.getBoundingClientRect().left
 }
 
-function markers(view: EditorView): RectangleMarker[] {
+/** What the layer draws: nothing for a column selection in code, which its own layer draws column by column (code-carets.ts). */
+const markers = (view: EditorView): RectangleMarker[] => (drawsColumnSelection(view.state) ? [] : rangeMarkers(view))
+
+function rangeMarkers(view: EditorView): RectangleMarker[] {
     const { state } = view
     const origin = base(view)
     const out: RectangleMarker[] = []
@@ -101,9 +106,8 @@ function markers(view: EditorView): RectangleMarker[] {
             // A code line never wraps and its block scrolls sideways (ADR 0094): the fence-column
             // character and either end of a partial selection can sit outside the panel, and the
             // highlight must not paint over the gutter or past the panel's right edge.
-            const panelLeft = lineEl.classList.contains('gk-code-block')
-                ? lineRect.left + (parseFloat(getComputedStyle(lineEl, '::after').left) || 0)
-                : -Infinity
+            // The edge is the one the code is cut off at: the panel's, or past a line's number.
+            const panelLeft = lineEl.classList.contains('gk-code-block') ? lineRect.left + codeClipInset(lineEl) : -Infinity
             const col = contentColumn(state, line)
             const colLeft = view.coordsAtPos(line.from + col, 1)?.left ?? lineRect.left
             // Nothing is painted past the content column of a blank line, so its "text" is one character cell.

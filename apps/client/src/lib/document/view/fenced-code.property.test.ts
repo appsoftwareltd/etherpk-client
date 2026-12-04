@@ -1183,3 +1183,86 @@ describe('the Derived Index agrees with the editor', { timeout: 30_000 }, () => 
 
 
 
+
+// Editor Content Rules → Fenced Code Blocks → Keys inside a block: Enter keeps the code's indentation.
+describe('Enter and Shift+Enter in a line of code', { timeout: 30_000 }, () => {
+    /** A block at a fence column, a line of it to press the key on, and where in the line. */
+    const pressArb = fc
+        .record({
+            column: fc.constantFrom(0, 2, 4),
+            code: fc.array(fc.tuple(fc.constantFrom('', '  ', '    ', '\t', '      '), fc.constantFrom('return 1', 'if (x) {', '- x', 'water the beans', '')), { minLength: 1, maxLength: 5 }),
+            key: fc.constantFrom('Enter', 'Shift-Enter'),
+            at: fc.nat(),
+            where: fc.nat(),
+        })
+        .map(({ column, code, key, at, where }) => {
+            const pad = ' '.repeat(column)
+            const body = code.map(([indent, text]) => pad + indent + text)
+            const head = [...(column > 0 ? [`${' '.repeat(column - 2)}- item`] : []), `${pad}\`\`\`js`]
+            const index = at % body.length
+            // Never left of the fence column, where the caret clamp does not let a caret rest.
+            const col = column + (where % (body[index].length - column + 1))
+            return { column, body, head, index, col, key }
+        })
+
+    /** The editor with the caret at the generated place, and the line it is on. */
+    function placed(p: { column: number; body: string[]; head: string[]; index: number; col: number }) {
+        const lines = [...p.head, ...p.body, `${' '.repeat(p.column)}\`\`\``]
+        const lineNo = p.head.length + p.index + 1
+        const line = p.body[p.index]
+        // `|` is the fixture's caret, and none of the generated code holds one.
+        const marked = lines.map((text, i) => (i === lineNo - 1 ? `${line.slice(0, p.col)}|${line.slice(p.col)}` : text))
+        return { editor: editorFixture(marked.join('\n')), lineNo, line, before: lines.join('\n') }
+    }
+
+    it('open a line that keeps the indentation the code has left of the caret, and lose no character of the code', () => {
+        fc.assert(
+            fc.property(pressArb, (p) => {
+                const { editor, lineNo, line } = placed(p)
+                editor.key(p.key)
+                const above = editor.state.doc.line(lineNo).text
+                const below = editor.state.doc.line(lineNo + 1).text
+                const says = `${JSON.stringify(line)} at ${p.col} -> ${JSON.stringify(above)} / ${JSON.stringify(below)}`
+                // Where the line's text started, and the indentation of its own left of the caret.
+                const textFrom = line.length - line.trimStart().length
+                const kept = line.slice(p.column, Math.max(p.column, Math.min(p.col, textFrom)))
+                expect(below, says).toBe(' '.repeat(p.column) + kept + line.slice(p.col))
+                // The caret is where typing continues: after the indentation that came down.
+                expect(editor.head() - editor.state.doc.line(lineNo + 1).from, says).toBe(p.column + kept.length)
+                // Nothing of the code is lost or doubled.
+                const ink = (text: string) => text.replace(/\s/g, '')
+                expect(ink(above) + ink(below), says).toBe(ink(line))
+            }),
+            fuzz(500),
+        )
+    })
+
+    it('never leave indentation alone on the line above', () => {
+        fc.assert(
+            fc.property(pressArb, (p) => {
+                const { editor, lineNo, line } = placed(p)
+                editor.key(p.key)
+                const above = editor.state.doc.line(lineNo).text
+                if (above.trim() === '') expect(above.length, `${JSON.stringify(line)} at ${p.col} -> ${JSON.stringify(above)}`).toBeLessThanOrEqual(p.column)
+                // What was typed before the caret is still there.
+                else expect(above).toBe(line.slice(0, p.col))
+            }),
+            fuzz(500),
+        )
+    })
+
+    it('keep the block one block, a line longer, and undo in one step', () => {
+        fc.assert(
+            fc.property(pressArb, (p) => {
+                const { editor, before } = placed(p)
+                const blocksBefore = fencedBlocks(before.split('\n'))
+                editor.key(p.key)
+                const blocksAfter = fencedBlocks(editor.text().split('\n'))
+                expect(blocksAfter.map((b) => [b.start, b.end, b.fenceColumn])).toEqual(blocksBefore.map((b) => [b.start, b.end + 1, b.fenceColumn]))
+                editor.key('Mod-z')
+                expect(editor.text()).toBe(before)
+            }),
+            fuzz(300),
+        )
+    })
+})

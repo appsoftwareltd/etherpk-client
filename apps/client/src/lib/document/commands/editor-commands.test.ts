@@ -1110,3 +1110,41 @@ describe('registerEditorCommands for a Plain Folder', () => {
         expect(graph.bar).toContain('editor.insertWikilinkOpen')
     })
 })
+
+// Editor Content Rules → Fenced Code Blocks → Copying code. The buttons and the line menu's row are
+// in tests-client/fenced-code-copy.test.ts.
+describe('Copy code, the Command', () => {
+    /** Run `editor.copyCode` with the caret at `|`, and return what reached the clipboard. */
+    async function copied(fixture: string): Promise<string[]> {
+        const written: string[] = []
+        vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void written.push(text) } })
+        const commands = createCommandRegistry()
+        const teardown = registerEditorCommands(commands, createContributionRegistry())
+        const ed = editorFixture(fixture)
+        // A view with no button of the block on screen: the copy is then said in a notice.
+        setActiveEditorView({ state: ed.state, dispatch: ed.dispatch, dom: { querySelector: () => null } } as unknown as EditorView)
+        try {
+            await commands.execute('editor.copyCode')
+            // The clipboard write is awaited inside the Command, which returns at once.
+            await Promise.resolve()
+            return written
+        } finally {
+            setActiveEditorView(null)
+            teardown()
+            vi.unstubAllGlobals()
+        }
+    }
+
+    it('copies the code of the block the caret is in, without its fences or the fence column', async () => {
+        expect(await copied('- item\n  ```js\n  const beans = 3\n      water(be|ans)\n  ```')).toEqual(['const beans = 3\n    water(beans)'])
+    })
+
+    it('copies from a fence line of the block too', async () => {
+        expect(await copied('```js|\nconst beans = 3\n```')).toEqual(['const beans = 3'])
+    })
+
+    it('copies nothing with the caret outside a block, or in a block with no code', async () => {
+        expect(await copied('- water the be|ans\n\n```\ncode\n```')).toEqual([])
+        expect(await copied('```\n|\n```')).toEqual([])
+    })
+})

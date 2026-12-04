@@ -38,6 +38,7 @@ import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate
 
 import { panelFencedBlocks } from '../outliner-context'
 import { CODE_FONT_SIZE, CODE_PANEL_PAD_RIGHT } from './code-highlight'
+import { codeClipInset } from './code-number-column'
 import { codePanelLeft, codeShiftsField, PANEL_PAD } from './content-clamp'
 import {
     clampScroll,
@@ -394,8 +395,8 @@ function measureBlocks(view: EditorView, reveal: boolean): Measurement {
                 if (caret) {
                     const x = caret.left
                     const s = span.getBoundingClientRect()
-                    const inset = parseFloat(getComputedStyle(lineEl, '::after').left) || 0
-                    const lo = s.left + inset + REVEAL_MARGIN_PX
+                    // The left edge the code is cut off at: past the line's number.
+                    const lo = s.left + codeClipInset(lineEl) + REVEAL_MARGIN_PX
                     const hi = s.right - REVEAL_MARGIN_PX
                     const delta = x < lo ? x - lo : x > hi ? x - hi : 0
                     if (delta !== 0) {
@@ -614,8 +615,9 @@ const theme = EditorView.baseTheme({
     // line's padding (`--gk-code-hang`, published by the clamp), to the panel's right edge, and
     // padded (`--gk-code-inner`) so that the line's code starts on the block's code column
     // (content-clamp.ts, `codeLineIndent`). It is one row (`pre`), clipped; the offset comes
-    // in through `text-indent` from the block's property, and the clip starts at the panel's edge
-    // so nothing scrolled shows over the guides.
+    // in through `text-indent` from the block's property, and the clip starts at the right edge of
+    // the box the line's number is drawn in (`--code-number-box`, code-number-column.ts), so nothing
+    // scrolled shows over the number or the guides.
     // `contain: inline-size` is load-bearing: `.cm-content` is a flex item whose minimum size is
     // its min-content width, and an inline-block's percentage width is cyclic there, so without it
     // the unbreakable text widened the whole content to the longest line and `100%` followed.
@@ -630,7 +632,7 @@ const theme = EditorView.baseTheme({
         overflow: 'clip',
         whiteSpace: 'pre',
         textIndent: 'calc(-1 * var(--gk-code-shift, 0px))',
-        clipPath: 'inset(0 0 0 var(--code-inset, 0px))',
+        clipPath: 'inset(0 0 0 calc(var(--code-inset, 0px) + var(--code-number-box, 0px)))',
     },
     // The bar: a strip of the panel between two lines. Its horizontal extent is set per block in
     // the measure (margin-left; the block fills to the content edge, where the panel ends). All

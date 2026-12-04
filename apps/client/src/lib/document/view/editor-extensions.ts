@@ -39,6 +39,8 @@ import { richPasteAugmentation } from './augmentations/rich-paste'
 import { bulletMarkerAugmentation } from './augmentations/bullet-marker'
 import { foldControlsAugmentation, type MenuLine } from './augmentations/fold-controls'
 import { foldPersistence } from './augmentations/fold-persistence'
+import { codeCopyAugmentation } from './augmentations/code-copy'
+import { codeCaretPointer, codeCarets } from './code-carets'
 import { codeScrollAugmentation } from './augmentations/code-scroll'
 import { contentClampAugmentation } from './augmentations/content-clamp'
 import { conceptPicker } from './augmentations/concept-picker'
@@ -247,6 +249,11 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // and an empty-selection caret can never rest left of a line's content column (ADR 0021).
         { name: 'block-selection', extension: blockSelection() },
         { name: 'caret-clamp', extension: caretClamp() },
+        // Several carets, in the code of one Fenced Code Block and nowhere else (code-carets.ts).
+        // Between the clamp and the pad, so its filter runs after the pad and before the clamp: it
+        // reads a block whose short lines are padded already, and a selection it brings back to one
+        // caret is then clamped as any caret is.
+        { name: 'code-carets', extension: [codeCarets(), codeCaretPointer()] },
         // Registered after the caret clamp so it runs before it (filters run in reverse): a code line
         // an edit leaves short of its fence column is padded first, and the clamp judges it as code.
         { name: 'fence-pad', extension: fencePad() },
@@ -291,6 +298,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // CodeMirror nests a later extension's mark OUTSIDE an earlier one's, so registered after
         // everything that marks inside a code line: the container stays one box.
         { name: 'code-scroll', extension: codeScrollAugmentation() },
+        // The copy buttons of a code block, in a layer over the text: they read the rows the clamp and
+        // the code scroll have laid out.
+        { name: 'code-copy', extension: codeCopyAugmentation() },
         { name: 'selection-layer', extension: selectionLayerAugmentation() },
         { name: 'markdown-table', extension: markdownTableAugmentation(tableGridOptions(services)) },
         // Frontmatter wears the fenced-code panel over its own parse node — kept beside the

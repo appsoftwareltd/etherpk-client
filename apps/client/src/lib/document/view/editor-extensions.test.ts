@@ -52,6 +52,7 @@ describe('editor feature stack', () => {
             'follow-keyboard',
             'block-selection',
             'caret-clamp',
+            'code-carets',
             'fence-pad',
             'fence-deletes',
             'frontmatter-boundary',
@@ -66,6 +67,7 @@ describe('editor feature stack', () => {
             'fold-controls',
             'content-clamp',
             'code-scroll',
+            'code-copy',
             'selection-layer',
             'markdown-table',
             'frontmatter',
@@ -243,6 +245,11 @@ describe('editor feature stack', () => {
         // clamp judges the padded line as code. Judged unpadded, a joined `- x` code line took a bullet's
         // clamp and the pad then carried the caret past the `- ` (fence-guard.ts, fencePad).
         before('caret-clamp', 'fence-pad')
+        // Several carets sit between the two (code-carets.ts): its filter runs after the pad, so a
+        // short line is padded before the block is read, and before the clamp, which then clamps a
+        // selection it brought back to one caret.
+        before('caret-clamp', 'code-carets')
+        before('code-carets', 'fence-pad')
     })
 
     it('nests spell check marks inside every other decoration, so none is split at their edges', () => {
@@ -313,6 +320,8 @@ describe('editor feature stack', () => {
         // pins only the stack's order; that one container survives the tokens is proved in the
         // browser (tests-client/fenced-code-scroll.test.ts, "a single scroll container").
         before('content-clamp', 'code-scroll')
+        // The copy buttons read the rows the clamp and the code scroll lay out (code-copy.ts).
+        before('code-scroll', 'code-copy')
         before('template-variables', 'code-scroll')
     })
 

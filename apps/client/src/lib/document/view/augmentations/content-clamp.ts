@@ -56,6 +56,7 @@ import { treeChanged } from './base-renderer'
 import { blockquoteLines } from './blockquote-core'
 import { CODE_FONT_SCALE, CODE_PANEL_PAD_LEFT } from './code-highlight'
 import { type OutlineBase, outlineBaseFacet } from './outline-base'
+import { codeNumberColumn, type NumberColumn } from './code-number-column'
 import { collapsedFenceStarts, collapseMayHaveChanged } from './rendered-common'
 import { revealUpdated } from './reveal-policy'
 import { CHECKBOX_SLOT } from './task-checkbox'
@@ -149,13 +150,35 @@ export const CONTENT_GUTTER = `calc(0.6 * ${CODE_FONT_SCALE} * var(--editor-font
  * - A block with an indented fence (a bullet's) has its panel `PANEL_PAD` left of the fence
  *   column, and the fence column is its code column. A line's first `fenceCol` spaces fill the
  *   width up to it; a blank line, or one holding fewer spaces, is padded out to it.
+ *
+ * `numbers` is the width of the block's number column (code-number-column.ts), which moves the code
+ * column that much further right in both.
  */
-export function codeLineIndent(cols: number, fenceCol: number): { padding: string; inner: string } {
+export function codeLineIndent(cols: number, fenceCol: number, numbers: Pick<NumberColumn, 'shift'> | null = null): { padding: string; inner: string } {
+    return numbers ? numberedLineIndent(cols, fenceCol, numbers.shift) : plainLineIndent(cols, fenceCol)
+}
+
+/** {@link codeLineIndent} for a block with no number column: the frontmatter's shape, and a block's before the column existed. */
+function plainLineIndent(cols: number, fenceCol: number): { padding: string; inner: string } {
     if (fenceCol === 0) {
         return { padding: cols > 0 ? `calc(${CODE_PANEL_PAD_LEFT} + ${cols}ch)` : CODE_PANEL_PAD_LEFT, inner: CODE_PANEL_PAD_LEFT }
     }
     const short = Math.max(0, fenceCol - cols)
     return { padding: `${cols + short}ch`, inner: short > 0 ? `${short}ch` : '0px' }
+}
+
+/**
+ * {@link codeLineIndent} with a number column `shift` wide. The column stands between the panel's
+ * padding and the code column, so it is part of both lengths: the padding an empty line's caret
+ * sits after, and the container's own.
+ */
+function numberedLineIndent(cols: number, fenceCol: number, shift: string): { padding: string; inner: string } {
+    if (fenceCol === 0) {
+        const inner = `calc(${CODE_PANEL_PAD_LEFT} + ${shift})`
+        return { padding: cols > 0 ? `calc(${CODE_PANEL_PAD_LEFT} + ${shift} + ${cols}ch)` : inner, inner }
+    }
+    const short = Math.max(0, fenceCol - cols)
+    return { padding: `calc(${cols + short}ch + ${shift})`, inner: short > 0 ? `calc(${short}ch + ${shift})` : shift }
 }
 
 /**
@@ -519,6 +542,28 @@ interface LineClamp {
     /** A plain bullet line (NOT a form-1 opener): its content carries the {@link CONTENT_GUTTER} so its
      *  text sits the same distance from the dot as a code block's text from its panel. */
     bullet: boolean
+    /** The block's number column, on a line of its code: the line's code starts that much further
+     *  right. Null on a fence line, which keeps its place at the panel's padding. */
+    numbers: NumberColumn | null
+}
+
+/**
+ * The number column of the panel block `block`, for the line starting at `lineFrom`: null for no
+ * block, and on its fence lines, which show no number and keep their place.
+ */
+export function numberColumnOf(state: EditorState, block: { from: number; to: number; fenceColumn: number } | null, lineFrom: number): NumberColumn | null {
+    if (!block || lineFrom === block.from || lineFrom === state.doc.lineAt(block.to).from) return null
+    const lines = { start: state.doc.lineAt(block.from).number - 1, end: state.doc.lineAt(block.to).number - 1 }
+    return codeNumberColumn(lines, block.fenceColumn === 0 ? CODE_PANEL_PAD_LEFT : PANEL_PAD)
+}
+
+/**
+ * The box a line of code draws its number in, as the row's property: the box's width, which is also
+ * the edge a scrolled block is cut off at (code-highlight.ts, code-scroll.ts). Empty for a row with
+ * no number: a fence line, which starts at the panel's padding as it always has.
+ */
+function numberColumnStyle(numbers: NumberColumn | null): string {
+    return numbers ? `;--code-number-box:${numbers.box}` : ''
 }
 
 /**
@@ -562,7 +607,7 @@ function classifyLine(
     // A line of [[Frontmatter]] is neither a bullet nor prose to clamp: it is verbatim YAML in a
     // panel the frontmatter augmentation draws, and a `- item` there is a list entry (ADR 0061).
     if (lineFrom <= frontmatterEnd) {
-        return { cols: 0, code: false, body: false, panel: false, fenceCol: 0, blockLine: -1, opener: false, bullet: false }
+        return { cols: 0, code: false, body: false, panel: false, fenceCol: 0, blockLine: -1, opener: false, bullet: false, numbers: null }
     }
     // A `- item` INSIDE a fence (content or closer, not the opener) is code, whatever it looks like:
     // in a code sample that holds a fenced block of its own, the inner pair's opener is code too.
@@ -585,6 +630,7 @@ function classifyLine(
             blockLine: -1,
             opener,
             bullet: !opener,
+            numbers: null,
         }
     }
     // A non-bullet line: code line (inside a fence) gets the monospace class; otherwise plain prose.
@@ -599,6 +645,7 @@ function classifyLine(
         blockLine: openerLine(state, block),
         opener: false,
         bullet: false,
+        numbers: numberColumnOf(state, block, lineFrom),
     }
 }
 
@@ -625,7 +672,7 @@ function buildClamp(view: EditorView): DecorationSet {
                 continue
             }
             seen.add(line.from)
-            const { cols, code, body, panel, fenceCol, blockLine, opener, bullet } = classifyLine(
+            const { cols, code, body, panel, fenceCol, blockLine, opener, bullet, numbers } = classifyLine(
                 state,
                 line.from,
                 line.text,
@@ -677,7 +724,7 @@ function buildClamp(view: EditorView): DecorationSet {
                     // negative text-indent is needed to place the leading spaces. A fence line has no
                     // container and keeps the pair below: its indent is the fence column, since the
                     // fence scan pairs a closer only at its opener's column (fenced-code.ts).
-                    const { padding, inner } = codeLineIndent(cols, fenceCol)
+                    const { padding, inner } = codeLineIndent(cols, fenceCol, numbers)
                     style = `padding-left:${padding};--gk-code-hang:${padding};--gk-code-inner:${inner}`
                 } else if (cols > 0) {
                     style = `padding-left:${cols}ch;text-indent:-${cols}ch`
@@ -711,7 +758,7 @@ function buildClamp(view: EditorView): DecorationSet {
                     // (the negative inset only makes sense inside a bullet, where the panel edge marks the
                     // content column and the code is padded within it).
                     const inset = fenceCol > 0 ? `calc(${fenceCol}ch - ${PANEL_PAD}${openerComp})` : '0px'
-                    style += `;--code-inset:${inset}`
+                    style += `;--code-inset:${inset}${numberColumnStyle(numbers)}`
                 }
                 const spec: { class?: string; attributes?: Record<string, string> } = {}
                 if (classes.length) spec.class = classes.join(' ')

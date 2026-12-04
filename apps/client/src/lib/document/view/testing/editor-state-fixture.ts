@@ -39,6 +39,7 @@ import type { Command } from '@codemirror/view'
 
 import { editorAnalysis } from '../analysis/editor-analysis'
 import { blockSelection } from '../block-select'
+import { codeCarets, columnTyping } from '../code-carets'
 import { caretClamp } from '../caret-clamp'
 import { fenceDeleteGuard, fenceGuard, fencePad } from '../fence-guard'
 import { frontmatterBoundaryGuard } from '../frontmatter-boundary'
@@ -188,8 +189,9 @@ export class HeadlessEditor {
      * wrap key over a selection encloses it, anything else is the ordinary typed replace.
      */
     type(text: string): void {
-        const wrapped = wrapSelectionOnInput(this.state, text)
-        this.dispatch(this.state.update(wrapped ?? { ...this.state.replaceSelection(text), userEvent: 'input.type' }))
+        // Text typed into a rectangle is placed by the column rules, ahead of every other handler (code-carets.ts).
+        const typed = columnTyping(this.state, text) ?? wrapSelectionOnInput(this.state, text)
+        this.dispatch(this.state.update(typed ?? { ...this.state.replaceSelection(text), userEvent: 'input.type' }))
     }
 
     /**
@@ -246,7 +248,7 @@ export function editorFixture(text: string, options: EditorFixtureOptions = {}):
             // pad runs before the clamp, the clamp before the delete heal, and the paste clamp sees the
             // raw paste before the guard re-pads what is left. A fixture in another order passes rows
             // the browser fails (the heal's caret).
-            ...(withoutFilters ? [] : [leaveTidy(), fenceGuard(), pasteClamp(), deleteHeal(), blockSelection(), caretClamp(), fencePad(), fenceDeleteGuard(), frontmatterBoundaryGuard(), frontmatterKeys()]),
+            ...(withoutFilters ? [] : [leaveTidy(), fenceGuard(), pasteClamp(), deleteHeal(), blockSelection(), caretClamp(), codeCarets(), fencePad(), fenceDeleteGuard(), frontmatterBoundaryGuard(), frontmatterKeys()]),
             ...extensions,
         ],
     })

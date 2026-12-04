@@ -56,6 +56,7 @@ import { minimalReplacement } from './minimal-replacement'
 import { foldOfBullet, isFoldableBullet, outlineFolds, toggleBulletFoldSpec } from './augmentations/outline-folds'
 import { lineWriteChanges, nestedTaskWrites } from '../task-cascade'
 import { toggleBold, toggleHighlight, toggleItalic } from './wrap-selection'
+import { codeCaretBindings } from './code-carets'
 import { isBlockSelection, rangeBlockOwner, selectedBranches, shrinkBlockSelectionDown, shrinkBlockSelectionUp, snappedBlockSelection } from './block-select'
 import { analysisFor } from './analysis/editor-analysis'
 import { anchoredMove } from './anchored-move'
@@ -610,7 +611,8 @@ function leadAfterBlock(lines: string[], openerIdx: number, fenceColumn: number)
 }
 
 /**
- * Enter inside a code block: a plain newline clamped to the fence column (never a sibling bullet).
+ * Enter inside a code block: a new line of code at the fence column, with the indentation of the
+ * line it was pressed on ({@link codeLineBreak}), and never a sibling bullet.
  * Two ways OUT go through Enter: at the END of the closing-fence line (right of the closing ticks),
  * which opens a fresh block below — a sibling bullet when the block lives in a bullet, otherwise a
  * prose line (Shift-Enter there is the multiline continuation instead) — and before the opener's
@@ -649,11 +651,31 @@ const enterInCode: StateCommand = (view) => {
         })
         return true
     }
-    // Inside the content Enter is always a newline clamped to the fence column. Leaving the block is
+    // Inside the content Enter is always a line of code, never a sibling bullet. Leaving the block is
     // Mod+Enter's job (below); an empty last row is not an exit, which is how Obsidian behaves too.
-    const insert = '\n' + ' '.repeat(block.fenceColumn)
-    dispatch(view, { changes: { from: head, insert }, selection: { anchor: head + insert.length }, userEvent: 'input' })
+    dispatch(view, codeLineBreak(state, block, head))
     return true
+}
+
+/**
+ * A line break at `head` in a line of code: the new line starts at the fence column and keeps the
+ * indentation the code has left of the caret, spaces and tabs as written (VS Code). Nothing follows
+ * the language, so a line ending in `{` or `:` opens no deeper level. A line the break leaves
+ * holding indentation alone is cut back to the fence column: the indentation Enter carried down a
+ * line that was then left empty would otherwise stay as spaces at its end.
+ */
+function codeLineBreak(state: EditorState, block: FencedBlock, head: number): TransactionSpec {
+    const line = state.doc.lineAt(head)
+    const col = head - line.from
+    // Where the line's text starts, and where the code's own indentation does: at the fence column,
+    // or nowhere on a line written short of it, whose spaces are none of the code's.
+    const textFrom = line.text.length - line.text.trimStart().length
+    const ownFrom = Math.min(block.fenceColumn, textFrom)
+    const carried = line.text.slice(ownFrom, Math.max(ownFrom, Math.min(col, textFrom)))
+    const insert = '\n' + ' '.repeat(block.fenceColumn) + carried
+    const leavesIndentAlone = line.text.slice(0, col).trim() === ''
+    const from = leavesIndentAlone ? line.from + Math.min(ownFrom, col) : head
+    return { changes: { from, to: head, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' }
 }
 
 /**
@@ -676,8 +698,8 @@ function enterBeforeOpener(view: Target, block: FencedBlock, line: { from: numbe
     return true
 }
 
-/** Shift-Enter inside a code block: the multiline continuation — a newline clamped to the fence
- *  column. On the closing-fence line this opens a soft line AFTER the block (still the same bullet),
+/** Shift-Enter inside a code block: the multiline continuation — in the code, the line break
+ *  Enter makes. On the closing-fence line this opens a soft line AFTER the block (still the same bullet),
  *  the deliberate alternative to Enter's new-block-below. */
 const shiftEnterInCode: StateCommand = (view) => {
     const { state } = view
@@ -687,9 +709,14 @@ const shiftEnterInCode: StateCommand = (view) => {
     const block = fencedBlockAt(state, head)
     if (!block) return false
     // On a fence line the newline goes after the fence, never inside its backticks.
-    const at = onFenceLine(view, block, head) ? state.doc.lineAt(head).to : head
-    const insert = '\n' + ' '.repeat(block.fenceColumn)
-    dispatch(view, { changes: { from: at, insert }, selection: { anchor: at + insert.length }, userEvent: 'input' })
+    if (onFenceLine(view, block, head)) {
+        const at = state.doc.lineAt(head).to
+        const insert = '\n' + ' '.repeat(block.fenceColumn)
+        dispatch(view, { changes: { from: at, insert }, selection: { anchor: at + insert.length }, userEvent: 'input' })
+        return true
+    }
+    // In the code it is the line break Enter makes, the code's indentation kept.
+    dispatch(view, codeLineBreak(state, block, head))
     return true
 }
 
@@ -1496,7 +1523,8 @@ function carriesFenceAlone(span: MovedSpan, blocks: readonly FencedBlockRange[])
  * The structural decision (dive / swap / promote / consume) is the pure {@link computeMove}; this adapter
  * just resolves the branch root (the owning bullet, even when the caret sits on a continuation line) and
  * applies the resulting single-span edit. The caret's line, the selection's head, picks the path: in
- * code and in prose the move is CodeMirror's own line move, judged first from every line it carries.
+ * prose the move is CodeMirror's own line move, judged first from every line it carries, and in a
+ * block's code nothing moves.
  */
 function moveBranch(view: Target, dir: 'up' | 'down'): boolean {
     const { lines, index, head, lineFrom } = ctx(view)
@@ -1505,25 +1533,15 @@ function moveBranch(view: Target, dir: 'up' | 'down'): boolean {
     // text, silently changing the [[Concept]] the document answers to.
     if (caretContext(view.state) === 'frontmatter') return true
     if (caretContext(view.state) === 'fenced-code') {
-        // Inside code the default moveLine reorders code lines, but never across a fence: the default
-        // would carry the opener, the closer, or the first/last content line over a fence line and
-        // dissolve the block (found by the outliner invariant property test). A fence line itself moves
-        // with its owning bullet's branch below; a prose fence's edges consume the key.
+        // A fence line moves with its owning bullet's branch below; a prose fence's edges consume the key.
         const block = fencedBlockAt(view.state, head)
         if (!block) return false
         const first = view.state.doc.lineAt(block.from).number - 1
         const last = view.state.doc.lineAt(block.to).number - 1
         const onFence = index === first || index === last
-        if (!onFence) {
-            // The fence crossed may be the block's own or, in a code sample that holds a fenced block of
-            // its own, an inner pair's: the default move would carry a line of the sample over it.
-            const blocks = analysisFor(view.state).fencedBlocks
-            const span = movedSpan(view)
-            const neighbour = swappedLine(span, dir)
-            const around = fencedBlocksAtLine(blocks, neighbour)
-            if (around && (neighbour === around.inner.start || neighbour === around.inner.end)) return true
-            return carriesFenceAlone(span, blocks)
-        }
+        // A line of code is not a block, and no line of it moves (decided 2026-12-03): the key is
+        // consumed, or CodeMirror's own line move would swap the code's lines.
+        if (!onFence) return true
         // An inner pair's fence belongs to no bullet, so it never moves the outline.
         if (block.enclosed || ownerBulletIndex(lines, index) === null) return true
     }
@@ -1850,6 +1868,9 @@ const shiftEnterOverRange = lineBreakOverRange(SHIFT_ENTER_AT_CARET)
  */
 export function outlinerBindings(): readonly KeyBinding[] {
     return [
+        // Several carets in a code block first (code-carets.ts): with more than one caret each of
+        // these acts at every caret, so no command below ever reads a selection of several ranges.
+        ...codeCaretBindings(),
         // Code-block context first: each consults the syntax tree and yields (returns false)
         // when the caret is not in a fence, so the structural commands below still run.
         { key: 'Tab', run: tabInCode },
@@ -1905,7 +1926,8 @@ export function outlinerBindings(): readonly KeyBinding[] {
         // Consumed where the toggle is refused too, as the format toggles are, so the browser never acts on it.
         { key: 'Mod-Shift-Enter', run: toggleTask, preventDefault: true },
         // Primary chord is Alt-Arrow (shadows CodeMirror's structure-blind moveLineUp/Down, which
-        // would otherwise orphan a bullet by swapping raw lines); Alt-Shift-Arrow kept as an alias.
+        // would otherwise orphan a bullet by swapping raw lines); Alt-Shift-Arrow kept as an alias,
+        // but in a block's code, where it adds a caret (code-carets.ts, bound above).
         { key: 'Alt-ArrowUp', run: moveBranchUp },
         { key: 'Alt-ArrowDown', run: moveBranchDown },
         { key: 'Alt-Shift-ArrowUp', run: moveBranchUp },

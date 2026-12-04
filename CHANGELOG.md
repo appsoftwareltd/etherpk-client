@@ -5,6 +5,34 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **Code blocks show line numbers.** Each line of code in a fenced block has its number beside it,
+  counted from 1 in every block. The numbers are not part of the document, so they are never
+  selected or copied with the code.
+- **Copy the code of a block, or one line of it.** A code block has a **Copy code** button at its
+  top right while the pointer is over the block or the cursor is in it, and the copy leaves out the
+  fence lines. With a mouse, the pointer over a line's number shows a copy icon for that line.
+  **Copy code** is also in the menu a right-click, Shift+F10 or the Menu key opens on a line of code.
+- **Enter keeps the indentation in a code block.** A new line of code starts at the indentation of
+  the line Enter was pressed on, spaces and tabs as written. Enter on a line that holds only
+  indentation leaves that line empty.
+- **Several cursors in a code block, with Notepad++'s keys.** Press Alt+Shift with an arrow key to
+  select a column of the code, hold Alt and drag to select a rectangle, or hold Ctrl (Cmd on a Mac)
+  and click to add a cursor. The column can go past the end of a short line, and what is typed
+  there follows spaces. Typing, the arrow keys, Home, End, Backspace, Delete, Tab and Enter then act
+  at every cursor, and Escape goes back to one. The Text Editor takes Alt+Shift+Down and
+  Alt+Shift+Up too.
+- **Alt+Up and Alt+Down no longer move a line of code.** On a block's fence line they still move
+  the bullet that holds the block.
+- **Fixes.**
+  - A code block opened with a short language name is coloured: `py`, `rs`, `kt`, `md` and others,
+    in the editor, on a published site and in a quoted block.
+  - An Agent Chat panel whose line ends up inside a code block or a table is shown after it, and no
+    longer in the middle of the block or hidden under the table.
+
 ## 1.7.1 - 2026-12-03
 
 ### Client

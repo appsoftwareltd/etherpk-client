@@ -45,6 +45,86 @@ describe('where an inline panel sits', () => {
         expect(inlinePanelWidgets(s)).toMatchObject([{ id: 1, pos: s.doc.line(3).to, beside: false, column: { line: s.doc.line(2).from, edge: 'start' } }])
     })
 
+    // No panel opens in a fenced block or the frontmatter (panelAnchorFor), but its line can end up in
+    // one: fences typed around it, here or on another device. Drawn beneath its line it stood between
+    // two rows of the block, and cut the block's shaded panel in two.
+    it('is drawn after the whole of a fenced block that has since taken its line, from the block’s own edge', () => {
+        let s = withPanel('first\nmiddle\nlast\n- after', 1)
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(2).to }])
+        s = s.update({ changes: [{ from: 0, to: 5, insert: '```' }, { from: s.doc.line(3).from, to: s.doc.line(3).to, insert: '```' }] }).state
+        expect(s.doc.toString()).toBe('```\nmiddle\n```\n- after')
+        expect(inlinePanelWidgets(s)).toMatchObject([{ id: 1, pos: s.doc.line(3).to, beside: false, column: { line: 0, edge: 'text' } }])
+    })
+
+    it('…from the last line of code too, which is still inside the block, and from its opening fence', () => {
+        for (const line of [0, 2]) {
+            const s = withPanel('```\none\ntwo\n```\n- after', line)
+            expect(inlinePanelWidgets(s), `opened on line ${line}`).toMatchObject([{ pos: s.doc.line(4).to, beside: false }])
+        }
+    })
+
+    it('…and is beneath its own line again once the fences are gone', () => {
+        let s = withPanel('```\nmiddle\n```\n- after', 1)
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(3).to }])
+        s = s.update({ changes: { from: 0, to: 3, insert: 'first' } }).state
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(2).to, column: { line: s.doc.line(2).from, edge: 'text' } }])
+    })
+
+    it('stays beneath a closing fence, which is outside the block', () => {
+        const s = withPanel('```\none\n```\n- after', 2)
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(3).to }])
+    })
+
+    it('is drawn after the outermost block where a code sample holds a fenced block of its own', () => {
+        const s = withPanel('````\n```\ninner\n```\nouter\n````\n- after', 2)
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(6).to, column: { line: 0, edge: 'text' } }])
+    })
+
+    it('is never beside the dot of an empty bullet that is a line of code', () => {
+        const s = withPanel('```\n- \n```', 1)
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(3).to, beside: false }])
+    })
+
+    it('is drawn after a table that has since taken its line, where a grid stands in place of the lines', () => {
+        const table = '| Bed | Rows |\n| --- | --- |\n| beans | 4 |\n- after'
+        for (const line of [0, 1]) {
+            const s = withPanel(table, line)
+            expect(inlinePanelWidgets(s), `opened on line ${line}`).toMatchObject([{ pos: s.doc.line(3).to, beside: false, column: { line: 0, edge: 'text' } }])
+        }
+        // Beneath the table's last row is outside it.
+        const last = withPanel(table, 2)
+        expect(inlinePanelWidgets(last)).toMatchObject([{ pos: last.doc.line(3).to, column: { line: last.doc.line(3).from, edge: 'text' } }])
+    })
+
+    it('follows the blocks as they are drawn: a fence still being typed inside a block leaves the block one', () => {
+        // The caret on a bare fence just typed between a block's lines: the fence scan pairs it with the
+        // opener, but the block is drawn whole until the fence has a closer of its own (outliner-context.ts).
+        let s = withPanel('```js\none\n\ntwo\n```\n- after', 3)
+        const empty = s.doc.line(3).from
+        s = s.update({ changes: { from: empty, insert: '```' }, selection: { anchor: empty + 3 } }).state
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(5).to }])
+        // The caret gone from the fence, the blocks are as the scan pairs them: `two` is outside one.
+        s = s.update({ selection: { anchor: s.doc.length } }).state
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(4).to }])
+    })
+
+    it('is drawn after a block that has taken the block it saved', () => {
+        let s = withPanel('- Garden\n  - \n- Kitchen', 1)
+        const plan = planPanelInsert(s, 1, '- Agent Chat\n  - What?')!
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        expect(s.doc.toString()).toBe('- Garden\n  - Agent Chat\n    - What?\n- Kitchen')
+        // Fences around the saved block and the line after it, as another device might write them.
+        s = s.update({ changes: [{ from: s.doc.line(2).from, insert: '```\n' }, { from: s.doc.length, insert: '\n```' }] }).state
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.length, beside: false }])
+    })
+
+    it('is drawn after the frontmatter that has since taken its line, from the editor’s left edge', () => {
+        const s = withPanel('---\ntitle: Garden\n---\n- beans', 1)
+        expect(inlinePanelWidgets(s)).toMatchObject([{ pos: s.doc.line(3).to, beside: false, column: null }])
+        // Beneath the closing delimiter is outside the frontmatter already.
+        expect(inlinePanelWidgets(withPanel('---\ntitle: Garden\n---\n- beans', 2))).toMatchObject([{ pos: s.doc.line(3).to }])
+    })
+
     it('takes the height it is given, and a new one when resized', () => {
         let s = state('- Garden')
         s = s.update({ effects: addInlinePanel.of({ id: 1, lineStart: 0, mode: 'line', height: 240 }) }).state
@@ -120,6 +200,15 @@ describe('the outline around a panel', () => {
         s = s.update({ effects: addInlinePanel.of({ id: 1, ...panelAnchorFor(s, 'end')! }) }).state
         expect(panelOutline(s, 1)).toBeNull()
         expect(panelOutline(withPanel(doc, 4), 2)).toBeNull()
+    })
+})
+
+describe('the outline around a panel whose line is no longer the outline’s', () => {
+    it('is none for a bullet-shaped line of code, or of the frontmatter', () => {
+        expect(panelOutline(withPanel('- parent\n  ```\n  - a\n  ```', 2), 1)).toBeNull()
+        expect(panelOutline(withPanel('---\ntags:\n- a\n---\n- Garden', 2), 1)).toBeNull()
+        // The same line outside either is a bullet, with its outline.
+        expect(panelOutline(withPanel('- parent\n  - a', 1), 1)).toBe('- parent\n  - a')
     })
 })
 

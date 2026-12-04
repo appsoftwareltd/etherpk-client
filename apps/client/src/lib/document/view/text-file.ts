@@ -11,11 +11,11 @@
  * file. The line numbers and the bookmarks beside them are features of their own
  * (augmentations/line-numbers.ts, bookmark-gutter.ts).
  */
-import { indentWithTab } from '@codemirror/commands'
+import { addCursorAbove, addCursorBelow, indentWithTab } from '@codemirror/commands'
 import { LanguageDescription, syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
-import { EditorView, ViewPlugin, crosshairCursor, keymap, rectangularSelection } from '@codemirror/view'
+import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state'
+import { EditorView, type KeyBinding, ViewPlugin, crosshairCursor, keymap, rectangularSelection } from '@codemirror/view'
 
 import { fileKindOf } from '#lib/plain/file-kind.js'
 
@@ -56,15 +56,28 @@ const textFileTheme = EditorView.theme({
 })
 
 /**
+ * Alt+Shift with the up or down arrow adds a caret on the line above or below, as it does in a code
+ * block of a document, so one key means one thing in both editors (Notepad++'s column keys).
+ */
+export const textCaretKeys: readonly KeyBinding[] = [
+    { key: 'Alt-Shift-ArrowUp', run: addCursorAbove },
+    { key: 'Alt-Shift-ArrowDown', run: addCursorBelow },
+]
+
+/**
  * Several carets at once: a drag with Alt held selects a rectangle, as Notepad++ does, with a
  * crosshair while Alt is down; Ctrl (Cmd on a Mac) and a click adds a caret; Mod+Alt+Up and
- * Mod+Alt+Down add one on the line above or below; and Escape goes back to one. The last three are
- * CodeMirror's own. Only here: the outliner's keys and guards read one selection.
+ * Mod+Alt+Down add one on the line above or below, and so do Alt+Shift+Up and Alt+Shift+Down
+ * ({@link textCaretKeys}); and Escape goes back to one. All but the Alt+Shift keys are
+ * CodeMirror's own. A document has several carets only in the code of a Fenced Code Block
+ * (code-carets.ts): the outliner's keys and guards read one selection.
  */
 const severalCarets: Extension = [
     EditorState.allowMultipleSelections.of(true),
     rectangularSelection(),
     crosshairCursor(),
+    // Above CodeMirror's default keys, which copy the line on these two.
+    Prec.high(keymap.of(textCaretKeys)),
     // A rectangle can start on selected text. CodeMirror takes a press there for the start of a
     // drag of the text itself, whatever key is held, so the selection goes first.
     EditorView.domEventHandlers({

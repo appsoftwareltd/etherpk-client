@@ -38,6 +38,7 @@ import { Decoration, EditorView, runScopeHandlers, ViewPlugin, type ViewUpdate, 
 import { fencedBlocks, type FencedBlockRange, fenceLineInfo } from '../../fenced-code'
 import { blockBodyEnd, branchRange, bulletContent, contentColumn, firstChildSpot, indentBlock, isBulletLine, lineIndent, nextSiblingRange, parentIndex, prevSiblingRange, taskDone, withoutEdgeBlankLines } from '../../outliner'
 import { analysisFor } from '../analysis/editor-analysis'
+import { panelFencedBlocks } from '../outliner-context'
 import { bodyWritable } from '../body-writable'
 import { blockInsertableAfter, blockInsertableAt, blockTakesLine, changeKeepsOutline, placeBlock } from '../block-insert'
 import { editorDocument } from '../editor-document'
@@ -218,12 +219,49 @@ function openedLine(state: EditorState, spot: InlinePanelSpot): Line {
     return state.doc.lineAt(Math.min(spot.anchor ?? spot.lineStart, state.doc.length))
 }
 
-/** The start of the line a panel is drawn beneath: the last of its bullet's own lines, where its first block goes. */
+/**
+ * The start of the line a panel is drawn beneath: the last of its bullet's own lines, where its first
+ * block goes, or the last line of a fenced block or of the frontmatter that has since taken that
+ * line ({@link takenBy}).
+ */
 function drawnLineStart(state: EditorState, spot: InlinePanelSpot): number {
     if (spot.mode === 'end') return state.doc.lineAt(state.doc.length).from
     const saved = lastBlock(state, spot)
-    if (saved) return saved.last.from
-    return state.doc.line(bodyEnd(state, openedLine(state, spot)) + 1).from
+    const own = saved ? saved.last.from : state.doc.line(bodyEnd(state, openedLine(state, spot)) + 1).from
+    return takenBy(state, own)?.last ?? own
+}
+
+/**
+ * What has taken the line starting at `lineStart` since a panel opened on it, when the panel drawn
+ * beneath that line would stand inside it: a fenced block (fences typed around the line, here or on
+ * another device), a table, or the frontmatter. No panel opens in any of them (`panelAnchorFor`),
+ * and one whose line ends up there is drawn after the whole of it: a panel between two lines of a
+ * code block cut the block's panel in two, and one inside a table's lines sat under the grid that
+ * is drawn in their place, where nobody saw it. `last` is the start of the construct's last line,
+ * and `first` of its first, which the panel then lines up with. Null for a line that nothing has
+ * taken, the last line of a block or a table included: beneath it is outside.
+ *
+ * The blocks are the ones drawn (`panelFencedBlocks`), which follow the caret: a fence still being
+ * typed is text until it has a closer, and the block around it stays drawn as one until then.
+ */
+function takenBy(state: EditorState, lineStart: number): { first: number | null; last: number } | null {
+    const line = state.doc.lineAt(lineStart)
+    const index = line.number - 1
+    const { tables, frontmatterEnd } = analysisFor(state)
+    if (line.from <= frontmatterEnd) {
+        const closing = state.doc.lineAt(frontmatterEnd)
+        return closing.number === line.number ? null : { first: null, last: closing.from }
+    }
+    const within = (first: number, last: number) => (first <= index && index < last ? { first: state.doc.line(first + 1).from, last: state.doc.line(last + 1).from } : null)
+    for (const block of panelFencedBlocks(state)) {
+        const taken = within(block.start, block.end)
+        if (taken) return taken
+    }
+    for (const table of tables) {
+        const taken = within(table.startLine, table.endLine)
+        if (taken) return taken
+    }
+    return null
 }
 
 /**
@@ -268,12 +306,24 @@ export function inlinePanelWidgets(state: EditorState): InlinePanelPlacement[] {
             const pos = state.doc.lineAt(drawnLineStart(state, spot)).to
             if (spot.mode === 'end') return { id: spot.id, pos, height, beside: false, column: null, spaceAbove: true }
             const saved = lastBlock(state, spot)
+            // Drawn after a block or the frontmatter that took its line: from that block's own edge, or
+            // the editor's for the frontmatter, and never beside a dot.
+            const taken = takenBy(state, saved ? saved.last.from : state.doc.line(bodyEnd(state, openedLine(state, spot)) + 1).from)
+            if (taken) return { id: spot.id, pos, height, beside: false, column: taken.first === null ? null : { line: taken.first, edge: 'text' }, spaceAbove: false }
             if (saved) return { id: spot.id, pos, height, beside: false, column: { line: saved.first.from, edge: 'start' }, spaceAbove: false }
             const line = openedLine(state, spot)
             // Beside an empty bullet's dot, or beneath the bullet's own lines from its text.
             return { id: spot.id, pos, height, beside: isEmptyBullet(line.text), column: { line: line.from, edge: 'text' }, spaceAbove: false }
         })
         .sort((a, b) => a.pos - b.pos || a.id - b.id)
+}
+
+/**
+ * `line` when it is a bullet of the outline. A line of code, of a table or of the frontmatter that
+ * only looks like one has no outline around it ({@link takenBy}).
+ */
+function outlineBullet(state: EditorState, line: Line): Line | null {
+    return isBulletLine(line.text) && !takenBy(state, line.from) ? line : null
 }
 
 /**
@@ -287,8 +337,8 @@ export function panelOutline(state: EditorState, id: number): string | null {
     const spot = (state.field(inlinePanelsField, false) ?? []).find((candidate) => candidate.id === id)
     if (!spot || spot.mode === 'end' || !panelsAllowed(state)) return null
     const saved = lastBlock(state, spot)
-    const anchor = saved?.first ?? openedLine(state, spot)
-    if (!isBulletLine(anchor.text)) return null
+    const anchor = outlineBullet(state, saved?.first ?? openedLine(state, spot))
+    if (!anchor) return null
     const { lines: analysed, fencedBlocks: analysedFences } = analysisFor(state)
     // The outliner reads the lines and never changes them.
     const lines = analysed as string[]
@@ -661,7 +711,9 @@ export const panelCaretBlocks = caretKeptOff.of((state): CaretBlock[] =>
         }),
 )
 
-const panelDecorations = EditorView.decorations.compute(['doc', inlinePanelsField], (state) =>
+// The selection too: which blocks are drawn follows the caret (a fence still being typed), and a
+// panel is drawn clear of the drawn ones (`takenBy`).
+const panelDecorations = EditorView.decorations.compute(['doc', 'selection', inlinePanelsField], (state) =>
     Decoration.set(
         inlinePanelWidgets(state).map((placement) => {
             const widget = new InlinePanelWidget(placement.id, placement.height, placement.beside, placement.beside ? null : panelIndent(state, placement.column), placement.spaceAbove)
@@ -673,7 +725,7 @@ const panelDecorations = EditorView.decorations.compute(['doc', inlinePanelsFiel
 
 /**
  * Close a panel: out of its editor, its content taken down, and its opener told why, once. A panel
- * that had the keyboard gives it back to the editor, on the line the panel sat beneath, so typing
+ * that had the keyboard gives it back to the editor, on the panel's own line, so typing
  * goes on where it was. Every caller says why, so a new way of closing cannot pass as the person's own.
  */
 function closeEntry(entry: PanelEntry, dispatch: boolean, reason: PanelCloseReason): void {

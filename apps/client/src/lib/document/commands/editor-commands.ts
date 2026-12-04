@@ -19,14 +19,17 @@ import {
     type CommandMenuItem,
     type CommandRegistry,
     type ContextMenuItem,
+    type ContextMenuTarget,
     type ContributionRegistry,
+    isLineTarget,
     isTableTarget,
     registerCommandBarItem,
     registerCommandMenuItem,
     registerContextMenuItem,
 } from '../../surface'
 import { getActiveEditorView } from '../active-editor'
-import { openLineMenuAtCaret } from '../view/augmentations/bookmarks'
+import { bookmarkEditorFor, openLineMenuAtCaret } from '../view/augmentations/bookmarks'
+import { codeAt, copyCodeAt } from '../view/augmentations/code-copy'
 import { getActiveGraphSettings } from '../active-graph-settings'
 import { zoomEditorFont } from '../editor-font'
 import { isSpellCheckEnabled, setSpellCheckEnabled, toggleSpellCheck } from '../spell-check-preference'
@@ -222,6 +225,12 @@ export function registerEditorCommands(
     // and the bytes must never move for a body that will not take the reference.
     command('asset.upload', withWritableView((view) => openAssetPicker(view)))
     command('editor.insertCodeBlock', withWritableView((view) => insertCodeBlock(view)))
+    // Copy code (Editor Content Rules → Copying code): the code of the block at the caret, or of the
+    // line a line menu was raised on. It writes nothing to the document, so a read-only editor runs it.
+    command('editor.copyCode', (arg) => {
+        const at = codeTargetOf(arg)
+        if (at) void copyCodeAt(at.view, at.pos)
+    })
     // Bare, it opens the Table Size Picker at the caret; handed a `{ cols, rows }` it inserts
     // that size straight away (the picker's own accept path, reachable by a keybinding or test).
     command('table.insert', withWritableView((view, arg) => insertTable(view, arg)))
@@ -443,6 +452,12 @@ export function registerEditorCommands(
     // The table itself goes from either menu, under the removal where the menu has one, and heading the group where it has none.
     menuRow({ id: 'table.delete', label: 'Delete table', icon: 'trash', order: 41, command: 'table.delete', separatorBefore: (target) => !rowRemovable(target) && !columnRemovable(target), danger: true, when: isTableTarget })
 
+    // ── The line menu on a line of a Fenced Code Block ─────────────────────────
+    // The Command Menu does not open in code, where a `/` is a character of the code, so the line
+    // menu is how the keyboard reaches Copy code (Shift+F10 or the Menu key, ADR 0161). After Paste,
+    // in its group.
+    menuRow({ id: 'editor.copyCode', label: 'Copy code', icon: 'copy', order: 96, command: 'editor.copyCode', when: (target) => codeTargetOf(target) !== null })
+
     return () => offs.forEach((off) => off())
 }
 
@@ -466,6 +481,30 @@ function openCommandMenu(view: EditorView): void {
     const before = head > line.from ? view.state.sliceDoc(head - 1, head) : ''
     // As typing, because the menu opens only on a typed `/` (slash-complete.ts).
     insertAtCursor(view, slashInsertText(before), 'input.type')
+}
+
+/**
+ * The editor and the place Copy code acts on: the line a line menu was raised on, or the active
+ * editor's caret for the bare Command. Null where that place is in no Fenced Code Block shown as text.
+ */
+function codeTargetOf(arg: unknown): { view: EditorView; pos: number } | null {
+    const target = arg && typeof arg === 'object' && 'kind' in arg ? (arg as ContextMenuTarget) : null
+    const at = target ? placeOfLine(target) : placeOfCaret()
+    return at && codeAt(at.view.state, at.pos) !== null ? at : null
+}
+
+/** The start of the line a line menu was raised on, in its editor. Null for a menu on anything else. */
+function placeOfLine(target: ContextMenuTarget): { view: EditorView; pos: number } | null {
+    if (!isLineTarget(target)) return null
+    const view = bookmarkEditorFor(target.concept, target.panelId)
+    if (!view || target.line < 1 || target.line > view.state.doc.lines) return null
+    return { view, pos: view.state.doc.line(target.line).from }
+}
+
+/** The active editor's caret. */
+function placeOfCaret(): { view: EditorView; pos: number } | null {
+    const view = getActiveEditorView()
+    return view ? { view, pos: view.state.selection.main.head } : null
 }
 
 /**

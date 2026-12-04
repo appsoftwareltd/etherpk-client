@@ -3,7 +3,7 @@
  *
  * Code stays editable text — never a replace-widget. `@codemirror/lang-markdown`'s
  * `codeLanguages` option nests a per-language Lezer parser inside each fence (the grammar
- * is lazy-loaded from `@codemirror/language-data` by info-string), and a {@link HighlightStyle}
+ * is lazy-loaded from `@codemirror/language-data` by the fence's word, `findCodeLanguage`), and a {@link HighlightStyle}
  * colours the resulting tokens in place. `addKeymap: false` because the outliner keymap
  * (mounted at `Prec.high`) owns Enter/Tab — we don't want the markdown package injecting its
  * own list/Enter keymap to race with fence completion.
@@ -14,17 +14,19 @@
 
 import { defineLanguageFacet, HighlightStyle, Language, LanguageSupport, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { languages } from '@codemirror/language-data'
 import { type Input, NodeType, Parser, type PartialParse, Tree, type TreeFragment } from '@lezer/common'
 import { tags as t } from '@lezer/highlight'
 import { type EditorState, type Extension, type Range } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 
+import { findCodeLanguage } from '../../code-languages'
+import { codeLineNumber } from '../../code-lines'
 import { isBulletLine } from '../../outliner'
 import { panelFencedBlocks } from '../outliner-context'
+import { NUMBER_BOX_PAD_RIGHT } from './code-number-column'
 import { CODE_TOKEN_STYLES } from './code-token-styles'
-import { collapsedFenceStarts, collapseMayHaveChanged } from './rendered-common'
-import { rangeRevealed, revealUpdated } from './reveal-policy'
+import { collapsedFenceStarts, collapseMayHaveChanged, shownCodeBlocks } from './rendered-common'
+import { rangeRevealed, revealedLines, revealUpdated } from './reveal-policy'
 import { editorMarkdownExtensions } from './scheme-url-autolink'
 
 /** Code renders slightly smaller than prose: 14px at the default 16px zoom, the app's floor for
@@ -105,7 +107,9 @@ const htmlAsProse = new LanguageSupport(new Language(defineLanguageFacet(), new 
 export function markdownWithCodeHighlight(): Extension {
     return markdown({
         extensions: editorMarkdownExtensions,
-        codeLanguages: languages,
+        // A function, so the editor knows a language by the words every other surface knows it by
+        // (code-languages.ts), the short names among them, before the markdown package's own lookup.
+        codeLanguages: (word) => findCodeLanguage(word, true),
         addKeymap: false,
         htmlTagLanguage: htmlAsProse,
         completeHTMLTags: false,
@@ -214,6 +218,29 @@ const codeLineTheme = EditorView.baseTheme({
     // amount so the opener `` ``` `` lines up with the padded body instead of sitting flush at the edge.
     // (Must match `PANEL_PAD` in content-clamp.ts; kept a local literal to avoid an import cycle.)
     '.gk-code-opener-fence': { marginLeft: '0.6em' },
+    // A line's number (Editor Content Rules → Fenced Code Blocks → Line numbers): generated content,
+    // so it is no part of the document's text and is never selected, copied or found. Its box runs
+    // from the panel's left edge to the edge that cuts off scrolled code (code-number-column.ts),
+    // with the number right-aligned in it. A line of code is one row, so the number sits on it. The
+    // colour recedes, as the Text Editor's line numbers do, and the size is the code's, so a number
+    // and its line share a baseline.
+    '.cm-line.gk-code-block[data-code-line]::before': {
+        content: 'attr(data-code-line)',
+        position: 'absolute',
+        left: 'var(--code-inset, 0px)',
+        top: CODE_ROW_PAD,
+        boxSizing: 'border-box',
+        width: 'var(--code-number-box, 0px)',
+        paddingRight: NUMBER_BOX_PAD_RIGHT,
+        textAlign: 'right',
+        textIndent: '0',
+        whiteSpace: 'pre',
+        color: 'var(--gk-text-subtle, #737373)',
+        userSelect: 'none',
+        pointerEvents: 'none',
+    },
+    // The number of a line the caret is on, as the Text Editor's gutter marks its line (Style Guide).
+    '.cm-line.gk-code-block.gk-code-line-current[data-code-line]::before': { color: 'var(--gk-text-default, #404040)' },
     // An unterminated fence reads as plain text: strip the nested-language token colours (and any
     // bold/italic) the parser applied to its content. The `.cm-line.x span` selector out-specifies the
     // single-class highlight tokens; `!important` covers it regardless of stylesheet order.
@@ -258,6 +285,9 @@ function buildCodeBlockDecorations(view: EditorView): DecorationSet {
     // dim, or prefix styling — for a collapsed form-1 the opener line stays visible, and a shaded
     // diagram-tall code panel behind the widget is exactly what suppression prevents.
     const collapsed = collapsedFenceStarts(state)
+    const numbers = codeLineNumbers(state)
+    // The lines the selection touches, by the one reveal rule (reveal-policy.ts): their numbers are drawn stronger.
+    const caretLines = revealedLines(state)
     for (const block of panelFencedBlocks(state)) {
         const startLine = state.doc.line(block.start + 1)
         const endLine = state.doc.line(block.end + 1)
@@ -292,7 +322,10 @@ function buildCodeBlockDecorations(view: EditorView): DecorationSet {
             // Class only — the panel's left inset (`--code-inset`) is set by the content-clamp, which
             // owns each line's `style` (margin + padding) and the per-depth code shift, so the opener's
             // panel and the (shifted) body panels line up. Two line decorations can't both set `style`.
-            decos.push(Decoration.line({ class: classes.join(' ') }).range(line.from))
+            // A line of code also carries its number, which the theme draws from the attribute.
+            const numbered = numberedRow(numbers.get(n + 1), caretLines.has(n + 1))
+            classes.push(...numbered.classes)
+            decos.push(Decoration.line({ class: classes.join(' '), attributes: numbered.attributes }).range(line.from))
             // Dim the fence text (backticks + language id) when the caret is away — text only, not the bg.
             // Undimmed it is still a mark ({@link fenceText}), so CodeMirror never samples the fence's row.
             const isFence = n === block.start || n === block.end
@@ -315,6 +348,29 @@ function buildCodeBlockDecorations(view: EditorView): DecorationSet {
     }
     // Line decorations sort before marks at the same position; `sort: true` orders the rest.
     return Decoration.set(decos, true)
+}
+
+/**
+ * What a row carries for its line number: the attribute the theme draws the number from, and the
+ * class that draws it stronger on a line a caret is on. Nothing for a row with no number, a fence's.
+ */
+function numberedRow(number: number | undefined, caretOnLine: boolean): { classes: string[]; attributes?: Record<string, string> } {
+    if (number === undefined) return { classes: [] }
+    return { classes: caretOnLine ? ['gk-code-line-current'] : [], attributes: { 'data-code-line': String(number) } }
+}
+
+/**
+ * The number drawn beside each line of code, by 1-based document line: the lines between the fences
+ * of every block that shows as text, counted from 1 in each (Editor Content Rules → Fenced Code
+ * Blocks → Line numbers). A block collapsed to its rendered widget shows no lines and has none, and
+ * neither has a fence pair inside the frontmatter (`shownCodeBlocks`).
+ */
+export function codeLineNumbers(state: EditorState): Map<number, number> {
+    const numbers = new Map<number, number>()
+    for (const block of shownCodeBlocks(state)) {
+        for (let n = block.start + 1; n < block.end; n++) numbers.set(n + 1, codeLineNumber(block, n)!)
+    }
+    return numbers
 }
 
 /** 1-based line numbers the markdown parser places inside a `FencedCode` node (its own pairing). */

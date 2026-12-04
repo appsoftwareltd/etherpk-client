@@ -29,6 +29,11 @@ describe('codeTokens', () => {
         expect(await codeTokens('bash', 'echo hi # there')).not.toBeNull()
     })
 
+    it('finds a language by a short name, as the editor does', async () => {
+        const tokens = await codeTokens('py', 'def water(beans): return 1')
+        expect(tokens?.find((token) => token.text === 'def')?.style).toBe('color: var(--gk-code-keyword, #0a7)')
+    })
+
     it('has nothing to say for a language the editor does not know, or none', async () => {
         expect(await codeTokens('not-a-language', 'x')).toBeNull()
         // Not LaTeX, whose alias `tex` sits inside the word (code-languages.ts).

@@ -4,7 +4,7 @@ import { analysisFor } from '../analysis/editor-analysis'
 import { editorFixture } from '../testing/editor-state-fixture'
 import { EditorView } from '@codemirror/view'
 
-import { blockWidgetIndent, codeLineIndent, CONTENT_GUTTER, contentClampAugmentation, indentedLineReading, INDENT_STEP, outlineBaseShift, proseTextInset } from './content-clamp'
+import { blockWidgetIndent, codeLineIndent, numberColumnOf, CONTENT_GUTTER, contentClampAugmentation, indentedLineReading, INDENT_STEP, outlineBaseShift, proseTextInset } from './content-clamp'
 import { outlineBaseFacet } from './outline-base'
 import { CHECKBOX_SLOT } from './task-checkbox'
 
@@ -140,5 +140,45 @@ describe('outlineBaseShift', () => {
                 .join(';')
         expect(style([outlineBaseFacet.of({ depth: 1, indent: 2, shown: { first: 1, last: 1 } })])).toContain(`margin-left:${outlineBaseShift({ depth: 1, indent: 2, shown: { first: 1, last: 1 } })}`)
         expect(style([])).not.toContain('margin-left')
+    })
+})
+
+/**
+ * The number column moves the code column to the right (Editor Content Rules → Fenced Code Blocks →
+ * Line numbers): its width is part of the padding an empty line's caret sits after, and of the
+ * scroll container's own padding, which is where a line's text starts.
+ */
+describe('codeLineIndent with a number column', () => {
+    const shift = 'calc(2ch + 0.9em)'
+    const numbers = { shift }
+
+    it("starts a prose block's code past the panel's padding and the column", () => {
+        expect(codeLineIndent(0, 0, numbers)).toEqual({ padding: 'calc(0.7em + calc(2ch + 0.9em))', inner: 'calc(0.7em + calc(2ch + 0.9em))' })
+        expect(codeLineIndent(4, 0, numbers)).toEqual({ padding: 'calc(0.7em + calc(2ch + 0.9em) + 4ch)', inner: 'calc(0.7em + calc(2ch + 0.9em))' })
+    })
+
+    it("starts an indented fence's code past the fence column and the column", () => {
+        expect(codeLineIndent(2, 2, numbers)).toEqual({ padding: 'calc(2ch + calc(2ch + 0.9em))', inner: shift })
+        expect(codeLineIndent(0, 2, numbers)).toEqual({ padding: 'calc(2ch + calc(2ch + 0.9em))', inner: 'calc(2ch + calc(2ch + 0.9em))' })
+    })
+})
+
+/**
+ * Which rows of a block the number column moves: its lines of code. The fences keep their place at
+ * the panel's padding, in line with the left edge of the numbers, as they stood before there were
+ * numbers (decided 2026-12-03).
+ */
+describe('numberColumnOf', () => {
+    const state = editorFixture('- item\n  ```js\n  one\n\n  two\n  ```\n- next|').state
+    const block = { from: state.doc.line(2).from, to: state.doc.line(6).to, fenceColumn: 2 }
+
+    it('gives a line of code the column, a blank one included', () => {
+        for (const line of [3, 4, 5]) expect(numberColumnOf(state, block, state.doc.line(line).from), `line ${line}`).toEqual({ shift: 'calc(2ch + 0.5em + 0.4em)', box: 'calc(0.6em + 2ch + 0.5em)' })
+    })
+
+    it('gives the opening and the closing fence none, and a line of no block none', () => {
+        expect(numberColumnOf(state, block, state.doc.line(2).from)).toBeNull()
+        expect(numberColumnOf(state, block, state.doc.line(6).from)).toBeNull()
+        expect(numberColumnOf(state, null, state.doc.line(1).from)).toBeNull()
     })
 })

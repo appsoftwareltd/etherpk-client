@@ -34,6 +34,8 @@ import { collapsedInteractiveFences } from './interactive-fence-state'
 import { rangeRevealed } from './reveal-policy'
 import { type AugmentationRenderer, lookupAugmentationRenderer } from './renderers/contract'
 import { analysisFor } from '../analysis/editor-analysis'
+import type { FencedBlockRange } from '../../fenced-code'
+import { panelFencedBlocks } from '../outliner-context'
 
 /** Dispatched when the app theme flips — rendered widgets carry `dark` in `eq`, so a rebuild re-creates them. */
 export const themeTick = StateEffect.define<null>()
@@ -267,6 +269,18 @@ export function collapsedFenceStarts(state: EditorState): Set<number> {
     const starts = rendererCollapsedStarts(state)
     for (const fence of collapsedInteractiveFences(state)) starts.add(fence.start)
     return starts
+}
+
+/**
+ * The Fenced Code Blocks that show as text, as the panels drawn for them: the outermost blocks, less
+ * every one drawn as a widget, and less any fence pair inside the [[Frontmatter]], which is YAML
+ * (a block scalar may hold backticks) and no code block. What a code block's own features read:
+ * its line numbers, its copy buttons and its several carets.
+ */
+export function shownCodeBlocks(state: EditorState): FencedBlockRange[] {
+    const collapsed = collapsedFenceStarts(state)
+    const { frontmatterEnd } = analysisFor(state)
+    return panelFencedBlocks(state).filter((block) => !collapsed.has(block.start) && state.doc.line(block.start + 1).from > frontmatterEnd)
 }
 
 /** What stepping the caret into a fence drawn as a widget reads of it. */

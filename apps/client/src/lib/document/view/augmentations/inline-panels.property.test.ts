@@ -2,7 +2,8 @@ import { EditorState } from '@codemirror/state'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { editorAnalysis } from '../analysis/editor-analysis'
+import { analysisFor, editorAnalysis } from '../analysis/editor-analysis'
+import { panelFencedBlocks } from '../outliner-context'
 import { addInlinePanel, inlinePanelsField, inlinePanelWidgets, panelAnchorFor, panelCloseReason, removeInlinePanel } from './inline-panels'
 import { isProtectedDocumentFacet } from './protected-document'
 
@@ -36,7 +37,59 @@ const step: fc.Arbitrary<Step> = fc.oneof(
     fc.record({ kind: fc.constant('tick' as const) }),
 )
 
+/** Text that makes and breaks fenced blocks and a frontmatter around whatever lines are there. */
+const fenceText = fc.constantFrom('```\n', '```js\n', '````\n', '  ```\n', '- ```\n', '---\n', 'water the beans\n', '- basil\n', '\n', '`', '| Bed | Rows |\n| --- | --- |\n| beans | 4 |\n', '| x |\n')
+
+/** A caret move: which blocks are drawn follows the caret (a fence still being typed is text). */
+type CaretStep = { kind: 'caret'; at: number }
+
+const fenceStep: fc.Arbitrary<Step | CaretStep> = fc.oneof(
+    { weight: 3, arbitrary: fc.record({ kind: fc.constant('caret' as const), at: fc.nat(80) }) },
+    { weight: 2, arbitrary: fc.record({ kind: fc.constant('open' as const), id: fc.integer({ min: 1, max: 3 }), at: fc.nat(80), end: fc.boolean() }) },
+    { weight: 1, arbitrary: fc.record({ kind: fc.constant('close' as const), id: fc.integer({ min: 1, max: 3 }) }) },
+    { weight: 6, arbitrary: fc.record({ kind: fc.constant('insert' as const), at: fc.nat(80), text: fenceText }) },
+    { weight: 2, arbitrary: fc.record({ kind: fc.constant('remove' as const), from: fc.nat(80), length: fc.nat(6) }) },
+)
+
 describe('inline panels, over any order of events', () => {
+    it('are never drawn between two lines of one fenced block or of a table, or inside the frontmatter', () => {
+        // A panel's line can end up inside either: fences or delimiters typed around it, here or on
+        // another device, or text removed between them. After every transaction each panel is drawn
+        // beneath a line that is outside every block, a block's closing fence or the frontmatter's
+        // closing delimiter.
+        fc.assert(
+            fc.property(fc.constantFrom('', 'first\nmiddle\nlast\n', '- Garden\n  - beans\n- Kitchen\n', '```\none\ntwo\n```\nafter\n'), fc.array(fenceStep, { maxLength: 30 }), (doc, steps) => {
+                let state = EditorState.create({ doc, extensions: [editorAnalysis(), inlinePanelsField, isProtectedDocumentFacet.of(() => false)] })
+                const trail: string[] = []
+                for (const next of steps) {
+                    const length = state.doc.length
+                    if (next.kind === 'open') {
+                        const lineStart = next.end ? state.doc.lineAt(length).from : state.doc.lineAt(Math.min(next.at, length)).from
+                        state = state.update({ effects: addInlinePanel.of({ id: next.id, lineStart, mode: next.end ? 'end' : 'line' }) }).state
+                    } else if (next.kind === 'close') state = state.update({ effects: removeInlinePanel.of(next.id) }).state
+                    else if (next.kind === 'insert') state = state.update({ changes: { from: Math.min(next.at, length), insert: next.text } }).state
+                    else if (next.kind === 'remove') {
+                        const from = Math.min(next.from, length)
+                        state = state.update({ changes: { from, to: Math.min(from + next.length, length) } }).state
+                    } else if (next.kind === 'caret') state = state.update({ selection: { anchor: Math.min(next.at, length) } }).state
+                    trail.push(`${JSON.stringify(next)} -> ${JSON.stringify(state.doc.toString())}`)
+                    // The blocks as they are drawn, which is what a panel must stand clear of.
+                    const blocks = panelFencedBlocks(state)
+                    const { frontmatterEnd, tables } = analysisFor(state)
+                    for (const placement of inlinePanelWidgets(state)) {
+                        const line = state.doc.lineAt(placement.pos)
+                        const says = `panel ${placement.id} beneath line ${line.number}\n${trail.join('\n')}`
+                        expect(placement.pos, says).toBe(line.to)
+                        for (const block of blocks) expect(block.start <= line.number - 1 && line.number - 1 < block.end, `inside a block: ${says}`).toBe(false)
+                        for (const table of tables) expect(table.startLine <= line.number - 1 && line.number - 1 < table.endLine, `inside a table: ${says}`).toBe(false)
+                        if (line.from <= frontmatterEnd) expect(state.doc.lineAt(frontmatterEnd).number, `inside the frontmatter: ${says}`).toBe(line.number)
+                    }
+                }
+            }),
+            fuzz(500),
+        )
+    })
+
     it('hold and draw no panel in a Protected Document after any transaction', () => {
         fc.assert(
             fc.property(fc.constantFrom('', '- Garden\n- Kitchen\n'), fc.array(step, { maxLength: 30 }), (doc, steps) => {

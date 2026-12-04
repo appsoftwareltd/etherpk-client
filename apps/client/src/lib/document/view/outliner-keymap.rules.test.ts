@@ -25,6 +25,7 @@ import { hiddenSyntax, type HiddenSyntaxSpec, hiddenSyntaxPieces } from './augme
 import { caretKeptOff, editAsTextSpec, followFenceRegistrations, interactiveFenceAugmentation, widgetEditsChanges } from './augmentations/interactive-fence'
 import { addInlinePanel, inlinePanelsField, inlinePanelWidgets, panelCaretBlocks, panelCloseReason, planPanelInsert, removeInlinePanel } from './augmentations/inline-panels'
 import { isProtectedDocumentFacet } from './augmentations/protected-document'
+import { isColumnCommand } from './code-carets'
 import { endOfDocument, type EndKind, startAfterCaret, startAtEnd, takeBackIfLeft } from './end-of-document'
 import { type InteractiveFence, registerInteractiveFence } from './augmentations/interactive-fence-contract'
 import { keepCaretAfterPaste, PasteMoment } from './augmentations/paste-caret-guard'
@@ -946,8 +947,14 @@ describe('Alt+Left and Alt+Right move no caret (a browser’s Back and Forward; 
     const loaded = (): readonly KeyBinding[] => [...editorDefaultKeymap, ...editorFixture('- water the be|ans', { extensions: [markdownWithCodeHighlight()] }).state.facet(keymap).flat()]
     const named = (binding: KeyBinding, platform: Platform) => (platform === 'key' ? binding.key : (binding[platform] ?? binding.key))
     /** The commands `bindings` run for `key`, as `platform` names its keys. */
-    const bound = (key: string, platform: Platform, bindings: readonly KeyBinding[] = loaded()) =>
+    const everyBound = (key: string, platform: Platform, bindings: readonly KeyBinding[] = loaded()) =>
         bindings.filter((binding) => named(binding, platform) !== undefined && normal(named(binding, platform)!) === normal(key)).map((binding) => binding.run)
+    /**
+     * The same, without the column keys of a Fenced Code Block (code-carets.ts). Those stand first for
+     * a chord and take it only in code, with several carets or to make a rectangle; anywhere else
+     * they hand it on, so what is left is what the key does in the outline.
+     */
+    const bound = (key: string, platform: Platform, bindings?: readonly KeyBinding[]) => everyBound(key, platform, bindings).filter((run) => !isColumnCommand(run))
 
     // The caret commands need a drawn editor, so the rows read what the keymaps bind; the browser
     // suite presses the keys (tests-client/page-address.test.ts).
@@ -980,6 +987,16 @@ describe('Alt+Left and Alt+Right move no caret (a browser’s Back and Forward; 
         }
         expect(bound('Shift-Ctrl-ArrowLeft', 'mac')).toEqual([selectSyntaxLeft])
         expect(bound('Shift-Ctrl-ArrowRight', 'mac')).toEqual([selectSyntaxRight])
+    })
+
+    it('in code the same chords widen and narrow a rectangle (Notepad++)', () => {
+        for (const platform of ['win', 'linux', 'key'] as const) {
+            // That the column key is pressed first is the browser suite's to show (tests-client/fenced-code-carets.test.ts).
+            for (const key of ['Shift-Alt-ArrowLeft', 'Shift-Alt-ArrowRight']) expect(everyBound(key, platform).filter(isColumnCommand), `${key} on ${platform}`).toHaveLength(1)
+        }
+        // On a Mac Option and Shift with an arrow selects by word, so the rectangle's keys add Cmd.
+        expect(everyBound('Shift-Alt-Cmd-ArrowLeft', 'mac').some(isColumnCommand)).toBe(true)
+        expect(everyBound('Shift-Alt-ArrowLeft', 'mac').filter(isColumnCommand)).toHaveLength(1)
     })
 
     it('the theme editor’s keymap, CodeMirror’s own wrapped the same way, leaves the two keys unhandled too', () => {
@@ -1343,7 +1360,7 @@ table('Enter over a text selection deletes it, then acts as at the caret', [
     { rule: 'Shift+Enter in code is a newline at the fence column', precedent: 'VS Code', before: '- a\n  ```\n  c«od»e\n  ```', key: 'Shift-Enter', after: '- a\n  ```\n  c\n  |e\n  ```' },
     { rule: '…across one block’s lines, selected right to left too', precedent: 'Obsidian', before: '- a »b\n  c« d', key: 'Enter', after: '- a\n- | d' },
     // On a code line the indent and a `- ` are code, so a range over them goes as any code does.
-    { rule: 'in code a range over the line’s own indent goes too', precedent: 'VS Code', before: '- a\n  ```\n    «  de»ep\n  ```', key: 'Enter', after: '- a\n  ```\n    \n  |ep\n  ```' },
+    { rule: 'in code a range over the line’s own indent goes too, and what is left of the indent is kept', precedent: 'VS Code', before: '- a\n  ```\n    «  de»ep\n  ```', key: 'Enter', after: '- a\n  ```\n  \n    |ep\n  ```' },
     { rule: 'in code a bullet-shaped range is code', precedent: 'CommonMark', before: '- a\n  ```\n  «- »x\n  ```', key: 'Enter', after: '- a\n  ```\n  \n  |x\n  ```' },
     { rule: 'a fence-like line inside a longer fence is code', precedent: 'CommonMark', before: '- a\n  ````\n  ```p«y»\n  ````', key: 'Enter', after: '- a\n  ````\n  ```p\n  |\n  ````' },
     // In the frontmatter the key is YAML's: after a bare key the value goes one level in.
@@ -1615,7 +1632,8 @@ table('Alt+Up / Alt+Down is the Logseq move (ADR 0021)', [
     { rule: 'Alt+Up on a bullet below a code block at the margin moves nothing, and never deletes the block', precedent: 'EtherPK', before: '- a\n```\nx\n```\n- b|', key: 'Alt-ArrowUp', after: '- a\n```\nx\n```\n- b|' },
     { rule: '…nor does Alt+Down on the bullet above it', precedent: 'EtherPK', before: '- a|\n```\nx\n```\n- b', key: 'Alt-ArrowDown', after: '- a|\n```\nx\n```\n- b' },
     { rule: 'on a fence line the whole owning branch moves, fence included', precedent: 'EtherPK', before: '- a\n- b\n  ```|\n  x\n  ```', key: 'Alt-ArrowUp', after: '- b\n  ```|\n  x\n  ```\n- a' },
-    { rule: 'inside code the default line move reorders code lines', precedent: 'VS Code', before: '```\nx\ny|\n```', key: 'Alt-ArrowUp', after: '```\ny|\nx\n```' },
+    { rule: 'inside code no line moves: a line of code is not a block (decided 2026-12-03)', precedent: 'EtherPK', before: '```\nx\ny|\n```', key: 'Alt-ArrowUp', after: '```\nx\ny|\n```' },
+    { rule: '…down too, and a line shaped like a bullet is code like any other', precedent: 'EtherPK', before: '```\n- x|\n  - y\n```', key: 'Alt-ArrowDown', after: '```\n- x|\n  - y\n```' },
     { rule: 'inside code a move that would cross a fence is consumed', precedent: 'EtherPK', before: '```\nx|\ny\n```', key: 'Alt-ArrowUp', after: '```\nx|\ny\n```' },
     { rule: 'on a prose fence line the move is consumed', precedent: 'EtherPK', before: 'p\n```|\nx\n```', key: 'Alt-ArrowUp', after: 'p\n```|\nx\n```' },
     { rule: 'a prose line never moves up into the closer above it', precedent: 'EtherPK', before: '- a\n  ```\n  ```\np|', key: 'Alt-ArrowUp', after: '- a\n  ```\n  ```\np|' },
@@ -1635,7 +1653,7 @@ table('Alt+Up / Alt+Down is the Logseq move (ADR 0021)', [
     // A line short of the bullet's content column is prose, a blank one included, as it is for the caret.
     { rule: 'a range of prose short of a bullet’s content column moves, a blank line in it included', precedent: 'VS Code', before: '- a\n «p\n   \n q»\nr', key: 'Alt-ArrowDown', after: '- a\nr\n «p\n   \n q»' },
     { rule: '…and a one-space line under a bullet moves with the prose below it', precedent: 'VS Code', before: '- a\n« \np»\nq', key: 'Alt-ArrowDown', after: '- a\nq\n« \np»' },
-    { rule: 'inside code a range reorders code lines as a caret does', precedent: 'VS Code', before: '```\na\n«b\nc»\n```', key: 'Alt-ArrowUp', after: '```\n«b\nc»\na\n```' },
+    { rule: 'inside code a range moves no lines either', precedent: 'EtherPK', before: '```\na\n«b\nc»\n```', key: 'Alt-ArrowUp', after: '```\na\n«b\nc»\n```' },
 ])
 
 table('a join is refused where the joined line would pair a fence differently', [
@@ -3329,6 +3347,20 @@ table('keys inside a block', [
     { rule: 'Shift+Enter before the backticks is unchanged: the continuation after the opener', precedent: 'EtherPK', before: '- |```\n  x\n  ```', key: 'Shift-Enter', after: '- ```\n  |\n  x\n  ```' },
     { rule: 'Shift+Enter is the continuation clamped to the fence column', precedent: 'EtherPK', before: '- ```\n  foo|\n  ```', key: 'Shift-Enter', after: '- ```\n  foo\n  |\n  ```' },
     { rule: 'Shift+Enter after the closer is a soft line of the same bullet', precedent: 'EtherPK', before: '- ```\n  foo\n  ```|', key: 'Shift-Enter', after: '- ```\n  foo\n  ```\n  |' },
+    // Enter keeps the code's indentation (Editor Content Rules → Fenced Code Blocks → Keys inside a block).
+    { rule: 'Enter at the end of an indented line of code opens a line at the same indentation', precedent: 'VS Code', before: '- a\n  ```\n      deep|\n  ```', key: 'Enter', after: '- a\n  ```\n      deep\n      |\n  ```' },
+    { rule: '…and inside the line, the rest of it comes down at that indentation', precedent: 'VS Code', before: '- a\n  ```\n      de|ep\n  ```', key: 'Enter', after: '- a\n  ```\n      de\n      |ep\n  ```' },
+    { rule: '…in a block at the margin too', precedent: 'VS Code', before: '```\n    deep|\n```', key: 'Enter', after: '```\n    deep\n    |\n```' },
+    { rule: 'the indentation is kept as written: a tab stays a tab', precedent: 'VS Code', before: '```\n\tdeep|\n```', key: 'Enter', after: '```\n\tdeep\n\t|\n```' },
+    { rule: 'nothing follows the language: a line ending in a brace opens no deeper level', precedent: 'EtherPK', before: '```js\n  if (x) {|\n```', key: 'Enter', after: '```js\n  if (x) {\n  |\n```' },
+    { rule: 'a caret inside the indentation carries what is left of it, and the line left behind keeps no indentation alone', precedent: 'VS Code', before: '```\n  |  deep\n```', key: 'Enter', after: '```\n\n  |  deep\n```' },
+    { rule: 'Enter on a line of indentation alone leaves it with the fence column’s spaces only', precedent: 'VS Code', before: '- a\n  ```\n  x\n      |\n  ```', key: 'Enter', after: '- a\n  ```\n  x\n  \n      |\n  ```' },
+    { rule: '…and at the margin, with none', precedent: 'VS Code', before: '```\nx\n    |\n```', key: 'Enter', after: '```\nx\n\n    |\n```' },
+    { rule: 'a line with no indentation of its own opens one at the fence column, as before', precedent: 'VS Code', before: '- a\n  ```\n  flat|\n  ```', key: 'Enter', after: '- a\n  ```\n  flat\n  |\n  ```' },
+    { rule: 'a blank line written short of the fence column opens one at the fence column', precedent: 'EtherPK', before: '- a\n  ```\n  x\n|\n  ```', key: 'Enter', after: '- a\n  ```\n  x\n\n  |\n  ```' },
+    { rule: 'the first line of code after the opener starts at the fence column', precedent: 'EtherPK', before: '- a\n  ```js|\n      deep\n  ```', key: 'Enter', after: '- a\n  ```js\n  |\n      deep\n  ```' },
+    { rule: 'Shift+Enter in code keeps the indentation as Enter does', precedent: 'EtherPK', before: '- a\n  ```\n      de|ep\n  ```', key: 'Shift-Enter', after: '- a\n  ```\n      de\n      |ep\n  ```' },
+    { rule: '…and leaves a line of indentation alone with the fence column’s spaces only', precedent: 'EtherPK', before: '```\nx\n    |\n```', key: 'Shift-Enter', after: '```\nx\n\n    |\n```' },
     { rule: 'Tab is code indentation', precedent: 'VS Code', before: '```\nfoo|\n```', key: 'Tab', after: '```\nfoo  |\n```' },
     { rule: 'Tab in the middle of a code line inserts the indent at the caret', precedent: 'VS Code', before: '```\nfo|o\n```', key: 'Tab', after: '```\nfo  |o\n```' },
     { rule: 'Tab on a fence line indents the whole block, keeping it paired', precedent: 'EtherPK', before: '|```\nfoo\n```', key: 'Tab', after: '  |```\n  foo\n  ```' },
@@ -5604,15 +5636,24 @@ describe('folds', () => {
 // Task Editor's description and comments) the key is the dialog's: the editor leaves it unhandled,
 // so the dialog closes on one press rather than the first press only leaving the editor.
 describe('Escape inside a modal dialog belongs to the dialog (EtherPK, WAI-ARIA dialog pattern)', () => {
-    /** The Escape binding run on a stand-in view, its DOM inside a modal dialog or not. */
-    const pressEscape = (inModal: boolean) => {
+    /**
+     * Escape pressed on a stand-in view, its DOM inside a modal dialog or not: the Escape bindings
+     * in order until one takes the key, as the keymap runs them. `text` is the document, one caret
+     * in it unless it is given several (code-carets.test.ts has their rows).
+     */
+    const pressEscape = (inModal: boolean, text = 'water the beans|') => {
         const blur = vi.fn()
+        const editor = editorFixture(text)
         const view = {
+            get state() {
+                return editor.state
+            },
+            dispatch: editor.dispatch,
             contentDOM: { blur },
             dom: { closest: (selector: string) => (inModal && selector.includes('aria-modal') ? {} : null) },
         }
-        const binding = outlinerBindings().find((b) => b.key === 'Escape')!
-        return { handled: binding.run!(view as never), blurred: blur.mock.calls.length > 0 }
+        const handled = outlinerBindings().some((b) => b.key === 'Escape' && b.run!(view as never))
+        return { handled, blurred: blur.mock.calls.length > 0 }
     }
 
     it('Escape: in a tab, blurs the editor and takes the key (VS Code)', () => {

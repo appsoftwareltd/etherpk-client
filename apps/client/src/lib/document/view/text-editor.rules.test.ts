@@ -16,7 +16,7 @@ import { analysisFor, editorAnalysis } from './analysis/editor-analysis'
 import { isBlockSelection } from './block-select'
 import { editorDefaultKeymap } from './editor-default-keymap'
 import { carriedHistory, historyOf, localHistoryExtension } from './editor-history'
-import { isTextFile, textFileExtensions } from './text-file'
+import { isTextFile, textCaretKeys, textFileExtensions } from './text-file'
 
 const textState = (name: string, doc: string, selection?: EditorSelection) => EditorState.create({ doc, selection, extensions: [localHistoryExtension(), textFileExtensions(name), editorAnalysis()] })
 
@@ -109,6 +109,12 @@ describe('several carets at once in the Text Editor (Notepad++, VS Code)', () =>
         const bound = (key: string) => editorDefaultKeymap.find((binding) => binding.key === key)?.run
         expect(bound('Mod-Alt-ArrowUp')).toBe(addCursorAbove)
         expect(bound('Mod-Alt-ArrowDown')).toBe(addCursorBelow)
+    })
+
+    it('Alt+Shift+Up and Alt+Shift+Down add one too, the keys a code block in a document has (Notepad++)', () => {
+        const bound = (key: string) => textCaretKeys.find((binding) => binding.key === key)?.run
+        expect(bound('Alt-Shift-ArrowUp')).toBe(addCursorAbove)
+        expect(bound('Alt-Shift-ArrowDown')).toBe(addCursorBelow)
     })
 
     it('only the Text Editor takes several carets: elsewhere a second one is dropped', () => {

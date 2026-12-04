@@ -1,4 +1,4 @@
-import { EditorSelection, EditorState, Transaction } from '@codemirror/state'
+import { EditorSelection, Transaction } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 
 import { editorFixture } from './testing/editor-state-fixture'
@@ -33,12 +33,14 @@ describe('wrapSelectionOnInput', () => {
     })
 
     it('declines more than one selection range', () => {
-        const editor = editorFixture('- «a» b', { extensions: [EditorState.allowMultipleSelections.of(true)] })
+        // Several ranges stand only in the code of a Fenced Code Block (code-carets.ts), where a
+        // bracket is the one wrap key.
+        const editor = editorFixture('```\n«a» b\n```')
         const state = editor.state.update({
-            selection: EditorSelection.create([EditorSelection.range(2, 3), EditorSelection.range(4, 5)]),
+            selection: EditorSelection.create([EditorSelection.range(4, 5), EditorSelection.range(6, 7)]),
         }).state
         expect(state.selection.ranges.length).toBe(2)
-        expect(wrapSelectionOnInput(state, '*')).toBeNull()
+        expect(wrapSelectionOnInput(state, '[')).toBeNull()
     })
 
     it('each press stacks, and Mod-z peels one layer', () => {
@@ -126,12 +128,12 @@ describe('wikilinkButtonSpec', () => {
     })
 
     it('declines more than one selection range, typing over them as a keyboard would', () => {
-        const editor = editorFixture('- «a» b', { extensions: [EditorState.allowMultipleSelections.of(true)] })
+        const editor = editorFixture('```\n«a» b\n```')
         const state = editor.state.update({
-            selection: EditorSelection.create([EditorSelection.range(2, 3), EditorSelection.range(4, 5)]),
+            selection: EditorSelection.create([EditorSelection.range(4, 5), EditorSelection.range(6, 7)]),
         }).state
         const tr = state.update(wikilinkButtonSpec(state, '[['))
         expect(tr.annotation(Transaction.userEvent)).toBe('input.type')
-        expect(tr.newDoc.toString()).toBe('- [[ [[')
+        expect(tr.newDoc.toString()).toBe('```\n[[ [[\n```')
     })
 })
