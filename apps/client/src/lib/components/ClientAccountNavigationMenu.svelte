@@ -3,7 +3,7 @@
 
     import { page } from "$app/state";
     import { signInToEtherPK } from "#lib/auth/managed-sign-in.js";
-    import { currentReturnPath, syncConnectHref } from "#lib/auth/sign-in-links.js";
+    import { currentReturnPath, signInReturnPath, syncConnectHref } from "#lib/auth/sign-in-links.js";
     import { isNativeApp } from "#lib/native/bridge.js";
     import {
         saveManagedSyncConnection,
@@ -70,8 +70,9 @@
     function connectManagedSync(): void {
         // Added beside any custom server this device holds, and the header's account from then on.
         saveManagedSyncConnection();
-        // Back to this page once signed in: a document someone was about to open, not /graphs.
-        void signInToEtherPK(currentReturnPath(window.location), { signedIn: () => clientAccount.signedIn() });
+        // Back to this page once signed in, a document someone was about to open, and from the home
+        // page on to the graphs (signInReturnPath).
+        void signInToEtherPK(signInReturnPath(window.location), { signedIn: () => clientAccount.signedIn() });
     }
 
     onMount(() => {

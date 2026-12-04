@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { currentReturnPath, managedSignInHref, returnHereSignedIn, syncConnectHref } from './sign-in-links'
+import { currentReturnPath, managedSignInHref, returnHereSignedIn, signInReturnPath, syncConnectHref } from './sign-in-links'
 
 describe('sign-in links', () => {
     it('carries the page to come back to through managed sign-in', () => {
@@ -21,6 +21,20 @@ describe('sign-in links', () => {
         expect(returnHereSignedIn(new URL('https://app.example.com/graphs'))).toBe('/graphs?managed=connected')
         expect(returnHereSignedIn(new URL('https://app.example.com/graphs?managed=signed-out&sync=disconnected&tab=device')))
             .toBe('/graphs?tab=device&managed=connected')
+    })
+
+    // The home page only says what EtherPK is, so there is nothing to come back to once signed in:
+    // the person came for their graphs.
+    it('goes on to the Graphs page, marked as signed in, from the home page', () => {
+        for (const page of ['/home', '/home?ref=launch', '/home/']) {
+            expect(signInReturnPath(new URL(`https://app.example.com${page}`))).toBe('/graphs?managed=connected')
+        }
+    })
+
+    it('comes back to any other page the sign-in started on', () => {
+        expect(signInReturnPath(new URL('https://app.example.com/graph/sync/graph-1/d/Garden?view=a'))).toBe('/graph/sync/graph-1/d/Garden?view=a')
+        expect(signInReturnPath(new URL('https://app.example.com/graphs?tab=sync'))).toBe('/graphs?tab=sync')
+        expect(signInReturnPath(new URL('https://app.example.com/homework'))).toBe('/homework')
     })
 
     it('reads the return path from a location or URL, query included', () => {

@@ -5,7 +5,7 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
-## Unreleased
+## 1.10.0 - 2026-12-04
 
 ### Client
 
@@ -17,6 +17,8 @@ starts at 0.9.3.
   - In an installed app, thin vertical lines set **Back** and **Forward** apart from the graph's
     name and icons before them and from the page's address after them. **Copy link** sits closer
     to the address, with a smaller, lighter icon.
+  - **Sign in** on the home page takes you to the Graphs page once you are signed in, rather than
+    back to the home page.
 
 ## 1.9.0 - 2026-12-04
 

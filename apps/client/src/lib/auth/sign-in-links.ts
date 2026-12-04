@@ -22,6 +22,23 @@ export function returnHereSignedIn(location: Pick<Location, 'pathname' | 'search
     return `${location.pathname}?${query}`
 }
 
+/**
+ * The pages that only say what EtherPK is: the home page. A sign-in begun on one has nothing to come
+ * back to, since the person came for their graphs. (`/privacy` and `/terms` send the browser to the
+ * account site's pages, so they have no header with a Sign in.)
+ */
+export const SIGNED_OUT_PAGES: readonly string[] = ['/home']
+
+/**
+ * Where a sign-in begun from the header ends: the Graphs page, marked as signed in, from a page that
+ * only says what EtherPK is, and otherwise the page it began on, so a document someone was about to
+ * open is not lost.
+ */
+export function signInReturnPath(location: Pick<Location, 'pathname' | 'search'>): string {
+    const pathname = location.pathname.length > 1 ? location.pathname.replace(/\/$/, '') : location.pathname
+    return SIGNED_OUT_PAGES.includes(pathname) ? '/graphs?managed=connected' : currentReturnPath(location)
+}
+
 /** Managed sign-in, coming back to `returnPath` when given. */
 export function managedSignInHref(returnPath?: string | null): string {
     return returnPath ? `/auth/login?${new URLSearchParams({ redirect: returnPath })}` : '/auth/login'
