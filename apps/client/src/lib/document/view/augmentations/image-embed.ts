@@ -84,6 +84,7 @@ import { analysisFor, editorAnalysisField } from '../analysis/editor-analysis'
 import { editorDocument } from '../editor-document'
 import { keyboardStaysFor } from '../keyboard-hold'
 import { uploadingImagesField } from '../uploading-images'
+import { overlayRightOffset } from '../picture-overlay'
 
 /**
  * The height (px) reserved for the image line currently being edited, snapshotted when the line is
@@ -943,20 +944,16 @@ function widgetLineFrom(view: EditorView, root: Element): { lineFrom: number } |
 
 /**
  * `--gk-actions-right` for a picture's actions: how far their right edge sits from the wrap's,
- * before the inset. Over the picture's top-right corner when they fit on it. An overlay wider than
- * its image would cover the picture completely - a 40px-wide image against three icons - leaving
- * nothing to hover, click or read, so it goes just BESIDE such an image instead, which a negative
- * offset does (the wrap does not clip). Where the column has no room beside it (a small picture on
- * a phone, whose selected actions are six finger-sized buttons), the actions start at the picture's
- * left edge and run over it, and no further right than the column's own edge (a picture deep in an
- * outline), so every one of them stays on the screen.
+ * before the inset. The wrap ends `gap` past the picture, and where the actions go from the
+ * picture's edge is the rule a quoted reference's picture follows too (`overlayRightOffset`): on
+ * it, beside it (a negative offset, since the wrap does not clip), or from its left edge and no
+ * further right than the column's (a picture deep in an outline on a phone, whose selected actions
+ * are six finger-sized buttons).
  */
 function actionsRight(wrap: HTMLElement, img: HTMLImageElement, actions: HTMLElement, gap: number): number {
-    const width = actions.offsetWidth + OVERLAY_INSET * 2
-    if (width <= img.offsetWidth) return gap
     // A bullet image's wrap hugs it, so the room beside it is its line's.
     const room = columnWidth(wrap, img) - img.getBoundingClientRect().width
-    return room >= width ? gap - width : Math.max(gap + img.offsetWidth - width, gap - room)
+    return gap + overlayRightOffset(img.offsetWidth, actions.offsetWidth + OVERLAY_INSET * 2, room)
 }
 
 /** The remembered rendered footprint for the image on `lineText`, or null if none known. */

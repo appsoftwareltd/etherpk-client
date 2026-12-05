@@ -5,6 +5,14 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.10.1 - 2026-12-05
+
+### Client
+
+- **Fixes.**
+  - On a phone, a document no longer pans sideways onto empty space when a picture quoted in the
+    references beneath it is narrower than its buttons. The buttons stay inside the column.
+
 ## 1.10.0 - 2026-12-04
 
 ### Client

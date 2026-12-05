@@ -8,8 +8,8 @@
      *
      * The actions are the editor's overlay, made to look the same: pinned to the picture's
      * top-right corner, hidden until the pointer is over the picture or a button has focus, and
-     * moved BESIDE a picture too narrow to hold them — the editor measures the image for that,
-     * and so does this (`bind:clientWidth`). Touch has no hover, so there the overlay is always
+     * moved BESIDE a picture too narrow to hold them, or over it from its left edge where the
+     * column has no room beside it (`picture-overlay.ts`, the editor's rule). Touch has no hover, so there the overlay is always
      * shown, its buttons sized for a finger. The editor shows its own on a tap instead, where a tap
      * would otherwise reveal the markdown (augmentations/image-select.ts); a tap here has nothing
      * else to do. A long press raises the same actions through the [[Context Menu]] too, and
@@ -28,11 +28,13 @@
      */
     import { AssetUnavailableError, assetNameFromRef, displayNameForRef } from "#lib/storage/fs/asset-store.js";
     import { attachContextMenu } from "#lib/surface/index.js";
+    import type { Attachment } from "svelte/attachments";
 
     import { tryGetActiveAssetStore } from "../active-asset-store";
     import AssetActions from "./AssetActions.svelte";
     import { loadAssetWithRetry } from "./augmentations/asset-load-retry";
     import { isDirectImageUrl } from "./augmentations/image-target";
+    import { columnOf, columnRight, overlayRightOffset } from "./picture-overlay";
 
     let {
         url,
@@ -66,12 +68,22 @@
     /** The bytes could not be fetched just now and are being asked for again (asset-load-retry.ts). */
     let unavailable = $state(false);
 
-    // Measured live, as the editor does with a ResizeObserver: an overlay wider than its picture
-    // would cover it completely — a 24px icon against two buttons — leaving nothing to hover or
-    // click. Such a picture gets the overlay just beside it instead.
+    // Measured live, as the editor does with a ResizeObserver: the picture, the overlay, and the
+    // room between the picture's right edge and its column's, which say where the overlay goes.
     let imageWidth = $state(0);
     let overlayWidth = $state(0);
-    const narrow = $derived(overlayWidth + OVERLAY_INSET * 2 > imageWidth);
+    let room = $state(Number.POSITIVE_INFINITY);
+    const overlayRight = $derived(overlayRightOffset(imageWidth, overlayWidth + OVERLAY_INSET * 2, room) + OVERLAY_INSET);
+
+    /** Keep `room` current as the figure or its column changes size (a drawer, a turned phone). */
+    const measureRoom: Attachment<HTMLElement> = (figure) => {
+        const column = columnOf(figure);
+        const measure = () => (room = columnRight(column) - figure.getBoundingClientRect().right);
+        const observer = new ResizeObserver(measure);
+        observer.observe(figure);
+        observer.observe(column);
+        return () => observer.disconnect();
+    };
 
     // Resolving the bytes is a genuine external effect, and it has to re-run when the panel
     // re-points this slot at a different image.
@@ -122,7 +134,7 @@
         {#if ref}<AssetActions {ref} canDownload={false} size={16} />{/if}
     </span>
 {:else}
-    <span class="figure" class:figure--narrow={narrow} data-testid="reference-image" {@attach assetMenu}>
+    <span class="figure" data-testid="reference-image" {@attach assetMenu} {@attach measureRoom}>
         {#if !loaded}
             <!-- Holds the row open while the bytes arrive, so the panel does not jump when they
                  do. No remembered footprint to reserve here: unlike the editor, nothing collapses
@@ -150,7 +162,7 @@
             />
         {/if}
         {#if ref && loaded}
-            <span class="overlay" data-testid="reference-image-overlay" bind:clientWidth={overlayWidth}>
+            <span class="overlay" data-testid="reference-image-overlay" style:right="{overlayRight}px" bind:clientWidth={overlayWidth}>
                 <AssetActions {ref} size={18} />
             </span>
         {/if}
@@ -243,10 +255,12 @@
        is over the picture or a button has focus, and the CONTAINER never takes pointer events —
        only its buttons do, once shown — so a picture is never impossible to hover under its own
        controls. */
+    /* `right` is set on the element: over the picture's corner, beside a picture too narrow to
+       hold it (a negative offset, since the figure does not clip), or over it from its left edge
+       where the column has no room beside it (picture-overlay.ts). */
     .overlay {
         position: absolute;
         top: 6px;
-        right: 6px;
         display: flex;
         gap: 2px;
         padding: 2px;
@@ -265,12 +279,6 @@
     .figure:hover .overlay :global(.action),
     .overlay:focus-within :global(.action) {
         pointer-events: auto;
-    }
-    /* Too narrow to hold the overlay: put it just beside the picture, as the editor does with a
-       negative offset. The figure does not clip, so it simply sits in the margin. */
-    .figure--narrow .overlay {
-        right: auto;
-        left: calc(100% + 6px);
     }
     /* Touch: no hover to reveal it, so it is always shown, with each button big enough for a
        finger (36px). Only the buttons take touches, so a tap anywhere else on the picture still
