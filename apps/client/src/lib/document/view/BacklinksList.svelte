@@ -298,6 +298,12 @@
         font-size: var(--editor-font-size, 1rem);
         line-height: 1.5;
         color: var(--gk-text-default);
+        /* Text with nowhere to break (an address with a long query string, in a reference's chain;
+           a document named with one long word) breaks anywhere rather than running past the column.
+           Past it, the text widens what a document scrolls when the list sits beneath it, and a
+           finger then pans the whole document sideways onto empty space. Inherited by every part
+           of the list. */
+        overflow-wrap: anywhere;
     }
     .groups,
     .refs {
