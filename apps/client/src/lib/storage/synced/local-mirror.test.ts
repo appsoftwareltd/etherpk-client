@@ -753,6 +753,36 @@ describe('local mirror', () => {
         expect(mirror.status().skipped).toEqual(['Your annotations on PDFs', 'Your highlights on EBooks'])
     })
 
+    it('carries the person’s records from extensions, and takes away a records file no collection names, leaving a PDF’s alone', async () => {
+        const adapter = tickingAdapter()
+        const name = 'records.garden.beds.json'
+        const gone = 'records.garden.sheds.json'
+        const pdf = `pdf-${'c'.repeat(64)}.json`
+        await adapter.write('etherpk', gone, '{}')
+        await adapter.write('etherpk', pdf, '{}')
+        const mirror = createLocalMirror(
+            source([{ docId: 'p1', kind: 'page', concept: 'Doc', text: 'body' }], {
+                personalRecords: async () => [{ name, text: '{"version":1,"records":{"a":1}}\n' }],
+            }),
+            adapter,
+        )
+        await mirror.sync()
+        const names = (await adapter.list('etherpk')).map((e) => e.name)
+        expect(names).toContain(name)
+        expect(names).toContain(pdf)
+        expect(names).not.toContain(gone)
+        expect((await adapter.read('etherpk', name)).text).toBe('{"version":1,"records":{"a":1}}\n')
+    })
+
+    it('names the person’s records as skipped, and leaves their files alone, when they cannot be brought up to date', async () => {
+        const adapter = tickingAdapter()
+        await adapter.write('etherpk', 'records.garden.beds.json', '{}')
+        const mirror = createLocalMirror(source([{ docId: 'p1', kind: 'page', concept: 'Doc', text: 'body' }], { personalRecords: async () => null }), adapter)
+        await mirror.sync()
+        expect(mirror.status().skipped).toEqual(['Your records from extensions'])
+        expect((await adapter.list('etherpk')).map((e) => e.name)).toContain('records.garden.beds.json')
+    })
+
     it('leaves PDF annotation files alone when they cannot be read just now', async () => {
         const adapter = tickingAdapter()
         const held = `pdf-${'a'.repeat(64)}.json`
@@ -1843,7 +1873,7 @@ describe('local mirror', () => {
 
 describe('local mirror — names, failures and the pass lifecycle', () => {
     it('counts every metadata file it writes as its own, and nothing else', () => {
-        for (const name of ['settings.json', 'graph.json', 'dictionary.txt', 'protection.json', 'theme-garden.jsonc']) {
+        for (const name of ['settings.json', 'graph.json', 'dictionary.txt', 'protection.json', 'theme-garden.jsonc', 'records.garden.beds.json']) {
             expect(isMirrorMetadataFileName(name), name).toBe(true)
         }
         for (const name of ['notes.md', 'garden.json', 'theme-garden.json']) expect(isMirrorMetadataFileName(name), name).toBe(false)

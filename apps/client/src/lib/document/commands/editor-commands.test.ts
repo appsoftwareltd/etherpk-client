@@ -1079,6 +1079,17 @@ describe('registerEditorCommands — what the Command Bar and Command Menu offer
         for (const [query, id] of synonyms) expect(found(query), query).toContain(id)
         teardown()
     })
+
+    it('draws the Today row with the picture of today’s journal, the page its link opens', () => {
+        const contributions = createContributionRegistry()
+        const teardown = registerEditorCommands(createCommandRegistry(), contributions)
+        const rows = listCommandMenuItems(contributions, { inTable: false, tableInsertable: true, bodyWritable: true })
+        expect(rows.find((row) => row.id === 'date.today')?.icon).toBe('todays-journal')
+        // Yesterday and Tomorrow name another day, so they keep the calendar with an arrow.
+        expect(rows.find((row) => row.id === 'date.yesterday')?.icon).toBe('yesterday')
+        expect(rows.find((row) => row.id === 'date.tomorrow')?.icon).toBe('tomorrow')
+        teardown()
+    })
 })
 
 describe('registerEditorCommands for a Plain Folder', () => {

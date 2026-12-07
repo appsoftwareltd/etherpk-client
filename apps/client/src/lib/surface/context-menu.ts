@@ -207,6 +207,24 @@ export interface WikilinkContextMenuTarget {
     panelId?: string
     /** The line the link is on, for the rows that act on a line. */
     line?: EditorLine
+    /**
+     * The buttons extensions draw after the link in the editor (`editor.registerLinkActions`), as
+     * the menu's rows: the way to them from the keyboard. Read when the menu opened; absent where
+     * the link has none.
+     */
+    actions?: readonly WikilinkMenuAction[]
+}
+
+/** One button after a [[Wikilink]], as a row of the link's Context Menu. */
+export interface WikilinkMenuAction {
+    /** The button's id, under its extension's. */
+    id: string
+    /** Its icon's name in the icon table. */
+    icon: string
+    /** What the button does, as its tooltip says. */
+    label: string
+    /** Do what a press on the button does, on the link as it stands when the row is pressed. */
+    run(): void
 }
 
 /**
@@ -317,6 +335,12 @@ export interface AssetContextMenuTarget {
     occurrence?: number
     /** The document holding it, from its own editor rather than whichever document is active. */
     concept?: string
+    /**
+     * The panel to open the file beside, in the Pane to its right (ADR 0155), so what holds the link
+     * stays in view: a link in an extension's quote that asks for it (`context.quotes`, `opensBeside`).
+     * Absent, the file opens where the Layout places it.
+     */
+    beside?: string
     /**
      * The editor line it stands on, when the menu was opened from the keyboard at the caret: the
      * menu then carries the line's rows too (ADR 0159), as Shift+F10 elsewhere on a line does.

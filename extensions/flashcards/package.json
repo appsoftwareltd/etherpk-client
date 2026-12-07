@@ -1,0 +1,79 @@
+{
+    "name": "@appsoftwareltd/etherpk-extension-flashcards",
+    "version": "1.11.0",
+    "license": "Elastic-2.0",
+    "description": "Spaced repetition over your own notes: a bullet marked [[Flashcard]] is a question, the bullets under it are its answer, and FSRS-6 decides when you see it again.",
+    "private": true,
+    "type": "module",
+    "etherpk": {
+        "id": "flashcards",
+        "displayName": "Flashcards",
+        "publisher": "App Software",
+        "main": "./src/extension.ts",
+        "icons": {
+            "flashcards": "<rect x=\"2.5\" y=\"4.5\" width=\"8.5\" height=\"9\" rx=\"1\"/><path d=\"M5 2.5h7.5a1 1 0 0 1 1 1V11\"/>"
+        },
+        "views": [
+            {
+                "kind": "flashcards.sidebar",
+                "target": "sidebar",
+                "title": "Flashcards",
+                "icon": "flashcards",
+                "region": "left-sidebar",
+                "resident": {
+                    "sidebar": "primary",
+                    "side": "left",
+                    "command": "flashcards.reveal"
+                }
+            },
+            {
+                "kind": "flashcards.review",
+                "target": "review",
+                "title": "Review",
+                "icon": "flashcards",
+                "region": "main",
+                "address": {
+                    "segment": "review"
+                }
+            }
+        ],
+        "settings": [
+            {
+                "id": "desired-retention",
+                "type": "text",
+                "title": "Desired retention",
+                "description": "How likely you want to be to remember a Flashcard when it comes up again, as a percentage from 70 to 99. A higher number means more Reviews each day.",
+                "placeholder": "90"
+            },
+            {
+                "id": "new-per-day",
+                "type": "text",
+                "title": "New Flashcards a day",
+                "description": "The most Flashcards you see for the first time each day.",
+                "placeholder": "20"
+            },
+            {
+                "id": "reviews-per-day",
+                "type": "text",
+                "title": "Reviews a day",
+                "description": "The most Flashcards that come back for Review each day. Those left over wait until the next day.",
+                "placeholder": "200"
+            },
+            {
+                "id": "bury-related",
+                "type": "boolean",
+                "title": "Leave a bullet's other Flashcards until tomorrow",
+                "description": "After you review one highlighted part of a bullet, its other highlights wait until the next day, so one does not give away another.",
+                "default": true
+            }
+        ]
+    },
+    "dependencies": {
+        "@appsoftwareltd/etherpk-extension-api": "workspace:*",
+        "svelte": "^5.57.1"
+    },
+    "devDependencies": {
+        "fast-check": "^4.9.0",
+        "vitest": "^4.1.12"
+    }
+}

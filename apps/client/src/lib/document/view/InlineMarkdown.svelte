@@ -21,10 +21,10 @@
      * reference's **delete** needs the line it is written on, and that belongs to the document
      * editor. See `AssetActions.svelte`.
      */
-    import { attachContextMenu } from "#lib/surface/index.js";
+    import { type AssetContextMenuTarget, attachContextMenu } from "#lib/surface/index.js";
     import { iconSvg } from "#lib/surface/icons.js";
 
-    import { conceptIsMissing, openConcept, panelToOpenBeside } from "../open-concept";
+    import { conceptIsMissing, followWikilink, panelToOpenBeside } from "../open-concept";
     import { assetClickCommand, assetExtension, assetExtensionAction, runAssetCommand } from "../asset-affordances";
     import { LINK_COPY_PATH, fileLinkActions, runLinkCommand } from "../link-affordances";
     import { type InlineMark, type InlinePart, inlineParts } from "../inline-parts";
@@ -52,14 +52,30 @@
          * document passes the document's. Absent, the Layout places it (the Backlinks panel).
          */
         sourcePanelId,
+        /**
+         * Open every link beside `sourcePanelId`'s tab, in the Pane to its right, rather than in its
+         * Pane: a wikilink, and a link to a file such as a PDF or an EBook. An extension's quote asks
+         * for it (`context.quotes`, `opensBeside`), so its tab stays in view. Not on a phone, where
+         * no Pane is beside another and a link opens as it would without this.
+         */
+        opensBeside = false,
     }: {
         text: string;
         matches?: (concept: string) => boolean;
         wikilinkTestId?: string;
         sourcePanelId?: string;
+        opensBeside?: boolean;
     } = $props();
 
     const parts = $derived(inlineParts(text));
+
+    /** The panel a link to a file opens beside, when the host asks for that. */
+    const besidePanel = $derived(opensBeside ? sourcePanelId : undefined);
+
+    /** A link to a file, as its Commands and its menu act on it: beside the host's tab when asked. */
+    function assetTarget(ref: string): AssetContextMenuTarget {
+        return besidePanel === undefined ? { kind: "asset", ref } : { kind: "asset", ref, beside: besidePanel };
+    }
 
     /** Each file link's cluster, by part index: the link text shares its copy button's tick. */
     let fileLinkClusters: (InlineActions | undefined)[] = $state([]);
@@ -72,7 +88,7 @@
 
     /** A file link's plain click, the same rule and Commands as a link in the editor. */
     function activateAsset(ref: string) {
-        runAssetCommand(assetClickCommand(ref), { kind: "asset", ref });
+        runAssetCommand(assetClickCommand(ref), assetTarget(ref));
     }
 
     /** One class per mark, styled below as markdown-format.ts styles it. */
@@ -84,7 +100,7 @@
     function openWikilink(concept: string, event: Event) {
         // These sit inside a clickable reference row; a link's activation is about the link.
         event.stopPropagation();
-        void openConcept(concept, sourcePanelId);
+        followWikilink(concept, sourcePanelId, opensBeside);
     }
 
     /**
@@ -113,7 +129,7 @@
 
     /** Right-click and long press on a reference raise the same actions its icons offer. */
     function assetMenu(ref: string) {
-        return (node: HTMLElement) => attachContextMenu(node, () => ({ kind: "asset", ref }));
+        return (node: HTMLElement) => attachContextMenu(node, () => assetTarget(ref));
     }
 </script>
 
@@ -205,7 +221,7 @@
                     event.stopPropagation();
                     activateAsset(part.ref);
                 }}>{assetExtension(part.ref)}</button
-            >{:else}<span class="asset__extension" data-testid="asset-extension">{assetExtension(part.ref)}</span>{/if}{/if}<AssetActions ref={part.ref} /></span
+            >{:else}<span class="asset__extension" data-testid="asset-extension">{assetExtension(part.ref)}</span>{/if}{/if}<AssetActions ref={part.ref} beside={besidePanel} /></span
         >{:else}<AssetImage
             url={part.url}
             alt={part.alt}

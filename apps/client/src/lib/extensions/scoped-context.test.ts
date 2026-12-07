@@ -6,6 +6,8 @@ import { commandMenuItemsInOrder } from '#lib/surface/command-menu.js'
 import { listContextMenuItems } from '#lib/surface/context-menu.js'
 import { graphSidebarButtons } from '#lib/surface/graph-sidebar-buttons.js'
 import { listJournalPanels } from '#lib/surface/journal-panels.js'
+import { listAnnotationActions } from '#lib/surface/annotation-actions.js'
+import { listLinkActions } from '#lib/surface/link-actions.js'
 
 import { createPersonSettings } from '#lib/person-settings/person-settings.js'
 
@@ -404,6 +406,8 @@ describe('an extension from the Extension Directory', () => {
         ['contributions.register', (context) => context.contributions.register('interactive-fence', 'map', {})],
         ['contributions.list', (context) => context.contributions.list('context-menu')],
         ['contributions.get', (context) => context.contributions.get('interactive-fence', 'map')],
+        ['editor.registerLinkActions', (context) => context.editor.registerLinkActions({ concept: 'Garden', actions: () => [] })],
+        ['nameFilters.mount', (context) => context.nameFilters.mount({} as HTMLElement, { value: null, onChoose: () => {}, label: 'Concept', clearLabel: 'Clear' })],
     ])('cannot use the Proposed %s', (member, use) => {
         const { context, contributions } = setUp({ installed: true })
         expect(() => use(context)).toThrow(`context.${member} is in the Proposed part of the Extension API, which only the extensions that come with EtherPK may use.`)
@@ -610,5 +614,119 @@ describe("an extension's Journal Panels", () => {
         const { context, contributions } = setUp()
         context.journalPanels.register({ id: 'graph-view.day', mount: () => ({ destroy() {} }) })
         expect(listJournalPanels(contributions)[0].isolation).toEqual({ styles: [] })
+    })
+})
+
+describe("an extension's annotation actions", () => {
+    const card = { id: 'graph-view.card', title: 'Make a Card', icon: 'graph-view', lines: () => ['water the beans'], done: 'Card added.' }
+    const annotation = { kind: 'pdf' as const, quote: 'water the beans', note: null, file: 'Garden Guide', line: 'water the beans' }
+
+    it("adds a button beside Copy to journal under its id, naming itself and its own icon, and takes it back when disposed", () => {
+        const { scoped, context, contributions } = setUp()
+        context.annotations.registerAction(card)
+        const [action] = listAnnotationActions(contributions)
+        expect([action.id, action.title, action.icon, action.extensionName, action.done(annotation, ['water the beans'])]).toEqual(['graph-view.card', 'Make a Card', 'graph-view.graph-view', 'Graph View', 'Card added.'])
+        expect(action.lines(annotation)).toEqual(['water the beans'])
+        // Left out, an action applies to every annotation.
+        expect(action.appliesTo({ ...annotation, quote: '' })).toBe(true)
+        expect(() => context.annotations.registerAction({ ...card, id: 'card' })).toThrow('Annotation action "card" must start with "graph-view."')
+        scoped.dispose()
+        expect(listAnnotationActions(contributions)).toEqual([])
+    })
+
+    it('asks the action which annotations it applies to, and words its notice for the one written', () => {
+        const { context, contributions } = setUp()
+        context.annotations.registerAction({ ...card, appliesTo: (one) => one.quote !== '', done: (one) => `Card about ${one.quote} added.` })
+        const [action] = listAnnotationActions(contributions)
+        expect([action.appliesTo(annotation), action.appliesTo({ ...annotation, quote: '' })]).toEqual([true, false])
+        expect(action.done(annotation, ['water the beans'])).toBe('Card about water the beans added.')
+    })
+
+    it("draws one of the Client's icons by its name, and a dot for an action with none", () => {
+        const { context, contributions } = setUp()
+        context.annotations.registerAction({ ...card, icon: 'copy' })
+        context.annotations.registerAction({ ...card, id: 'graph-view.plain', icon: undefined })
+        expect(listAnnotationActions(contributions).map((action) => action.icon)).toEqual(['copy', 'default'])
+    })
+
+    it('takes one action back on its own', () => {
+        const { context, contributions } = setUp()
+        const undo = context.annotations.registerAction(card)
+        undo()
+        expect(listAnnotationActions(contributions)).toEqual([])
+    })
+
+    it('adds nothing once the extension has stopped', () => {
+        const { scoped, context, contributions } = setUp()
+        scoped.dispose()
+        context.annotations.registerAction(card)
+        expect(listAnnotationActions(contributions)).toEqual([])
+    })
+
+    it('is Proposed, so an extension from the Extension Directory cannot add one', () => {
+        const { context, contributions } = setUp({ installed: true })
+        expect(() => context.annotations.registerAction(card)).toThrow(
+            'context.annotations.registerAction is in the Proposed part of the Extension API, which only the extensions that come with EtherPK may use.',
+        )
+        expect(listAnnotationActions(contributions)).toEqual([])
+    })
+})
+
+describe("an extension's buttons after links", () => {
+    const target = { document: 'Garden', line: 0, concept: 'Card', text: '- water the beans [[Card]]' }
+    const editor = { addChildBullet: () => true }
+
+    it('registers them for a concept, drawing its own icon by its registered name, and takes them back when disposed', () => {
+        const { scoped, context, contributions } = setUp()
+        const run = vi.fn()
+        let changed: () => void = () => {}
+        context.editor.registerLinkActions({
+            concept: 'Card',
+            actions: () => [{ id: 'graph-view.open', icon: 'graph-view', label: 'Open the card', run }],
+            subscribe: (listener) => {
+                changed = listener
+                return () => {}
+            },
+        })
+        const [registration] = listLinkActions(contributions)
+        expect([registration.concept, registration.extensionName]).toEqual(['Card', 'Graph View'])
+        const [action] = registration.actions(target)
+        expect([action.id, action.icon, action.label]).toEqual(['graph-view.open', 'graph-view.graph-view', 'Open the card'])
+        action.run(target, editor)
+        expect(run).toHaveBeenCalledWith(target, editor)
+        // The editor hears when the extension's answers change.
+        const heard = vi.fn()
+        registration.subscribe(heard)
+        changed()
+        expect(heard).toHaveBeenCalledOnce()
+        scoped.dispose()
+        expect(listLinkActions(contributions)).toEqual([])
+    })
+
+    it("refuses a button not under the extension's id where it is answered, so none of another's is drawn", () => {
+        const { context, contributions } = setUp()
+        context.editor.registerLinkActions({ concept: 'Card', actions: () => [{ id: 'kanban.open', icon: 'kanban', label: 'Open', run: () => {} }] })
+        expect(() => listLinkActions(contributions)[0].actions(target)).toThrow('Link action "kanban.open" must start with "graph-view."')
+    })
+
+    it('hears nothing from an extension that cannot say when its answers change', () => {
+        const { context, contributions } = setUp()
+        context.editor.registerLinkActions({ concept: 'Card', actions: () => [] })
+        expect(() => listLinkActions(contributions)[0].subscribe(() => {})()).not.toThrow()
+    })
+
+    it('hears nothing from an extension whose subscribe throws, and the console names the extension', () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { context, contributions } = setUp()
+        context.editor.registerLinkActions({
+            concept: 'Card',
+            actions: () => [],
+            subscribe: () => {
+                throw new Error('not ready')
+            },
+        })
+        expect(() => listLinkActions(contributions)[0].subscribe(() => {})()).not.toThrow()
+        expect(error.mock.calls[0][0]).toContain('Graph View')
+        error.mockRestore()
     })
 })

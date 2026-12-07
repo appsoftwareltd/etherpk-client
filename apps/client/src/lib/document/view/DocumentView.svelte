@@ -1488,9 +1488,10 @@
                 openConceptBelow: (concept) => openLinkBeside(DOCUMENT_OPEN_BELOW, concept),
                 // A right-click or long-press on a link raises its Context Menu.
                 // The link's menu carries the line it is on, so its rows include the line's
-                // [[Bookmark]] rows (ADR 0159).
-                wikilinkContextMenu: (concept, x, y) =>
-                    openContextMenu({ kind: 'wikilink', concept, panelId, line: editorLineAt(x, y) }, x, y),
+                // [[Bookmark]] rows (ADR 0159), and the buttons an extension draws after the link,
+                // which the keyboard reaches no other way (link-action-commands.ts).
+                wikilinkContextMenu: (concept, x, y, actions) =>
+                    openContextMenu({ kind: 'wikilink', concept, panelId, line: editorLineAt(x, y), ...(actions.length > 0 ? { actions } : {}) }, x, y),
                 // A handle on a Table Grid's border raises the menu of its row or its column (ADR 0205).
                 tableMenu: (kind, about, x, y) =>
                     openContextMenu({ kind: kind === 'row' ? 'table-row' : 'table-column', concept: view.target, panelId, ...about }, x, y),

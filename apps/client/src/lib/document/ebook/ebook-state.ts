@@ -31,11 +31,16 @@ export interface EbookPlace {
     cfi: string
     fraction: number
     at: number
+    /** The chapter it is in, as the EBook's contents names it, so the place can be named without opening the EBook there. */
+    chapter?: string
 }
 
 export interface EbookState {
     highlights: EbookHighlight[]
+    /** The place in force: left out when it was reached before the person last forgot their place. */
     place?: EbookPlace
+    /** When the person last chose **Forget my place** (`reading-place.ts`). */
+    forgotAt?: number
 }
 
 export const emptyEbookState = (): EbookState => ({ highlights: [] })
@@ -78,9 +83,9 @@ export function sanitizeEbookHighlight(raw: unknown): EbookHighlight | null {
 
 export function sanitizeEbookPlace(raw: unknown): EbookPlace | undefined {
     if (typeof raw !== 'object' || raw === null) return undefined
-    const { cfi, fraction, at } = raw as Record<string, unknown>
+    const { cfi, fraction, at, chapter } = raw as Record<string, unknown>
     if (!isEbookCfi(cfi) || !isShare(fraction) || !isNumber(at)) return undefined
-    return { cfi, fraction, at }
+    return { cfi, fraction, at, ...optionalText('chapter', chapter) }
 }
 
 /** Keep what can be read of a stored state: a damaged entry is dropped, the rest stay. */
@@ -99,6 +104,11 @@ export interface EbookStateStore {
     putHighlight(highlight: EbookHighlight): void
     removeHighlight(id: string): void
     setPlace(place: EbookPlace): void
+    /**
+     * Forget the place as of `at`: a place reached at or before then is no longer in force, here or
+     * on the person's other devices. Answers the undo, which lifts this forget and no other.
+     */
+    forgetPlace(at: number): () => void
     /** A reason every write is being refused, shown to the person; `null` when saving works. */
     problem(): string | null
     flush(): Promise<void>
@@ -122,6 +132,7 @@ export function refusingEbookState(reason: string): EbookStateStore {
         putHighlight: () => {},
         removeHighlight: () => {},
         setPlace: () => {},
+        forgetPlace: () => () => {},
         problem: () => reason,
         flush: async () => {},
         close: async () => {},

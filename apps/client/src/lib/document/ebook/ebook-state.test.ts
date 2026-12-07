@@ -41,3 +41,11 @@ describe('reading back an EBook\'s stored state', () => {
         expect(sanitizeEbookHighlight({ ...highlight, note: 'x'.repeat(30_000) })?.note).toHaveLength(20_000)
     })
 })
+
+describe('a stored place in an EBook', () => {
+    it('keeps the chapter it was written with, and reads a place without one', () => {
+        expect(sanitizeEbookPlace({ cfi: CFI, fraction: 0.4, at: 3, chapter: 'Beans' })).toEqual({ cfi: CFI, fraction: 0.4, at: 3, chapter: 'Beans' })
+        expect(sanitizeEbookPlace({ cfi: CFI, fraction: 0.4, at: 3 })).toEqual({ cfi: CFI, fraction: 0.4, at: 3 })
+        expect(sanitizeEbookPlace({ cfi: CFI, fraction: 0.4, at: 3, chapter: 7 })).toEqual({ cfi: CFI, fraction: 0.4, at: 3 })
+    })
+})

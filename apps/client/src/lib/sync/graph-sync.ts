@@ -10,7 +10,8 @@ import * as Y from 'yjs'
 import { currentEpoch, deriveJournalIdSecret, journalDocId, keyringReader, type KeyringSource } from '#lib/crypto/index.js'
 import { sanitizeEbookBookmarks, type EbookBookmark, type EbookBookmarksChange } from '#lib/document/ebook/ebook-bookmarks.js'
 import { sanitizePdfBookmarks, type PdfBookmark, type PdfBookmarksChange } from '#lib/document/pdf/pdf-bookmarks.js'
-import { derivePdfStateIdSecret, pdfStateDocId } from '#lib/document/pdf/state-doc-id.js'
+import { derivePdfStateIdSecret, derivePrivateDocIdSecret, pdfStateDocId, privateDocId } from '#lib/document/pdf/state-doc-id.js'
+
 import { performanceRecorder } from '#lib/diagnostics/performance.js'
 import {
     SOCKETS_LIMIT_CLOSE_CODE,
@@ -43,6 +44,9 @@ import { type Bookmark, type BookmarksChange, sanitizeBookmarks } from '#lib/doc
 import { type GraphTheme, isThemeFilePath, sanitizeGraphTheme } from '#lib/document/publish/theme/graph-theme.js'
 import { type Favourite, favouriteKey, sanitizeFavourite } from '#lib/document/favourite-entry.js'
 import { sanitizeFavourites } from '#lib/storage/fs/graph-settings.js'
+
+/** The info string the ids of [[Personal Records]] documents are derived with (ADR 0176's scheme). */
+const PERSONAL_RECORDS_ID_INFO = 'etherpk/personal-records-doc-id/v1'
 
 /** Why a socket closed: the WebSocket close code and reason, when the transport knows them. */
 export interface TransportCloseEvent {
@@ -266,6 +270,17 @@ export interface GraphSync {
      * devices reaches it with nothing stored to find it by (`pdf/state-doc-id.ts`).
      */
     pdfStateDocId(member: string, hash: string): Promise<string>
+    /**
+     * The id of a person's private document for one collection of an extension's [[Personal
+     * Records]], derived as a PDF's is with an info string of its own, from `<member>:<extension>:<collection>`.
+     */
+    personalRecordsDocId(member: string, extensionId: string, collection: string): Promise<string>
+    /**
+     * Which collections of [[Personal Records]] a person has: the root doc's `personalRecords:<member>`
+     * map of `<extension>/<collection>` to when it was added. Written once per collection. It is how
+     * an extension lists its collections, and how an [[Export]] and a [[Local Mirror]] find them.
+     */
+    personalRecordsIndex(member: string): { names(): string[]; add(name: string): void; remove(name: string): void }
     /**
      * Which EBooks a person has highlights on: the root doc's `ebookStates:<member>` map of hash to the
      * time it was added, how an [[Export]] and a [[Local Mirror]] find private documents nothing lists.
@@ -2065,6 +2080,7 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
 
     let journalIdSecret: Promise<Uint8Array> | undefined
     let pdfStateIdSecret: Promise<Uint8Array> | undefined
+    let personalRecordsIdSecret: Promise<Uint8Array> | undefined
 
     return {
         rootDoc: root.doc,
@@ -2221,6 +2237,22 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
         pdfStateDocId(member, hash) {
             pdfStateIdSecret ??= derivePdfStateIdSecret(keyring())
             return pdfStateIdSecret.then((secret) => pdfStateDocId(secret, member, hash))
+        },
+        personalRecordsDocId(member, extensionId, collection) {
+            personalRecordsIdSecret ??= derivePrivateDocIdSecret(keyring(), PERSONAL_RECORDS_ID_INFO)
+            return personalRecordsIdSecret.then((secret) => privateDocId(secret, `${member}:${extensionId}:${collection}`))
+        },
+        personalRecordsIndex(member) {
+            const map = root.doc.getMap<number>(`personalRecords:${member}`)
+            return {
+                names: () => [...map.keys()],
+                add(name) {
+                    if (!map.has(name)) map.set(name, Date.now())
+                },
+                remove(name) {
+                    map.delete(name)
+                },
+            }
         },
         journalDocId(date) {
             // The secret never changes (epoch 1 is never replaced), so it is derived once.

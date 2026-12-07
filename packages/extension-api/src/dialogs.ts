@@ -1,13 +1,13 @@
 /**
  * Dialogs the Client draws for an extension, so every extension's questions look and behave like the
- * Client's own: the keyboard stays inside while one is open, Enter answers, Esc cancels, and the
- * keyboard returns where it was when one closes. Each dialog names the extension that asks, and
+ * Client's own: the keyboard stays inside while one is open, Enter answers (Ctrl+Enter or Cmd+Enter
+ * in a field of several lines), Esc cancels, and the keyboard returns where it was when one closes. Each dialog names the extension that asks, and
  * shows every string it is given as plain text, never as markup. The calendar `pickDate` opens is
  * drawn beside the extension's own element rather than over the page, so it names nobody.
  */
 
 /**
- * A question with one line of text for an answer.
+ * A question with text for an answer: one line, or several lines with {@link PromptOptions.multiline}.
  *
  * @public
  */
@@ -16,6 +16,17 @@ export interface PromptOptions {
     title: string
     /** The text field's label. */
     label: string
+    /**
+     * Help shown under the field, in muted text, and read out with the field by a screen reader:
+     * what the answer is for, or how it should be written. Plain text, one or two sentences.
+     */
+    hint?: string
+    /**
+     * True for an answer of several lines: the field is a text area, in which Enter adds a line and
+     * Ctrl+Enter (Cmd+Enter on a Mac) answers. The answer keeps its line breaks. Left out or false,
+     * the field is one line and Enter answers.
+     */
+    multiline?: boolean
     /** Example text shown in the empty field. */
     placeholder?: string
     /** The field's text when the dialog opens. */
@@ -89,7 +100,10 @@ export interface PickDateOptions {
  * @public
  */
 export interface ExtensionDialogs {
-    /** Ask for one line of text. Resolves to the text, trimmed, or undefined when it was cancelled. */
+    /**
+     * Ask for text: one line, or several lines with `multiline`. Resolves to the text, trimmed at
+     * its ends with the line breaks inside it kept, or undefined when it was cancelled.
+     */
     prompt(options: PromptOptions): Promise<string | undefined>
     /** Ask for one of a list of answers. Resolves to the value picked, or undefined when it was cancelled. */
     choose(options: ChooseOptions): Promise<string | undefined>

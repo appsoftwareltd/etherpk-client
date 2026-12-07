@@ -30,6 +30,7 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
                 views.set(kind, view)
                 return () => views.delete(kind)
             },
+            setBadge: () => {},
         },
         commands: {
             register(id, handler) {
@@ -70,6 +71,17 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
             tasks: async () => ({ tasks: [], total: 0, hasMore: false }),
         },
         records: { get: async () => undefined, set: async () => {}, remove: async () => {}, keys: async () => [] },
+        personalRecords: {
+            problem: () => null,
+            open: async () => {
+                throw new Error('No Personal Records in this test.')
+            },
+            names: async () => [],
+            delete: async () => {},
+        },
+        quotes: { mount: () => ({ update: () => {}, destroy: () => {} }) },
+        annotations: { registerAction: () => () => {} },
+        nameFilters: { mount: () => ({ set: () => {}, focus: () => {}, destroy: () => {} }) },
         assets: { prepareImage: async (image) => image, saveImage: async () => null, storeImage: async () => ({ stored: false, reason: 'unused' }), describe: () => null, imageUrl: async () => null, viewImages: async () => {} },
         layout,
         concepts: { key: (name) => name.toLowerCase(), canonicalName: (name) => name },
@@ -87,7 +99,7 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
         icons: { svg: (name) => `<svg data-icon="${name}"/>` as unknown as IconMarkup },
         notify: vi.fn(),
         // The Graph View draws no fences or panels, asks nothing and shows no frames.
-        editor: { registerFence: () => () => {}, insertBlock: () => false, openPanel: () => null },
+        editor: { registerFence: () => () => {}, insertBlock: () => false, openPanel: () => null, registerLinkActions: () => () => {} },
         dialogs: { prompt: async () => undefined, choose: async () => undefined, pickDate: async () => undefined },
         embeds: {
             frameHosts: [],

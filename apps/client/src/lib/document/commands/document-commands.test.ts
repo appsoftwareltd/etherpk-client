@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { getNotices, resetNotices } from '#lib/activity/notices.js'
-import { createCommandRegistry, createContributionRegistry, listContextMenuItems } from '#lib/surface/index.js'
+import { createCommandRegistry, createContributionRegistry, listContextMenuItems, registerContextMenuItem } from '#lib/surface/index.js'
 import type { ContextMenuTarget } from '#lib/surface/index.js'
 
 import { getFavourites, resetFavourites, setFavourites } from '../favourites'
@@ -35,6 +35,38 @@ function setup(deps: Partial<Parameters<typeof registerDocumentCommands>[2]> = {
     const labels = (target: ContextMenuTarget) => listContextMenuItems(contributions, target).map((r) => r.label)
     return { commands, contributions, labels }
 }
+
+describe('the rows that show something about a concept', () => {
+    /** The menu's rows, split where a divider stands. */
+    function groups(contributions: ReturnType<typeof setup>['contributions'], target: ContextMenuTarget): string[][] {
+        const out: string[][] = []
+        for (const row of listContextMenuItems(contributions, target)) {
+            if (row.separatorBefore || out.length === 0) out.push([])
+            out.at(-1)!.push(row.label)
+        }
+        return out
+    }
+
+    function withExtensionRows() {
+        const made = setup({ showBacklinks: vi.fn(), showTasks: vi.fn(), findIn: vi.fn(), openBeside: vi.fn(), canOpenBeside: () => true })
+        // An extension's rows sit among the Client's by their order: Open Kanban Board after Show
+        // Backlinks, Show Flashcards after Show Tasks.
+        registerContextMenuItem(made.contributions, { id: 'kanban.open', label: 'Open Kanban Board', command: 'kanban.open', icon: 'kanban', order: 6 })
+        registerContextMenuItem(made.contributions, { id: 'flashcards.show', label: 'Show Flashcards', command: 'flashcards.show', icon: 'flashcards', order: 9.5 })
+        return made
+    }
+
+    it('stand between dividers on a tab: after Find in document, before the rows that change something', () => {
+        const { contributions } = withExtensionRows()
+        expect(groups(contributions, tab('Garden')).slice(0, 3)).toEqual([['Find in document'], ['Show Backlinks', 'Open Kanban Board', 'Show Tasks', 'Show Flashcards'], ['Add to favourites', 'Rename…']])
+    })
+
+    it('stand between dividers on a link: after the rows that open it, before the rows that change something', () => {
+        const { contributions } = withExtensionRows()
+        const link: ContextMenuTarget = { kind: 'wikilink', concept: 'Garden', panelId: 'document:Shed' }
+        expect(groups(contributions, link).slice(0, 3)).toEqual([['Open in pane to the right', 'Open in pane below'], ['Show Backlinks', 'Open Kanban Board', 'Show Tasks', 'Show Flashcards'], ['Add to favourites', 'Rename…']])
+    })
+})
 
 describe('Publish…', () => {
     it('is offered on a document, and opens the Publish dialog for it', () => {

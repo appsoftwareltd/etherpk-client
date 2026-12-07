@@ -69,12 +69,27 @@ describe('iconSvg', () => {
         expect(iconSvg('backlinks', { strokeWidth: 1.2 })).toContain('stroke-width="1.8"')
     })
 
-    it("draws Today's journal as the Heroicons calendar, at Heroicons' own weight when asked for a stroke of 1", () => {
-        // Heroicons 2.2.0 outline `calendar`, verbatim: the Explorer's button and the phone's top bar share it.
-        const svg = iconSvg('todays-journal', { strokeWidth: 1 })
+    it("draws Today's journal as the Heroicons calendar with a house in its corner, where a graph opens", () => {
+        // Heroicons 2.2.0 outline `calendar` with its bottom right corner left open, and in the gap a
+        // house adapted from Heroicons' `home`, drawn in the calendar's own line as `calendar-events`
+        // draws its clock. One picture on the Explorer's button, the toolbar, the phone's top bar and
+        // the slash menu's Today row.
+        const svg = String(iconSvg('todays-journal', { strokeWidth: 1 }))
         expect(svg).toContain('viewBox="0 0 24 24"')
         expect(svg).toContain('stroke-width="1.5"')
-        expect(svg).toContain('d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0V11.25A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"')
+        const [calendar, house] = [...svg.matchAll(/ d="([^"]+)"/g)].map((match) => match[1])
+        // The pins and the top of the calendar are Heroicons' own; its outline stops short of the corner.
+        expect(calendar).toContain('M6.75 3v2.25M17.25 3v2.25')
+        expect(calendar).toContain('M21 11.25V7.5')
+        expect(calendar).not.toContain('21 18.75')
+        // The house: a roof and two walls on a floor, in the corner the calendar leaves open.
+        expect(house).toBe('M12.75 16.5 17.625 11.625 22.5 16.5M14.25 15v6.75h6.75V15')
+    })
+
+    it("draws the old calendar with today's dot under its own name still, for an extension that names it", () => {
+        // `today` is Stable (ADR 0120); the Client itself draws `todays-journal` for today now.
+        expect(String(iconSvg('today'))).toContain('<circle cx="8" cy="10" r="1.3"')
+        expect(String(iconSvg('today'))).not.toBe(String(iconSvg('todays-journal')))
     })
 
     it('escapes the label, the one value in the markup that is not a number or a table entry', () => {

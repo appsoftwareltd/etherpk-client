@@ -25,7 +25,9 @@ import { HidingControls } from './pdf-hiding-controls'
 import { frameOf, PdfOverlays, type OverlayHost, type OverlayPage, type PdfTool, type PlacedSignature } from './pdf-overlay'
 import { PRINT_UNKNOWN } from '#lib/document/print/print-window.js'
 
+import type { PlaceOffer, UndoForgetOutcome } from '../reading-place-visit'
 import { printPdf } from './pdf-print'
+import { type PdfMoveKind, type PdfPosition, PdfReadingPlace } from './pdf-reading-place'
 import { browserKeepScreenOn, type KeepScreenOn } from './wake-lock'
 
 export type ReaderStatus = 'opening' | 'password' | 'ready' | 'error'
@@ -33,7 +35,6 @@ export type ReaderStatus = 'opening' | 'password' | 'ready' | 'error'
 
 const NOTE_FONT_SIZE = 11
 const UNDO_DEPTH = 100
-const PLACE_WRITE_DELAY_MS = 1500
 const DARK_PAGES = { background: '#171717', foreground: '#e5e5e5' }
 /** How long the tab's width must stay put before a page fits it again. */
 const WIDTH_SETTLED_MS = 120
@@ -174,6 +175,18 @@ export class PdfReader {
     openedFrom = $state.raw<PdfOpenedFrom | null>(null)
     /** Text is selected in the PDF, so the Highlight action can apply to it. */
     hasSelection = $state(false)
+    /**
+     * The words selected, on one line, as a highlight of them would keep them: none from a
+     * password-protected PDF. An extension's action for selected text is asked about them.
+     */
+    selectedWords = $state('')
+    /**
+     * What the bar over the pages offers: the Reading Place, while a link, another tab or another device
+     * has left this tab on another page (`reading-place-visit.ts`). Null for no bar.
+     */
+    placeOffer = $state.raw<PlaceOffer<PdfPosition> | null>(null)
+    /** Whether there is a Reading Place, which **Forget my place** needs. */
+    hasPlace = $state(false)
 
     annotations = $state.raw<PdfAnnotation[]>([])
     bookmarks = $state.raw<PdfBookmark[]>([])
@@ -221,10 +234,19 @@ export class PdfReader {
     private uncroppedPages = new Set<number>()
     private keepScreen: KeepScreenOn | null = null
     private controller = new AbortController()
-    private placeTimer: ReturnType<typeof setTimeout> | undefined
-    private pendingPlace: { page: number; offset: number } | null = null
+    /** Keeps the Reading Place: when it is written, what a link visit leaves alone, and what the bar offers. */
+    private readonly readingPlace = new PdfReadingPlace({ goTo: (place) => void this.scrollToPlace(place.page, place.offset), changed: () => this.showPlace() })
+    /** The pages exist, so a link's page can be gone to. False while they are made, or made again. */
     private restored = false
+    /** The pages have been sent where this PDF opens, so the part in view is the person's doing from here on. */
+    private settled = false
+    /** The latest move asked of the viewer, which an older one still waiting for its page gives way to. */
+    private navigation = 0
+    /** A page turn or a jump this reader has made, which the next part pdf.js reports in view follows. */
+    private moveKind: PdfMoveKind = null
     private linkedPage: number | null = null
+    /** The page in view as the pages are made again, to come back to. */
+    private heldPage: number | null = null
     private heldScale: string | null = null
     private lastTap: { at: number; x: number; y: number } | null = null
     private destroyed = false
@@ -299,6 +321,7 @@ export class PdfReader {
             return
         }
         this.store = store
+        this.readingPlace.attach(store)
         const apply = () => {
             const state = store.state()
             this.annotations = state.annotations
@@ -435,44 +458,83 @@ export class PdfReader {
         this.restorePlace()
     }
 
-    /** Back to where the person had reached, unless a link named a page of its own. */
+    /**
+     * The pages are up. A link's page comes first, as a link visit: the Reading Place stays where it
+     * was (`reading-place-visit.ts`). With no link the PDF opens where the person had reached, or at
+     * its start. Pages made again, as **Dark pages** makes them, go back to the page that was in
+     * view, which is nothing the person did.
+     */
     private restorePlace(): void {
-        const place = this.store?.state().place
-        const viewer = this.viewer
+        const linked = this.linkedPage
+        const held = this.heldPage
+        this.linkedPage = null
+        this.heldPage = null
         this.restored = true
-        if (this.linkedPage !== null) {
-            this.goToPage(this.linkedPage)
-            this.linkedPage = null
+        if (linked !== null) {
+            this.showLinkedPage(linked)
             return
         }
-        if (!place || !viewer) return
-        void this.scrollToPlace(place.page, place.offset)
+        const place = held === null ? this.readingPlace.place : null
+        if (!place || place.page > this.pageCount) {
+            if (held === null) this.readingPlace.openedAt({ page: 1, offset: 0 })
+            else this.showPageNumber(held)
+            this.settled = true
+            return
+        }
+        this.readingPlace.openedAt({ page: place.page, offset: place.offset })
+        // What pdf.js reports in view before the place's page has been read is the pages arriving, not the person.
+        void this.scrollToPlace(place.page, place.offset).finally(() => (this.settled = true))
     }
 
     private async scrollToPlace(pageNumber: number, offset: number): Promise<void> {
         const { viewer, pdf } = this
         if (!viewer || !pdf || pageNumber > pdf.numPages) return
+        const asked = ++this.navigation
         const page = await pdf.getPage(pageNumber)
+        // A link or a page turn since: the person is going somewhere else.
+        if (asked !== this.navigation || this.destroyed) return
         const [, y1, , y2] = page.view
         const top = y2 - (y2 - y1) * offset
         viewer.scrollPageIntoView({ pageNumber, destArray: [null, { name: 'XYZ' }, null, top, null] })
     }
 
-    /** Remember the place, a moment after the scrolling stops. */
+    /** pdf.js reports the part of the PDF in view, on every scroll and zoom: the Reading Place follows a moment after it stops. */
     private onViewArea(location: { pageNumber: number; top: number }): void {
-        if (!this.restored || !this.pdf) return
+        if (!this.settled || !this.pdf) return
         const { pageNumber, top } = location
         const view = this.viewer?.getPageView(pageNumber - 1)?.pdfPage?.view as number[] | undefined
         const height = view ? view[3] - view[1] : 0
         const offset = height > 0 ? Math.min(1, Math.max(0, (view![3] - top) / height)) : 0
-        this.pendingPlace = { page: pageNumber, offset }
-        clearTimeout(this.placeTimer)
-        this.placeTimer = setTimeout(() => this.writePlace(), PLACE_WRITE_DELAY_MS)
+        const kind = this.moveKind
+        this.moveKind = null
+        this.readingPlace.viewArea({ page: pageNumber, offset }, kind)
     }
 
-    private writePlace(): void {
-        if (this.pendingPlace) this.store?.setPlace({ ...this.pendingPlace, at: Date.now() })
-        this.pendingPlace = null
+    /** The reactive copies of what the Reading Place offers, set only when they change so the bar is not drawn again for nothing. */
+    private showPlace(): void {
+        const offer = this.readingPlace.offer
+        if (offer?.place !== this.placeOffer?.place || offer?.elsewhere !== this.placeOffer?.elsewhere) this.placeOffer = offer
+        this.hasPlace = this.readingPlace.place !== null
+    }
+
+    /** **Go to page …** on the bar: back to the Reading Place. */
+    goToPlace(): void {
+        this.readingPlace.goToPlace()
+    }
+
+    /** **Keep my place here** on the bar: this page is the Reading Place from now on. */
+    keepPlaceHere(): void {
+        this.readingPlace.keepHere()
+    }
+
+    /** **Forget my place**: the PDF next opens at its start. Answers whether there was a place to forget. */
+    forgetPlace(): boolean {
+        return this.readingPlace.forget()
+    }
+
+    /** Undo of **Forget my place**. Answers what it came to, or null when there was nothing to undo. */
+    undoForgetPlace(): UndoForgetOutcome<PdfPosition> | null {
+        return this.readingPlace.undoForget()
     }
 
     private onPageRendered(page: OverlayPage): void {
@@ -483,17 +545,41 @@ export class PdfReader {
 
     // ---- Moving around ----
 
+    private clampPage(pageNumber: number): number {
+        return Math.min(this.pageCount, Math.max(1, Math.round(pageNumber)))
+    }
+
+    /** Go to a page by a jump inside the reader: the page box, a row of the panel, a step undone on another page. */
     goToPage(pageNumber: number): void {
         if (!this.viewer) return
-        const clamped = Math.min(this.pageCount, Math.max(1, Math.round(pageNumber)))
-        this.viewer.currentPageNumber = clamped
+        this.moveKind = 'jump'
+        this.showPageNumber(pageNumber)
+    }
+
+    /** Send the viewer to a page. */
+    private showPageNumber(pageNumber: number): void {
+        if (!this.viewer) return
+        this.navigation++
+        this.viewer.currentPageNumber = this.clampPage(pageNumber)
         this.alignTurnedPage()
     }
 
-    /** Open a page named by a link, such as `#page=12`. Held until the pages exist. */
+    /**
+     * Open a page named by a link, such as `#page=12`: a link in a Document, a Flashcard's source, a
+     * Search result, a bookmark in the Sidebar. Held until the pages exist. A link visit: the Reading
+     * Place stays where it was until the person reads on from there, or says to keep it there.
+     */
     openPageFromLink(pageNumber: number): void {
-        if (this.restored) this.goToPage(pageNumber)
+        if (this.restored) this.showLinkedPage(pageNumber)
         else this.linkedPage = pageNumber
+    }
+
+    private showLinkedPage(pageNumber: number): void {
+        const page = this.clampPage(pageNumber)
+        this.readingPlace.link(page)
+        this.settled = true
+        this.moveKind = null
+        this.showPageNumber(page)
     }
 
     /**
@@ -507,15 +593,27 @@ export class PdfReader {
 
     /** False when there is no page to go to. */
     nextPage(): boolean {
-        const turned = this.viewer?.nextPage() ?? false
-        if (turned) this.alignTurnedPage()
+        const turned = this.turn(() => this.viewer?.nextPage() ?? false)
         return turned
     }
 
     /** False when there is no page to go to. */
     previousPage(): boolean {
-        const turned = this.viewer?.previousPage() ?? false
+        const turned = this.turn(() => this.viewer?.previousPage() ?? false)
+        return turned
+    }
+
+    /**
+     * Turn the page, which is reading on however many turns pdf.js then reports together. Said before
+     * the viewer is asked, because page by page it reports the part in view as it turns.
+     */
+    private turn(go: () => boolean): boolean {
+        this.navigation++
+        const before = this.moveKind
+        this.moveKind = 'turn'
+        const turned = go()
         if (turned) this.alignTurnedPage()
+        else this.moveKind = before
         return turned
     }
 
@@ -928,9 +1026,12 @@ export class PdfReader {
         const viewer = this.viewer
         const pdf = this.pdf
         if (!viewer || !pdf) return
-        // The new pages start from these, in `onPagesInit`.
+        // The new pages start from these, in `onPagesInit`. Until then a link's page waits, and what
+        // pdf.js reports in view is the pages being made, not the person moving.
         this.heldScale = viewer.currentScaleValue
-        this.linkedPage = this.page
+        this.heldPage = this.page
+        this.restored = false
+        this.settled = false
         this.overlays.clear()
         viewer.pageColors = on ? DARK_PAGES : null
         viewer.setDocument(pdf)
@@ -1144,6 +1245,7 @@ export class PdfReader {
         const selection = window.getSelection()
         const inside = !!selection && !selection.isCollapsed && !!this.container?.contains(selection.anchorNode)
         this.hasSelection = inside
+        this.selectedWords = inside && !this.protectedByPassword ? selection.toString().replace(/\s+/g, ' ').trim() : ''
     }
 
     /**
@@ -1162,11 +1264,15 @@ export class PdfReader {
         if (this.tool === 'highlight' && this.hasSelection) this.highlightSelection()
     }
 
-    /** Turn the selection into one highlight per page it touches. */
-    highlightSelection(): void {
+    /**
+     * The highlights the selected text would make, one on each page it covers, first page first. Nothing
+     * holds them, and the text stays selected, until `addHighlights`: an extension's action is told of
+     * the first of them before anything is kept, and may come to nothing.
+     */
+    draftHighlights(): PdfHighlight[] {
         const selection = window.getSelection()
         const viewer = this.viewer
-        if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !viewer) return
+        if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !viewer) return []
         const rects = [...selection.getRangeAt(0).getClientRects()]
         const text = selection.toString().replace(/\s+/g, ' ').trim()
         const created: PdfHighlight[] = []
@@ -1174,9 +1280,29 @@ export class PdfReader {
             const highlight = this.highlightOnPage(viewer.getPageView(i) as unknown as OverlayPage, rects, text)
             if (highlight) created.push(highlight)
         }
-        selection.removeAllRanges()
+        return created
+    }
+
+    /** Keep highlights `draftHighlights` made, as one step to undo, and let go of the selection in this PDF. False once the tab has closed. */
+    addHighlights(created: readonly PdfHighlight[]): boolean {
+        if (this.destroyed || !this.store) return false
+        const selection = window.getSelection()
+        if (selection && this.container?.contains(selection.anchorNode)) selection.removeAllRanges()
         this.hasSelection = false
+        this.selectedWords = ''
         this.addAll(created, 'Highlight')
+        return true
+    }
+
+    /** Highlight the selected text, a highlight on each page it covers. Returns what it made, first page first. */
+    highlightSelection(): PdfHighlight[] {
+        const created = this.draftHighlights()
+        return this.addHighlights(created) ? created : []
+    }
+
+    /** The tab has closed: nothing more can be kept through this reader. */
+    get closed(): boolean {
+        return this.destroyed
     }
 
     private highlightOnPage(page: OverlayPage, rects: DOMRect[], text: string): PdfHighlight | null {
@@ -1471,11 +1597,11 @@ export class PdfReader {
 
     async destroy(): Promise<void> {
         this.destroyed = true
-        clearTimeout(this.placeTimer)
         clearTimeout(this.singleTapTimer)
         clearTimeout(this.pageCountTimer)
         this.controls.destroy()
-        this.writePlace()
+        // Where the person had reached and not yet rested, unless a link visit holds the place.
+        this.readingPlace.destroy()
         this.controller.abort()
         this.keepScreen?.destroy()
         this.stopStore?.()

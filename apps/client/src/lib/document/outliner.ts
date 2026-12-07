@@ -948,6 +948,25 @@ export function firstChildSpot(lines: string[], owner: number, blocks: FencedBlo
 }
 
 /**
+ * The indentation, as text, of a new first child of bullet `owner` ({@link firstChildSpot}): that of
+ * the first child it has, so an outline indented with tabs or on a foreign grid keeps its own. With
+ * no child yet, the bullet's own indentation and one level more: its content column, or one tab
+ * where the bullet is indented with tabs. A bullet at the margin has no indentation to read, so the
+ * outline's other bullets say: a tab where every indented bullet starts with one. Code and the
+ * [[Frontmatter]] are opaque here as everywhere, and a `- ` in them says nothing.
+ */
+export function firstChildIndentation(lines: string[], owner: number, blocks: FencedBlockRange[] = fencedBlocks(lines)): string {
+    const leading = (line: string) => /^[ \t]*/.exec(line)![0]
+    const { after } = firstChildSpot(lines, owner, blocks)
+    if (branchRange(lines, owner, blocks).end > after) return leading(lines[after + 1])
+    const own = leading(lines[owner])
+    if (own !== '') return own + (own.includes('\t') ? '\t' : ' '.repeat(MARKER_WIDTH))
+    const opaque = opaqueLineFlags(lines, blocks)
+    const indented = lines.filter((line, i) => !opaque[i] && isBulletLine(line) && lineIndent(line) > 0)
+    return indented.length > 0 && indented.every((line) => line.startsWith('\t')) ? '\t' : ' '.repeat(MARKER_WIDTH)
+}
+
+/**
  * A block's lines with `indent` before each, as they go in beneath a line. A blank line outside a
  * fence takes the indentation of the next line with text, so it stays in the block it sits in: a
  * bare blank line ends every branch around it, which would leave the document's later bullets

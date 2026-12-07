@@ -5,6 +5,54 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **Flashcards.** A bullet with `[[Flashcard]]` on its first line comes back for review, with the
+  bullets under it as its answer or, with none, each `==highlight==` hidden in turn. The Flashcards
+  side bar counts what waits and shows the week ahead, narrowed to one concept with the same box the
+  Tasks view uses, and the Review tab asks one flashcard at a time. A flashcard never comes back
+  before its time, and **Review it now** shows the ones waiting. When nothing waits, a button such
+  as **Review tomorrow's 3 now** reviews the next day's flashcards ahead of time, and **Preview all**
+  shows every flashcard without saving anything. A button after each `[[Flashcard]]`
+  in the editor reviews that flashcard on its own, or previews it when it is not due, and adds the
+  answer bullet to one that has none. The same actions are in the link's menu, so the keyboard
+  reaches them. **Show Flashcards** on a tab or a link shows that concept's
+  flashcards. **Make a Flashcard** in the PDF and EBook readers asks for the answer, on as many
+  lines as it needs, then turns
+  selected words or a highlight into a flashcard. Logseq cards import as flashcards, and published
+  sites and prints leave out the marker. Your review history is kept outside the documents.
+- **A link no longer moves your reading place.** A link to a page of a PDF or a passage of an
+  EBook, a bookmark in the Explorer and a flashcard's link to its source open the file there and
+  leave your reading place where it was. A bar above the pages says where your place is, with
+  **Go to page 42** (or **Go to 37%**) and **Keep my place here**. Your place moves by itself once
+  you read on two pages from where the link opened. A PDF now shows the same bar when you read on in
+  another tab or on another device.
+- **Forget my place.** The **More** menu of a PDF or an EBook has **Forget my place**. The file then
+  opens at its start until you read on, and **Undo** on the message brings your place back.
+- **Context menus** on a tab and on a link group the rows that show something about the concept
+  between dividers.
+- **Search and Today's journal at the centre of the toolbar.** On a desktop the two buttons sit at
+  the centre of the workspace toolbar, in the same place on every page, and a long address or graph
+  name gives way before it reaches them. A Plain Folder has Go to file and Search there. The Activity
+  Bar no longer repeats Search and Today. Today's journal, where a graph opens, now has a calendar
+  with a house in its corner, in the Explorer, on the phone's top bar and on the slash menu's Today
+  row.
+- **Extension API (Proposed)**, for the extensions that come with EtherPK. `context.personalRecords`
+  keeps records for the open graph that belong to the person, synced to their own devices in a synced
+  graph. `context.quotes.mount` draws blocks read-only as the Backlinks panel does,
+  `context.views.setBadge` puts a count on a sidebar view's icon in the Activity Bar, and
+  `context.annotations.registerAction` adds a button beside Copy to journal and for selected text in
+  the PDF and EBook readers, which can ask the person first. `context.editor.registerLinkActions` draws
+  buttons after every link to a concept, and `context.nameFilters.mount` draws the Tasks view's
+  concept box. `documents.backlinks` gives each reference's `shape` and, for a bullet or a task, the blocks under it.
+
+### Headless Client
+
+- The instructions and the `AGENTS.md` section describe flashcards, so an agent can write them into
+  a document. A published site built by the Headless Client leaves out the marker, as the Client's
+  does. The Headless Client does not read a person's review history.
 ## 1.11.0 - 2026-12-07
 
 ### Client

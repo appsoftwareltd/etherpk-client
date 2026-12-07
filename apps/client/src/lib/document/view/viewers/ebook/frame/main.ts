@@ -336,10 +336,14 @@ function listenToHistory(target: View): void {
     })
 }
 
-/** Reading on takes the offer away. foliate reports the move before this hears it, so the place goes again. */
+/**
+ * Reading on takes the offer away. foliate reports the move before this hears it, so the place goes again.
+ * The app is told that the place it has just had was read on to, which is how it counts page turns.
+ */
 function listenToRenderer(target: View): void {
     target.renderer.addEventListener('relocate', (event) => {
         if (!READING_ON.has((event as CustomEvent<{ reason?: string }>).detail.reason ?? '')) return
+        post({ type: 'readOn' })
         leaving = null
         if (backTo === null) return
         backTo = null

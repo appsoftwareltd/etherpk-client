@@ -88,9 +88,11 @@ export interface AssetCommandDeps {
     copyImage: (asset: Promise<ResolvedAsset>) => Promise<void>
     /** Show the image in the [[Lightbox]], over whatever is open. */
     viewImage: (image: LightboxImage) => void
-    /** Open the asset's own tab. */
-    /** `line` and `concept` say where the reference is, when it was used from an editor. */
-    openAsset: (assetId: string, ref: string, line?: number, concept?: string) => void
+    /**
+     * Open the asset's own tab. `line` and `concept` say where the reference is, when it was used
+     * from an editor, and `beside` is the panel to open it beside (`AssetContextMenuTarget.beside`).
+     */
+    openAsset: (assetId: string, ref: string, line?: number, concept?: string, beside?: string) => void
     /** Whether anything registered can show this file in a tab (surface/asset-viewer.ts). */
     canOpen: (ref: string) => boolean
     /** Whether the reference is an image this browser's clipboard can take (`asset-affordances.ts`). */
@@ -206,7 +208,7 @@ export function registerAssetCommands(
     async function open(target: AssetContextMenuTarget): Promise<void> {
         const assetId = deps.tools()?.identify(target.ref)
         if (!assetId) return
-        deps.openAsset(assetViewTarget(assetId, target.ref), target.ref, target.line, target.concept)
+        deps.openAsset(assetViewTarget(assetId, target.ref), target.ref, target.line, target.concept, target.beside)
     }
 
     /** What the prompt adds when the file goes and takes annotations with it. Not known counts as none. */

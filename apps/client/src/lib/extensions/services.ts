@@ -9,8 +9,11 @@ import type {
     ExtensionConcepts,
     ExtensionDocuments,
     ExtensionGraphRecords,
+    ExtensionPersonalRecords,
+    ExtensionQuotes,
     ExtensionIndex,
     ExtensionLayout,
+    ExtensionNameFilters,
     InlinePanel,
     InlinePanelOptions,
     Keybinding,
@@ -50,6 +53,12 @@ export interface GraphServices {
     documents: ExtensionDocuments
     /** One extension's records for this graph on this device (`graph-records.ts`). */
     records(extensionId: string): ExtensionGraphRecords
+    /** The extension's [[Personal Records]] in this graph. */
+    personalRecords(extensionId: string): ExtensionPersonalRecords
+    /** Drawing blocks read-only, as the Backlinks list does. */
+    quotes: ExtensionQuotes
+    /** Drawing the Tasks View's concept box (`name-filters.svelte.ts`). */
+    nameFilters: ExtensionNameFilters
     /** Images kept as this graph's assets (`extension-assets.ts`). */
     assets: ExtensionAssets
     /** The editor the person is working in, as far as an extension may reach it. */

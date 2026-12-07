@@ -4,9 +4,11 @@
  * so there is no concurrent peer and the whole file is written each time.
  *
  * The [[Reading Place]] stays out of the file and on the device, because a write per reading session
- * would dirty a folder tracked in git (ADR 0176). A file that is there but cannot be read is never
+ * would dirty a folder tracked in git (ADR 0176), and so does the time the person forgot it
+ * (`reading-place.ts`). A file that is there but cannot be read is never
  * written over: every write is then refused with the reason.
  */
+import { placeOnDevice } from '#lib/document/reading-place.js'
 import type { DirectoryAdapter } from '#lib/storage/fs/directory-adapter.js'
 
 import type { EbookDeviceMemory } from './ebook-device-memory'
@@ -66,9 +68,6 @@ async function openFileState(deps: FileEbookStateDeps, hash: string): Promise<Eb
     const read = await readFile(adapter, name)
     let state = read.state
     let refused = read.refused
-    const remembered = memory.ebook(graphId, hash).place
-    if (remembered) state = { ...state, place: remembered }
-
     const listeners = new Set<() => void>()
     let timer: ReturnType<typeof setTimeout> | undefined
     let dirty = false
@@ -76,6 +75,7 @@ async function openFileState(deps: FileEbookStateDeps, hash: string): Promise<Eb
     const changed = () => {
         for (const listener of listeners) listener()
     }
+    const place = placeOnDevice<EbookPlace>({ read: () => memory.ebook(graphId, hash), write: (change) => memory.updateEbook(graphId, hash, change) }, changed)
 
     function write(): Promise<unknown> {
         if (timer !== undefined) clearTimeout(timer)
@@ -104,17 +104,15 @@ async function openFileState(deps: FileEbookStateDeps, hash: string): Promise<Eb
     }
 
     return {
-        state: () => state,
+        state: () => ({ highlights: state.highlights, ...place.kept() }),
         subscribe(listener) {
             listeners.add(listener)
             return () => listeners.delete(listener)
         },
         putHighlight: (highlight) => schedule([...state.highlights.filter((held) => held.id !== highlight.id), highlight]),
         removeHighlight: (id) => schedule(state.highlights.filter((held) => held.id !== id)),
-        setPlace(place: EbookPlace) {
-            state = { ...state, place }
-            memory.updateEbook(graphId, hash, { place })
-        },
+        setPlace: place.setPlace,
+        forgetPlace: place.forgetPlace,
         problem: () => refused,
         async flush() {
             await write()

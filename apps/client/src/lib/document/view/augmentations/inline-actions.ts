@@ -1,10 +1,10 @@
 /**
  * The inline **action cluster** inside the editor: the row of small icon buttons that follows an
- * [[Asset Reference]] (`asset-link.ts`, `image-embed.ts`) or a [[File Link]] (`markdown-link.ts`).
- * One builder and one theme, so the two clusters look and behave the same; which actions each
- * holds is its affordances module's business (`asset-affordances.ts`, `link-affordances.ts`),
- * because the read-only rows show the same list with no CodeMirror anywhere near it
- * (`InlineActions.svelte`).
+ * [[Asset Reference]] (`asset-link.ts`, `image-embed.ts`), a [[File Link]] (`markdown-link.ts`), or
+ * a link to a concept an extension draws buttons for (`link-actions.ts`). One builder and one theme,
+ * so the clusters look and behave the same; which actions each holds is its affordances module's
+ * business (`asset-affordances.ts`, `link-affordances.ts`) or the extension's, because the
+ * read-only rows show the same list with no CodeMirror anywhere near it (`InlineActions.svelte`).
  *
  * Every button resolves its target **at click time** through the caller's `resolveTarget`,
  * never from a position baked in when it was built: CodeMirror reuses widget DOM across edits,
@@ -15,6 +15,7 @@ import { EditorView } from '@codemirror/view'
 
 import { setTrustedMarkup } from '#lib/security/trusted-types.js'
 import { iconSvg } from '#lib/surface/icons.js'
+import { isApplePlatform } from '#lib/surface/keybindings.js'
 
 import type { InlineAction } from '../../inline-action'
 import { ignoreHeldKey } from './held-key'
@@ -39,8 +40,16 @@ export interface ActionClusterOptions<T> {
     size: number
     /** The target for a click, resolved live; null means the click does nothing rather than acting on a guess. */
     resolveTarget: () => T | null
-    /** Run the Command; resolves true when it did its work, which is what shows the action's `confirm`. */
-    run: (command: string, target: T) => Promise<boolean>
+    /**
+     * Run the Command; resolves true when it did its work, which is what shows the action's `confirm`.
+     * `index` is the button's place in the row, for a cluster in which two buttons may share a Command.
+     */
+    run: (command: string, target: T, index: number) => Promise<boolean>
+}
+
+/** A button's accessible name: its label, then what it acts on, when the cluster names that. */
+function withName(label: string, name: string): string {
+    return name === '' ? label : `${label} ${name}`
 }
 
 /** What a button was painted with, so a confirmation can be shown on it from outside the cluster. */
@@ -63,12 +72,12 @@ const confirmTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeou
 export function buildActionCluster<T>(view: EditorView, options: ActionClusterOptions<T>): HTMLElement {
     const wrap = document.createElement('span')
     wrap.className = options.className
-    for (const action of options.actions) {
+    for (const [index, action] of options.actions.entries()) {
         const button = wrap.appendChild(document.createElement('button'))
         button.type = 'button'
         button.className = options.buttonClass
         button.dataset.tooltip = action.label
-        button.setAttribute('aria-label', `${action.label} ${options.name}`)
+        button.setAttribute('aria-label', withName(action.label, options.name))
         button.setAttribute(options.actionAttr, action.command)
         // The icon markup is in-repo constant text (surface/icons.ts), never document content.
         setTrustedMarkup(button, iconSvg(action.icon, { size: options.size }))
@@ -77,7 +86,7 @@ export function buildActionCluster<T>(view: EditorView, options: ActionClusterOp
             const target = options.resolveTarget()
             if (!target) return
             view.focus()
-            const run = options.run(action.command, target)
+            const run = options.run(action.command, target, index)
             if (action.confirm) void run.then((done) => done && showConfirmation(button))
         }
         // When a press last ran on its mousedown.
@@ -85,6 +94,10 @@ export function buildActionCluster<T>(view: EditorView, options: ActionClusterOp
         // mousedown, not click: the editor's own handlers act on mousedown, and letting one
         // through would place the caret (or select the picture) behind the dialog.
         button.addEventListener('mousedown', (event) => {
+            // The primary button alone presses it. A right-click or a middle-click is the browser's
+            // to read, as on any other button, and so is Ctrl with a click on a Mac, which is that
+            // platform's right-click and arrives as the primary button.
+            if (event.button !== 0 || (event.ctrlKey && isApplePlatform())) return
             event.preventDefault()
             event.stopPropagation()
             ranAt = event.timeStamp
@@ -105,6 +118,28 @@ export function buildActionCluster<T>(view: EditorView, options: ActionClusterOp
 }
 
 /**
+ * Give a cluster's buttons new words and icons where they stand, for a widget whose buttons are the
+ * same Commands as before (`WidgetType.updateDOM`): an element that is kept keeps the pointer's
+ * hover, its tooltip and the keyboard, which one built again would drop. False, with nothing
+ * changed, when the Commands are not the ones the cluster was built with, in the same order.
+ */
+export function relabelActionCluster(wrap: Element, actions: readonly InlineAction[]): boolean {
+    const buttons = [...wrap.querySelectorAll('button')]
+    if (buttons.length !== actions.length || buttons.some((button, i) => painted.get(button)?.action.command !== actions[i].command)) return false
+    for (const [i, button] of buttons.entries()) {
+        const state = painted.get(button)!
+        const action = actions[i]
+        if (action.label !== state.action.label) {
+            button.dataset.tooltip = action.label
+            button.setAttribute('aria-label', withName(action.label, state.name))
+        }
+        if (action.icon !== state.action.icon) setTrustedMarkup(button, iconSvg(action.icon, { size: state.size }))
+        painted.set(button, { ...state, action })
+    }
+    return true
+}
+
+/**
  * Stand the action's confirmation in for its icon for a moment - the tick after a copy - then
  * put the icon back. The button itself stays: swapping elements under a pointer that is still
  * over it would drop the hover, and with it the overlay. A button CodeMirror has rebuilt in the
@@ -117,7 +152,7 @@ export function showConfirmation(button: HTMLButtonElement): void {
     const paint = (icon: string, label: string, done: boolean) => {
         setTrustedMarkup(button, iconSvg(icon, { size: state.size }))
         button.dataset.tooltip = label
-        button.setAttribute('aria-label', `${label} ${state.name}`)
+        button.setAttribute('aria-label', withName(label, state.name))
         button.classList.toggle(`${state.buttonClass}--done`, done)
     }
     paint(confirm.icon, confirm.label, true)

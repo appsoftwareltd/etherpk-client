@@ -21,6 +21,7 @@ import {
     continuationFloor,
     cutsAfterBulletIntoProse,
     cycleTask,
+    firstChildIndentation,
     firstChildSpot,
     indentBlock,
     keepsOutline,
@@ -638,6 +639,30 @@ describe('firstChildSpot (ADR 0019)', () => {
 
     it('reads a heading deeper than the bullet as no child of it', () => {
         expect(firstChildSpot(L('- Kitchen\n    ## Sowing\n- Shed'), 0)).toEqual({ after: 0, indent: 2 })
+    })
+})
+
+describe('firstChildIndentation', () => {
+    it("is the first child's own indentation, tabs kept", () => {
+        expect(firstChildIndentation(L('- Kitchen\n    - beans'), 0)).toBe('    ')
+        expect(firstChildIndentation(L('\t- Kitchen\n\t\t- beans'), 0)).toBe('\t\t')
+    })
+
+    it('is the content column of a bullet with no child, and one tab more under a tab-indented one', () => {
+        expect(firstChildIndentation(L('- Kitchen\n- Shed'), 0)).toBe('  ')
+        expect(firstChildIndentation(L('- Garden\n  - Kitchen'), 1)).toBe('    ')
+        expect(firstChildIndentation(L('- Garden\n\t- Kitchen\n- Shed'), 1)).toBe('\t\t')
+    })
+
+    it('is a tab under a bullet at the margin only where every indented bullet of the outline starts with a tab', () => {
+        expect(firstChildIndentation(L('- Kitchen\n- Shed\n\t- tools'), 0)).toBe('\t')
+        // One section indented with tabs in an outline that is otherwise on spaces: spaces.
+        expect(firstChildIndentation(L('- Kitchen\n- Shed\n\t- tools\n- Garden\n  - beans'), 0)).toBe('  ')
+    })
+
+    it('reads no indentation from code or the frontmatter, where a `- ` is no bullet', () => {
+        expect(firstChildIndentation(L('- Kitchen\n- Shed\n\n```md\n\t- sample\n```'), 0)).toBe('  ')
+        expect(firstChildIndentation(L('---\nlist:\n\t- a\n---\n- Kitchen\n- Shed'), 4)).toBe('  ')
     })
 })
 

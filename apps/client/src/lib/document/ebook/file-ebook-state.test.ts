@@ -70,3 +70,20 @@ describe('an EBook\'s state on a folder graph', () => {
         expect((await host.open(HASH)).state().highlights).toHaveLength(1)
     })
 })
+
+describe('forgetting the place of an EBook on a folder graph', () => {
+    it('opens with no place after a forget, and with the place again after undo', async () => {
+        const { host, adapter } = setup()
+        const store = await host.open(HASH)
+        store.putHighlight(highlight('a'))
+        store.setPlace({ cfi: CFI, fraction: 0.4, at: 3 })
+        const undo = store.forgetPlace(9)
+        expect(store.state().place).toBeUndefined()
+        await store.close()
+        expect((await adapter.read('etherpk', ebookStateFileName(HASH))).text).not.toContain('forgotAt')
+        expect((await host.open(HASH)).state()).toMatchObject({ forgotAt: 9 })
+        expect((await host.open(HASH)).state().place).toBeUndefined()
+        undo()
+        expect((await host.open(HASH)).state().place).toEqual({ cfi: CFI, fraction: 0.4, at: 3 })
+    })
+})

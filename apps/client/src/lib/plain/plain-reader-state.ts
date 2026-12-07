@@ -7,12 +7,14 @@
  * renamed is found again by its hash, and one that was edited by its path. An item that matches
  * neither stays in the folder untouched.
  *
- * The place a person has read to stays on the device, as it does for a Folder graph.
+ * The place a person has read to stays on the device, as it does for a Folder graph, and so does
+ * the time they forgot it (`document/reading-place.ts`).
  */
 import type { EbookDeviceMemory } from '../document/ebook/ebook-device-memory'
-import { type EbookHighlight, type EbookState, type EbookStateHost, type EbookStateStore, sanitizeEbookHighlight } from '../document/ebook/ebook-state'
+import { type EbookHighlight, type EbookPlace, type EbookStateHost, type EbookStateStore, sanitizeEbookHighlight } from '../document/ebook/ebook-state'
 import type { PdfDeviceMemory } from '../document/pdf/device-memory'
-import { type FormValue, type PdfAnnotation, type PdfState, type PdfStateHost, type PdfStateStore, sanitizeAnnotation } from '../document/pdf/pdf-state'
+import { type FormValue, type PdfAnnotation, type PdfStateHost, type PdfStateStore, type ReadingPlace, sanitizeAnnotation } from '../document/pdf/pdf-state'
+import { placeOnDevice } from '../document/reading-place'
 
 import { type PlainStateFolder, isStateId } from './plain-state-folder'
 
@@ -91,13 +93,12 @@ export function createPlainPdfStateHost(deps: PlainReaderStateDeps & { memory: P
                 const held = (item.value as Record<string, unknown>).forms
                 if (isRecord(held)) forms = { ...forms, ...(held as Record<string, FormValue>) }
             }
-            let state: PdfState = { annotations, forms }
-            const place = memory.pdf(folderId, hash).place
-            if (place) state = { ...state, place }
+            let state = { annotations, forms }
             const io = saving(folder, 'PDF')
+            const place = placeOnDevice<ReadingPlace>({ read: () => memory.pdf(folderId, hash), write: (change) => memory.updatePdf(folderId, hash, change) }, io.changed)
 
             return {
-                state: () => state,
+                state: () => ({ ...state, ...place.kept() }),
                 subscribe(listener) {
                     io.listeners.add(listener)
                     return () => io.listeners.delete(listener)
@@ -115,10 +116,8 @@ export function createPlainPdfStateHost(deps: PlainReaderStateDeps & { memory: P
                     io.changed()
                     if (isStateId(id)) io.save(() => folder.remove(PDF_ANNOTATIONS, id))
                 },
-                setPlace(next) {
-                    state = { ...state, place: next }
-                    memory.updatePdf(folderId, hash, { place: next })
-                },
+                setPlace: place.setPlace,
+                forgetPlace: place.forgetPlace,
                 setFormValue(fieldId, value) {
                     const next = { ...state.forms }
                     if (value === undefined) delete next[fieldId]
@@ -154,13 +153,12 @@ export function createPlainEbookStateHost(deps: PlainReaderStateDeps & { memory:
                 const highlight = sanitizeEbookHighlight((item.value as Record<string, unknown>).highlight)
                 if (highlight) highlights.push(highlight)
             }
-            let state: EbookState = { highlights }
-            const place = memory.ebook(folderId, hash).place
-            if (place) state = { ...state, place }
+            let state = { highlights }
             const io = saving(folder, 'EBook')
+            const place = placeOnDevice<EbookPlace>({ read: () => memory.ebook(folderId, hash), write: (change) => memory.updateEbook(folderId, hash, change) }, io.changed)
 
             return {
-                state: () => state,
+                state: () => ({ ...state, ...place.kept() }),
                 subscribe(listener) {
                     io.listeners.add(listener)
                     return () => io.listeners.delete(listener)
@@ -178,10 +176,8 @@ export function createPlainEbookStateHost(deps: PlainReaderStateDeps & { memory:
                     io.changed()
                     if (isStateId(id)) io.save(() => folder.remove(EBOOK_HIGHLIGHTS, id))
                 },
-                setPlace(next) {
-                    state = { ...state, place: next }
-                    memory.updateEbook(folderId, hash, { place: next })
-                },
+                setPlace: place.setPlace,
+                forgetPlace: place.forgetPlace,
                 problem: io.problem,
                 flush: async () => void (await io.settled()),
                 async close() {

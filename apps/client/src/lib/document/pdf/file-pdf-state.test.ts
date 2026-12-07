@@ -93,3 +93,35 @@ describe('a PDF state file', () => {
         expect(state.annotations).toHaveLength(1)
     })
 })
+
+describe('forgetting the place on a folder graph', () => {
+    it('keeps the forget on the device, out of the file, and opens with no place', async () => {
+        const { host, adapter } = setup()
+        const store = await host.open(HASH)
+        store.putAnnotation(note)
+        store.setPlace({ page: 7, offset: 0.5, at: 3 })
+        let heard = 0
+        store.subscribe(() => heard++)
+        const undo = store.forgetPlace(9)
+        expect(heard).toBe(1)
+        expect(store.state().place).toBeUndefined()
+        await store.close()
+        expect((await adapter.read('etherpk', pdfStateFileName(HASH))).text).not.toContain('forgotAt')
+        const again = await host.open(HASH)
+        expect(again.state().place).toBeUndefined()
+        expect(again.state().forgotAt).toBe(9)
+        undo()
+        expect((await host.open(HASH)).state().place).toEqual({ page: 7, offset: 0.5, at: 3 })
+    })
+
+    it('drops a place another tab wrote without having heard of the forget', async () => {
+        const { host } = setup()
+        const here = await host.open(HASH)
+        const there = await host.open(HASH)
+        here.setPlace({ page: 7, offset: 0.5, at: 3 })
+        here.forgetPlace(9)
+        there.setPlace({ page: 8, offset: 0, at: 11 })
+        expect(there.state().place).toBeUndefined()
+        expect((await host.open(HASH)).state().place).toBeUndefined()
+    })
+})

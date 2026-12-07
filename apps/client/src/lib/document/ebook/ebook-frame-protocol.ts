@@ -89,6 +89,12 @@ export type FrameToApp =
     | OpenedEbook
     | { type: 'failed'; reason: 'protected' | 'unreadable' }
     | Relocated
+    /**
+     * The person read on to the place last reported: a page turn, a swipe, or a scroll that came to
+     * rest. A place with none of these after it was a jump, or the text settling. An earlier frame
+     * never says so, and a reader then counts no page turns.
+     */
+    | { type: 'readOn' }
     | SelectionChanged
     | { type: 'tap'; xShare: number; yShare: number }
     | { type: 'key'; key: string; code: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -203,6 +209,7 @@ const READERS: Record<string, (m: Fields) => FrameToApp | null> = {
     opened,
     failed: (m) => ({ type: 'failed', reason: m.reason === 'protected' ? 'protected' : 'unreadable' }),
     relocate,
+    readOn: () => ({ type: 'readOn' }),
     selection,
     tap,
     key,

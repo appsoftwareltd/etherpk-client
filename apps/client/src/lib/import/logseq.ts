@@ -5,7 +5,8 @@
  * headings inside outliner blocks"); tabs normalise to the default 2-space indent unit.
  * Namespaces become [[Scoped Concept]]s, journals convert to ISO file names, task
  * markers convert per ADR 0032, template blocks become [[Template]] pages (ADR 0144,
- * `logseq-templates.ts`), and everything lossy lands in the report.
+ * `logseq-templates.ts`), cards become [[Flashcard]]s and clozes highlights (ADR 0222), and
+ * everything lossy lands in the report.
  */
 
 import {
@@ -29,6 +30,33 @@ const FALLBACK_STEM_FORMATS = ['yyyy_MM_dd', 'yyyy-MM-dd', 'yyyyMMdd']
 
 const BLOCK_REF = /\(\(([0-9a-fA-F][0-9a-fA-F-]{34,35})\)\)/g
 const PAGE_PROP = /^([A-Za-z][A-Za-z0-9_-]*)::\s*(.*)$/
+
+/**
+ * Logseq's card tag (ADR 0222), in the three forms that reference its `card` page (`#card`, `#[[card]]`,
+ * `[[card]]`, in any case): what makes a block a flashcard there. A tag must start the text or follow
+ * a space or `(`, as the general tag rule below reads one, and a longer name (`#cards`,
+ * `[[card games]]`) or a link inside another (`[[[[card]] x]]`) is another page.
+ */
+const CARD_TAG = /(^|[\s(])#card(?![\w-])|(^|[\s(])#\[\[card\]\]|(?<!\[)\[\[card\]\](?!\])/gi
+
+/** The block properties Logseq writes its review schedule for a card in (SM-5), which a Flashcard's schedule cannot use. */
+const CARD_SCHEDULE_PROP = /^\s*card-(?:last-interval|repeats|ease-factor|next-schedule|last-reviewed|last-score)::/
+
+/**
+ * `{{cloze text}}`, Logseq's cloze, with its optional hint after `\\`: `{{cloze 443 \\ a port}}`. Logseq
+ * shows the text joined at its commas as written, so the whole text is the answer.
+ */
+const CLOZE = /\{\{cloze\s+([^}]*[^}\s])\s*\}\}/g
+
+/** A cloze as a highlight, the hidden part of a Cloze in EtherPK, with its hint, if any, as words in brackets after it. */
+function clozeAsHighlight(all: string, content: string): string {
+    const parts = content.split('\\\\')
+    // As Logseq reads it: only the part after the last separator is the hint.
+    const answer = parts.slice(0, Math.max(1, parts.length - 1)).join('\\\\').trim()
+    const hint = parts.length > 1 ? parts[parts.length - 1].trim() : ''
+    if (answer === '') return all
+    return hint === '' ? `==${answer}==` : `==${answer}== (${hint})`
+}
 
 interface LogseqDoc {
     kind: 'journal' | 'page'
@@ -95,6 +123,8 @@ interface InlineContext {
     reportedNamespaces: Set<string>
     /** Documents whose image-size conversion has been reported (one entry per document). */
     reportedImageSizes: Set<string>
+    /** Documents whose dropped card schedule has been reported (one entry per document). */
+    reportedCardSchedules: Set<string>
     sourceDir: string
 }
 
@@ -113,13 +143,25 @@ interface InlineContext {
  */
 const LOGSEQ_IMAGE_ATTRS = new RegExp(`${MARKDOWN_LINK}\\{(?<attrs>:[^}]*)\\}`, 'g')
 
-/** The inline transform chain, applied outside fences and inline code. */
-function transformInline(text: string, ctx: InlineContext): string {
+/**
+ * The inline transform chain, applied outside fences and inline code. `firstLine` is a bullet's own
+ * line, where Logseq's card tag becomes a [[Flashcard]]'s marker.
+ */
+function transformInline(text: string, ctx: InlineContext, firstLine = false): string {
     return outsideInlineCode(text, (segment) => {
         let out = segment
 
+        // A card is a Flashcard, marked on its first line. Done before block references are inlined, so
+        // a block that quotes a card keeps the quoted tag as an ordinary link and is no Flashcard itself.
+        if (firstLine) {
+            out = out.replace(CARD_TAG, (_all, tagBefore?: string, linkTagBefore?: string) => `${tagBefore ?? linkTagBefore ?? ''}[[Flashcard]]`)
+        }
+
         // Logseq's older ^^highlight^^ spelling becomes the ==highlight== the editor renders (ADR 0077).
         out = out.replace(/\^\^([^\s^](?:[^^\n]*[^\s^])?)\^\^/g, '==$1==')
+
+        // A cloze is the hidden part of a card: in EtherPK, a highlight hidden while a Cloze is reviewed.
+        out = out.replace(CLOZE, clozeAsHighlight)
 
         // {{embed [[X]]}} → [[X]]; {{embed ((uuid))}} → ((uuid)) (handled next).
         out = out.replace(/\{\{embed\s+(\[\[[^\]]+\]\]|\(\([0-9a-fA-F-]+\)\))\s*\}\}/g, (_all, inner: string) => {
@@ -251,6 +293,25 @@ interface OpenTask {
     text: string
 }
 
+/**
+ * Whether `line` is a block property the import drops: machine noise, or the review schedule Logseq
+ * keeps under a card, which is reported once for the document.
+ */
+function isDroppedProperty(line: string, ctx: InlineContext): boolean {
+    if (/^\s*(id|collapsed)::\s/.test(line)) return true
+    // EtherPK schedules a Flashcard outside the document, from its first review in EtherPK.
+    if (!CARD_SCHEDULE_PROP.test(line)) return false
+    if (!ctx.reportedCardSchedules.has(ctx.concept)) {
+        ctx.reportedCardSchedules.add(ctx.concept)
+        ctx.report.push({
+            category: 'drop',
+            concept: ctx.concept,
+            detail: 'The review schedule Logseq kept for its cards (the `card-*` properties) was dropped. In EtherPK each Flashcard starts as new.',
+        })
+    }
+    return true
+}
+
 /** Walk one document's body lines, applying every per-line conversion. */
 function convertBody(lines: string[], ctx: InlineContext): string[] {
     const out: string[] = []
@@ -292,8 +353,7 @@ function convertBody(lines: string[], ctx: InlineContext): string[] {
             continue
         }
 
-        // Machine-noise block properties.
-        if (/^\s*(id|collapsed)::\s/.test(line)) continue
+        if (isDroppedProperty(line, ctx)) continue
 
         // DEADLINE / SCHEDULED continuation lines fold into the open task's tag run.
         const dated = /^\s*(DEADLINE|SCHEDULED):\s*(.*)$/.exec(line)
@@ -313,12 +373,12 @@ function convertBody(lines: string[], ctx: InlineContext): string[] {
             const [, indent, marker, content] = bullet
             const parsed = parseLogseqTask(content)
             if (parsed) {
-                const text = transformInline(parsed.text, ctx)
+                const text = transformInline(parsed.text, ctx, true)
                 task = { index: out.length, indent, bullet: marker, done: parsed.done, tags: parsed.tags, text }
                 out.push(taskLine(indent, marker, parsed.done, parsed.tags, text))
             } else {
                 task = null
-                out.push(`${indent}${marker} ${transformInline(content, ctx)}`)
+                out.push(`${indent}${marker} ${transformInline(content, ctx, true)}`)
             }
             continue
         }
@@ -326,7 +386,39 @@ function convertBody(lines: string[], ctx: InlineContext): string[] {
         if (line.trim() === '') task = null
         out.push(transformInline(line, ctx))
     }
+    reportCardsLost(lines, out, ctx)
     return out
+}
+
+/**
+ * Say in the report, once a document for each kind, where a Logseq card does not come across as the
+ * Flashcard it was: a card that is also a task, the card tag on a block's later line (EtherPK reads
+ * the marker on the first line only), and a cloze card with blocks under it, whose blocks become its
+ * answer and whose hidden words then show in the question.
+ */
+function reportCardsLost(lines: readonly string[], out: readonly string[], ctx: InlineContext): void {
+    const reasons = new Set<string>()
+    const indentOf = (line: string) => /^\s*/.exec(line)![0].length
+    const isBullet = (line: string) => /^\s*[-*](?:\s|$)/.test(line)
+    const inFence = createFenceTracker()
+    for (const raw of lines) {
+        if (inFence(raw)) continue
+        CARD_TAG.lastIndex = 0
+        if (!isBullet(raw) && CARD_TAG.test(raw)) reasons.add('A card tag on a later line of a block was kept as a link: a Flashcard is marked on its first line. Move [[card]] to the first line, as [[Flashcard]], to review it.')
+    }
+    out.forEach((line, index) => {
+        if (!/\[\[Flashcard\]\]/.test(line)) return
+        if (/^\s*[-*] \[[ xX/-]\]/.test(line)) {
+            reasons.add('A card that was also a task (TODO … #card) is a task in EtherPK, not a Flashcard. Take the task out of its first line to review it.')
+            return
+        }
+        if (!/==[^=]+==/.test(line)) return
+        const next = out.slice(index + 1).find(isBullet)
+        if (next !== undefined && indentOf(next) > indentOf(line)) {
+            reasons.add('A cloze card had blocks nested under the card. In EtherPK those blocks are its answer and its highlighted words show in the question. Remove the nested blocks to hide each highlight in turn.')
+        }
+    })
+    for (const detail of reasons) ctx.report.push({ category: 'drop', concept: ctx.concept, detail })
 }
 
 export async function convertLogseq(files: SourceFile[], control?: ImportControl): Promise<ConvertedGraph> {
@@ -379,6 +471,7 @@ export async function convertLogseq(files: SourceFile[], control?: ImportControl
     const documents: ConvertedDocument[] = []
     const reportedNamespaces = new Set<string>()
     const reportedImageSizes = new Set<string>()
+    const reportedCardSchedules = new Set<string>()
     let converted = 0
     for (const doc of docs) {
         // The loop that DID report but never yielded: without this the toast froze on the
@@ -393,6 +486,7 @@ export async function convertLogseq(files: SourceFile[], control?: ImportControl
             report,
             reportedNamespaces,
             reportedImageSizes,
+            reportedCardSchedules,
             sourceDir: doc.sourcePath.includes('/') ? doc.sourcePath.slice(0, doc.sourcePath.lastIndexOf('/')) : '',
         }
         documents.push(convertDoc(doc, ctx, report))

@@ -6,6 +6,7 @@
      */
     import { formatMinutes } from "#lib/document/ebook/ebook-pace.js";
     import type { EbookHighlight } from "#lib/document/ebook/ebook-state.js";
+    import type { ClientAnnotationAction } from "#lib/surface/annotation-actions.js";
     import { iconSvg } from "#lib/surface/icons.js";
 
     import type { EbookReader } from "./ebook-reader.svelte";
@@ -17,6 +18,8 @@
         onopendocument,
         oncopytojournal,
         onexport,
+        annotationActions = () => [],
+        onannotationaction,
     }: {
         reader: EbookReader;
         /** The Documents linking here; null while it cannot be answered yet. */
@@ -26,6 +29,9 @@
         /** Both absent where there is no journal and no page to export to (a Plain Folder). */
         oncopytojournal?: (highlight: EbookHighlight) => void;
         onexport?: () => void;
+        /** The extensions' buttons beside Copy to journal (`annotation-actions.ts`) on a highlight's row: those that apply to it. */
+        annotationActions?: (highlight: EbookHighlight) => readonly ClientAnnotationAction[];
+        onannotationaction?: (action: ClientAnnotationAction, highlight: EbookHighlight) => void;
     } = $props();
 
     type Tab = "contents" | "highlights" | "bookmarks" | "links";
@@ -117,6 +123,14 @@
                                     <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
                                     {@html iconSvg("todays-journal")}
                                 </button>
+                            {/if}
+                            {#if onannotationaction}
+                                {#each annotationActions(highlight) as action (action.id)}
+                                    <button type="button" class="gk-icon-button" aria-label={action.title} data-tooltip={action.title} onclick={() => onannotationaction(action, highlight)} data-testid="ebook-highlight-action" data-action={action.id}>
+                                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- trusted markup from the icon table; an extension's own icon is sanitized there -->
+                                        {@html iconSvg(action.icon)}
+                                    </button>
+                                {/each}
                             {/if}
                             <button type="button" class="gk-icon-button" aria-label="Delete this highlight" data-tooltip="Delete" aria-description="Delete" onclick={() => reader.removeHighlight(highlight.id)} data-testid="ebook-highlight-delete">
                                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->

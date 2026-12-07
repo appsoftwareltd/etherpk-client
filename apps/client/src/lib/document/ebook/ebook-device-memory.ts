@@ -4,6 +4,7 @@
  * [[Reading Place]]: a write per reading session into `etherpk/` would dirty a folder tracked in git.
  */
 import { NEW_PACE, sanitizePace, type ReadingPace } from './ebook-pace'
+import { sanitizeForgotAt } from '../reading-place'
 import { sanitizeEbookSettings, type EbookSettings } from './ebook-settings'
 import { sanitizeEbookPlace, type EbookPlace } from './ebook-state'
 
@@ -26,6 +27,8 @@ export interface EbookPreferences {
 
 export interface RememberedEbook {
     place?: EbookPlace
+    /** When the person last chose **Forget my place**: a place reached by then is not in force (`reading-place.ts`). */
+    forgotAt?: number
 }
 
 export interface EbookDeviceMemory {
@@ -117,7 +120,9 @@ export function createEbookDeviceMemory(storage: DeviceStorage): EbookDeviceMemo
         ebook(graphId, hash) {
             reread()
             const held = record.ebooks.find(([key]) => key === keyOf(graphId, hash))?.[1] ?? {}
-            return { place: sanitizeEbookPlace(held.place) }
+            const place = sanitizeEbookPlace(held.place)
+            const forgotAt = sanitizeForgotAt(held.forgotAt)
+            return { ...(place ? { place } : {}), ...(forgotAt === undefined ? {} : { forgotAt }) }
         },
         updateEbook(graphId, hash, change) {
             const key = keyOf(graphId, hash)

@@ -2,9 +2,13 @@
  * An EBook's state on a [[Server Backend]]: a private Y.Doc per person per EBook, sealed under the
  * [[Graph Key]], with no entry in the registry, exactly as a PDF's is (ADR 0176). Highlights are Y.Map
  * entries by id, so two of a person's devices that mark an EBook while apart merge entry by entry. The
- * [[Reading Place]] is one entry, and the later write stays.
+ * [[Reading Place]] is one entry, and the later write stays. Each time the person forgets their place
+ * is an entry beside it, and a place reached before the latest of them is left out
+ * (`reading-place.ts`). An earlier Client reads the place alone.
  */
 import * as Y from 'yjs'
+
+import { forgetPlaceIn, keptPlace, lastForgetIn } from '#lib/document/reading-place.js'
 
 import { sanitizeEbookHighlight, sanitizeEbookPlace, type EbookHighlight, type EbookPlace, type EbookState, type EbookStateStore } from './ebook-state'
 
@@ -18,8 +22,8 @@ export function readEbookStateDoc(doc: Y.Doc): EbookState {
         const clean = sanitizeEbookHighlight(value)
         if (clean) highlights.push(clean)
     })
-    const place = sanitizeEbookPlace(doc.getMap<unknown>(PLACE).get(PLACE))
-    return { highlights, ...(place ? { place } : {}) }
+    const places = doc.getMap<unknown>(PLACE)
+    return { highlights, ...keptPlace(sanitizeEbookPlace(places.get(PLACE)), lastForgetIn(places)) }
 }
 
 /** Put a whole state into a private document: the Import path. Entries merge by id. */
@@ -63,6 +67,7 @@ export async function openSyncedEbookState(deps: SyncedEbookStateDeps): Promise<
         },
         removeHighlight: (id) => void doc.getMap(HIGHLIGHTS).delete(id),
         setPlace: (place: EbookPlace) => void doc.getMap(PLACE).set(PLACE, place),
+        forgetPlace: (at) => forgetPlaceIn(doc.getMap(PLACE), at),
         problem: () => null,
         flush: () => deps.flush(),
         async close() {

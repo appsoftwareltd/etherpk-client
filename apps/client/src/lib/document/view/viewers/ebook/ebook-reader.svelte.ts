@@ -11,27 +11,22 @@ import { EBOOK_FRAME_PROTOCOL, readFrameMessage, type AppToFrame, type FrameHigh
 import { countsAsReading, paceAfterTurn, paceMinutes } from '#lib/document/ebook/ebook-pace.js'
 import { DARK_PAGE, FONT_SIZE_RANGE, LIGHT_PAGE, type EbookFont, type EbookSettings, type FrameFont, type PageColours } from '#lib/document/ebook/ebook-settings.js'
 import { todayISO } from '#lib/document/calendar/month-grid-core.js'
-import type { EbookHighlight, EbookPlace, EbookStateStore } from '#lib/document/ebook/ebook-state.js'
+import type { EbookHighlight, EbookStateStore } from '#lib/document/ebook/ebook-state.js'
 
 import { HidingControls } from '../pdf/pdf-hiding-controls'
+import type { PlaceOffer, UndoForgetOutcome } from '../reading-place-visit'
 import { loadEbookFont } from './ebook-fonts'
+import { EbookReadingPlace, type EbookPosition } from './ebook-reading-place'
 import { browserSpeech, ReadAloud } from './read-aloud.svelte'
 import { browserKeepScreenOn, type KeepScreenOn } from '../pdf/wake-lock'
 
 export type EbookStatus = 'opening' | 'ready' | 'protected' | 'error'
 
-const PLACE_WRITE_DELAY_MS = 1500
 const UNDO_DEPTH = 100
 /** How long the frame has to say it is there, before the tab says it could not start. */
 const FRAME_READY_MS = 20_000
 /** How much of the view's width, from each side, turns the page at a tap. */
 export const EDGE_TAP_SHARE = 0.22
-/** A place on another device at least this far from here is worth offering. */
-const PLACE_WORTH_OFFERING = 0.005
-/** Less than this far from where the EBook opened is its layout settling, and not a person moving on. */
-const SETTLING_FRACTION = 0.001
-/** A place arriving this soon after opening, with nothing read yet, is gone to rather than offered. */
-const JUST_OPENED_MS = 10_000
 /** How long the progress stays once the page in view changes, where it is the only sign of it. */
 const PROGRESS_MS = 5000
 const ZOOM_STEP = 1.25
@@ -56,6 +51,11 @@ interface UndoStep {
     cfi: string
     undo(): void
     redo(): void
+}
+
+/** A place the frame reported, as the Reading Place keeps one. */
+function positionOf({ cfi, fraction, chapter }: Relocated): EbookPosition {
+    return { cfi, fraction, ...(chapter ? { chapter } : {}) }
 }
 
 export const TOUCH_PHONE = '(pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 640px)'
@@ -119,8 +119,13 @@ export class EbookReader {
     findSections = $state.raw<SearchSection[]>([])
     findBusy = $state(false)
 
-    /** A newer place from another of the person's devices, offered rather than jumped to. */
-    placeElsewhere = $state.raw<EbookPlace | null>(null)
+    /**
+     * What the bar over the page offers: the Reading Place, while a link, another tab or another device
+     * has left this tab somewhere else (`reading-place-visit.ts`). Null for no bar.
+     */
+    placeOffer = $state.raw<PlaceOffer<EbookPosition> | null>(null)
+    /** Whether there is a Reading Place, which **Forget my place** needs. */
+    hasPlace = $state(false)
     /** A link in the EBook the person pressed, which leaves the graph only if they say so. */
     linkAsked = $state<string | null>(null)
 
@@ -147,12 +152,11 @@ export class EbookReader {
     private keepScreen: KeepScreenOn | null = null
     private undoStack: UndoStep[] = []
     private redoStack: UndoStep[] = []
-    private placeTimer: ReturnType<typeof setTimeout> | undefined
     private progressTimer: ReturnType<typeof setTimeout> | undefined
-    private pendingPlace: EbookPlace | null = null
-    /** When the latest place this tab knows of was written, by it or by another device. */
-    private knownPlaceAt = 0
-    private pendingLink: string | null = null
+    /** Keeps the Reading Place: when it is written, what a link visit leaves alone, and what the bar offers. */
+    private readonly readingPlace = new EbookReadingPlace({ goTo: (place) => this.goTo(place.cfi), changed: () => this.showPlace() })
+    /** A link named the place this EBook opened at. */
+    private openedByLink = false
     private searchId = 0
     private destroyed = false
     private readonly memory = ebookDeviceMemory()
@@ -194,10 +198,10 @@ export class EbookReader {
             await frameUp
             if (this.destroyed) return
             await this.sendFont(this.settings.font)
-            const stored = this.store?.state().place
-            this.knownPlaceAt = stored?.at ?? 0
-            const place = this.requestedPlace ?? stored?.cfi ?? null
+            const linked = this.requestedPlace
             this.requestedPlace = null
+            this.openedByLink = linked !== null
+            const place = linked ?? this.readingPlace.place?.cfi ?? null
             this.send({ type: 'open', bytes, place, settings: this.settings, colours: this.pageColours(), highlights: this.frameHighlights(), bookmarks: this.bookmarks.map((b) => b.cfi) }, [bytes])
         } catch (error) {
             this.fail('This EBook could not be opened. Check your connection and open it again.', error)
@@ -218,6 +222,7 @@ export class EbookReader {
             return
         }
         this.store = store
+        this.readingPlace.attach(store)
         this.adoptState()
         this.stopStore = store.subscribe(() => this.adoptState())
         this.stopBookmarks = subscribeEbookBookmarks((all) => {
@@ -235,20 +240,13 @@ export class EbookReader {
         this.stateProblem = store.problem()
         if (this.pressedHighlight) this.pressedHighlight = this.highlights.find((h) => h.id === this.pressedHighlight?.id) ?? null
         this.sendMarks()
-        this.noticePlaceElsewhere(state.place)
     }
 
-    /** A place from another device is offered, because a page must not move under someone reading it. */
-    private noticePlaceElsewhere(place: EbookPlace | undefined): void {
-        // Only a place written since this tab last knew of one came from somewhere else: a change to
-        // the highlights also fires this, with the same place as before.
-        if (!place || this.status !== 'ready' || !this.place || place.at <= this.knownPlaceAt) return
-        this.knownPlaceAt = place.at
-        if (place.cfi === this.place.cfi) return
-        if (Math.abs(place.fraction - this.place.fraction) < PLACE_WORTH_OFFERING) return
-        // Nothing read here yet, so nothing moves under anyone: this is where they meant to be.
-        if (!this.hasMoved && Date.now() - this.openedAt < JUST_OPENED_MS) this.goTo(place.cfi)
-        else this.placeElsewhere = place
+    /** The reactive copies of what the Reading Place offers, set only when they change so the bar is not drawn again for nothing. */
+    private showPlace(): void {
+        const offer = this.readingPlace.offer
+        if (offer?.place !== this.placeOffer?.place || offer?.elsewhere !== this.placeOffer?.elsewhere) this.placeOffer = offer
+        this.hasPlace = this.readingPlace.place !== null
     }
 
     /** The reader's window: the host page in this tab's frame holds it, and nothing else. */
@@ -278,6 +276,7 @@ export class EbookReader {
             else this.fail('This file could not be opened as an EBook. It may be damaged.')
         },
         relocate: (message) => this.onRelocate(message),
+        readOn: () => this.readingPlace.readOn(),
         selection: (message) => this.onSelection(message),
         tap: ({ xShare }) => this.onTap(xShare),
         key: (message) => this.onFrameKey?.(new KeyboardEvent('keydown', { ...message, bubbles: true, cancelable: true })),
@@ -297,12 +296,6 @@ export class EbookReader {
         speak: ({ text, lang }) => this.readAloud.sentence(text, lang),
     }
 
-    /** Whether the person has gone anywhere yet. An EBook only opened writes no place, or a new device would overwrite theirs. */
-    private hasMoved = false
-    /** When the EBook opened, and how far through it was. */
-    private openedAt = 0
-    private openedFraction = 0
-
     private onOpened(message: OpenedEbook): void {
         this.title = message.title
         this.author = message.author
@@ -311,11 +304,14 @@ export class EbookReader {
         this.fixedLayout = message.fixedLayout
         this.hasPrintPages = message.hasPrintPages
         this.status = 'ready'
-        this.openedAt = Date.now()
-        this.openedFraction = this.place?.fraction ?? 0
+        // The frame reports where the EBook opened before it says it is open. Without that, the first place it reports is where.
+        this.readingPlace.openedAt(this.place ? positionOf(this.place) : null, this.openedByLink)
         this.showProgress()
         this.sendMarks()
-        this.noticePlaceElsewhere(this.store?.state().place)
+        // A link pressed after the EBook's place had gone to the frame, and before it opened.
+        const asked = this.requestedPlace
+        this.requestedPlace = null
+        if (asked !== null) this.openPlaceFromLink(asked)
     }
 
     /** The time between turns, which learns the person's pace and counts towards today's reading. */
@@ -363,23 +359,17 @@ export class EbookReader {
         const moved = this.place?.fraction !== message.fraction
         const previous = this.place
         this.place = message
-        if (!moved || this.status !== 'ready') return
+        if (this.status !== 'ready') return
+        // The Reading Place hears of every place, and says whether this one was the person moving:
+        // a layout settling moves the fraction a little, which is not.
+        // A jump is one this reader asked for, or a link in the EBook, which the frame marks with a place to go back to.
+        const jump = this.jumpAsked || (message.backTo !== null && message.backTo !== previous?.backTo)
+        this.jumpAsked = false
+        const movedOn = this.readingPlace.relocated(positionOf(message), jump)
+        if (!moved) return
         this.showProgress()
         this.keepScreen?.touched()
-        // A layout settling moves the fraction a little, which is not a person reading on.
-        this.hasMoved ||= Math.abs(message.fraction - this.openedFraction) > SETTLING_FRACTION
-        if (!this.hasMoved) return
-        this.noteTurn(previous, message)
-        this.pendingPlace = { cfi: message.cfi, fraction: message.fraction, at: Date.now() }
-        clearTimeout(this.placeTimer)
-        this.placeTimer = setTimeout(() => this.writePlace(), PLACE_WRITE_DELAY_MS)
-    }
-
-    private writePlace(): void {
-        if (!this.pendingPlace) return
-        this.knownPlaceAt = this.pendingPlace.at
-        this.store?.setPlace(this.pendingPlace)
-        this.pendingPlace = null
+        if (movedOn) this.noteTurn(previous, message)
     }
 
     private onSelection(message: SelectionChanged): void {
@@ -434,28 +424,56 @@ export class EbookReader {
         this.send({ type: this.direction === 'rtl' ? 'previous' : 'next' })
     }
 
+    /** A jump was asked of the frame, so the next place it reports is where the jump landed, not a page turn. */
+    private jumpAsked = false
+
     goBack(): void {
+        this.jumpAsked = true
         this.send({ type: 'back' })
     }
 
     goTo(target: string): void {
+        this.jumpAsked = true
         this.send({ type: 'goTo', target })
     }
 
     goToFraction(fraction: number): void {
+        this.jumpAsked = true
         this.send({ type: 'goToFraction', fraction: Math.min(1, Math.max(0, fraction)) })
     }
 
-    /** Go to a place a link or the Sidebar asked for, now or as soon as the EBook opens. */
+    /**
+     * Go to a place a link or the Sidebar asked for, now or as soon as the EBook opens. A link visit:
+     * the Reading Place stays where it was until the person reads on from there, or says to keep it there.
+     */
     private requestedPlace: string | null = null
     openPlaceFromLink(cfi: string): void {
-        if (this.status === 'ready') this.goTo(cfi)
-        else this.requestedPlace = cfi
+        if (this.status !== 'ready') {
+            this.requestedPlace = cfi
+            return
+        }
+        this.readingPlace.linkAsked()
+        this.goTo(cfi)
     }
 
-    acceptPlaceElsewhere(): void {
-        if (this.placeElsewhere) this.goTo(this.placeElsewhere.cfi)
-        this.placeElsewhere = null
+    /** **Go to …** on the bar: back to the Reading Place. */
+    goToPlace(): void {
+        this.readingPlace.goToPlace()
+    }
+
+    /** **Keep my place here** on the bar: this screen is the Reading Place from now on. */
+    keepPlaceHere(): void {
+        this.readingPlace.keepHere()
+    }
+
+    /** **Forget my place**: the EBook next opens at its start. Answers whether there was a place to forget. */
+    forgetPlace(): boolean {
+        return this.readingPlace.forget()
+    }
+
+    /** Undo of **Forget my place**. Answers what it came to, or null when there was nothing to undo. */
+    undoForgetPlace(): UndoForgetOutcome<EbookPosition> | null {
+        return this.readingPlace.undoForget()
     }
 
     /** The EBook's address, for a person who said yes. Opened with no way back to this window. */
@@ -616,12 +634,14 @@ export class EbookReader {
         if (pressed) this.changeHighlight(pressed, { colour }, 'Colour')
     }
 
-    /** The words selected, as a highlight. Answers the highlight, so a note can go on it. */
-    highlightSelection(note?: string, selection = this.selection): EbookHighlight | null {
-        const { store } = this
-        if (!selection?.cfi || !store) return null
+    /**
+     * The highlight the selected words would make. Nothing holds it, and the words stay selected, until
+     * `addHighlight`: an extension's action is told of it first, and may come to nothing.
+     */
+    draftHighlight(note?: string, selection = this.selection): EbookHighlight | null {
+        if (!selection?.cfi || !this.store) return null
         const now = Date.now()
-        const highlight: EbookHighlight = {
+        return {
             id: crypto.randomUUID(),
             cfi: selection.cfi,
             colour: this.highlightColour,
@@ -632,11 +652,28 @@ export class EbookReader {
             ...(selection.chapter ? { chapter: selection.chapter } : {}),
             ...(note ? { note } : {}),
         }
+    }
+
+    /** Keep a highlight `draftHighlight` made, as one step to undo, and let go of the selection. False once the tab has closed. */
+    addHighlight(highlight: EbookHighlight): boolean {
+        const { store } = this
+        if (!store || this.destroyed) return false
         store.putHighlight(highlight)
         this.record({ label: 'Highlight', cfi: highlight.cfi, undo: () => store.removeHighlight(highlight.id), redo: () => store.putHighlight(highlight) })
         this.send({ type: 'clearSelection' })
         this.selection = null
-        return highlight
+        return true
+    }
+
+    /** The tab has closed: nothing more can be kept through this reader. */
+    get closed(): boolean {
+        return this.destroyed
+    }
+
+    /** The words selected, as a highlight. Answers the highlight, so a note can go on it. */
+    highlightSelection(note?: string, selection = this.selection): EbookHighlight | null {
+        const highlight = this.draftHighlight(note, selection)
+        return highlight && this.addHighlight(highlight) ? highlight : null
     }
 
     private changeHighlight(highlight: EbookHighlight, change: Partial<EbookHighlight>, label: string): void {
@@ -705,13 +742,15 @@ export class EbookReader {
         this.destroyed = true
         this.readAloud.destroy()
         this.controller.abort()
-        clearTimeout(this.placeTimer)
         clearTimeout(this.progressTimer)
-        this.writePlace()
+        // Where the person had reached and not yet rested, unless a link visit holds the place.
+        this.readingPlace.destroy()
         this.controls.destroy()
         this.keepScreen?.destroy()
         this.stopBookmarks?.()
         this.stopStore?.()
-        await this.store?.close()
+        const store = this.store
+        this.store = null
+        await store?.close()
     }
 }

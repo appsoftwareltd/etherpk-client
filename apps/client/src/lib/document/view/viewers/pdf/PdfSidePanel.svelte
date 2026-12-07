@@ -5,6 +5,7 @@
      * make again, so neither asks first.
      */
     import { iconSvg } from "#lib/surface/icons.js";
+    import type { ClientAnnotationAction } from "#lib/surface/annotation-actions.js";
     import type { PdfAnnotation } from "#lib/document/pdf/pdf-state.js";
 
     import type { PdfReader } from "./pdf-reader.svelte";
@@ -15,6 +16,8 @@
         onclose,
         onopendocument,
         oncopytojournal,
+        annotationActions = () => [],
+        onannotationaction,
     }: {
         reader: PdfReader;
         /** The Documents linking here; null while it cannot be answered yet. */
@@ -23,6 +26,9 @@
         onopendocument: (concept: string) => void;
         /** Absent where there is no journal (a Plain Folder): the button is left out. */
         oncopytojournal?: (annotation: PdfAnnotation) => void;
+        /** The extensions' buttons beside Copy to journal (`annotation-actions.ts`) on an annotation's row: those that apply to it. */
+        annotationActions?: (annotation: PdfAnnotation) => readonly ClientAnnotationAction[];
+        onannotationaction?: (action: ClientAnnotationAction, annotation: PdfAnnotation) => void;
     } = $props();
 
     type Tab = "annotations" | "marks" | "links";
@@ -68,6 +74,14 @@
                                     <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
                                     {@html iconSvg("todays-journal")}
                                 </button>
+                            {/if}
+                            {#if onannotationaction}
+                                {#each annotationActions(annotation) as action (action.id)}
+                                    <button type="button" class="gk-icon-button" aria-label={action.title} data-tooltip={action.title} onclick={() => onannotationaction(action, annotation)} data-testid="pdf-annotation-action" data-action={action.id}>
+                                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- trusted markup from the icon table; an extension's own icon is sanitized there -->
+                                        {@html iconSvg(action.icon)}
+                                    </button>
+                                {/each}
                             {/if}
                             <button type="button" class="gk-icon-button" aria-label="Delete this annotation" data-tooltip="Delete" aria-description="Delete" onclick={() => reader.removeAnnotation(annotation.id)} data-testid="pdf-annotation-delete">
                                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->

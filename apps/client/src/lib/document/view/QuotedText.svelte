@@ -30,11 +30,14 @@
         matches,
         /** Passed through to `InlineMarkdown`: the panel whose Pane a wikilink opens in. */
         sourcePanelId,
+        /** Passed through to `InlineMarkdown`: every link opens beside `sourcePanelId`'s tab instead. */
+        opensBeside = false,
     }: {
         text: string;
         sourceConcept: string;
         matches?: (concept: string) => boolean;
         sourcePanelId?: string;
+        opensBeside?: boolean;
     } = $props();
 
     const segments = $derived(quoteSegments(text));
@@ -43,10 +46,10 @@
 {#snippet line(quoted: QuoteLine)}
     {#if quoted.heading}
         <div class="quoted-line quoted-h{quoted.heading}" data-testid="reference-heading" data-level={quoted.heading}>
-            <InlineMarkdown text={quoted.text} {matches} {sourcePanelId} />
+            <InlineMarkdown text={quoted.text} {matches} {sourcePanelId} {opensBeside} />
         </div>
     {:else}
-        <div class="quoted-line"><InlineMarkdown text={quoted.text} {matches} {sourcePanelId} /></div>
+        <div class="quoted-line"><InlineMarkdown text={quoted.text} {matches} {sourcePanelId} {opensBeside} /></div>
     {/if}
 {/snippet}
 

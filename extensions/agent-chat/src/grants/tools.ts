@@ -42,6 +42,14 @@ export function summarizeToolCall(name: string, input: unknown): string {
     }
 }
 
+/**
+ * Backlinks as the model reads them: each reference's `text` already holds a bullet's subtree, so
+ * its structured `blocks` (for extensions that draw or read the outline) would send it twice.
+ */
+export function backlinksForModel(backlinks: Awaited<ReturnType<ExtensionDocuments['backlinks']>> & object) {
+    return backlinks.map((source) => ({ ...source, references: source.references.map(({ blocks: _blocks, ...reference }) => reference) }))
+}
+
 export function graphTools(documents: ExtensionDocuments): ToolSet {
     return {
         search_documents: tool({
@@ -79,7 +87,10 @@ export function graphTools(documents: ExtensionDocuments): ToolSet {
         backlinks: tool({
             description: 'The documents that link to a concept, with the text around each link.',
             inputSchema: z.object({ name: z.string() }),
-            execute: async ({ name }) => (await documents.backlinks(name)) ?? { error: `Nothing can be shown for "${name}".` },
+            execute: async ({ name }) => {
+                const found = await documents.backlinks(name)
+                return found ? backlinksForModel(found) : { error: `Nothing can be shown for "${name}".` }
+            },
         }),
         tasks: tool({
             description: 'Tasks in the graph, unfinished ones unless statuses are given, for one concept or every document.',

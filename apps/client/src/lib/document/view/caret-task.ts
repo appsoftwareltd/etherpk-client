@@ -7,7 +7,7 @@ import type { EditorState } from '@codemirror/state'
 
 import { bulletLabel } from '../index-derive'
 import { parseTaskLine } from '../task-tags'
-import { analysisFor } from './analysis/editor-analysis'
+import { analysisFor, bodyStartsAfter } from './analysis/editor-analysis'
 import { isProtectedDocumentFacet } from './augmentations/protected-fence'
 import { editorDocument } from './editor-document'
 
@@ -51,8 +51,6 @@ export function bodyTaskOnLine(state: EditorState, number: number): CaretTask | 
     if (analysis.frontmatterEnd >= 0 && line.from <= analysis.frontmatterEnd) return null
     const index = line.number - 1
     if (analysis.fencedBlocks.some((block) => block.start <= index && index <= block.end)) return null
-    // `frontmatterEnd` is the end of the closing delimiter's text, so its line's number is how many
-    // lines the frontmatter takes, and the body's lines are counted from there.
-    const bodyStart = analysis.frontmatterEnd < 0 ? 0 : state.doc.lineAt(analysis.frontmatterEnd).number
-    return { document: shown.concept, line: index - bodyStart, label: bulletLabel(line.text) }
+    // The body's lines are counted from the end of the frontmatter block, as the index counts them.
+    return { document: shown.concept, line: index - bodyStartsAfter(state), label: bulletLabel(line.text) }
 }

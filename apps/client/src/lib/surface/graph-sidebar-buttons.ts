@@ -1,6 +1,6 @@
 /**
  * The **Explorer button** Contribution Point: a button an extension adds to the [[Explorer]]'s group
- * of action buttons and, as an icon, to the [[Activity Bar]]'s shortcuts, after Search and today's date, as a way in to what it
+ * of action buttons, after Search and today's date, and, as an icon, to the [[Activity Bar]]'s shortcuts, as a way in to what it
  * shows for the whole graph (the maps extension's Graph Map, the kanban extension's Graph Kanban,
  * ADR 0139). Like a Command Menu row (`command-menu.ts`), a button is a presentation over one
  * Command: pressing it runs `command` through the Command registry, so the same action stays

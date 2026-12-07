@@ -55,7 +55,12 @@ import { imageEmbedAugmentation } from './augmentations/image-embed'
 import { followKeyboard } from './augmentations/reveal-policy'
 import { mediaEmbedAugmentation } from './augmentations/media-embed'
 import { lineNumberGutter } from './augmentations/line-numbers'
+import { linkActionsAugmentation, linkMenuActions } from './augmentations/link-actions'
 import { linkCursorAugmentation } from './augmentations/link-cursor'
+import { conceptPageKey } from '../concept-keys'
+import { showNotice } from '#lib/activity/notices.js'
+import { tryGetActiveContributionRegistry } from '#lib/surface/active-contributions.js'
+import type { WikilinkMenuAction } from '#lib/surface/context-menu.js'
 import { markdownFormatAugmentation } from './augmentations/markdown-format'
 import { markdownLinkAugmentation } from './augmentations/markdown-link'
 import { type GridMenuAbout, markdownTableAugmentation, type MarkdownTableOptions } from './augmentations/markdown-table'
@@ -86,6 +91,14 @@ import { shownRange, type ShownRangeOf, showsPart } from './shown-range'
 import { editorOnScreen } from './editor-on-screen'
 import { wrapSelectionInput } from './wrap-selection'
 
+/**
+ * A link's menu, opened with the buttons extensions draw after the link as its rows
+ * (`link-actions.ts`), read from the editor as the menu opens. Absent where the host raises no menu.
+ */
+function withLinkActions(open: EditorExtensionServices['wikilinkContextMenu']): ((concept: string, x: number, y: number, view: EditorView, near: number) => void) | undefined {
+    return open && ((concept, x, y, view, near) => open(concept, x, y, linkMenuActions(view, near, concept)))
+}
+
 export interface EditorExtensionServices {
     /** The active asset store, or `null` when no graph is open (upload, drop, paste, image and link resolution). */
     assetStore: () => AssetStore | null
@@ -112,8 +125,11 @@ export interface EditorExtensionServices {
      * workspace decides which are renames to propose.
      */
     wikilinksEdited?: (edits: readonly WikilinkEdit[]) => void
-    /** A right-click or long-press on a wikilink: raise the Context Menu for its concept. */
-    wikilinkContextMenu?: (concept: string, x: number, y: number) => void
+    /**
+     * A right-click or long-press on a wikilink, or the menu key at one: raise the Context Menu for
+     * its concept, with the buttons extensions draw after the link as rows (`link-actions.ts`).
+     */
+    wikilinkContextMenu?: (concept: string, x: number, y: number, actions: readonly WikilinkMenuAction[]) => void
     /**
      * A guard refused the user's edit (`edit-refused.ts`): the View says why, since a keystroke
      * that does nothing reads as a broken editor. Optional for hosts with no dialog to show.
@@ -234,6 +250,23 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
             )
         }
         return resolved
+    }
+
+    /** The one notice a link's button speaks through: a later one replaces an earlier. */
+    const LINK_ACTIONS_NOTICE = 'link-actions'
+
+    /** The buttons after links, in an editor holding a whole document of a graph. */
+    function linkActionsFeature(): Extension {
+        if (services.partOfDocument) return []
+        return graphOnly(
+            linkActionsAugmentation({
+                registry: tryGetActiveContributionRegistry,
+                // One row of the index for each link on screen, never a walk of its concepts.
+                pageOf: (concept) => conceptPageKey(concept, services.graphIndex()?.candidate(concept)),
+                onIndexUpdated: (listener) => services.graphIndex()?.onUpdated(listener) ?? (() => {}),
+                notify: (text, tone) => showNotice({ id: LINK_ACTIONS_NOTICE, tone, text }),
+            }),
+        )
     }
 
     const features: EditorFeature[] = [
@@ -382,12 +415,17 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
                 onOpenToTheRight: services.openConceptToTheRight,
                 onOpenBelow: services.openConceptBelow,
                 onLinksEdited: services.wikilinksEdited,
-                onContextMenu: services.wikilinkContextMenu,
+                // The link's buttons go into its menu as rows: the way to them from the keyboard.
+                onContextMenu: withLinkActions(services.wikilinkContextMenu),
                 // Restyle when the index catches up: an editor opened during the initial build
                 // otherwise shows every link as missing until edited.
                 onIndexUpdated: (listener) => services.graphIndex()?.onUpdated(listener) ?? (() => {}),
             })),
         },
+        // Extensions' buttons after links to a concept (Flashcards' after `[[Flashcard]]`), as an
+        // asset link's are drawn. Not in an editor holding part of a document: its lines are not the
+        // document's, and the buttons name a line of it.
+        { name: 'link-actions', extension: linkActionsFeature() },
         // The pointer cursor over every link kind above (and the caret cursor while the mod key is held).
         { name: 'link-cursor', extension: linkCursorAugmentation() },
         // Completions and the popovers they open, after the decorations they anchor to.

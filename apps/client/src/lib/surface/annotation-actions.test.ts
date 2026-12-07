@@ -1,0 +1,209 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
+
+import {
+    ANNOTATION_ACTION_KIND,
+    type ClientAnnotationAction,
+    annotationActionText,
+    annotationActionsFor,
+    listAnnotationActions,
+    registerAnnotationAction,
+    runAnnotationAction,
+} from './annotation-actions'
+import { createContributionRegistry } from './contribution-registry'
+
+const highlight: AnnotationSnapshot = {
+    kind: 'pdf',
+    quote: 'water the beans',
+    note: null,
+    file: 'Garden Guide',
+    line: 'water the beans [Garden Guide p.3](../assets/garden-guide.pdf#page=3)',
+}
+
+function action(overrides: Partial<ClientAnnotationAction> = {}): ClientAnnotationAction {
+    return {
+        id: 'garden.card',
+        title: 'Make a Card',
+        icon: 'default',
+        extensionName: 'Garden',
+        appliesTo: () => true,
+        lines: (annotation) => [`${annotation.line} #card`],
+        done: () => "Card added to today's journal.",
+        ...overrides,
+    }
+}
+
+afterEach(() => {
+    vi.restoreAllMocks()
+})
+
+describe('the annotation actions registered', () => {
+    it('lists each action in the order added, and lets one go', () => {
+        const registry = createContributionRegistry()
+        const undoCard = registerAnnotationAction(registry, action())
+        registerAnnotationAction(registry, action({ id: 'garden.quote', title: 'Quote' }))
+        expect(listAnnotationActions(registry).map((one) => one.id)).toEqual(['garden.card', 'garden.quote'])
+
+        undoCard()
+        expect(listAnnotationActions(registry).map((one) => one.id)).toEqual(['garden.quote'])
+    })
+
+    it('tells a reader drawing the buttons when an action comes or goes', () => {
+        const registry = createContributionRegistry()
+        const heard = vi.fn()
+        registry.subscribe(ANNOTATION_ACTION_KIND, heard)
+        const undo = registerAnnotationAction(registry, action())
+        undo()
+        expect(heard).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('which annotations an action applies to', () => {
+    it('draws only the actions that apply, and leaves out one that throws, saying why in the console', () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const words = action({ id: 'garden.words', appliesTo: (annotation) => annotation.quote !== '' })
+        const broken = action({
+            id: 'garden.broken',
+            appliesTo: () => {
+                throw new Error('no answer')
+            },
+        })
+        expect(annotationActionsFor([words, broken, action()], highlight).map((one) => one.id)).toEqual(['garden.words', 'garden.card'])
+        expect(annotationActionsFor([words], { ...highlight, quote: '', line: '[Garden Guide p.3](../assets/garden-guide.pdf#page=3)' })).toEqual([])
+        expect(error).toHaveBeenCalledOnce()
+    })
+})
+
+describe('what an action writes', () => {
+    it('nests a line that starts with two spaces a level under the bullet before it', () => {
+        const text = annotationActionText(action(), ['question', '  answer', '    detail', '  more'])
+        expect(text).toBe('- question\n  - answer\n    - detail\n  - more\n')
+    })
+
+    it('refuses a bullet nested deeper than the one before it allows, or by an odd number of spaces', () => {
+        expect(() => annotationActionText(action(), ['question', '    too deep'])).toThrow('deeper than the bullet before it allows')
+        expect(() => annotationActionText(action(), ['  first'])).toThrow('deeper than the bullet before it allows')
+        expect(() => annotationActionText(action(), ['question', ' odd'])).toThrow('deeper than the bullet before it allows')
+    })
+
+    it('writes each line it answers as a bullet of its own, in order', () => {
+        const text = annotationActionText(action(), ['first', 'second'])
+        expect(text).toBe('- first\n- second\n')
+    })
+
+    it('hands the action the annotation as Copy to journal would quote it', async () => {
+        const lines = vi.fn(() => ['x'])
+        await runAnnotationAction(action({ lines }), highlight, async () => {})
+        expect(lines).toHaveBeenCalledWith(highlight)
+    })
+
+    it('writes nothing for an action that declines, by null or by no lines', () => {
+        expect(annotationActionText(action(), null)).toBeNull()
+        expect(annotationActionText(action(), [])).toBeNull()
+    })
+
+    it('refuses a line with a line break in it, which would end the bullet and start a stray line', () => {
+        expect(() => annotationActionText(action(), ['first\n- second'])).toThrow(
+            'Annotation action "garden.card" answered a line holding a line break. Each bullet is one line.',
+        )
+        expect(() => annotationActionText(action(), ['first\r'])).toThrow('a line holding a line break')
+    })
+
+    it('refuses an answer that is not a list of lines', () => {
+        expect(() => annotationActionText(action(), 'water the beans')).toThrow('Annotation action "garden.card" answered something other than a list of lines, or null.')
+        expect(() => annotationActionText(action(), [3])).toThrow('something other than a list of lines')
+    })
+})
+
+describe('pressing an action', () => {
+    it('writes its bullets and answers its own notice', async () => {
+        const write = vi.fn(async () => {})
+        const outcome = await runAnnotationAction(action(), highlight, write)
+        expect(write).toHaveBeenCalledWith(`- ${highlight.line} #card\n`)
+        expect(outcome).toEqual({ kind: 'written', notice: "Card added to today's journal." })
+    })
+
+    it('writes nothing and says nothing when the action declines', async () => {
+        const write = vi.fn(async () => {})
+        const outcome = await runAnnotationAction(action({ lines: () => null }), highlight, write)
+        expect(write).not.toHaveBeenCalled()
+        expect(outcome).toEqual({ kind: 'nothing' })
+    })
+
+    it('waits while the action asks the person something, then writes what it answered', async () => {
+        let answer!: (lines: string[] | null) => void
+        const write = vi.fn(async () => {})
+        const pressed = runAnnotationAction(action({ lines: () => new Promise((resolve) => (answer = resolve)) }), highlight, write)
+        await Promise.resolve()
+        expect(write).not.toHaveBeenCalled()
+        answer(['question', '  the answer typed'])
+        expect(await pressed).toEqual({ kind: 'written', notice: "Card added to today's journal." })
+        expect(write).toHaveBeenCalledWith('- question\n  - the answer typed\n')
+    })
+
+    it('writes nothing when the person cancels what the action asked', async () => {
+        const write = vi.fn(async () => {})
+        const outcome = await runAnnotationAction(action({ lines: async () => null }), highlight, write)
+        expect(write).not.toHaveBeenCalled()
+        expect(outcome).toEqual({ kind: 'nothing' })
+    })
+
+    it('gives the notice the lines that were written, so it can say what the entry still needs', async () => {
+        const done = vi.fn((_annotation: AnnotationSnapshot, lines: readonly string[]) => (lines.length === 1 ? 'Added, with no answer yet.' : 'Added, with its answer.'))
+        expect(await runAnnotationAction(action({ lines: async () => ['question'], done }), highlight, async () => {})).toEqual({ kind: 'written', notice: 'Added, with no answer yet.' })
+        expect(done).toHaveBeenCalledWith(highlight, ['question'])
+    })
+
+    it('tells a failing action twice: the detail to the console, plain words to the person', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const fault = new TypeError('beds is undefined')
+        const write = vi.fn(async () => {})
+        const outcome = await runAnnotationAction(
+            action({
+                lines: () => {
+                    throw fault
+                },
+            }),
+            highlight,
+            write,
+        )
+        expect(write).not.toHaveBeenCalled()
+        expect(outcome).toEqual({ kind: 'failed', notice: "Garden could not finish “Make a Card”. Nothing was added to today's journal." })
+        expect(logged).toHaveBeenCalledWith('[annotation-actions] Garden: "garden.card" failed', fault)
+    })
+
+    it('tells a journal that could not be written twice, and asks for another try', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const fault = new Error('QuotaExceededError')
+        const outcome = await runAnnotationAction(action(), highlight, async () => {
+            throw fault
+        })
+        expect(outcome).toEqual({ kind: 'failed', notice: "“Make a Card” could not write to today's journal. Try again." })
+        expect(logged).toHaveBeenCalledWith(`[annotation-actions] Garden: "garden.card" could not write to today's journal`, fault)
+    })
+
+    it('says the bullets were added when the action cannot give its notice, since by then they are written', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const fault = new TypeError('beds is undefined')
+        const write = vi.fn(async () => {})
+        const outcome = await runAnnotationAction(
+            action({
+                done: () => {
+                    throw fault
+                },
+            }),
+            highlight,
+            write,
+        )
+        expect(write).toHaveBeenCalledOnce()
+        expect(outcome).toEqual({ kind: 'written', notice: "Added to today's journal." })
+        expect(logged).toHaveBeenCalledWith('[annotation-actions] Garden: "garden.card" wrote its bullets and could not give its notice', fault)
+    })
+
+    it('says the bullets were added when the action answers a notice that is not words', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const outcome = await runAnnotationAction(action({ done: () => undefined as never }), highlight, async () => {})
+        expect(outcome).toEqual({ kind: 'written', notice: "Added to today's journal." })
+    })
+})

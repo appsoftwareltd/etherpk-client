@@ -107,3 +107,30 @@ describe('an EBook’s highlights in a Plain Folder', () => {
         expect((await ebook.open(HASH, 'shelf/beans.epub')).state().highlights).toEqual([held])
     })
 })
+
+describe('forgetting the place in a Plain Folder', () => {
+    const CFI = 'epubcfi(/6/4!/4/2:12)'
+
+    it('forgets a PDF\'s place on the device, and brings it back on undo', async () => {
+        const { pdf, names } = folder()
+        const store = await pdf.open(HASH, 'manuals/pump.pdf')
+        store.setPlace({ page: 4, offset: 0.5, at: 10 })
+        const undo = store.forgetPlace(12)
+        expect(store.state().place).toBeUndefined()
+        expect((await pdf.open(HASH, 'manuals/pump.pdf')).state()).toMatchObject({ forgotAt: 12 })
+        expect(await names('pdf-places')).toEqual([])
+        undo()
+        expect((await pdf.open(HASH, 'manuals/pump.pdf')).state().place).toEqual({ page: 4, offset: 0.5, at: 10 })
+    })
+
+    it('forgets an EBook\'s place on the device, and brings it back on undo', async () => {
+        const { ebook } = folder()
+        const store = await ebook.open(HASH, 'reading/garden-notes.epub')
+        store.setPlace({ cfi: CFI, fraction: 0.4, at: 10 })
+        const undo = store.forgetPlace(12)
+        expect(store.state().place).toBeUndefined()
+        expect((await ebook.open(HASH, 'reading/garden-notes.epub')).state().place).toBeUndefined()
+        undo()
+        expect((await ebook.open(HASH, 'reading/garden-notes.epub')).state().place).toEqual({ cfi: CFI, fraction: 0.4, at: 10 })
+    })
+})

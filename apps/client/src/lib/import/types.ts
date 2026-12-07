@@ -15,6 +15,7 @@ import type { QuickNote } from '#lib/document/quick-notes.js'
 import type { Bookmark } from '#lib/document/bookmarks/bookmarks.js'
 import type { GraphTheme } from '#lib/document/publish/theme/graph-theme.js'
 import type { ProtectionRecord } from '#lib/crypto/index.js'
+import type { PersonalRecordsCollectionFile } from '#lib/extensions/personal-records-files.js'
 
 /** The recognised source formats. `markdown` is an arbitrary folder routed through the Obsidian pipeline. */
 export type ImportFormat = 'logseq' | 'obsidian' | 'etherpk' | 'markdown' | 'asnotes'
@@ -120,6 +121,11 @@ export interface ConvertedGraph {
     ebookStates?: { hash: string; state: EbookState }[]
     /** EBook bookmarks from `etherpk/ebook-bookmarks.json`, the person's whose folder it was. */
     ebookBookmarks?: EbookBookmark[]
+    /**
+     * [[Personal Records]] from `etherpk/records.<extension>.<collection>.json`, one entry for each
+     * collection: the records extensions kept for the person whose folder it was.
+     */
+    personalRecords?: PersonalRecordsCollectionFile[]
     /** The [[Graph Dictionary]] carried from an EtherPK source's `etherpk/dictionary.txt`, when present (ADR 0095). */
     spellingDictionary?: string[]
     /** [[Theme]]s carried from an EtherPK source's `etherpk/theme-<id>.jsonc` files, when present (ADR 0082). */

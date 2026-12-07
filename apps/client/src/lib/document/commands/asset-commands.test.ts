@@ -157,7 +157,15 @@ describe('asset.open', () => {
         await h.commands.execute(ASSET_OPEN, target)
 
         // The filesystem identity is already the file name, extension and all.
-        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, target.line, 'Garden')
+        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, target.line, 'Garden', undefined)
+    })
+
+    it('opens the tab beside the panel a link asks for, as a link in an extension\'s quote does', async () => {
+        const h = harness()
+
+        await h.commands.execute(ASSET_OPEN, { kind: 'asset', ref: REF, beside: 'flashcards.review' } satisfies AssetContextMenuTarget)
+
+        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, undefined, undefined, 'flashcards.review')
     })
 })
 

@@ -33,6 +33,7 @@ import { addFavourite, isFavourite, moveFavourite, removeFavourite, restoreFavou
 import { isJournalConcept } from '../journal-concept'
 import { wikilinkTo } from '../wikilink/model'
 import { copyFailureMessage, writeClipboardText } from './clipboard-text'
+import { registerLinkActionRows } from './link-action-commands'
 
 export const FAVOURITE_ADD = 'favourites.add'
 export const FAVOURITE_REMOVE = 'favourites.remove'
@@ -234,6 +235,9 @@ export function registerDocumentCommands(
 
     const disposers: (() => void)[] = []
 
+    // The buttons extensions draw after a link, as rows of the link's menu (link-action-commands.ts).
+    disposers.push(registerLinkActionRows(commands, contributions))
+
     const guard = async (work: Promise<void>) => {
         try {
             await work
@@ -400,12 +404,15 @@ export function registerDocumentCommands(
             icon: 'backlinks',
             // First of the rows that show something about a concept and change nothing: Show
             // Backlinks (5), the extensions' Open Kanban Board (6), Show in Graph View (7) and
-            // Open Map View (8), then Show Tasks (9). On a tab each acts on the tab's document
-            // whether or not that tab is in front; on a wikilink, on the concept the link names -
-            // the innermost link under the pointer, as a click resolves it. The Sidebar rows
-            // (Favourites, Recents, All Documents) could carry them too, but have not been asked
-            // for.
+            // Open Map View (8), then Show Tasks (9) and the extension's Show Flashcards (9.5). On a
+            // tab each acts on the tab's document whether or not that tab is in front; on a
+            // wikilink, on the concept the link names - the innermost link under the pointer, as a
+            // click resolves it. The Sidebar rows (Favourites, Recents, All Documents) could carry
+            // them too, but have not been asked for. The group stands between dividers, apart from
+            // the rows that open the link or search the tab above it and the rows that change
+            // something below it (the Style Guide's Menus rule).
             order: 5,
+            separatorBefore: true,
             when: (target) =>
                 (target.kind === 'document-tab' || isWikilinkTarget(target)) && deps.showBacklinks !== undefined,
         }),
@@ -415,7 +422,7 @@ export function registerDocumentCommands(
             command: TASKS_SHOW,
             // The checkbox a task is drawn with in the editor.
             icon: 'task',
-            // Last of the rows that show something about a concept (see Show Backlinks).
+            // Last of the Client's rows that show something about a concept (see Show Backlinks).
             order: 9,
             when: (target) =>
                 (target.kind === 'document-tab' || isWikilinkTarget(target)) && deps.showTasks !== undefined,
@@ -428,8 +435,10 @@ export function registerDocumentCommands(
             // After the rows that show something, before Rename…, on a link as on a tab. On every
             // link (ADR 0158): one to a concept with no page yet as well, whose favourite opens it
             // as a Draft tab's does, and a journal day's. On the tab of a View that can be a
-            // favourite too, a Kanban board's or a Map View's (ADR 0169).
+            // favourite too, a Kanban board's or a Map View's (ADR 0169). First of the rows that
+            // change something, so the divider above it closes the group of rows that show something.
             order: 10,
+            separatorBefore: true,
             when: (target) => {
                 const favourite = favouriteOf(target)
                 return favourite !== null && !isFavourite(favourite)
@@ -441,6 +450,7 @@ export function registerDocumentCommands(
             command: FAVOURITE_REMOVE,
             icon: 'star',
             order: 10,
+            separatorBefore: true,
             when: (target) => {
                 const favourite = favouriteOf(target)
                 return favourite !== null && isFavourite(favourite)
@@ -451,8 +461,8 @@ export function registerDocumentCommands(
             label: 'Rename…',
             command: DOCUMENT_RENAME,
             icon: 'rename',
+            // In the group the favourite row opens: a divider of its own would leave that row alone.
             order: 20,
-            separatorBefore: true,
             // A Journal Entry's name IS its date; renaming one is refused at the store, but
             // it should not be offered in the first place. Offered on a wikilink too (ADR 0065):
             // a rename acts on the concept, and a link names one.

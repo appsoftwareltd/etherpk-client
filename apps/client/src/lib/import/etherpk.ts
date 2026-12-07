@@ -14,6 +14,8 @@ import { pdfHashFromStateFile } from '#lib/document/pdf/file-pdf-state.js'
 import { sanitizePdfBookmarks, type PdfBookmark } from '#lib/document/pdf/pdf-bookmarks.js'
 import { sanitizePdfState, type PdfState } from '#lib/document/pdf/pdf-state.js'
 import { parseDictionaryFile } from '#lib/document/spelling/graph-dictionary.js'
+import { personalRecordsFromFileName, readPersonalRecordsFile } from '#lib/extensions/personal-records.js'
+import type { PersonalRecordsCollectionFile } from '#lib/extensions/personal-records-files.js'
 import type { GraphTheme } from '#lib/document/publish/theme/graph-theme.js'
 import { parseGraphThemeFile, themeIdOfFileName } from '#lib/storage/fs/theme-files.js'
 import { conceptOf, fileStem, journalConceptOf } from '#lib/storage/fs/identity.js'
@@ -91,6 +93,24 @@ async function readEbookFiles(content: readonly SourceFile[], report: ReportEntr
         }
     }
     return { ...(ebookStates.length > 0 ? { ebookStates } : {}), ...(ebookBookmarks.length > 0 ? { ebookBookmarks } : {}) }
+}
+
+/**
+ * The records extensions kept for the person whose folder it was (`etherpk/records.<extension>.<collection>.json`),
+ * one entry for each collection, named by the file as a graph folder names it.
+ */
+async function readPersonalRecords(content: readonly SourceFile[], report: ReportEntry[]): Promise<{ personalRecords?: PersonalRecordsCollectionFile[] }> {
+    const personalRecords: PersonalRecordsCollectionFile[] = []
+    for (const file of content) {
+        const named = file.path.startsWith('etherpk/') ? personalRecordsFromFileName(file.path.slice('etherpk/'.length)) : null
+        if (named === null) continue
+        try {
+            personalRecords.push({ ...named, records: readPersonalRecordsFile(await readText(file)) })
+        } catch {
+            report.push({ category: 'unsupported', detail: `${file.path} is malformed, so the records in it were not carried over` })
+        }
+    }
+    return personalRecords.length > 0 ? { personalRecords } : {}
 }
 
 export async function convertEtherpk(files: SourceFile[], control?: ImportControl): Promise<ConvertedGraph> {
@@ -332,6 +352,7 @@ export async function convertEtherpk(files: SourceFile[], control?: ImportContro
         ...(bookmarks ? { bookmarks } : {}),
         ...(await readPdfStates(content, report)),
         ...(await readEbookFiles(content, report)),
+        ...(await readPersonalRecords(content, report)),
         ...(spellingDictionary.length > 0 ? { spellingDictionary } : {}),
         ...(themes.length > 0 ? { themes } : {}),
         ...(protection ? { protection } : {}),

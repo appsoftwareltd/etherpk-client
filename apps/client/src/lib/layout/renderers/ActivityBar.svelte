@@ -43,9 +43,11 @@
      * Views, the workspace's settings, Keyboard shortcuts, the side the bar is on, and Reset
      * workspace.
      *
-     * Under a rule below the Views are the Explorer's own buttons again (Search, Today and those
-     * extensions add), as icons: shortcuts to what opens in a pane or a dialog, in reach whichever
-     * View shows. They are buttons and not tabs, so they are outside the tab list.
+     * Under a rule below the Views are the buttons extensions add to the Explorer, as icons:
+     * shortcuts to what opens in a pane or a dialog, in reach whichever View shows. Search and Today
+     * are not among them, since the desktop toolbar and the phone's top bar have both (ADR 0198,
+     * amended 2026-12-07). A Plain Folder's Go to file and Search are there on a phone. They are
+     * buttons and not tabs, so they are outside the tab list.
      *
      * It draws what it is given and reports what was done. Which Views there are, and what a
      * choice does, are the workspace's (`sidebar-arrangement-binding.ts`).
@@ -55,6 +57,7 @@
     import { attachContextMenu, type ContextMenuTarget, openContextMenu } from '#lib/surface/index.js'
     import { withChord } from '#lib/surface/control-help.js'
     import { iconSvg } from '#lib/surface/icons.js'
+    import { badgeText, viewBadge } from '#lib/surface/view-badges.svelte.js'
 
     let {
         items,
@@ -215,6 +218,7 @@
         <div class="tabs" role="tablist" aria-orientation="vertical" bind:this={list}>
             {#each items as item (item.panelId)}
                 {@const showing = item.panelId === showingPanelId}
+                {@const badge = viewBadge(item.kind)}
                 <button
                     type="button"
                     role="tab"
@@ -223,7 +227,7 @@
                     data-own-button-style="a tab of a vertical tab list"
                     data-testid="activity-icon"
                     data-kind={item.kind}
-                    aria-label={item.title}
+                    aria-label={badge ? `${item.title} (${badge.label})` : item.title}
                     aria-selected={showing}
                     tabindex={item.panelId === tabStop ? 0 : -1}
                     data-tooltip={withChord(item.title, item.chord)}
@@ -243,6 +247,10 @@
                         {@html iconSvg(item.icon, { size: 20 })}
                     {:else}
                         <span class="letter" aria-hidden="true">{letter(item.title)}</span>
+                    {/if}
+                    {#if badge}
+                        <!-- A count the View's extension set (view-badges.svelte.ts), read out with the title. -->
+                        <span class="badge" aria-hidden="true" data-testid="activity-badge">{badgeText(badge.count)}</span>
                     {/if}
                 </button>
             {/each}
@@ -362,6 +370,27 @@
         touch-action: manipulation;
         user-select: none;
         -webkit-user-select: none;
+    }
+    /* A count on the icon's top right corner, over the icon's own corner rather than past the
+       button's edge: a pill in the accent (the owner's choice, 2026-12-06), digits at the 14px floor
+       on a 16px line, and a 2px ring in the bar's colour that parts it from the icon's lines. */
+    .badge {
+        position: absolute;
+        top: 0;
+        right: 0;
+        min-width: 1rem;
+        height: 1rem;
+        padding: 0 0.25rem;
+        border-radius: 999px;
+        background: var(--gk-accent);
+        color: var(--gk-surface-0);
+        box-shadow: 0 0 0 2px var(--gk-surface-1);
+        font-size: 0.875rem;
+        font-weight: 600;
+        line-height: 1rem;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
     }
     .tab:hover,
     .tab:active {

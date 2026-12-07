@@ -69,6 +69,7 @@ export {
     type TabContextMenuTarget,
     type ViewFavouriteContextMenuTarget,
     type WikilinkContextMenuTarget,
+    type WikilinkMenuAction,
     type BacklinkContextMenuTarget,
     type MisspellingContextMenuTarget,
     type EditorLine,

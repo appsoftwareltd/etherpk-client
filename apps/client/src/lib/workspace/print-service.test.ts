@@ -6,13 +6,15 @@ import { fenceViewTarget } from '#lib/document/view/fence-hosting.js'
 import { graphPrinting, plainPrinting, type GraphPrintParts } from './print-service'
 
 const printPicture = vi.hoisted(() => vi.fn())
+/** The HTML of each document printed, in order. */
+const printedHtml = vi.hoisted(() => [] as string[])
 // The real renderer, with the part that needs a page replaced.
 vi.mock('#lib/document/print/print-document.js', async () => {
     const { renderForPrint } = await import('#lib/document/print/render-for-print.js')
     return {
         printPicture,
-        printDocument: async (doc: { name: string; text: string }, deps: { environment: object; onReady: () => void }) => {
-            await renderForPrint(doc, deps.environment)
+        printDocument: async (doc: Parameters<typeof renderForPrint>[0], deps: { environment: object; onReady: () => void }) => {
+            printedHtml.push((await renderForPrint(doc, deps.environment)).html)
             deps.onReady()
             return 'printed'
         },
@@ -60,6 +62,28 @@ describe('what a graph prints', () => {
 
     it('names a drawing by its document', () => {
         expect(graphPrinting(parts()).nameOf({ kind: 'fence', target: DRAWING })).toBe('Garden')
+    })
+
+    // A Flashcard prints as a published page shows it: its marker, by any name of Flashcard, is left out.
+    it('leaves out a Flashcard’s marker, in a document and in a Block View', async () => {
+        const canonicalName = (concept: string) => (concept.toLowerCase() === 'fc' ? 'Flashcard' : concept)
+        const markdown = '- Which bed gets the peas? [[fc]]\n  - The north bed\n'
+        const printing = graphPrinting(parts({ store: () => storeOf(`- When do the beans go in? [[Flashcard]]\n${markdown}`), canonicalName, block: () => ({ document: 'Garden', title: 'Peas', markdown }) }))
+        await printing.print({ kind: 'document', target: 'Garden' }, () => {})
+        await printing.print({ kind: 'block', target: 't' }, () => {})
+        const [document, block] = printedHtml.slice(-2)
+        expect(document).toContain('When do the beans go in?')
+        expect(document).not.toMatch(/Flashcard|\bfc\b/)
+        expect(block).toContain('Which bed gets the peas?')
+        expect(block).not.toMatch(/\bfc\b/)
+    })
+})
+
+describe('what a Plain Folder prints, beside a graph', () => {
+    it('keeps a link to Flashcard, since a Plain Folder has no Flashcards', async () => {
+        const printing = plainPrinting({ store: () => storeOf('- When do the beans go in? [[Flashcard]]\n'), environment: () => ({}), isMarkdown: () => true, file: async () => null, remoteImages: () => false, nameOf: (path) => path, front: () => null })
+        await printing.print({ kind: 'document', target: 'beans.md' }, () => {})
+        expect(printedHtml.at(-1)).toContain('When do the beans go in? Flashcard')
     })
 })
 

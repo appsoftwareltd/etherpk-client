@@ -15,6 +15,7 @@
         "../../extensions/agent-chat/src",
         "../../extensions/excalidraw/src",
         "../../extensions/excalidraw/build-plugins",
+        "../../extensions/flashcards/src",
         "../../extensions/kanban/src",
         "../../extensions/maps/src"
     ],

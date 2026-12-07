@@ -89,6 +89,7 @@ describe('editor feature stack', () => {
             'rich-paste',
             'paste-caret-guard',
             'wikilink',
+            'link-actions',
             'link-cursor',
             'wikilink-completion',
             'path-completion',
@@ -131,6 +132,18 @@ describe('editor feature stack', () => {
         before('shown-range', 'image-embed')
         before('shown-range', 'media-embed')
         before('shown-range', 'fence-render')
+    })
+
+    it('draws the buttons after links in an editor holding a whole document, and not in one holding part of it as its own text', () => {
+        // Editor Content Rules → Buttons after a link: a new task's description is the editor's own
+        // text, whose lines are not the document's, so a button there would name the wrong line. The
+        // Task Editor and a Block View show the document's own lines (`shownRange`) and draw them.
+        const linkActions = (extra: Partial<typeof services>) => editorFeatures({ ...services, ...extra }).find((f) => f.name === 'link-actions')!.extension
+        expect(linkActions({})).not.toEqual([])
+        expect(linkActions({ shownRange: () => null })).not.toEqual([])
+        expect(linkActions({ partOfDocument: true })).toEqual([])
+        // After the wikilinks, whose indicators the buttons follow.
+        before('wikilink', 'link-actions')
     })
 
     it('a part of a document shows the caret’s line as markdown only while it has the keyboard; a tab always does', () => {
@@ -439,6 +452,7 @@ describe('the plain profile, for a file of a Plain Folder', () => {
             'inline-panels',
             'asset-link',
             'wikilink',
+            'link-actions',
             'wikilink-completion',
             'task-tag-completion',
             'frontmatter-completion',

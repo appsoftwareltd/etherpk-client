@@ -8,6 +8,7 @@
  * fences, and changes them only through its fences, the blocks it puts at the caret, the images it
  * keeps as assets and the Commands it may run.
  */
+import type { ExtensionAnnotations } from './annotations'
 import type { ExtensionAssets } from './assets'
 import type { ExtensionAuth } from './auth'
 import type { ExtensionDialogs } from './dialogs'
@@ -18,6 +19,9 @@ import type { ExtensionEvents } from './events'
 import type { ExtensionIndex } from './graph-index'
 import type { ExtensionJournalPanels } from './journal'
 import type { CommandBarButton, CommandMenuItem, ContextMenuItem, GraphSidebarButton, MenuTarget, MenuTask } from './menus'
+import type { ExtensionNameFilters } from './name-filters'
+import type { ExtensionPersonalRecords } from './personal-records'
+import type { ExtensionQuotes } from './quotes'
 import type { ExtensionGraphRecords } from './records'
 import type { SettingsSection } from './settings-sections'
 import type { ViewContribution, ViewRef } from './views'
@@ -58,6 +62,16 @@ export interface ExtensionViews {
      * manifest does not declare.
      */
     register(kind: string, view: ViewContribution): () => void
+    /**
+     * Show a small count on the icon that opens a Sidebar View of the extension's in the Activity
+     * Bar, such as how many things wait for the person. Zero or null hides it. `label` is what a
+     * screen reader says after the View's title, in brackets, such as "12 to review"; the count alone
+     * when it is left out. Throws for a kind the manifest does not declare. The count goes when the
+     * extension stops.
+     *
+     * @beta
+     */
+    setBadge(kind: string, count: number | null, label?: string): void
 }
 
 /**
@@ -436,6 +450,30 @@ export interface ExtensionContext {
     readonly contributions: ExtensionContributions
     /** Listening to Events. */
     readonly events: ExtensionEvents
+    /**
+     * The person's own records for the open graph, which follow them to their other devices.
+     *
+     * @beta
+     */
+    readonly personalRecords: ExtensionPersonalRecords
+    /**
+     * Drawing blocks of the graph's text read-only, as the Backlinks panel quotes them.
+     *
+     * @beta
+     */
+    readonly quotes: ExtensionQuotes
+    /**
+     * Adding buttons beside Copy to journal in the PDF and EBook readers.
+     *
+     * @beta
+     */
+    readonly annotations: ExtensionAnnotations
+    /**
+     * Drawing the box the Tasks View narrows to one concept with.
+     *
+     * @beta
+     */
+    readonly nameFilters: ExtensionNameFilters
     /**
      * Questions to the open graph's index.
      */

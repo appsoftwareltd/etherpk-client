@@ -11,7 +11,8 @@
     import { assetUsageNeedles } from "#lib/document/asset-delete.js";
     import { ebookDeviceMemory } from "#lib/document/ebook/ebook-device-memory.js";
     import { EBOOK_FRAME_PATH } from "#lib/document/ebook/ebook-frame-policy.js";
-    import { ebookQuoteMarkdown, requestedEbookPlace, subscribeEbookPlaceRequests } from "#lib/document/ebook/ebook-links.js";
+    import { ebookHighlightLabel, ebookHighlightSnapshot, ebookQuoteMarkdown, requestedEbookPlace, subscribeEbookPlaceRequests } from "#lib/document/ebook/ebook-links.js";
+    import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
     import { formatMinutes } from "#lib/document/ebook/ebook-pace.js";
     import { browserDictionaryShelf, createEbookDictionaries, type Definition } from "#lib/document/ebook/ebook-dictionaries.js";
     import { exportHighlights } from "#lib/document/ebook/export-highlights.js";
@@ -24,7 +25,7 @@
     import { openConcept } from "#lib/document/open-concept.js";
     import { READING_RATES } from "#lib/document/ebook/read-aloud-voices.js";
     import { ANNOTATION_COLOURS } from "#lib/document/pdf/annotation-palette.js";
-    import { appendToJournal } from "#lib/document/pdf/journal-write.js";
+    import { appendToJournal, type JournalWriter, journalWriter } from "#lib/document/pdf/journal-write.js";
     import { addPdfFavourite, isPdfFavourite, pdfFavouriteTarget, removePdfFavourite, subscribePdfFavourites } from "#lib/document/pdf/pdf-favourites.js";
     import { viewKey } from "#lib/layout/index.js";
     import { putTopBarOverView, topBarOverView } from "#lib/layout/top-bar-over-view.svelte.js";
@@ -43,6 +44,7 @@
     import EbookDictionaries from "./EbookDictionaries.svelte";
     import EbookFindBar from "./EbookFindBar.svelte";
     import EbookSettingsPanel from "./EbookSettingsPanel.svelte";
+    import ReadingPlaceBar from "../ReadingPlaceBar.svelte";
     import ToolOptions from "../ToolOptions.svelte";
     import EbookSidePanel from "./EbookSidePanel.svelte";
     import { EbookReader, EDGE_TAP_SHARE, TOUCH_PHONE } from "./ebook-reader.svelte";
@@ -157,7 +159,7 @@
     // Reading on a touch phone, the top bar and the page buttons go a few seconds after they show.
     const touchPhone = new MediaQuery(TOUCH_PHONE);
     const hidesControls = $derived(reader.status === "ready" && inBar && touchPhone.current && reader.preferences.hidesControls);
-    const topRowShowing = $derived(renameOpen || deleteOpen || reader.findOpen || !!reader.noteEditor || !!reader.linkAsked || !!reader.placeElsewhere || reader.readAloud.state !== "off" || !!reader.readAloud.problem || dictionariesOpen || !!definitions);
+    const topRowShowing = $derived(renameOpen || deleteOpen || reader.findOpen || !!reader.noteEditor || !!reader.linkAsked || !!reader.placeOffer || reader.readAloud.state !== "off" || !!reader.readAloud.problem || dictionariesOpen || !!definitions);
     const clearsTopBar = $derived(hidesControls && (topRowShowing || panelOpen || reader.highlightToolOn));
 
     $effect(() =>
@@ -200,6 +202,81 @@
     function runFileAction(action: CommandBarItem) {
         const commands = tryGetActiveCommandRegistry();
         if (commands?.has(action.command)) void commands.execute(action.command, action.args);
+    }
+
+    // An extension's buttons beside Copy to journal, on a highlight's buttons and its row in the panel
+    // (annotation-actions.ts). They come and go as an extension starts or is switched off, and need a
+    // journal, as Copy to journal does.
+    const watchAnnotationActions = createSubscriber((update) => contributions?.subscribe(ANNOTATION_ACTION_KIND, update) ?? (() => {}));
+    const annotationActions = $derived.by<ClientAnnotationAction[]>(() => {
+        watchAnnotationActions();
+        return contributions && inGraph ? listAnnotationActions(contributions) : [];
+    });
+
+    /** The actions whose buttons a highlight draws: those that apply to it. */
+    const actionsFor = (highlight: EbookHighlight) => annotationActionsFor(annotationActions, ebookHighlightSnapshot(highlight, ebookLabel(), ebookRef));
+    /** The actions offered for selected words, beside Highlight: those that apply to the highlight the words would make. */
+    const selectionActions = $derived.by(() => {
+        const draft = reader.selection ? reader.draftHighlight() : null;
+        return draft ? actionsFor(draft) : [];
+    });
+    const pressedActions = $derived(reader.pressedHighlight ? actionsFor(reader.pressedHighlight) : []);
+
+    /**
+     * An extension's action on the selected words. The action is told of the highlight the words would
+     * make, and may ask the person something first. Only once its bullets are in the journal are the
+     * words highlighted, as Highlight would have: an action cancelled or failed leaves no highlight,
+     * nothing to undo and nothing sent to the person's other devices, and the words still selected.
+     */
+    async function runOnSelection(action: ClientAnnotationAction) {
+        const draft = reader.draftHighlight();
+        if (!draft) return;
+        const journal = journalNow();
+        const outcome = await runAnnotationAction(action, ebookHighlightSnapshot(draft, ebookLabel(), ebookRef), journal.write);
+        if (outcome.kind === "written") reader.addHighlight(draft);
+        sayOutcome(outcome, journal);
+    }
+
+    /** An extension's action on a highlight: its bullets to today's journal by Copy to journal's writer, and its notice. */
+    async function runAnnotationActionOn(action: ClientAnnotationAction, highlight: EbookHighlight) {
+        const journal = journalNow();
+        sayOutcome(await runAnnotationAction(action, ebookHighlightSnapshot(highlight, ebookLabel(), ebookRef), journal.write), journal);
+    }
+
+    /**
+     * Today's journal of the graph open now, for an action that may ask something before it writes:
+     * the answer goes to this graph whatever is open by then, into the entry of the day it is given.
+     */
+    const journalNow = () => journalWriter(getActiveDocumentStore, todayISO);
+
+    /** What an action came to, as a notice. A tab closed while the action asked has nowhere to say it. */
+    function sayOutcome(outcome: AnnotationActionOutcome, journal: JournalWriter) {
+        if (reader.closed || outcome.kind === "nothing") return;
+        const day = journal.day();
+        showToast(outcome.notice, outcome.kind === "written" && day ? { label: "Open", run: () => openConcept(day) } : null);
+    }
+
+    /** **Forget my place**, from the More menu. It asks nothing first, because the notice that follows can undo it. */
+    function forgetPlace() {
+        moreOpen = false;
+        if (reader.forgetPlace()) showToast("Place forgotten. This file opens at its start until you read on.", { label: "Undo", run: undoForgetPlace });
+    }
+
+    const asPercent = (fraction: number) => `${Math.round(fraction * 100)}%`;
+
+    function undoForgetPlace() {
+        const undone = reader.undoForgetPlace();
+        if (!undone) return showToast("");
+        if (undone.outcome === "restored") showToast(`Your place is ${asPercent(undone.place.fraction)} again.`);
+        else if (undone.outcome === "newer") showToast(`Your place is now ${asPercent(undone.place.fraction)}.`);
+        else showToast("Your place was forgotten again in another tab or on another device.");
+    }
+
+    /** Where the place is, for the bar: with its chapter when the place was written with one. */
+    function placeWords(offer: NonNullable<typeof reader.placeOffer>): string {
+        const at = asPercent(offer.place.fraction);
+        if (offer.elsewhere) return `You read to ${at} in another tab or on another device.`;
+        return offer.place.chapter ? `Your place is ${at}, in ${offer.place.chapter}.` : `Your place is ${at}.`;
     }
 
     // What an extension can ask about this EBook while it is the file in front.
@@ -345,7 +422,7 @@
     async function copyToJournal(highlight: EbookHighlight) {
         const store = getActiveDocumentStore();
         const day = todayISO();
-        const label = highlight.chapter ? `${ebookLabel()}, ${highlight.chapter}` : ebookLabel();
+        const label = ebookHighlightLabel(ebookLabel(), highlight.chapter);
         try {
             await appendToJournal(store, day, ebookQuoteMarkdown(highlight.text, highlight.note, label, ebookRef, highlight.cfi));
             showToast(`Copied to today's journal.`, { label: "Open", run: () => openConcept(day) });
@@ -664,6 +741,9 @@
                 {#if dictionaries}
                     <button type="button" class="gk-menu-item" onclick={() => { moreOpen = false; dictionariesOpen = true; }} data-testid="ebook-dictionaries-open">Dictionaries</button>
                 {/if}
+                <!-- Shown without a place too, with the reason under it: a row that came and went would be hard to find. -->
+                <button type="button" class="gk-menu-item disabled:cursor-default disabled:text-(--gk-text-muted) disabled:hover:bg-transparent" disabled={!reader.hasPlace} aria-describedby={reader.hasPlace ? undefined : "ebook-forget-place-why"} onclick={forgetPlace} data-testid="ebook-forget-place">Forget my place</button>
+                {#if !reader.hasPlace}<p id="ebook-forget-place-why" class="px-3 pb-1 text-sm text-(--gk-text-muted)" data-testid="ebook-forget-place-why">This EBook has no place to forget. It opens at its start.</p>{/if}
                 <button type="button" class="gk-menu-item" onclick={downloadOriginal} data-testid="ebook-download">Download the original</button>
                 {#if files}
                     <button type="button" class="gk-menu-item" onclick={openRename} data-testid="ebook-rename">Rename…</button>
@@ -728,12 +808,8 @@
                 <button type="button" class="gk-button gk-button--small" onclick={() => (reader.linkAsked = null)} data-testid="ebook-link-cancel">Cancel</button>
             </div>
         {/if}
-        {#if reader.placeElsewhere}
-            <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-(--gk-surface-2) bg-(--gk-surface-1) p-2" role="status" data-testid="ebook-place-elsewhere">
-                <p class="min-w-40 flex-1 text-sm text-(--gk-text-default)">You read to {Math.round(reader.placeElsewhere.fraction * 100)}% on another device.</p>
-                <button type="button" class="gk-button gk-button--primary gk-button--small" onclick={() => reader.acceptPlaceElsewhere()} data-testid="ebook-place-elsewhere-go">Go there</button>
-                <button type="button" class="gk-button gk-button--small" onclick={() => (reader.placeElsewhere = null)} data-testid="ebook-place-elsewhere-stay">Stay here</button>
-            </div>
+        {#if reader.placeOffer}
+            <ReadingPlaceBar testid="ebook" message={placeWords(reader.placeOffer)} goLabel={`Go to ${asPercent(reader.placeOffer.place.fraction)}`} ongo={() => reader.goToPlace()} onkeep={() => reader.keepPlaceHere()} />
         {/if}
         {#if reader.stateProblem}
             <p class="shrink-0 border-b border-(--gk-surface-2) bg-(--gk-surface-1) p-2 text-sm text-red-700 dark:text-red-400" role="alert" data-testid="ebook-state-problem">{reader.stateProblem}</p>
@@ -862,29 +938,36 @@
                         </ToolOptions>
                     {/if}
                     {#if reader.selection && !reader.highlightToolOn}
-                        <div class="etherpk-ebook-actions" role="group" aria-label="Selected text" data-testid="ebook-selection-actions">
+                        <div class={["etherpk-ebook-actions", selectionActions.length > 0 && "etherpk-ebook-actions--rows"]} style:--ebook-action-columns={canDefine ? 4 : 3} role="group" aria-label="Selected text" data-testid="ebook-selection-actions">
                             <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onpointerdown={keepPress} onmousedown={keepPress} onclick={() => reader.highlightSelection()} data-testid="ebook-selection-highlight">{@render icon("highlight")}Highlight</button>
                             <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onpointerdown={keepPress} onmousedown={keepPress} onclick={() => reader.startNote(null)} data-testid="ebook-selection-note">{@render icon("pdf-note")}Note</button>
                             {#if canDefine}
                                 <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onpointerdown={keepPress} onmousedown={keepPress} onclick={defineSelection} data-testid="ebook-selection-define">{@render icon("search")}Define</button>
                             {/if}
                             <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onpointerdown={keepPress} onmousedown={keepPress} onclick={copySelection} data-testid="ebook-selection-copy">{@render icon("copy")}{selectionCopied ? "Copied" : "Copy"}</button>
+                            <!-- An extension's action on the words selected: once it has written, the words are highlighted too. -->
+                            {#each selectionActions as action (action.id)}
+                                <button type="button" class="gk-button gk-button--quiet gk-button--small etherpk-ebook-action-row pointer-coarse:min-h-11" onpointerdown={keepPress} onmousedown={keepPress} onclick={() => runOnSelection(action)} data-testid="ebook-selection-action" data-action={action.id}>{@render icon(action.icon)}{action.title}</button>
+                            {/each}
                         </div>
                     {/if}
                     {#if reader.pressedHighlight}
                         {@const pressed = reader.pressedHighlight}
-                        <div class="etherpk-ebook-actions" role="group" aria-label="This highlight" data-testid="ebook-highlight-actions">
+                        <div class={["etherpk-ebook-actions", pressedActions.length > 0 && "etherpk-ebook-actions--rows"]} role="group" aria-label="This highlight" data-testid="ebook-highlight-actions">
                             <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onclick={() => reader.startNote(pressed)} data-testid="ebook-pressed-note">{@render icon("pdf-note")}{pressed.note ? "Note" : "Add note"}</button>
                             {#if inGraph}
                                 <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onclick={() => copyToJournal(pressed)} data-testid="ebook-pressed-copy">{@render icon("todays-journal")}To journal</button>
                             {/if}
                             <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onclick={() => reader.removeHighlight(pressed.id)} data-testid="ebook-pressed-delete">{@render icon("trash")}Delete</button>
+                            {#each pressedActions as action (action.id)}
+                                <button type="button" class="gk-button gk-button--quiet gk-button--small etherpk-ebook-action-row pointer-coarse:min-h-11" onclick={() => runAnnotationActionOn(action, pressed)} data-testid="ebook-pressed-action" data-action={action.id}>{@render icon(action.icon)}{action.title}</button>
+                            {/each}
                         </div>
                     {/if}
                 {/if}
             </div>
             {#if panelOpen}
-                <EbookSidePanel {reader} {linkedFrom} onclose={togglePanel} onopendocument={(concept) => openConcept(concept)} oncopytojournal={inGraph ? copyToJournal : undefined} onexport={inGraph ? exportToPage : undefined} />
+                <EbookSidePanel {reader} {linkedFrom} onclose={togglePanel} onopendocument={(concept) => openConcept(concept)} oncopytojournal={inGraph ? copyToJournal : undefined} onexport={inGraph ? exportToPage : undefined} annotationActions={actionsFor} onannotationaction={runAnnotationActionOn} />
             {/if}
         </div>
         {#if inBar}{@render moreMenuBlock()}{/if}
@@ -1019,6 +1102,16 @@
         border-radius: 0.75rem;
         background: var(--gk-surface-0);
         box-shadow: var(--gk-control-shadow);
+    }
+    /* A highlight's three buttons (Note, To journal, Delete) keep their equal columns, and each
+       extension's action (annotation-actions.ts) takes a row of its own under them: a title such as
+       "Make a Flashcard" in a fourth column would widen all four past a phone's width. */
+    .etherpk-ebook-actions--rows {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(var(--ebook-action-columns, 3), 1fr);
+    }
+    .etherpk-ebook-action-row {
+        grid-column: 1 / -1;
     }
     .etherpk-ebook-turn-flash {
         position: absolute;

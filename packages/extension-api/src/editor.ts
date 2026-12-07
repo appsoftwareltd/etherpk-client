@@ -440,6 +440,82 @@ export interface InlinePanelOptions {
 }
 
 /**
+ * Where a link with buttons after it is: the document, its line and the concept it names.
+ *
+ * @beta
+ */
+export interface LinkActionTarget {
+    /** The document the link is in, by its concept. */
+    document: string
+    /** The link's line in the document's body, from 0, frontmatter left out: as the index counts lines. */
+    line: number
+    /** The concept the link names, as it is written: `flashcard` for `[[flashcard]]`. */
+    concept: string
+    /**
+     * The link's line as the editor holds it now, its bullet marker included. What the extension
+     * knows of the line may be a moment behind an edit: it can check against this.
+     */
+    text: string
+    /** The panel of the editor the link is in. */
+    panelId?: string
+}
+
+/**
+ * What a link button may change in the editor it was pressed in.
+ *
+ * @beta
+ */
+export interface LinkActionEditor {
+    /**
+     * Put an empty bullet under the link's bullet, as its first child (at its children's indentation
+     * where it has children), and the caret in it, ready to type. One undoable change. False where
+     * nothing was put in. The Client tells the person why when the body cannot be written, the line is
+     * no longer there, or the bullet would rearrange the outline. For a line that is not a bullet it
+     * says nothing: offer the action only where the line is one, or say what to do instead.
+     */
+    addChildBullet(): boolean
+}
+
+/**
+ * One button drawn after a link.
+ *
+ * @beta
+ */
+export interface LinkAction {
+    /** Under the extension's id, as a Command's is. */
+    id: string
+    /** An icon name from the extension's icons or the Client's. */
+    icon: string
+    /** What the button does, as its tooltip shows it and a screen reader reads it: "Review this Flashcard". */
+    label: string
+    /** Called when the button is pressed, with where the link is now. */
+    run(target: LinkActionTarget, editor: LinkActionEditor): void
+}
+
+/**
+ * Buttons after every link to one concept, drawn in the editor as the buttons after a link to an
+ * Asset are, quiet until the pointer is near.
+ *
+ * @beta
+ */
+export interface LinkActions {
+    /** The concept whose links get the buttons. A link to one of its aliases gets them too. */
+    concept: string
+    /**
+     * The buttons for one link, in order, or none. Asked as the link's line is drawn and again after
+     * `subscribe`'s listener is called, so answer at once from what the extension already holds.
+     * Never asked about a link in a Protected Document, a code block or the frontmatter, or about a
+     * link inside another link.
+     */
+    actions(target: LinkActionTarget): readonly LinkAction[]
+    /**
+     * Tell the Client when `actions` would answer differently, so it asks again. Returns the way to
+     * stop listening.
+     */
+    subscribe?(listener: () => void): () => void
+}
+
+/**
  * The document editor, as far as an extension may reach it.
  *
  * @public
@@ -477,4 +553,12 @@ export interface ExtensionEditor {
      * Document, or a caret in the frontmatter, a fenced block or a table.
      */
     openPanel(options: InlinePanelOptions & { at?: 'caret' | 'end' | 'caret-or-end' }): InlinePanel | null
+    /**
+     * Draw buttons after every link to a concept, in every editor open now or later, until the
+     * returned function is called or the extension stops. Each button's id must start with the
+     * extension's id.
+     *
+     * @beta
+     */
+    registerLinkActions(actions: LinkActions): () => void
 }

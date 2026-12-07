@@ -674,7 +674,9 @@ export interface PickDateOptions {
 
 // @public
 export interface PromptOptions {
+    hint?: string;
     label: string;
+    multiline?: boolean;
     placeholder?: string;
     submitLabel?: string;
     title: string;

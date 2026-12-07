@@ -159,6 +159,18 @@ export function openConceptBeside(concept: string, sourcePanelId: string, side: 
 }
 
 /**
+ * Follow a wikilink in a line drawn read-only (`InlineMarkdown`): in the Pane of `sourcePanelId`, the
+ * panel the line is shown in, as `openConcept` does. With `opensBeside`, in the Pane to that panel's
+ * right instead, so what holds the link stays in view: an extension's quote in a tab of its own, such
+ * as a Flashcard under review (`context.quotes`, `opensBeside`). Where no Pane can be beside it (the
+ * phone), `openConceptBeside` opens it as the click would without `opensBeside`.
+ */
+export function followWikilink(concept: string, sourcePanelId: string | undefined, opensBeside = false): void {
+    if (opensBeside && sourcePanelId !== undefined) openConceptBeside(concept, sourcePanelId, 'right')
+    else openConcept(concept, sourcePanelId)
+}
+
+/**
  * The panel a list's "Open in pane to the right" and "Open in pane below" open beside: the one it
  * is shown in (the section beneath a document passes the document's), or for a list in a Sidebar
  * (the Backlinks panel), the front View of the main Pane a click in the list opens into. Undefined

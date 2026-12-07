@@ -6,6 +6,7 @@
  * DOM-free. The result is untrusted markup, which `print-document.ts` sanitizes.
  */
 import { withDiagramId } from '../publish/diagram-id'
+import { flashcardMarkerOf, withoutFlashcardMarkers } from '../publish/flashcard-marker'
 import { createDocumentRenderer, type Omitted, type RendererOptions } from '../publish/markdown/render'
 import { bodyOf, prerenderFences, type PublishEnvironment } from '../publish/publish'
 import { extensionOfFence } from '../extension-fence'
@@ -22,6 +23,13 @@ export interface PrintableDocument {
     heading?: string
     /** The document the text was taken from, said under the heading: "From Garden". */
     from?: string
+    /**
+     * The graph the document is in, absent for a file of a Plain Folder, which has no Flashcards. In a
+     * graph a [[Flashcard]]'s marker is left out, as on a published page (`flashcard-marker.ts`), and
+     * `canonicalName` (a concept's own name, an alias followed to its document) tells a marker written
+     * as another name of Flashcard.
+     */
+    graph?: { canonicalName(concept: string): string }
 }
 
 export interface PrintableHtml {
@@ -52,7 +60,8 @@ const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '
 /** `document` as HTML for paper, its name as the first heading. */
 export async function renderForPrint(document: PrintableDocument, environment: PrintEnvironment): Promise<PrintableHtml> {
     const doc = { docId: document.name, kind: 'page' as const, concept: document.name, aliases: [], text: document.text }
-    const body = bodyOf(doc)
+    const graph = document.graph
+    const body = graph ? withoutFlashcardMarkers(bodyOf(doc), flashcardMarkerOf((concept) => graph.canonicalName(concept))) : bodyOf(doc)
     const options: RendererOptions = {
         resolve: () => ({ href: '', missing: false }),
         // Every reference stays as it is written, and the page finds each one's bytes by it.

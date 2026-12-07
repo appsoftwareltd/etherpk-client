@@ -4,12 +4,14 @@
  * folder, so there is no concurrent peer and the whole file is written each time.
  *
  * The [[Reading Place]] stays out of the file and on the device, because a write per reading
- * session would dirty a folder tracked in git (`device-memory.ts`).
+ * session would dirty a folder tracked in git (`device-memory.ts`). So does the time the person
+ * forgot it (`reading-place.ts`).
  *
  * A file that is there but cannot be read is never written over: every write is then refused with
  * the reason, as `bookmarks-file.ts` refuses, because the next write would replace what the person
  * made with an empty list.
  */
+import { placeOnDevice } from '#lib/document/reading-place.js'
 import type { DirectoryAdapter } from '#lib/storage/fs/directory-adapter.js'
 
 import type { PdfDeviceMemory, ReadingPlace } from './device-memory'
@@ -74,9 +76,6 @@ async function openFileState(deps: FilePdfStateDeps, hash: string): Promise<PdfS
     } catch (error) {
         refused = `etherpk/${name} could not be read (${error instanceof Error ? error.message : String(error)}), so changes to this PDF are not being saved. Fix or remove the file, then open the PDF again.`
     }
-    const remembered = memory.pdf(graphId, hash).place
-    if (remembered) state = { ...state, place: remembered }
-
     const listeners = new Set<() => void>()
     let timer: ReturnType<typeof setTimeout> | undefined
     let dirty = false
@@ -85,6 +84,7 @@ async function openFileState(deps: FilePdfStateDeps, hash: string): Promise<PdfS
     const changed = () => {
         for (const listener of listeners) listener()
     }
+    const place = placeOnDevice<ReadingPlace>({ read: () => memory.pdf(graphId, hash), write: (change) => memory.updatePdf(graphId, hash, change) }, changed)
 
     function write(): Promise<unknown> {
         if (timer !== undefined) clearTimeout(timer)
@@ -113,7 +113,7 @@ async function openFileState(deps: FilePdfStateDeps, hash: string): Promise<PdfS
     }
 
     return {
-        state: () => state,
+        state: () => ({ annotations: state.annotations, forms: state.forms, ...place.kept() }),
         subscribe(listener) {
             listeners.add(listener)
             return () => listeners.delete(listener)
@@ -124,10 +124,8 @@ async function openFileState(deps: FilePdfStateDeps, hash: string): Promise<PdfS
         removeAnnotation(id) {
             schedule({ ...state, annotations: state.annotations.filter((a) => a.id !== id) })
         },
-        setPlace(place: ReadingPlace) {
-            state = { ...state, place }
-            memory.updatePdf(graphId, hash, { place })
-        },
+        setPlace: place.setPlace,
+        forgetPlace: place.forgetPlace,
         setFormValue(fieldId, value) {
             const forms = { ...state.forms }
             if (value === undefined) delete forms[fieldId]

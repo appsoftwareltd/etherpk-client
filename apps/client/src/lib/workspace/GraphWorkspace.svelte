@@ -471,6 +471,10 @@
     import { closeLightbox, openLightbox } from "#lib/components/lightbox/lightbox.js";
     import { closeExtensionWindow, openExtensionWindow } from "#lib/extensions/extension-window.js";
     import { graphRecords } from "#lib/extensions/graph-records.js";
+    import { currentPersonalRecords, extensionPersonalRecords, folderPersonalRecords, refusingPersonalRecords, syncedPersonalRecords } from "#lib/extensions/personal-records.js";
+    import { readOwnPersonalRecordsFiles } from "#lib/extensions/personal-records-files.js";
+    import { extensionQuotes } from "#lib/extensions/quotes.svelte.js";
+    import { extensionNameFilters } from "#lib/extensions/name-filters.svelte.js";
     import { openExtensionPanel } from "#lib/extensions/inline-panel.js";
     import type { GraphServices } from "#lib/extensions/services.js";
     import { createExtensionSwitches } from "#lib/extensions/switches.js";
@@ -638,7 +642,7 @@
     import ConfirmDialog from "@appsoftwareltd/etherpk-shared/confirm-dialog";
     import Dialog from "@appsoftwareltd/etherpk-shared/dialog";
     import WorkspaceOpenState from "./WorkspaceOpenState.svelte";
-    import WorkspaceToolbar from "./WorkspaceToolbar.svelte";
+    import WorkspaceToolbar, { type ToolbarAction } from "./WorkspaceToolbar.svelte";
     import { graphHeading } from "./workspace-heading";
 
     /** What the Explorer is called: on its icon in the Activity Bar and in the row that titles it. */
@@ -3778,26 +3782,36 @@
     }
     // The two Sidebars: the person's arrangement, kept in step with the Layout, and what the
     // Activity Bar draws (ADR 0198, ADR 0199).
-    /**
-     * The Activity Bar's shortcuts: the Explorer's buttons, in its order and under its names, so the
-     * two never differ. An extension adds one through the one Contribution Point for both, and the
-     * list is read again as one is added or taken back.
-     */
     const watchKeys = createSubscriber((update) => keybindingTable.subscribe(update));
     /** The shortcut a tooltip or a question names for a Command, or null: a phone has no keys to name. */
     function chord(command: string | undefined): string | null {
         watchKeys();
         return useMobile || !hasKeyboard() ? null : reopeningChord(keybindingTable.bindings, command, isApplePlatform());
     }
+    /** Run a Command of the workspace from a button; one gone with its extension does nothing. */
+    function runFromButton(command: string, args?: unknown): void {
+        if (commandRegistry?.has(command)) void commandRegistry.execute(command, args);
+    }
+    /**
+     * The Activity Bar's shortcuts: the buttons extensions add to the Explorer, in its order and
+     * under its names, so the two never differ. An extension adds one through the one Contribution
+     * Point for both, and the list is read again as one is added or taken back. The Explorer's own
+     * two, Search and Today, are not among them: on a desktop they are at the toolbar's centre, and
+     * on a phone on the top bar, so the bar would only repeat them (ADR 0198, amended 2026-12-07).
+     */
     const watchShortcuts = createSubscriber((update) => contributions.subscribe(GRAPH_SIDEBAR_BUTTON_KIND, update));
     function activityShortcuts(): Omit<ActivityShortcut, "chord">[] {
         watchShortcuts();
-        return [
-            { id: "search", title: "Search", icon: "search", command: "search.open" },
-            { id: "today", title: "Today", icon: "todays-journal", command: "document.openTodayJournal" },
-            ...graphSidebarButtons(contributions).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args })),
-        ];
+        return graphSidebarButtons(contributions).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args }));
     }
+    /**
+     * The desktop toolbar's centre: Search, and Today's journal, where the graph opens. In one place
+     * on every page, whichever View the Primary Sidebar shows or whether it is collapsed.
+     */
+    const toolbarActions = $derived<ToolbarAction[]>([
+        { id: "search", title: "Search", icon: "search", chord: chord("search.open"), run: () => runFromButton("search.open") },
+        { id: "today", title: "Today's journal", icon: "todays-journal", chord: chord("document.openTodayJournal"), run: () => runFromButton("document.openTodayJournal") },
+    ]);
     const sidebars = createSidebars({
         settings: personSettings(),
         residents: sidebarResidents,
@@ -5454,6 +5468,8 @@
                 front: () => (controller ? (mainViewInFront(controller.serialize().model)?.view ?? null) : null),
                 fence: lookupInteractiveFence,
                 block: (target) => liveBlockView(target)?.printable() ?? null,
+                // A Flashcard's marker written as an alias of Flashcard is left out of a print too.
+                canonicalName: canonicalConceptName,
             }),
         );
         const detachDocumentRows = detachDocumentCommands;
@@ -5471,6 +5487,16 @@
         // A compiled-in one starts before the presenter mounts, so a restored Layout finds its Views
         // supplied and its Commands registered; a loaded one starts when its bundle arrives, its
         // tabs saying they are loading until then.
+        const personalRecordsBackend = currentPersonalRecords(() => {
+            if (fsAdapter) {
+                const adapter = fsAdapter;
+                return { key: "folder", make: () => folderPersonalRecords({ adapter, graphId }) };
+            }
+            const graph = serverGraph;
+            const memberKey = personalLists?.memberKey ?? null;
+            if (graph) return { key: `synced:${memberKey ?? ""}`, make: () => syncedPersonalRecords({ graph, memberKey }) };
+            return { key: "none", make: () => refusingPersonalRecords("This graph cannot keep your own records.") };
+        });
         const extensionGraph: GraphServices = {
             graphId,
             commands: extensionCommands,
@@ -5520,6 +5546,15 @@
                 today: () => todayISO(),
             }),
             records: (extensionId) => graphRecords(graphId, extensionId),
+            // [[Personal Records]] (ADR 0176's scheme): a private document per collection on a synced
+            // graph, a file under `etherpk/` in a folder, nowhere for a synced graph with no account.
+            personalRecords: (extensionId) => extensionPersonalRecords(personalRecordsBackend, extensionId),
+            quotes: extensionQuotes(),
+            // The index is read through `graphIndex` at call time, as `index` above is.
+            nameFilters: extensionNameFilters(
+                { isDesktop: () => !useMobile },
+                { allConcepts: () => graphIndex?.allConcepts() ?? [], onUpdated: (listener) => graphIndex?.onUpdated(listener) ?? (() => {}) },
+            ),
             assets: createExtensionAssets({ store: () => tryGetActiveAssetStore(), view: openLightbox }),
             editor: {
                 insertBlock(text, options) {
@@ -5626,7 +5661,7 @@
                 quickNoteTexts: allQuickNoteTexts,
                 download: downloadUrl,
                 copyImage: copyImageToClipboard,
-                openAsset: (assetId, ref, line, concept) => {
+                openAsset: (assetId, ref, line, concept, beside) => {
                     // A link to a page of a PDF. The tab is keyed by the Asset alone.
                     const linkedPage = pageFromReference(ref);
                     if (linkedPage !== null) requestPdfPage(assetId, linkedPage);
@@ -5635,7 +5670,11 @@
                     if (linkedPlace !== null) requestEbookPlace(assetId, linkedPlace);
                     // Named by the editor it was used in, so it holds however focus has gone.
                     if (line !== undefined && concept) notePdfOpenedFrom(assetId, { concept, line });
-                    controller?.openView({ kind: "asset", target: assetId });
+                    // A link in an extension's quote that asks for it opens in the Pane beside the quote's
+                    // tab, which stays in view (ADR 0155); on a phone the Layout opens it as it would anyway.
+                    const view = { kind: "asset", target: assetId } as const;
+                    if (beside !== undefined) controller?.openViewToTheRight(view, beside);
+                    else controller?.openView(view);
                 },
                 viewImage: (image) => void openLightbox([image]),
                 canOpen: canOpenAsset,
@@ -8054,6 +8093,7 @@
             listAssetIds: listMirrorAssetIds,
             pdfStates: () => readOwnPdfStateFiles(serverGraph, personalLists?.memberKey),
             ebookStates: () => readOwnEbookStateFiles(serverGraph, personalLists?.memberKey),
+            personalRecords: () => readOwnPersonalRecordsFiles(serverGraph, personalLists?.memberKey),
             metadata: () => {
                 // The exporting person's own lists (ADR 0159): their favourites in the shared
                 // settings, their Quick Notes (with the shared ones for the Owner) and their
@@ -9414,6 +9454,7 @@
             rightLabel={sidebars.toggleLabel("right")}
             heading={toolbarHeading}
             indexing={indexingIconShown}
+            actions={toolbarActions}
             history={addressInToolbar ? toolbarHistory : undefined}
             address={addressInToolbar ? toolbarAddress : undefined}
         />

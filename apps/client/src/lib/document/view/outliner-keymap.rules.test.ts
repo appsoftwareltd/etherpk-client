@@ -36,6 +36,7 @@ import { markdownWithCodeHighlight } from './augmentations/code-highlight'
 import { markdownFormatSpec, RULE_LINE_CLASS } from './augmentations/markdown-format'
 import { assetExtension } from '../asset-affordances'
 import { assetLinkSpec } from './augmentations/asset-link'
+import { childBulletChange, placeLinkActions } from './augmentations/link-actions'
 import { linkClickCaret, markdownLinkSpec } from './augmentations/markdown-link'
 import { imageClickCaret, imageClickSpec, imageEmbedAugmentation, imageLineGesture, imageMenuTargetAtCaret, parkedKeySpec } from './augmentations/image-embed'
 import { imageTapSpec, parkedImageLine, selectedImageLine } from './augmentations/image-select'
@@ -5707,4 +5708,91 @@ describe('Escape inside a modal dialog belongs to the dialog (EtherPK, WAI-ARIA 
     it('Escape: in a modal dialog, leaves the key to the dialog and the editor as it is (EtherPK)', () => {
         expect(pressEscape(true)).toEqual({ handled: false, blurred: false })
     })
+})
+
+// Editor Content Rules → Buttons after a link. An extension draws buttons after every link to one
+// concept (Flashcards' Review and Add an answer after `[[Flashcard]]`), and a button may put an
+// empty bullet under its link's bullet. `augmentations/link-actions.test.ts` has the rest: what a
+// press runs, what the extension is told, and what is asked again when.
+describe('the buttons an extension draws after a link, and the bullet one puts under it', () => {
+    /** One button for every link to the Flashcard page, which `Card` is an alias of. */
+    const flashcards = {
+        concept: 'Flashcard',
+        extensionName: 'Flashcards',
+        actions: () => [{ id: 'flashcards.add-answer', icon: 'plus', label: 'Add an answer', run: () => {} }],
+        subscribe: () => () => {},
+    }
+    const pageOf = (concept: string) => (concept.toLowerCase() === 'card' ? 'flashcard' : concept.toLowerCase())
+
+    /** The document with `▸` where each row of buttons stands. */
+    const shows = (doc: string): string => {
+        // The caret is written as `§`: a table's rows hold the fixture's own `|`.
+        const editor = editorFixture(`§${doc}`, { caret: '§', extensions: [editorDocument.of({ concept: 'Garden' })] })
+        let out = doc
+        for (const placed of placeLinkActions(editor.state, [flashcards], pageOf).reverse()) out = `${out.slice(0, placed.pos)}▸${out.slice(placed.pos)}`
+        return out
+    }
+
+    const drawn: { rule: string; precedent: Rule['precedent']; doc: string; shows: string }[] = [
+        { rule: 'a link to the concept has its buttons straight after its ]]', precedent: 'EtherPK', doc: '- What do beans climb? [[Flashcard]]\n  - Poles', shows: '- What do beans climb? [[Flashcard]]▸\n  - Poles' },
+        { rule: 'a link written with an alias has the buttons its page’s links have', precedent: 'EtherPK', doc: '- Why? [[card]] and [[Kitchen]]', shows: '- Why? [[card]]▸ and [[Kitchen]]' },
+        { rule: 'each of two links on a line has its own', precedent: 'EtherPK', doc: '- Two [[Flashcard]][[Flashcard]]', shows: '- Two [[Flashcard]]▸[[Flashcard]]▸' },
+        { rule: 'a link inside another has none', precedent: 'EtherPK', doc: '- [[[[Flashcard]] Tips]]', shows: '- [[[[Flashcard]] Tips]]' },
+        { rule: 'a link in code or in the frontmatter has none', precedent: 'EtherPK', doc: '---\ntags: [[Flashcard]]\n---\n- `[[Flashcard]]`', shows: '---\ntags: [[Flashcard]]\n---\n- `[[Flashcard]]`' },
+        { rule: 'a link inside inline math has none', precedent: 'EtherPK', doc: '- $x = [[Flashcard]]$', shows: '- $x = [[Flashcard]]$' },
+        { rule: 'a link in a table a bullet holds has none: the grid stands in for the text', precedent: 'EtherPK', doc: '- | Bed [[Flashcard]] | Crop\n  | --- | ---\n  | north | [[Flashcard]]', shows: '- | Bed [[Flashcard]] | Crop\n  | --- | ---\n  | north | [[Flashcard]]' },
+    ]
+    for (const row of drawn) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            expect(shows(row.doc)).toBe(row.shows)
+        })
+    }
+
+    /** Press the button on body line `line`: the document after it, or null where nothing goes in. */
+    const press = (before: string, line: number): { editor: ReturnType<typeof editorFixture>; after: string | null } => {
+        const editor = editorFixture(before)
+        const change = childBulletChange(editor.state, line)
+        if (change) editor.dispatch(editor.state.update(change))
+        return { editor, after: change ? editor.fixture() : null }
+    }
+
+    // Enter at the end of a bullet with children opens its first child (ADR 0019): the button does
+    // the same from wherever the caret is, and the caret goes to the new bullet.
+    const adds: { rule: string; precedent: Rule['precedent']; before: string; line: number; after: string }[] = [
+        { rule: 'the + adds the bullet’s first child, with the caret in it', precedent: 'Logseq', before: '- What do beans climb? [[Flashcard]]\n- Ne|xt', line: 0, after: '- What do beans climb? [[Flashcard]]\n  - |\n- Next' },
+        { rule: 'ahead of the children the bullet has, indented as they are', precedent: 'Logseq', before: '- Be|ds\n    - Which bed? [[Flashcard]]\n        - The sunny one', line: 1, after: '- Beds\n    - Which bed? [[Flashcard]]\n        - |\n        - The sunny one' },
+        { rule: 'after the bullet’s own text and code, which stay its own', precedent: 'Logseq', before: '- Why? [[Flashcard]]\n  more words\n  ```\n  code\n  ```\n- Ne|xt', line: 0, after: '- Why? [[Flashcard]]\n  more words\n  ```\n  code\n  ```\n  - |\n- Next' },
+        { rule: 'under a tab-indented bullet, with the tabs its children have', precedent: 'EtherPK', before: '\t- Why? [[Flashcard]]\n\t\t- Po|les', line: 0, after: '\t- Why? [[Flashcard]]\n\t\t- |\n\t\t- Poles' },
+        { rule: 'the line is counted in the body, the frontmatter left out', precedent: 'EtherPK', before: '---\ntitle: Gar|den\n---\n- Why? [[Flashcard]]', line: 0, after: '---\ntitle: Garden\n---\n- Why? [[Flashcard]]\n  - |' },
+    ]
+    for (const row of adds) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            expect(press(row.before, row.line).after).toBe(row.after)
+        })
+    }
+
+    it('the bullet is one undo step: undoing the answer typed straight after leaves the empty bullet, and undoing again takes it away (Logseq)', () => {
+        const { editor } = press('- Why? [[Flashcard]]\n- Ne|xt', 0)
+        editor.type('Poles')
+        expect(editor.fixture()).toBe('- Why? [[Flashcard]]\n  - Poles|\n- Next')
+        editor.key('Mod-z')
+        expect(editor.text()).toBe('- Why? [[Flashcard]]\n  - \n- Next')
+        editor.key('Mod-z')
+        expect(editor.text()).toBe('- Why? [[Flashcard]]\n- Next')
+    })
+
+    // A block an extension puts in may add to the outline, never rearrange it (Inline panels): the
+    // button refuses where its bullet would not be the pressed bullet's own child.
+    const refuses: { rule: string; precedent: Rule['precedent']; before: string; line: number }[] = [
+        { rule: 'nothing goes in under a paragraph', precedent: 'EtherPK', before: 'Why do beans climb? [[Flashcard]]|', line: 0 },
+        { rule: 'nothing goes in where the bullet’s text stops short of its content column, which would leave the new bullet under nothing', precedent: 'EtherPK', before: '- Why? [[Flashcard]]\n more words\n- Ne|xt', line: 0 },
+        { rule: 'nor under a nested bullet whose text does', precedent: 'EtherPK', before: '- Be|ds\n  - Why? [[Flashcard]]\n   more words', line: 1 },
+        { rule: 'nothing goes in under a bullet-shaped line of a code block', precedent: 'EtherPK', before: '```\n- Why? [[Flashcard]]\n```\nAf|ter', line: 1 },
+        { rule: 'nothing goes in on a line that is no longer there', precedent: 'EtherPK', before: '- Why? [[Flashcard]]|', line: 3 },
+    ]
+    for (const row of refuses) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            expect(press(row.before, row.line).after).toBeNull()
+        })
+    }
 })

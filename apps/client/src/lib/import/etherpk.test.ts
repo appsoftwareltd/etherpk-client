@@ -78,6 +78,17 @@ describe('convertEtherpk', () => {
         expect(bad.report.filter((entry) => entry.detail.includes('book'))).toHaveLength(2)
     })
 
+    it('carries the records an extension kept for the person, by the extension and collection in the file name, and reports a malformed file', async () => {
+        const graph = await convertEtherpk([
+            src('etherpk/records.garden.beds.json', JSON.stringify({ version: 1, records: { 'bed:1': { plants: ['beans'] } } })),
+            src('etherpk/records.garden.sheds.json', '{ nope'),
+            src('etherpk/records.kitchen.json', JSON.stringify({ version: 1, records: { a: 1 } })),
+        ])
+        expect(graph.personalRecords).toEqual([{ extensionId: 'garden', collection: 'beds', records: { 'bed:1': { plants: ['beans'] } } }])
+        expect(graph.report.map((r) => r.detail)).toContainEqual(expect.stringContaining('etherpk/records.garden.sheds.json is malformed'))
+        expect((await convertEtherpk([src('pages/Garden.md', '- water the beans')])).personalRecords).toBeUndefined()
+    })
+
     it('carries PDF Bookmarks from etherpk/pdf-bookmarks.json, and reports a malformed file', async () => {
         const mark = { id: 'x', hash: 'a'.repeat(64), target: 'guide.a1b2c3d4.pdf', name: 'guide.pdf', page: 2, createdAt: 1 }
         const graph = await convertEtherpk([src('etherpk/pdf-bookmarks.json', JSON.stringify([mark]))])

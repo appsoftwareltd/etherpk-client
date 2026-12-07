@@ -45,6 +45,9 @@ import { registerCommandMenuItem, type CommandMenuItem as ClientCommandMenuItem 
 import { registerContextMenuItem, type ContextMenuItem as ClientContextMenuItem } from '#lib/surface/context-menu.js'
 import { registerGraphSidebarButton } from '#lib/surface/graph-sidebar-buttons.js'
 import { registerJournalPanel } from '#lib/surface/journal-panels.js'
+import { registerAnnotationAction } from '#lib/surface/annotation-actions.js'
+import { registerLinkActions } from '#lib/surface/link-actions.js'
+import { setViewBadge } from '#lib/surface/view-badges.svelte.js'
 import type { EventName } from '#lib/surface/index.js'
 
 import { type CatalogueEntry, comesWithEtherpk } from './catalogue'
@@ -81,6 +84,8 @@ export function createScopedContext(
     const manifest = entry.package.manifest
     const bundled = comesWithEtherpk(entry)
     const declaredKinds = new Set((manifest.views ?? []).map((view) => view.kind))
+    /** The View kinds the extension has shown a count on, each taken back when it stops. */
+    const badged = new Set<string>()
     /**
      * An extension that comes with EtherPK, which may use the Proposed part and run any Command: one
      * compiled in, or a loaded one the Client names, or a dev folder standing in for one of those.
@@ -101,6 +106,8 @@ export function createScopedContext(
     const ownIcons = new Set(Object.keys(manifest.icons ?? {}))
     const disposers: (() => void)[] = []
     let disposed = false
+    /** How many link action registrations the extension has made, which names each one. */
+    let linkActionRegistrations = 0
 
     /** Keep a registration's undo, or undo it at once when the context is already disposed. */
     const keep = (undo: () => void): (() => void) => {
@@ -183,6 +190,16 @@ export function createScopedContext(
                 if (!declaredKinds.has(kind)) throw new Error(`View kind "${kind}" is not declared in the manifest.`)
                 return disposed ? noop : keep(supplyView(kind, view))
             },
+            setBadge(kind, count, label) {
+                if (!declaredKinds.has(kind)) throw new Error(`View kind "${kind}" is not declared in the manifest.`)
+                if (disposed) return
+                // The first count a kind shows is taken back with the extension's other registrations.
+                if (!badged.has(kind)) {
+                    badged.add(kind)
+                    keep(() => setViewBadge(kind, null))
+                }
+                setViewBadge(kind, count, label)
+            },
         },
         commands: {
             register(commandId, handler) {
@@ -260,6 +277,26 @@ export function createScopedContext(
                 )
             },
         },
+        // Buttons beside Copy to journal in the PDF and EBook readers (Proposed): the readers draw and
+        // run them (`surface/annotation-actions.ts`), and an icon of the extension's own is drawn by
+        // the name it is registered under.
+        annotations: {
+            registerAction(action) {
+                own('Annotation action', action.id)
+                if (disposed) return noop
+                return keep(
+                    registerAnnotationAction(graph.contributions, {
+                        id: action.id,
+                        title: action.title,
+                        icon: icon(action.icon) ?? 'default',
+                        extensionName: manifest.displayName,
+                        appliesTo: (annotation) => action.appliesTo?.(annotation) ?? true,
+                        lines: (annotation) => action.lines(annotation),
+                        done: (annotation, lines) => (typeof action.done === 'function' ? action.done(annotation, lines) : action.done),
+                    }),
+                )
+            },
+        },
         keybindings: {
             register(binding) {
                 own(`The chord ${binding.key}'s Command`, binding.command)
@@ -289,6 +326,9 @@ export function createScopedContext(
         },
         documents: graph.documents,
         records: graph.records(id),
+        personalRecords: graph.personalRecords(id),
+        quotes: graph.quotes,
+        nameFilters: graph.nameFilters,
         assets: graph.assets,
         layout: {
             ...graph.layout,
@@ -367,6 +407,35 @@ export function createScopedContext(
                 // A panel the extension opened closes with its context.
                 if (panel) keep(() => panel.close())
                 return panel
+            },
+            // Buttons after links to a concept (Proposed): the editor draws and runs them
+            // (`augmentations/link-actions.ts`). A button not under the extension's id is refused
+            // where it is answered, which the editor reports to the console and draws nothing for.
+            registerLinkActions(actions) {
+                if (disposed) return noop
+                linkActionRegistrations += 1
+                return keep(
+                    registerLinkActions(graph.contributions, `${id}.link-actions-${linkActionRegistrations}`, {
+                        concept: actions.concept,
+                        extensionName: manifest.displayName,
+                        actions(target) {
+                            return actions.actions(target).map((action) => {
+                                own('Link action', action.id)
+                                return { id: action.id, icon: icon(action.icon) ?? 'default', label: action.label, run: (at, editor) => action.run(at, editor) }
+                            })
+                        },
+                        // An extension whose `subscribe` throws is heard no more than one with none:
+                        // its fault must not reach the editor that asked, whose other buttons still draw.
+                        subscribe: (listener) => {
+                            try {
+                                return actions.subscribe?.(listener) ?? noop
+                            } catch (error) {
+                                console.error(`[extensions] ${manifest.displayName}: its link actions could not be asked to say when they change`, error)
+                                return noop
+                            }
+                        },
+                    }),
+                )
             },
         },
         // The dialog names the extension, so a person knows who is asking.
@@ -451,7 +520,18 @@ function stableOnly(context: ExtensionContext): ExtensionContext {
                 const panel = context.editor.openPanel({ ...options, mount: (host, opened) => options.mount(host, stablePanel(opened, panels)) })
                 return panel ? stablePanel(panel, panels) : null
             },
+            registerLinkActions: refuse('editor.registerLinkActions'),
         },
+        views: { ...context.views, setBadge: refuse('views.setBadge') },
+        personalRecords: {
+            problem: refuse('personalRecords.problem'),
+            open: refuse('personalRecords.open'),
+            names: refuse('personalRecords.names'),
+            delete: refuse('personalRecords.delete'),
+        },
+        quotes: { mount: refuse('quotes.mount') },
+        nameFilters: { mount: refuse('nameFilters.mount') },
+        annotations: { registerAction: refuse('annotations.registerAction') },
         contributions: {
             register: refuse('contributions.register'),
             unregister: refuse('contributions.unregister'),

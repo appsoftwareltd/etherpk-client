@@ -470,6 +470,17 @@ export function analysisFor(state: { field<T>(field: StateField<T>, require?: bo
     return state.field(editorAnalysisField)
 }
 
+/**
+ * How many lines the [[Frontmatter]] block takes, 0 when there is none: the 1-based line of its
+ * closing delimiter. `frontmatterEnd` is the end of that delimiter's text, from the span the index
+ * cuts the body at, so a body line's number as the index counts lines is its line in the editor
+ * less this.
+ */
+export function bodyStartsAfter(state: { field<T>(field: StateField<T>, require?: boolean): T; doc: Text }): number {
+    const end = analysisFor(state).frontmatterEnd
+    return end < 0 ? 0 : state.doc.lineAt(end).number
+}
+
 /** Test and development diagnostics. Labels and counts contain no document content. */
 export function editorAnalysisDiagnostics(): { fullAnalyses: number; incrementalAnalyses: number } {
     return { fullAnalyses: fullAnalysisCount, incrementalAnalyses: incrementalAnalysisCount }

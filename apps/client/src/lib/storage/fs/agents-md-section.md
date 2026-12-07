@@ -37,7 +37,8 @@ etherpk/    settings.json, quick-notes.json,  app-managed graph settings, quick 
             pdf-<hash>.json,                  a PDF's annotations
             pdf-bookmarks.json,               and PDF bookmarks
             ebook-<hash>.json,                an EBook's highlights
-            ebook-bookmarks.json              and EBook bookmarks
+            ebook-bookmarks.json,             and EBook bookmarks,
+            records.<ext>.<name>.json         an extension's records, such as Flashcard reviews
 AGENTS.md                                     this file
 ```
 
@@ -52,7 +53,9 @@ AGENTS.md                                     this file
   user's annotations and form values on one PDF, under the hash of its bytes, and `pdf-bookmarks.json`
   the pages they marked across every PDF. EtherPK writes both, so do not edit them, and do not change
   a PDF in `assets/`: a changed file has a new hash and loses them. `ebook-<hash>.json` and
-  `ebook-bookmarks.json` hold the same for EBooks, and the same rules apply. `dictionary.txt` is the graph dictionary:
+  `ebook-bookmarks.json` hold the same for EBooks, and the same rules apply. Each
+  `records.<extension>.<name>.json` holds an extension's records for the user, such as the review
+  history and schedule of their Flashcards. EtherPK writes them, so do not edit them. `dictionary.txt` is the graph dictionary:
   words spell check accepts in this graph, one per line, sorted. You may add a word to it (one
   per line, keeping the order) - EtherPK merges the file before it next writes it. `theme-<id>.jsonc` holds a website theme
   the user copied into the graph (templates, stylesheet and script as JSON strings, under a
@@ -247,6 +250,20 @@ last child when it has none:
   - measure the floor
   - Comments
     - ordered the timber
+```
+
+**Flashcards.** A bullet (or paragraph) with `[[Flashcard]]` anywhere on its first line is a
+Flashcard, which EtherPK brings back to the user for review: the first line is the question and
+the bullets nested under it are the answer. A Flashcard with nothing nested under it is a Cloze:
+EtherPK hides each `==highlight==` in the question in turn. A short name such as `[[fc]]` works
+too when the page `Flashcard` has it as an alias. A heading or a task with the marker is not a Flashcard.
+EtherPK keeps each person's reviews and schedule outside the documents, so never write review
+dates, intervals or scores into a document:
+
+```markdown
+- What does the TCP handshake send first? [[Flashcard]]
+  - A SYN segment, with the client's initial sequence number
+- The default port for HTTPS is ==443== [[Flashcard]]
 ```
 
 **Fenced code.** Three or more backticks (tildes are not recognised), closed by a bare fence of

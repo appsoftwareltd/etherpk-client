@@ -13,7 +13,8 @@
     import { assetUsageNeedles } from "#lib/document/asset-delete.js";
     import { writeClipboardText } from "#lib/document/commands/clipboard-text.js";
     import { ANNOTATION_COLOURS, STROKE_WIDTHS, STROKE_WIDTH_NAMES, colourName } from "#lib/document/pdf/annotation-palette.js";
-    import { appendToJournal, insertAfterReference, pdfLinkMarkdown, quoteMarkdown } from "#lib/document/pdf/journal-write.js";
+    import { appendToJournal, insertAfterReference, type JournalWriter, journalWriter, pdfAnnotationSnapshot, pdfAnnotationWords, pdfLinkMarkdown, pdfSelectionSnapshot, quoteMarkdown } from "#lib/document/pdf/journal-write.js";
+    import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
     import { addPdfFavourite, isPdfFavourite, pdfFavouriteTarget, removePdfFavourite, subscribePdfFavourites } from "#lib/document/pdf/pdf-favourites.js";
     import { requestedPdfPage, requestPdfPage, subscribePdfPageRequests, takePdfOpenedFrom } from "#lib/document/pdf/page-requests.js";
     import type { PdfAnnotation } from "#lib/document/pdf/pdf-state.js";
@@ -33,6 +34,7 @@
 
     import { tryGetActiveAssetStore } from "../../../active-asset-store";
     import { getActiveDocumentStore } from "../../../active-store";
+    import ReadingPlaceBar from "../ReadingPlaceBar.svelte";
     import ToolOptions from "../ToolOptions.svelte";
     import { assetRefOf } from "./pdf-asset-ref";
     import PdfFindBar from "./PdfFindBar.svelte";
@@ -184,7 +186,7 @@
     const hidesControls = $derived(reader.status === "ready" && inBar && touchPhone.current && reader.preferences.hidesControls);
     const toolOn = $derived(reader.tool !== "none");
     /** A row across the top of the tab is showing: each is drawn above the pages, below. */
-    const topRowShowing = $derived(renameOpen || deleteOpen || printOptionsOpen || closeGuardOpen || reader.findOpen || !!reader.printing || !!reader.printError || !!reader.stateProblem || reader.signatures.length > 0);
+    const topRowShowing = $derived(renameOpen || deleteOpen || printOptionsOpen || closeGuardOpen || reader.findOpen || !!reader.printing || !!reader.printError || !!reader.stateProblem || !!reader.placeOffer || reader.signatures.length > 0);
     /** What a press has to reach under the top bar: those rows, the panel, and for a tool the top of the page. */
     const clearsTopBar = $derived(hidesControls && (topRowShowing || panelOpen || toolOn));
 
@@ -223,10 +225,16 @@
         void clearsTopBar;
         scrollerTopBefore = scroller()?.getBoundingClientRect().top ?? null;
     });
+    /** The Reading Place bar was up with a link's page when the strip was last cleared or given back. */
+    let linkBarBefore = false;
     $effect(() => {
         void clearsTopBar;
+        // The bar that comes with a link's page comes as that page does, so the pages move down for it and
+        // the page starts under it. Scrolling by as much would put the top of the page a link asked for behind the bar.
+        const linkBar = untrack(() => !!reader.placeOffer && !reader.placeOffer.elsewhere);
         const element = scroller();
-        if (element && scrollerTopBefore !== null) element.scrollTop += element.getBoundingClientRect().top - scrollerTopBefore;
+        if (element && scrollerTopBefore !== null && linkBar === linkBarBefore) element.scrollTop += element.getBoundingClientRect().top - scrollerTopBefore;
+        linkBarBefore = linkBar;
     });
 
     // A signature nobody saved is in no file, so closing the tab asks first.
@@ -383,12 +391,14 @@
         }
     }
 
+    /** The PDF's name as Copy to journal links it, and an extension's annotation action is told it. */
+    const pdfLabel = () => displayName.replace(/\.pdf$/i, "");
+
     async function copyToJournal(annotation: PdfAnnotation) {
         const store = getActiveDocumentStore();
-        const quote = annotation.kind === "note" ? annotation.text : annotation.kind === "highlight" ? (annotation.text ?? "") : "";
         const day = todayISO();
         try {
-            await appendToJournal(store, day, quoteMarkdown(quote, displayName.replace(/\.pdf$/i, ""), pdfRef, annotation.page));
+            await appendToJournal(store, day, quoteMarkdown(pdfAnnotationWords(annotation), pdfLabel(), pdfRef, annotation.page));
             showToast(`Copied to today's journal.`, { label: "Open", run: () => openConcept(day) });
         } catch (error) {
             showToast(`That could not be copied to the journal (${error instanceof Error ? error.message : String(error)}).`);
@@ -610,6 +620,73 @@
         if (commands?.has(action.command)) void commands.execute(action.command, action.args);
     }
 
+    // An extension's buttons beside Copy to journal on each annotation's row (annotation-actions.ts).
+    // They come and go as an extension starts or is switched off, and need a journal, as Copy to journal does.
+    const watchAnnotationActions = createSubscriber((update) => contributions?.subscribe(ANNOTATION_ACTION_KIND, update) ?? (() => {}));
+    const annotationActions = $derived.by<ClientAnnotationAction[]>(() => {
+        watchAnnotationActions();
+        return contributions && inGraph ? listAnnotationActions(contributions) : [];
+    });
+
+    /** The actions whose buttons an annotation's row draws: those that apply to it (a drawing has no words to quote). */
+    const actionsFor = (annotation: PdfAnnotation) => annotationActionsFor(annotationActions, pdfAnnotationSnapshot(annotation, pdfLabel(), pdfRef));
+    /**
+     * The actions offered for selected text, beside Highlight: those that apply to the highlight the
+     * selected words would make. A password-protected PDF's highlights hold no words, so it has none.
+     */
+    const selectionActions = $derived(reader.selectedWords === "" ? [] : annotationActionsFor(annotationActions, pdfSelectionSnapshot(reader.selectedWords, reader.page, pdfLabel(), pdfRef)));
+
+    /**
+     * An extension's action on the selected words. The action is told of the highlight the words would
+     * make, and may ask the person something first. Only once its bullets are in the journal are the
+     * words highlighted, as Highlight would have: an action cancelled or failed leaves no highlight,
+     * nothing to undo and nothing sent to the person's other devices, and the words still selected.
+     */
+    async function runOnSelection(action: ClientAnnotationAction) {
+        const drafts = reader.draftHighlights();
+        if (drafts.length === 0) return;
+        // The prompt an action opens takes the selection with the keyboard.
+        const selected = reader.fileSelection();
+        const journal = journalNow();
+        const outcome = await runAnnotationAction(action, pdfAnnotationSnapshot(drafts[0], pdfLabel(), pdfRef), journal.write);
+        if (outcome.kind === "written") reader.addHighlights(drafts);
+        else if (!reader.closed) selected.restoreSelection();
+        sayOutcome(outcome, journal);
+    }
+
+    /** An extension's action on an annotation: its bullets to today's journal by Copy to journal's writer, and its notice. */
+    async function runAnnotationActionOn(action: ClientAnnotationAction, annotation: PdfAnnotation) {
+        const journal = journalNow();
+        sayOutcome(await runAnnotationAction(action, pdfAnnotationSnapshot(annotation, pdfLabel(), pdfRef), journal.write), journal);
+    }
+
+    /**
+     * Today's journal of the graph open now, for an action that may ask something before it writes:
+     * the answer goes to this graph whatever is open by then, into the entry of the day it is given.
+     */
+    const journalNow = () => journalWriter(getActiveDocumentStore, todayISO);
+
+    /** What an action came to, as a notice. A tab closed while the action asked has nowhere to say it. */
+    function sayOutcome(outcome: AnnotationActionOutcome, journal: JournalWriter) {
+        if (reader.closed || outcome.kind === "nothing") return;
+        const day = journal.day();
+        showToast(outcome.notice, outcome.kind === "written" && day ? { label: "Open", run: () => openConcept(day) } : null);
+    }
+
+    /** **Forget my place**, from the More menu. It asks nothing first, because the notice that follows can undo it. */
+    function forgetPlace() {
+        closeMoreMenu();
+        if (reader.forgetPlace()) showToast("Place forgotten. This file opens at its start until you read on.", { label: "Undo", run: undoForgetPlace });
+    }
+
+    function undoForgetPlace() {
+        const undone = reader.undoForgetPlace();
+        if (!undone) return showToast("");
+        if (undone.outcome === "restored") showToast(`Your place is page ${undone.place.page} again.`);
+        else if (undone.outcome === "newer") showToast(`Your place is now page ${undone.place.page}.`);
+        else showToast("Your place was forgotten again in another tab or on another device.");
+    }
+
     // What an extension can ask about this PDF while it is the file in front.
     $effect(() => registerFileSelection(target, () => reader.fileSelection()));
 
@@ -786,6 +863,9 @@
             {#if inGraph}
                 <button type="button" class="gk-menu-item" onclick={toggleFavourite} data-testid="pdf-favourite">{favourite ? "Remove from favourites" : "Add to favourites"}</button>
             {/if}
+            <!-- Shown without a place too, with the reason under it: a row that came and went would be hard to find. -->
+            <button type="button" class="gk-menu-item disabled:cursor-default disabled:text-(--gk-text-muted) disabled:hover:bg-transparent" disabled={!reader.hasPlace} aria-describedby={reader.hasPlace ? undefined : "pdf-forget-place-why"} onclick={forgetPlace} data-testid="pdf-forget-place">Forget my place</button>
+            {#if !reader.hasPlace}<p id="pdf-forget-place-why" class="px-3 pb-1 text-sm text-(--gk-text-muted)" data-testid="pdf-forget-place-why">This PDF has no place to forget. It opens at its start.</p>{/if}
             <button type="button" class="gk-menu-item" onclick={downloadOriginal} data-testid="pdf-download">Download the original</button>
             {#if service}
                 <button type="button" class="gk-menu-item" onclick={openRename} data-testid="pdf-rename">Rename…</button>
@@ -870,6 +950,16 @@
                 <button type="button" class="gk-button gk-button--primary gk-button--small" onclick={() => { closeGuardOpen = false; openSave(); }}>Save a copy</button>
                 <button type="button" class="gk-button gk-button--small" onclick={() => { closeGuardOpen = false; reader.discardSignatures(); }} data-testid="pdf-close-guard-discard">Discard</button>
             </div>
+        {/if}
+        {#if reader.placeOffer}
+            {@const place = reader.placeOffer.place}
+            <ReadingPlaceBar
+                testid="pdf"
+                message={reader.placeOffer.elsewhere ? `You read to page ${place.page} in another tab or on another device.` : `Your place is page ${place.page}.`}
+                goLabel={`Go to page ${place.page}`}
+                ongo={() => reader.goToPlace()}
+                onkeep={() => reader.keepPlaceHere()}
+            />
         {/if}
         {#if reader.findOpen}
             <PdfFindBar {reader} />
@@ -976,15 +1066,19 @@
                     </ToolOptions>
                 {/if}
                 {#if reader.hasSelection && reader.tool !== "highlight"}
-                    <div class={["etherpk-pdf-selection-actions", turningPages && "etherpk-pdf-selection-actions--raised"]} role="group" aria-label="Selected text" data-testid="pdf-selection-actions">
+                    <div class={["etherpk-pdf-selection-actions", turningPages && "etherpk-pdf-selection-actions--raised", selectionActions.length > 0 && "etherpk-pdf-selection-actions--rows"]} role="group" aria-label="Selected text" data-testid="pdf-selection-actions">
                         <!-- A press here leaves the selection and the focus where they are, as the file actions' does. -->
                         <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onpointerdown={(event) => event.preventDefault()} onmousedown={(event) => event.preventDefault()} onclick={() => reader.highlightSelection()} data-testid="pdf-highlight-selection">{@render icon("highlight")}Highlight</button>
                         <button type="button" class="gk-button gk-button--quiet gk-button--small pointer-coarse:min-h-11" onpointerdown={(event) => event.preventDefault()} onmousedown={(event) => event.preventDefault()} onclick={copySelection} data-testid="pdf-copy-selection">{@render icon(selectionCopied ? "check" : "copy")}{selectionCopied ? "Copied" : "Copy"}</button>
+                        <!-- An extension's action on the words selected: they are highlighted, and the action runs on the highlight. -->
+                        {#each selectionActions as action (action.id)}
+                            <button type="button" class="gk-button gk-button--quiet gk-button--small etherpk-pdf-selection-action-row pointer-coarse:min-h-11" onpointerdown={(event) => event.preventDefault()} onmousedown={(event) => event.preventDefault()} onclick={() => runOnSelection(action)} data-testid="pdf-selection-action" data-action={action.id}>{@render icon(action.icon)}{action.title}</button>
+                        {/each}
                     </div>
                 {/if}
             </div>
             {#if panelOpen}
-                <PdfSidePanel {reader} {linkedFrom} onclose={togglePanel} onopendocument={(concept) => openConcept(concept)} oncopytojournal={inGraph ? copyToJournal : undefined} />
+                <PdfSidePanel {reader} {linkedFrom} onclose={togglePanel} onopendocument={(concept) => openConcept(concept)} oncopytojournal={inGraph ? copyToJournal : undefined} annotationActions={actionsFor} onannotationaction={runAnnotationActionOn} />
             {/if}
         </div>
         {#if inBar}{@render moreMenuBlock()}{/if}
@@ -1083,6 +1177,16 @@
         border-radius: 0.75rem;
         background: var(--gk-surface-0);
         box-shadow: var(--gk-control-shadow);
+    }
+    /* Highlight and Copy keep their equal columns, and each extension's action (annotation-actions.ts)
+       takes a row of its own under them: a title such as "Make a Flashcard" in a third column would
+       widen all three past a phone's width. */
+    .etherpk-pdf-selection-actions--rows {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .etherpk-pdf-selection-action-row {
+        grid-column: 1 / -1;
     }
     /* Above the buttons that turn the page, which have this part of the view. */
     .etherpk-pdf-selection-actions--raised {

@@ -7,9 +7,13 @@
  *
  * Annotations and form values are Y.Map entries by id, so two of a person's devices that
  * annotate while apart merge entry by entry. The [[Reading Place]] is one entry, and the later write
- * stays. Each entry's value is plain JSON, replaced whole: an annotation is edited by one person.
+ * stays. Each time the person forgets their place is an entry beside it, and a place reached before
+ * the latest of them is left out (`reading-place.ts`). An earlier Client reads the place alone.
+ * Each entry's value is plain JSON, replaced whole: an annotation is edited by one person.
  */
 import * as Y from 'yjs'
+
+import { forgetPlaceIn, keptPlace, lastForgetIn } from '#lib/document/reading-place.js'
 
 import {
     emptyPdfState,
@@ -37,8 +41,8 @@ export function readPdfStateDoc(doc: Y.Doc): PdfState {
     doc.getMap<unknown>(FORMS).forEach((value, key) => {
         if (typeof value === 'object' && value !== null) forms[key] = value as FormValue
     })
-    const place = sanitizePlace(doc.getMap<unknown>(PLACE).get(PLACE))
-    return { ...emptyPdfState(), annotations, forms, ...(place ? { place } : {}) }
+    const places = doc.getMap<unknown>(PLACE)
+    return { ...emptyPdfState(), annotations, forms, ...keptPlace(sanitizePlace(places.get(PLACE)), lastForgetIn(places)) }
 }
 
 /** Put a whole state into a private document: the Import path. Entries merge by id. */
@@ -84,6 +88,7 @@ export async function openSyncedPdfState(deps: SyncedPdfStateDeps): Promise<PdfS
         },
         removeAnnotation: (id) => void doc.getMap(ANNOTATIONS).delete(id),
         setPlace: (place: ReadingPlace) => void doc.getMap(PLACE).set(PLACE, place),
+        forgetPlace: (at) => forgetPlaceIn(doc.getMap(PLACE), at),
         setFormValue(fieldId, value) {
             deps.noteContent?.()
             if (value === undefined) doc.getMap(FORMS).delete(fieldId)
@@ -109,6 +114,7 @@ export function refusingPdfState(reason: string): PdfStateStore {
         putAnnotation: () => {},
         removeAnnotation: () => {},
         setPlace: () => {},
+        forgetPlace: () => () => {},
         setFormValue: () => {},
         problem: () => reason,
         flush: async () => {},

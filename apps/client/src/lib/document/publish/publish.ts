@@ -36,6 +36,7 @@ import {
     tocHtml,
 } from './fragments'
 import { withDiagramId } from './diagram-id'
+import { flashcardMarkerRemover } from './flashcard-marker'
 import { highlightCode as defaultHighlight } from './highlight'
 import { type DocumentRenderer, type FenceOutputRef, type RenderedDocument, type TocItem, createDocumentRenderer } from './markdown/render'
 import { type NavNode, buildNav } from './nav'
@@ -297,9 +298,12 @@ export async function publishPublication(
     report.excluded = selection.excluded
     report.publicInNoPublication = publicDocumentsInNoPublication(source.documents, allPublications).map((d) => d.concept)
 
-    // 2. Slugs, the home concept, the resolver.
+    // 2. Slugs, the home concept, the resolver. A Flashcard's marker is for review in EtherPK, so it
+    // leaves the included bodies here, before anything renders them or reads their links
+    // (flashcard-marker.ts). After the selection: protection is decided on the text as stored.
+    const withoutMarkers = flashcardMarkerRemover(source.documents)
     const homeKey = publication.home === undefined ? null : conceptKey(publication.home)
-    const included = selection.included
+    const included = selection.included.map(withoutMarkers)
     const homeDoc = homeKey === null ? undefined : included.find((d) => conceptKey(d.concept) === homeKey || d.aliases.some((a) => conceptKey(a) === homeKey))
     if (homeKey !== null && !homeDoc) {
         warnings.push({
@@ -322,7 +326,7 @@ export async function publishPublication(
     if (!theme) return { bundle, report }
 
     // 4. The pre-render pass: diagrams and code, over every body that will be rendered.
-    const includeDocs = includePages(publication, source, warnings)
+    const includeDocs = new Map([...includePages(publication, source, warnings)].map(([slot, doc]): [string, PublishDocument] => [slot, withoutMarkers(doc)]))
     const probe = createDocumentRenderer({ resolve: resolver.resolve, assetHref: assetHrefOf })
     const bodies = [...included, ...includeDocs.values()].map((d) => ({ doc: d, body: bodyOf(d) }))
     const { mermaidSvg, mapPictures, fenceOutputs, fencePictures, highlighted } = await prerenderFences(bodies, probe, env, warnings, errors)

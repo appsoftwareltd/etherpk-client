@@ -42,6 +42,7 @@ import { ebookHashFromStateFile } from '#lib/document/ebook/file-ebook-state.js'
 import type { EbookBookmark } from '#lib/document/ebook/ebook-bookmarks.js'
 import { EBOOK_BOOKMARKS_FILE, ebookBookmarksFileText } from '#lib/storage/fs/ebook-bookmarks-file.js'
 import { pdfHashFromStateFile } from '#lib/document/pdf/file-pdf-state.js'
+import { personalRecordsFromFileName } from '#lib/extensions/personal-records.js'
 import type { PdfBookmark } from '#lib/document/pdf/pdf-bookmarks.js'
 import { PDF_BOOKMARKS_FILE, pdfBookmarksFileText } from '#lib/storage/fs/pdf-bookmarks-file.js'
 import { DICTIONARY_FILE } from '#lib/storage/fs/dictionary-file.js'
@@ -134,6 +135,8 @@ export interface MirrorSource {
     pdfStates?(): Promise<{ name: string; text: string }[] | null>
     /** The copier's EBook state files, each `etherpk/ebook-<hash>.json`, likewise. */
     ebookStates?(): Promise<{ name: string; text: string }[] | null>
+    /** The copier's [[Personal Records]], each `etherpk/records.<extension>.<collection>.json`, likewise. */
+    personalRecords?(): Promise<{ name: string; text: string }[] | null>
     /**
      * Every [[Asset]] the graph holds, by id. Null when the question cannot be answered right
      * now - offline, or no asset storage - which stops the asset pass rather than guessing.
@@ -435,6 +438,7 @@ export function isMirrorMetadataFileName(name: string): boolean {
     return (
         isPdfMetadataFile(name) ||
         isEbookMetadataFile(name) ||
+        personalRecordsFromFileName(name) !== null ||
         name === 'settings.json' ||
         name === 'graph.json' ||
         name === QUICK_NOTES_FILE ||
@@ -1350,13 +1354,22 @@ export function createLocalMirror(
     async function writePersonStateFiles(): Promise<void> {
         const pdfs = await source.pdfStates?.()
         const ebooks = await source.ebookStates?.()
-        await writeStateFiles(pdfs, pdfHashFromStateFile)
-        await writeStateFiles(ebooks, ebookHashFromStateFile)
-        stateFilesLeftOut = [...(pdfs === null ? ['Your annotations on PDFs'] : []), ...(ebooks === null ? ['Your highlights on EBooks'] : [])]
+        const records = await source.personalRecords?.()
+        await writeStateFiles(pdfs, (name) => pdfHashFromStateFile(name) !== null)
+        await writeStateFiles(ebooks, (name) => ebookHashFromStateFile(name) !== null)
+        await writeStateFiles(records, (name) => personalRecordsFromFileName(name) !== null)
+        stateFilesLeftOut = [
+            ...(pdfs === null ? ['Your annotations on PDFs'] : []),
+            ...(ebooks === null ? ['Your highlights on EBooks'] : []),
+            ...(records === null ? ['Your records from extensions'] : []),
+        ]
     }
 
-    /** The copier's own state on PDFs or EBooks, one file for each. A file none of them names goes. */
-    async function writeStateFiles(files: { name: string; text: string }[] | null | undefined, hashOfFile: (name: string) => string | null): Promise<void> {
+    /**
+     * The copier's own state on PDFs or EBooks, or their records from extensions, one file for each.
+     * A file of the kind (`isKind`) that none of them names goes.
+     */
+    async function writeStateFiles(files: { name: string; text: string }[] | null | undefined, isKind: (name: string) => boolean): Promise<void> {
         if (!files) return
         const keep = new Set(files.map((file) => file.name))
         for (const file of files) await writeTextIfChanged(file.name, file.text)
@@ -1367,7 +1380,7 @@ export function createLocalMirror(
             // No etherpk/ yet: nothing stale to remove.
         }
         for (const entry of entries) {
-            if (hashOfFile(entry.name) !== null && !keep.has(entry.name)) await adapter.remove('etherpk', entry.name)
+            if (isKind(entry.name) && !keep.has(entry.name)) await adapter.remove('etherpk', entry.name)
         }
     }
 

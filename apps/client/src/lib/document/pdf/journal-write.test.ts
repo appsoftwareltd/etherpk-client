@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { pdfLinkMarkdown, placeAfterLink, quoteMarkdown } from './journal-write'
+import type { DocumentStore } from '../types'
+import { journalWriter, pdfAnnotationSnapshot, pdfLinkMarkdown, pdfSelectionSnapshot, placeAfterLink, quoteMarkdown } from './journal-write'
+import type { PdfAnnotation } from './pdf-state'
 
 const NEEDLE = 'garden-guide.a1b2c3d4.pdf'
 
@@ -116,5 +118,88 @@ describe('markdown for a PDF', () => {
 
     it('writes the link alone for a drawing, which has no words', () => {
         expect(quoteMarkdown('', 'Guide', '../assets/g.pdf', 3)).toBe('- [Guide p.3](../assets/g.pdf#page=3)\n')
+    })
+})
+
+describe('a PDF annotation as an extension is told of it', () => {
+    const base = { id: 'a1', page: 3, colour: '#fde047', createdAt: 1, updatedAt: 1 }
+    const REF = '../assets/garden-guide.a1b2c3d4.pdf'
+    /** What Copy to journal writes for the annotation, without its "- " and line break. */
+    const copied = (annotation: PdfAnnotation, words: string) => quoteMarkdown(words, 'Garden Guide', REF, annotation.page).slice(2, -1)
+
+    it('gives a highlight its words, and the line Copy to journal writes for it', () => {
+        const highlight: PdfAnnotation = { ...base, kind: 'highlight', quads: [], text: 'water  the\nbeans' }
+        expect(pdfAnnotationSnapshot(highlight, 'Garden Guide', REF)).toEqual({
+            kind: 'pdf',
+            quote: 'water the beans',
+            note: null,
+            file: 'Garden Guide',
+            line: `water the beans [Garden Guide p.3](${REF}#page=3)`,
+        })
+        expect(pdfAnnotationSnapshot(highlight, 'Garden Guide', REF).line).toBe(copied(highlight, 'water  the\nbeans'))
+    })
+
+    it("gives a note typed on the page as the note, with no highlighted words, and Copy to journal's line for it", () => {
+        const note: PdfAnnotation = { ...base, kind: 'note', x: 0, y: 0, fontSize: 12, text: 'sow in\nMarch' }
+        const told = pdfAnnotationSnapshot(note, 'Garden Guide', REF)
+        expect([told.quote, told.note]).toEqual(['', 'sow in March'])
+        expect(told.line).toBe(copied(note, 'sow in\nMarch'))
+    })
+
+    it('gives a drawing no words and no note, and the link alone as its line', () => {
+        const stroke: PdfAnnotation = { ...base, kind: 'stroke', tool: 'pen', width: 2, points: [0, 0, 1, 1] }
+        expect(pdfAnnotationSnapshot(stroke, 'Garden Guide', REF)).toMatchObject({ quote: '', note: null, line: `[Garden Guide p.3](${REF}#page=3)` })
+    })
+
+    it('gives a highlight from a protected PDF, whose words cannot be read, an empty quote', () => {
+        const highlight: PdfAnnotation = { ...base, kind: 'highlight', quads: [] }
+        expect(pdfAnnotationSnapshot(highlight, 'Garden Guide', REF)).toMatchObject({ quote: '', line: `[Garden Guide p.3](${REF}#page=3)` })
+    })
+})
+
+describe('selected words as an extension is asked about them', () => {
+    it('is what an action is told of the highlight the words would make', () => {
+        const made: PdfAnnotation = { id: 'h', kind: 'highlight', page: 3, colour: '#ffee00', createdAt: 1, updatedAt: 1, quads: [0, 0, 1, 0, 0, 1, 1, 1], text: 'water the beans' }
+        expect(pdfSelectionSnapshot('water  the\nbeans', 3, 'Garden Guide', '../assets/garden-guide.pdf')).toEqual(pdfAnnotationSnapshot(made, 'Garden Guide', '../assets/garden-guide.pdf'))
+    })
+})
+
+describe('a writer for today\'s journal, for words written after a question', () => {
+    /** A graph's store that keeps the entries created in it. */
+    function graph() {
+        const entries = new Map<string, string>()
+        const store = { createPage: async () => {}, createJournal: async (day: string, text: string) => void entries.set(day, text) } as unknown as DocumentStore
+        return { store, entries }
+    }
+
+    it('writes into the graph that was open when the question was asked, not the one open when it was answered', async () => {
+        const asked = graph()
+        const later = graph()
+        let open = asked.store
+        const writer = journalWriter(() => open, () => '2026-03-04')
+        open = later.store
+        await writer.write('- water the beans\n')
+        expect([...asked.entries]).toEqual([['2026-03-04', '- water the beans\n']])
+        expect(later.entries.size).toBe(0)
+    })
+
+    it('writes into the entry of the day the words are written, and names that day', async () => {
+        const { store, entries } = graph()
+        let today = '2026-03-04'
+        const writer = journalWriter(() => store, () => today)
+        expect(writer.day()).toBeNull()
+        // The question was left open past midnight.
+        today = '2026-03-05'
+        await writer.write('- water the beans\n')
+        expect([...entries.keys()]).toEqual(['2026-03-05'])
+        expect(writer.day()).toBe('2026-03-05')
+    })
+
+    it('fails the write, not the question, when no graph was open to write to', async () => {
+        const writer = journalWriter(() => {
+            throw new Error('No active document store.')
+        }, () => '2026-03-04')
+        await expect(writer.write('- water the beans\n')).rejects.toThrow('No active document store.')
+        expect(writer.day()).toBeNull()
     })
 })

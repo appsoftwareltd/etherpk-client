@@ -90,3 +90,74 @@ describe('a private PDF document', () => {
         expect(store.problem()).toBe('No account')
     })
 })
+
+describe('forgetting the place in a private PDF document', () => {
+    const both = (one: Y.Doc, two: Y.Doc) => {
+        Y.applyUpdate(one, Y.encodeStateAsUpdate(two))
+        Y.applyUpdate(two, Y.encodeStateAsUpdate(one))
+    }
+
+    it('reads a document an earlier Client wrote, which holds a place and no forget', async () => {
+        const doc = new Y.Doc()
+        doc.getMap('place').set('place', { page: 9, offset: 0.1, at: 5 })
+        expect((await open(doc)).state()).toEqual({ annotations: [], forms: {}, place: { page: 9, offset: 0.1, at: 5 } })
+    })
+
+    it('leaves out a forgotten place, tells its listeners, and brings the place back on undo', async () => {
+        const store = await open()
+        store.setPlace({ page: 9, offset: 0.1, at: 5 })
+        let heard = 0
+        store.subscribe(() => heard++)
+        const undo = store.forgetPlace(8)
+        expect(store.state().place).toBeUndefined()
+        expect(store.state().forgotAt).toBe(8)
+        expect(heard).toBe(1)
+        undo()
+        expect(store.state().place).toEqual({ page: 9, offset: 0.1, at: 5 })
+        expect(store.state().forgotAt).toBeUndefined()
+    })
+
+    it('does not bring a place back when it was reached before the forget and arrives after', async () => {
+        const one = new Y.Doc()
+        const two = new Y.Doc()
+        const here = await open(one)
+        const there = await open(two)
+        here.setPlace({ page: 9, offset: 0, at: 5 })
+        both(one, two)
+        here.forgetPlace(20)
+        // The other device was offline: it read on before the forget, and sends that only now.
+        there.setPlace({ page: 12, offset: 0, at: 15 })
+        both(one, two)
+        expect(here.state().place).toBeUndefined()
+        expect(there.state().place).toBeUndefined()
+        // A place reached after the forget stands on both.
+        there.setPlace({ page: 14, offset: 0, at: 25 })
+        both(one, two)
+        expect(here.state().place).toEqual({ page: 14, offset: 0, at: 25 })
+    })
+
+    it('keeps the later of two devices’ forgets, and an undo lifts only its own', async () => {
+        const one = new Y.Doc()
+        const two = new Y.Doc()
+        const here = await open(one)
+        const there = await open(two)
+        here.setPlace({ page: 9, offset: 0, at: 25 })
+        both(one, two)
+        const undo = here.forgetPlace(20)
+        there.forgetPlace(30)
+        both(one, two)
+        expect(here.state().forgotAt).toBe(30)
+        expect(there.state().forgotAt).toBe(30)
+        undo()
+        both(one, two)
+        expect(there.state().forgotAt).toBe(30)
+        expect(there.state().place).toBeUndefined()
+    })
+
+    it('ignores a forget that is not a time', async () => {
+        const doc = new Y.Doc()
+        doc.getMap('place').set('place', { page: 9, offset: 0.1, at: 5 })
+        doc.getMap('place').set('forgot:x', 'yesterday')
+        expect((await open(doc)).state().place).toBeDefined()
+    })
+})

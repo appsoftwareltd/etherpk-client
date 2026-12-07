@@ -31,6 +31,19 @@ describe('a document as it prints', () => {
         expect(html).not.toContain('[[')
     })
 
+    it('leaves out a Flashcard’s marker in a graph, as a published page does', async () => {
+        const graph = { canonicalName: (concept: string) => (concept.toLowerCase() === 'fc' ? 'Flashcard' : concept) }
+        const text = '- When do the beans go in? [[Flashcard]]\n  - After the last frost\n- Which bed gets the peas? [[fc]]\n'
+        const { html } = await renderForPrint({ name: 'Garden', text, graph }, {})
+        expect(html).toContain('When do the beans go in?')
+        expect(html).toContain('Which bed gets the peas?')
+        expect(html).not.toMatch(/Flashcard|\bfc\b/)
+    })
+
+    it('keeps a link to Flashcard in a file outside a graph, which has no Flashcards', async () => {
+        expect((await print('- When do the beans go in? [[Flashcard]]\n')).html).toContain('When do the beans go in? Flashcard')
+    })
+
     it('keeps a web link as a link', async () => {
         expect((await print('[seeds](https://example.com/seeds)')).html).toContain('<a href="https://example.com/seeds">seeds</a>')
     })

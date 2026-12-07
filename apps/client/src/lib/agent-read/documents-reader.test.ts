@@ -120,12 +120,36 @@ describe('the documents reader an Agent Chat reads the graph through (ADR 0147)'
         expect(found.results).toEqual([{ name: 'Garden', kind: 'page', matches: 1, hits: [{ line: 2, breadcrumb: ['Beds'], snippet: 'water the beans' }] }])
     })
 
+    it('says what holds each link: a task, a heading, a paragraph or the title', async () => {
+        const ref = (line: number, kind: string, rest: object) => ({ sourceConcept: 'Garden Notes', sourceKind: 'page', line, kind, breadcrumb: [], subtree: [], context: null, ...rest })
+        const groups = [
+            {
+                sourceConcept: 'Garden Notes',
+                sourceKind: 'page',
+                refs: [
+                    ref(0, 'title', { context: { text: '[[Garden]] Notes', matchStart: 0, matchEnd: 10, truncated: false } }),
+                    ref(2, 'block', { subtree: [{ text: 'sow the [[Garden]] beds', depth: 0, isMatch: true, done: false }] }),
+                    ref(4, 'prose', { context: { text: '## Plans for the [[Garden]]', matchStart: 17, matchEnd: 27, truncated: false } }),
+                    ref(6, 'prose', { context: { text: 'The [[Garden]] needs rain.', matchStart: 4, matchEnd: 14, truncated: false } }),
+                ],
+                bodyNames: ['garden'],
+                sourceIsTarget: false,
+                sourceIsTemplate: false,
+            },
+        ] as unknown as DbBacklinkGroup[]
+        const reader = fakeGraph([{ concept: 'Garden', kind: 'page', text: '' }], { backlinks: async () => groups })
+        const [source] = (await reader.backlinks('Garden')) ?? []
+        expect(source.references.map((reference) => reference.shape)).toEqual(['title', 'task', 'heading', 'paragraph'])
+        expect(source.references[1].blocks).toEqual([{ text: 'sow the [[Garden]] beds', depth: 0, task: true, done: false }])
+        expect(source.references[2].blocks).toBeUndefined()
+    })
+
     it('lists backlinks, but gives nothing for a protected document, not even who links to it', async () => {
         const groups: DbBacklinkGroup[] = [
             {
                 sourceConcept: '2026-10-14',
                 sourceKind: 'journal',
-                refs: [{ sourceConcept: '2026-10-14', sourceKind: 'journal', line: 3, kind: 'block', breadcrumb: [], subtree: [{ text: '- water [[Garden]]' }], context: null }],
+                refs: [{ sourceConcept: '2026-10-14', sourceKind: 'journal', line: 3, kind: 'block', breadcrumb: [], subtree: [{ text: '- water [[Garden]]', depth: 0, isMatch: true }, { text: 'by the shed', depth: 1, isMatch: false }], context: null }],
                 bodyNames: ['garden'],
                 sourceIsTarget: false,
                 sourceIsTemplate: false,
@@ -138,7 +162,25 @@ describe('the documents reader an Agent Chat reads the graph through (ADR 0147)'
             ],
             { backlinks: async () => groups },
         )
-        expect(await reader.backlinks('Garden')).toEqual([{ name: '2026-10-14', kind: 'journal', references: [{ line: 3, breadcrumb: [], text: '- water [[Garden]]' }] }])
+        expect(await reader.backlinks('Garden')).toEqual([
+            {
+                name: '2026-10-14',
+                kind: 'journal',
+                references: [
+                    {
+                        line: 3,
+                        breadcrumb: [],
+                        text: '- water [[Garden]]\nby the shed',
+                        // What an extension reads besides the text: what holds the link, and the block's subtree.
+                        shape: 'bullet',
+                        blocks: [
+                            { text: '- water [[Garden]]', depth: 0, task: false },
+                            { text: 'by the shed', depth: 1, task: false },
+                        ],
+                    },
+                ],
+            },
+        ])
         expect(await reader.backlinks('Diary')).toBeNull()
     })
 

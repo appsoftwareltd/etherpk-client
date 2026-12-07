@@ -1,4 +1,7 @@
 - Herbs from the [[Garden]] on the sill
+  - Which herb goes in pesto? [[Flashcard]]
+    - Basil
+  - Mint likes ==damp== soil [[Flashcard]]
 
 ```app
 <title>Herb counter</title>

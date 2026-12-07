@@ -66,3 +66,16 @@ describe('PDF device memory', () => {
         expect(memory.pdf('one', 'a')).toEqual({ zoom: 2 })
     })
 })
+
+describe('PDF device memory in two windows', () => {
+    it('keeps what another window wrote since this one last looked', () => {
+        const storage = fakeStorage()
+        const here = createPdfDeviceMemory(storage)
+        const there = createPdfDeviceMemory(storage)
+        there.updatePdf('one', 'a', { forgotAt: 9 })
+        here.updatePdf('one', 'a', { place: { page: 3, offset: 0, at: 4 } })
+        expect(there.pdf('one', 'a')).toEqual({ forgotAt: 9, place: { page: 3, offset: 0, at: 4 } })
+        here.updatePdf('one', 'a', { forgotAt: undefined })
+        expect(there.pdf('one', 'a')).toEqual({ place: { page: 3, offset: 0, at: 4 } })
+    })
+})

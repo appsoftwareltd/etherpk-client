@@ -1050,6 +1050,39 @@ describe('publish contracts', () => {
     })
 })
 
+// A Flashcard is reviewed in EtherPK, so a site shows it as ordinary bullets: its marker is not a
+// link there, and the report names no missing page for it.
+describe('a Flashcard in a published page', () => {
+    const page = (concept: string, text: string, aliases: string[] = []): PublishDocument => ({ concept, kind: 'page', text, aliases })
+    const text = (value: string | Uint8Array | undefined) => (typeof value === 'string' ? value : value === undefined ? '' : new TextDecoder().decode(value))
+    const published = async (body: string, others: PublishDocument[] = []) => {
+        const documents = [page('Site', '---\npublication:\n  id: site\n---\n- [[Herbs]]\n'), page('Herbs', `---\npublic: true\npublications: [site]\n---\n${body}`), ...others]
+        const site = discoverPublications(documents).publications.find((p) => p.id === 'site')!
+        return publishPublication({ documents, readAsset: async () => null }, site, environment())
+    }
+
+    it('reads as ordinary bullets, with no link to Flashcard and nothing missing in the report', async () => {
+        const { bundle, report } = await published('- Which herb goes in pesto? [[Flashcard]]\n  - Basil\n- Mint likes ==damp== soil [[Flashcard]]\n')
+        const html = text(bundle.get('herbs.html'))
+        expect(html).toContain('Which herb goes in pesto?')
+        expect(html).toContain('<mark>damp</mark> soil')
+        expect(html).not.toContain('Flashcard')
+        expect(text(bundle.get('search.json'))).not.toContain('Flashcard')
+        expect(report.missingLinks).toEqual([])
+    })
+
+    it('takes out a marker written as an alias of the Flashcard page, which is not published', async () => {
+        const { bundle, report } = await published('- Which herb goes in pesto? [[fc]]\n  - Basil\n', [page('Flashcard', '---\naliases:\n  - fc\n---\n', ['fc'])])
+        expect(text(bundle.get('herbs.html'))).not.toMatch(/Flashcard|\bfc\b/)
+        expect(report.missingLinks).toEqual([])
+    })
+
+    it('keeps a link to Flashcard that makes no Flashcard, and reports it as any other', async () => {
+        const { report } = await published('- [ ] learn the herbs [[Flashcard]]\n')
+        expect(report.missingLinks).toEqual([{ from: 'Herbs', concept: 'Flashcard', status: 'missing' }])
+    })
+})
+
 // An App Block is published as a sandboxed frame holding the app's document (ADR 0219, ADR 0220).
 // Its imports are the copies kept in the graph, written into that document: a frame with no origin
 // can fetch nothing from the site.

@@ -39,6 +39,9 @@
     import { createExtensionAssets } from '#lib/extensions/extension-assets.js'
     import { openExtensionWindow } from '#lib/extensions/extension-window.js'
     import { graphRecords } from '#lib/extensions/graph-records.js'
+    import { extensionPersonalRecords, memoryPersonalRecords } from '#lib/extensions/personal-records.js'
+    import { extensionQuotes } from '#lib/extensions/quotes.svelte.js'
+    import { extensionNameFilters } from '#lib/extensions/name-filters.svelte.js'
     import { openExtensionPanel } from '#lib/extensions/inline-panel.js'
     import { createDialogs } from '#lib/extensions/dialogs.js'
     import { createExtensionHost } from '#lib/extensions/host.js'
@@ -355,6 +358,8 @@
         }
 
         const detachExtensionIcons = registerIcons(extensionHost.icons())
+        /** The harness's Personal Records, in memory for the page's life. */
+        const devPersonalRecords = memoryPersonalRecords()
         const media = window.matchMedia('(min-width: 1024px)')
         void extensionHost.start({
             graphId: 'dev-editor',
@@ -390,6 +395,12 @@
                 today: () => todayISO(),
             }),
             records: (extensionId) => graphRecords('dev-editor', extensionId),
+            personalRecords: (extensionId) => extensionPersonalRecords(devPersonalRecords, extensionId),
+            quotes: extensionQuotes(),
+            nameFilters: extensionNameFilters(
+                { isDesktop: () => media.matches },
+                { allConcepts: () => graphIndex?.allConcepts() ?? [], onUpdated: (listener) => graphIndex?.onUpdated(listener) ?? (() => {}) },
+            ),
             assets: createExtensionAssets({ store: () => null, view: async () => {} }),
             editor: {
                 insertBlock(text, options) {

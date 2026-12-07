@@ -8,6 +8,7 @@ import { createCommandRegistry, createContributionRegistry, createEventBus } fro
 
 import { createPersonSettings, type PersonSettings } from '#lib/person-settings/person-settings.js'
 
+import { extensionPersonalRecords, memoryPersonalRecords } from './personal-records'
 import type { ClientServices, GraphServices } from './services'
 import type { TrustedMarkup } from '#lib/security/trusted-types.js'
 
@@ -30,6 +31,7 @@ export function memoryStorage(initial: Record<string, string> = {}): Storage {
 export function fakeGraphServices(graphId = 'g1') {
     const bindings: { key: string; command: string }[] = [{ key: 'Alt+J', command: 'document.openTodayJournal' }]
     const indexListeners = new Set<() => void>()
+    const personalRecordsBackend = memoryPersonalRecords()
     const services: GraphServices = {
         graphId,
         commands: createCommandRegistry(),
@@ -73,6 +75,9 @@ export function fakeGraphServices(graphId = 'g1') {
                 keys: async () => [...kept.keys()].map((key) => key.slice(extensionId.length + 1)).sort(),
             }
         },
+        personalRecords: (extensionId) => extensionPersonalRecords(personalRecordsBackend, extensionId),
+        quotes: { mount: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })) },
+        nameFilters: { mount: vi.fn(() => ({ set: vi.fn(), destroy: vi.fn() })) },
         assets: {
             prepareImage: vi.fn(async (image: Blob) => image),
             saveImage: vi.fn(async () => '![image](assets/image.webp)'),

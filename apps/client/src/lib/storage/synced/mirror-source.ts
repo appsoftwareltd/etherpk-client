@@ -33,6 +33,8 @@ export interface MirrorSourceDeps {
     pdfStates?: () => Promise<{ name: string; text: string }[] | null>
     /** The person's EBook state files, read from their private documents. */
     ebookStates?: () => Promise<{ name: string; text: string }[] | null>
+    /** The person's [[Personal Records]] files, read from their private documents. */
+    personalRecords?: () => Promise<{ name: string; text: string }[] | null>
     /**
      * Subscribe to [[Graph Name]] and [[Graph Settings]] changes. They live in the root doc's
      * `meta` map rather than the registry, so the store's own change signal never mentions them
@@ -58,6 +60,7 @@ export function createMirrorSource({
     metadata,
     pdfStates,
     ebookStates,
+    personalRecords,
     onMetadataChange,
 }: MirrorSourceDeps): MirrorSource {
     return {
@@ -68,6 +71,7 @@ export function createMirrorSource({
         metadata,
         ...(pdfStates ? { pdfStates } : {}),
         ...(ebookStates ? { ebookStates } : {}),
+        ...(personalRecords ? { personalRecords } : {}),
         ...(assets && listAssetIds
             ? {
                   async listGraphAssets(): Promise<readonly string[] | null> {

@@ -37,6 +37,12 @@ export interface GraphPrintParts {
      * markdown, or null when no such View is open or it has no Block. Absent where there are none.
      */
     block?(target: string): { document: string; title: string; markdown: string } | null
+    /**
+     * A concept's name in this graph, an alias followed to its document's name: what tells a
+     * [[Flashcard]]'s marker written as another name of Flashcard, which a print leaves out. Without
+     * it only `[[Flashcard]]` itself is a marker.
+     */
+    canonicalName?(concept: string): string
 }
 
 function documentOrFence(view: ViewRef | null): PrintSubject | null {
@@ -88,6 +94,9 @@ export function graphPrinting(parts: GraphPrintParts): PrintCommandDeps {
         return ref && fence?.quote && fence.identify ? { ref, fence } : null
     }
 
+    /** The graph a printed document is in, so a Flashcard's marker is left out as a published page leaves it. */
+    const graph = { canonicalName: (name: string) => parts.canonicalName?.(name) ?? name }
+
     const concept = (subject: PrintSubject) => {
         if (subject.kind === 'document') return subject.target
         if (subject.kind === 'block') return parts.block?.(subject.target)?.document ?? subject.target
@@ -116,7 +125,7 @@ export function graphPrinting(parts: GraphPrintParts): PrintCommandDeps {
         refuseProtected(block.document)
         const { printDocument } = await import('#lib/document/print/print-document.js')
         return printDocument(
-            { name: block.document, heading: block.title || block.document, from: block.document, text: block.markdown },
+            { name: block.document, heading: block.title || block.document, from: block.document, text: block.markdown, graph },
             {
                 environment: drawnFor(block.document),
                 picture: async (reference) => (isWebAddress(reference) || isEmbedded(reference) ? reference : parts.asset(reference)),
@@ -139,7 +148,7 @@ export function graphPrinting(parts: GraphPrintParts): PrintCommandDeps {
             const text = await textToPrint(storeNow(), subject.target)
             const { printDocument } = await import('#lib/document/print/print-document.js')
             return printDocument(
-                { name: subject.target, text },
+                { name: subject.target, text, graph },
                 {
                     environment: drawnFor(subject.target),
                     picture: async (reference) => (isWebAddress(reference) || isEmbedded(reference) ? reference : parts.asset(reference)),

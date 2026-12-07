@@ -24,7 +24,8 @@ import type {
     ExtensionDocuments,
 } from '@appsoftwareltd/etherpk-extension-api'
 
-import type { ConceptCandidate, DbBacklinkGroup, TaskHit, TaskQuery } from '#lib/document/index-db.js'
+import { withoutTemplateContent } from '#lib/document/backlinks/shown-backlinks.js'
+import type { ConceptCandidate, DbBacklinkGroup, DbBacklinkRef, TaskHit, TaskQuery } from '#lib/document/index-db.js'
 import { taskStatus } from '#lib/document/task-tags.js'
 import type { TaskPageResult } from '#lib/document/index-worker/client.js'
 import { wikilinkOccurrencesInSource } from '#lib/document/wikilink/source.js'
@@ -33,6 +34,7 @@ import { conceptKey } from '#lib/storage/fs/identity.js'
 
 import { formatGuide } from './format-guide'
 import {
+    type BacklinkSource,
     backlinkSources,
     capText,
     holdsEncryptedText,
@@ -167,13 +169,22 @@ export function createDocumentsReader(deps: DocumentsReaderDeps): ExtensionDocum
             const key = conceptKey(name.trim())
             if (key === '' || protectedKeys().has(key)) return null
             const hidden = protectedKeys()
-            const sources: DocumentBacklink[] = backlinkSources(await index().backlinks(name.trim()))
+            // Templates' own references are left out first, as the shaping below leaves them out, so the
+            // two lists of references line up one for one.
+            const groups = withoutTemplateContent(await index().backlinks(name.trim()))
+            // Each reference's subtree by position, for the structured `blocks` (the shared shaping
+            // below flattens it into `text`, which the Headless Client's answer keeps as it is).
+            const subtrees = new Map(groups.map((group) => [group.sourceConcept, group.refs]))
+            const sources: DocumentBacklink[] = backlinkSources(groups)
                 .filter((source) => !hidden.has(conceptKey(source.concept)))
-                .map((source) => ({
-                    name: source.concept,
-                    kind: source.kind,
-                    references: source.references.map((reference) => ({ line: reference.line, breadcrumb: reference.breadcrumb, text: reference.text })),
-                }))
+                .map((source) => {
+                    const refs = subtrees.get(source.concept) ?? []
+                    return {
+                        name: source.concept,
+                        kind: source.kind,
+                        references: source.references.map((reference, i) => referenceOf(reference, refs[i])),
+                    }
+                })
             return sources
         },
 
@@ -212,5 +223,18 @@ function toTask(hit: TaskHit): DocumentTask {
         due: hit.due,
         scheduled: hit.scheduled,
         breadcrumb: hit.breadcrumb,
+    }
+}
+
+/** A reference as an extension reads it: where it is, what holds it, and a block's subtree. */
+function referenceOf(reference: BacklinkSource['references'][number], ref: DbBacklinkRef | undefined): DocumentBacklink['references'][number] {
+    const base = { line: reference.line, breadcrumb: reference.breadcrumb, text: reference.text }
+    if (reference.kind === 'title') return { ...base, shape: 'title' }
+    if (reference.kind === 'prose') return { ...base, shape: /^#{1,6}\s/.test(reference.text) ? 'heading' : 'paragraph' }
+    const subtree = ref?.kind === 'block' ? ref.subtree : []
+    return {
+        ...base,
+        shape: subtree[0]?.done !== undefined ? 'task' : 'bullet',
+        blocks: subtree.map((node) => ({ text: node.text, depth: node.depth, task: node.done !== undefined, ...(node.done !== undefined ? { done: node.done } : {}) })),
     }
 }

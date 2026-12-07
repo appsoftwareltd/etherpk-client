@@ -15,6 +15,8 @@ import { filesystemProtectionStore, inMemoryProtectionStore } from '#lib/documen
 import { proposeFrontmatter } from '#lib/document/frontmatter/proposal.js'
 import { mirrorFileText } from '#lib/storage/synced/local-mirror.js'
 import { parseFrontmatter } from '#lib/storage/fs/frontmatter.js'
+import { extensionPersonalRecords, personalRecordsFileText, readPersonalRecordsFile, syncedPersonalRecords } from '#lib/extensions/personal-records.js'
+import { readOwnPersonalRecordsFiles } from '#lib/extensions/personal-records-files.js'
 
 import { convertSource } from './convert'
 import { materializeToFilesystem } from './materialize-filesystem'
@@ -92,6 +94,20 @@ describe('materializeToFilesystem', () => {
         expect((await adapter.read('etherpk', 'dictionary.txt')).text).toBe('Kubernetes\n')
         const report = (await adapter.read('pages', 'Import Report 2026-07-16.md')).text
         expect(report).toContain('from an EtherPK source')
+    })
+
+    it('writes the records an extension kept for the person, and a second import of the same export adds nothing', async () => {
+        const graph = await convertSource(
+            [src('pages/Garden.md', '- water the beans'), src('etherpk/records.garden.beds.json', personalRecordsFileText({ 'bed:1': { plants: ['beans'] } }))],
+            'etherpk',
+        )
+        let clock = 0
+        const adapter = createMemoryDirectoryAdapter({ now: () => ++clock })
+        await materializeToFilesystem(graph, adapter, { format: 'etherpk', reportDate: '2026-12-04' })
+        const file = await adapter.read('etherpk', 'records.garden.beds.json')
+        expect(readPersonalRecordsFile(file.text)).toEqual({ 'bed:1': { plants: ['beans'] } })
+        await materializeToFilesystem(graph, adapter, { format: 'etherpk', reportDate: '2026-12-05' })
+        expect((await adapter.read('etherpk', 'records.garden.beds.json')).lastModified).toBe(file.lastModified)
     })
 })
 
@@ -178,6 +194,43 @@ describe('materializeToServer and the person’s Bookmarks (ADR 0159)', () => {
         expect(graph.getMeta().settings).toEqual({ defaultCodeLanguage: 'ts' })
         expect(graph.quickNotes().list()).toEqual([])
         expect(graph.favourites('member-2').list()).toEqual([])
+        dispose()
+    })
+
+    const recordsSource = () => [
+        src('pages/Garden.md', '- water the beans'),
+        src('etherpk/records.garden.beds.json', personalRecordsFileText({ 'bed:1': { plants: ['beans'] }, 'bed:2': 'sown' })),
+    ]
+
+    it('puts the records an extension kept into the importing member’s own documents, merged by key, and an Export carries them back out', async () => {
+        const converted = await convertSource(recordsSource(), 'etherpk')
+        const { graph, dispose } = await graphSync()
+        const records = extensionPersonalRecords(syncedPersonalRecords({ graph, memberKey: 'member-1' }), 'garden')
+        const held = await records.open('beds')
+        held.set('bed:2', 'held')
+        await materializeToServer(converted, { graph, assetStore: null, name: 'G', memberKey: 'member-1' }, { format: 'etherpk', reportDate: '2026-12-04' })
+
+        // A record the member already held is kept; the new one is added.
+        expect(held.keys().sort()).toEqual(['bed:1', 'bed:2'])
+        expect(held.get('bed:1')).toEqual({ plants: ['beans'] })
+        expect(held.get('bed:2')).toBe('held')
+        expect(await records.names()).toEqual(['beds'])
+        expect(graph.personalRecordsIndex('member-2').names()).toEqual([])
+        held.close()
+
+        // The member's Export writes the collection back as the file it came from, merged.
+        expect(await readOwnPersonalRecordsFiles(graph, 'member-1')).toEqual([
+            { name: 'records.garden.beds.json', text: personalRecordsFileText({ 'bed:2': 'held', 'bed:1': { plants: ['beans'] } }) },
+        ])
+        dispose()
+    })
+
+    it('leaves the records out when it does not know whose they are', async () => {
+        const converted = await convertSource(recordsSource(), 'etherpk')
+        const { graph, dispose } = await graphSync()
+        await materializeToServer(converted, { graph, assetStore: null, name: 'G' }, { format: 'etherpk', reportDate: '2026-12-04' })
+        expect(graph.registry().size).toBe(2) // the page and the report: the import itself went ahead
+        expect([...graph.docSync('018f47a0-7b5d-7cc5-b5c1-f0fbcde23004').doc.share.keys()].filter((k) => k.startsWith('personalRecords:'))).toEqual([])
         dispose()
     })
 

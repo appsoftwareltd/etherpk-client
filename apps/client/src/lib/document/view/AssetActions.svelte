@@ -21,7 +21,9 @@
         canDownload = true,
         /** Icon size in px: 16 is the editor's trailing cluster, 18 its image overlay. */
         size = 16,
-    }: { ref: string; canDownload?: boolean; size?: number } = $props();
+        /** The panel Open in a new tab opens the file beside, as the link it follows does (`InlineMarkdown`). */
+        beside,
+    }: { ref: string; canDownload?: boolean; size?: number; beside?: string } = $props();
 
     // The registered viewers are set when the graph opens, before any View mounts, so this is
     // read once per reference rather than tracked.
@@ -31,7 +33,7 @@
      *  announced as "Download", naming nothing. */
     const name = $derived(displayNameForRef(ref));
 
-    const run = (action: InlineAction) => runAssetCommand(action.command, { kind: "asset", ref });
+    const run = (action: InlineAction) => runAssetCommand(action.command, beside === undefined ? { kind: "asset", ref } : { kind: "asset", ref, beside });
 </script>
 
 <InlineActions kind="asset" subject={ref} {actions} {name} {run} {size} />

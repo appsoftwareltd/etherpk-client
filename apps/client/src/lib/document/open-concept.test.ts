@@ -5,7 +5,7 @@ import type { RemoteGraphIndex } from './index-worker/client'
 import { setActiveGraphIndex } from './backlinks'
 import type { LayoutController, LayoutModel, SerializedLayout, ViewRef } from '#lib/layout/index.js'
 import { setActiveLayoutController } from '#lib/layout/index.js'
-import { canonicalConceptName, openConcept, openConceptAtLine, openConceptBeside, panelToOpenBeside } from './open-concept'
+import { canonicalConceptName, followWikilink, openConcept, openConceptAtLine, openConceptBeside, panelToOpenBeside } from './open-concept'
 import { resetReveal, takeReveal } from './reveal'
 
 function stubIndex(candidates: ConceptCandidate[]): RemoteGraphIndex {
@@ -261,6 +261,58 @@ describe('openConceptBeside', () => {
     it('does nothing where there is no layout (the /dev harnesses)', () => {
         setActiveLayoutController(null)
         expect(openConceptBeside('Garden', 'document:Source', 'right')).toBeNull()
+    })
+})
+
+describe('followWikilink', () => {
+    /** A layout that records which way a link opened. */
+    function recordingController() {
+        const opened: { how: 'in-pane' | 'beside'; view: ViewRef; where?: string }[] = []
+        const controller = {
+            ...stubController(twoPaneModel('pane-source', 'document:Review'), (view, options) => {
+                opened.push({ how: 'in-pane', view, where: options?.paneId })
+                return { panelId: 'document:Garden', view, region: 'main', focus: () => {}, close: () => {} }
+            }),
+            openViewToTheRight: (view: ViewRef, source: string) => {
+                opened.push({ how: 'beside', view, where: source })
+                return { panelId: 'document:Garden', alreadyInFront: false }
+            },
+        } as unknown as LayoutController
+        setActiveLayoutController(controller)
+        return opened
+    }
+
+    it("opens the concept in its panel's own Pane, as a click on any quoted link does", () => {
+        setActiveGraphIndex(stubIndex([{ display: 'Garden', key: 'garden', kind: 'page' }]))
+        const opened = recordingController()
+
+        followWikilink('Garden', 'document:Review')
+
+        expect(opened).toEqual([{ how: 'in-pane', view: { kind: 'document', target: 'Garden' }, where: 'pane-source' }])
+        setActiveLayoutController(null)
+        setActiveGraphIndex(null)
+    })
+
+    it('opens it in the Pane to the right of its panel when the quote asks for that, so the quote stays in view', () => {
+        setActiveGraphIndex(stubIndex([{ display: 'Garden', key: 'garden', kind: 'page' }, { display: 'Yard', key: 'yard', kind: 'alias', canonical: 'Garden' }]))
+        const opened = recordingController()
+
+        followWikilink('Yard', 'document:Review', true)
+
+        expect(opened).toEqual([{ how: 'beside', view: { kind: 'document', target: 'Garden' }, where: 'document:Review' }])
+        setActiveLayoutController(null)
+        setActiveGraphIndex(null)
+    })
+
+    it('opens it where the Layout places it when there is no panel to open beside', () => {
+        setActiveGraphIndex(stubIndex([{ display: 'Garden', key: 'garden', kind: 'page' }]))
+        const opened = recordingController()
+
+        followWikilink('Garden', undefined, true)
+
+        expect(opened).toEqual([{ how: 'in-pane', view: { kind: 'document', target: 'Garden' }, where: undefined }])
+        setActiveLayoutController(null)
+        setActiveGraphIndex(null)
     })
 })
 

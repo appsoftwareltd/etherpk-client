@@ -8,6 +8,7 @@
  * from Editor Content Rules.md.
  */
 
+import { EditorState } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -19,11 +20,12 @@ import { frontmatterLines } from '#lib/storage/fs/frontmatter-span.js'
 import { fencedBlocks, fenceLineInfo } from '../fenced-code'
 import { normaliseIndentUnit, outlineLines } from '../indent-unit'
 import { branchRange, bulletContent, contentStart, formOneOpeners, isBulletLine, lineIndent, markerLength, opaqueLineFlags, ownerBulletIndex, parentIndex } from '../outliner'
-import { analysisFor } from './analysis/editor-analysis'
+import { analysisFor, editorAnalysis } from './analysis/editor-analysis'
 import { interactiveFenceAugmentation } from './augmentations/interactive-fence'
 import { type InteractiveFence, registerInteractiveFence } from './augmentations/interactive-fence-contract'
 import { collapsedInteractiveFences, interactiveFences } from './augmentations/interactive-fence-state'
 import { isBlockSelection, rangeBlockOwner, snappedBlockSelection } from './block-select'
+import { childBulletChange } from './augmentations/link-actions'
 import { clampColumn } from './caret-clamp'
 import { startAfterCaret } from './end-of-document'
 import { toggleBullet } from './outliner-keymap'
@@ -615,6 +617,53 @@ describe('outliner invariants under random key sequences', { timeout: 30_000 }, 
             ),
             fuzz(400),
         )
+    })
+
+    it("a link button's answer bullet under any bullet is that bullet's child, keeps every fenced block and the frontmatter, and creates no orphan", () => {
+        // Editor Content Rules → Buttons after a link: the empty bullet a button puts under its link's
+        // bullet (Flashcards' Add an answer) goes in after the bullet's own text, code and paragraphs,
+        // where a line at the wrong indentation is a child of nothing or orphans the bullets after it.
+        let added = 0
+        fc.assert(
+            fc.property(outlineArb, afterChildrenArb, formOneArb, frontmatterArb, edgeTextArb, fc.nat(), fc.constantFrom<Grid>('unit', 'four', 'tab'), (outline, afterChildren, formOne, frontmatter, edgeText, pick, grid) => {
+                const doc = render(outline, grid, [], afterChildren, [], formOne, frontmatter, edgeText)
+                const lines = doc.split('\n')
+                // The orphan rule reads the two-space grid: on a four-space or a tab grid, which an
+                // imported page may be on, the rule is that every line keeps the parent it had.
+                if (grid === 'unit' && (!noOrphans(lines) || !markersIntact(lines))) return
+                const blocks = fencedBlocks(lines)
+                const body = frontmatterLines(lines)
+                // A press comes from a bullet of the body: a `- ` in the frontmatter or in code has no button.
+                const bullets = lines.flatMap((line, i) => (i >= body && isBulletLine(line) && !blocks.some((b) => i > b.start && i <= b.end) ? [i] : []))
+                if (bullets.length === 0) return
+                const owner = bullets[pick % bullets.length]
+                // The press alone: the keys' own rewrites (tidy on leave, as the caret goes to the new
+                // bullet) have their rows, and the rule here is where the bullet lands.
+                const state = EditorState.create({ doc, extensions: [editorAnalysis()] })
+                const change = childBulletChange(state, owner - body)
+                if (!change) return
+                added += 1
+                const after = state.update(change).state.doc.toString().split('\n')
+                const info = JSON.stringify({ doc, owner, after })
+                const at = after.findIndex((line, i) => line !== lines[i])
+                expect(after.length, info).toBe(lines.length + 1)
+                expect(after[at].trim(), info).toBe('-')
+                expect(parentIndex(after, at), info).toBe(owner)
+                expect(codeHeld(after), info).toBe(codeHeld(lines))
+                expect(fencesBalanced(after), info).toBe(fencesBalanced(lines))
+                for (let i = 0; i < lines.length; i++) {
+                    const parent = parentIndex(lines, i)
+                    expect(parentIndex(after, i < at ? i : i + 1), `line ${i} of ${info}`).toBe(parent === null ? null : parent < at ? parent : parent + 1)
+                }
+                if (grid !== 'unit') return
+                expect(() => noOrphans(after), info).not.toThrow()
+                expect(markersIntact(after.filter((_, i) => i !== at)), info).toBe(true)
+                expect(indentsOnGrid(after), info).toBe(true)
+            }),
+            fuzz(400),
+        )
+        // The bullet went in for a good share of the presses: a function that refused them all would pass.
+        expect(added).toBeGreaterThan(Number(process.env.EDITOR_FUZZ_RUNS ?? 400) / 4)
     })
 
     it('a paste at the end of a delimiter line keeps every fenced block and the frontmatter, and creates no orphan', () => {

@@ -11,6 +11,25 @@ export interface ActiveFile {
     type: string;
 }
 
+// @beta
+export interface AnnotationAction {
+    appliesTo?(annotation: AnnotationSnapshot): boolean;
+    done: string | ((annotation: AnnotationSnapshot, lines: readonly string[]) => string);
+    icon?: string;
+    id: string;
+    lines(annotation: AnnotationSnapshot): string[] | null | Promise<string[] | null>;
+    title: string;
+}
+
+// @beta
+export interface AnnotationSnapshot {
+    file: string;
+    kind: 'pdf' | 'ebook';
+    line: string;
+    note: string | null;
+    quote: string;
+}
+
 // @public
 export interface AssetDescription {
     fileName: string;
@@ -112,6 +131,13 @@ export interface DocumentBacklink extends Omit<DocumentSummary, 'aliases'> {
         line: number;
         breadcrumb: string[];
         text: string;
+        shape?: 'bullet' | 'task' | 'paragraph' | 'heading' | 'title';
+        blocks?: {
+            text: string;
+            depth: number;
+            task: boolean;
+            done?: boolean;
+        }[];
     }[];
 }
 
@@ -158,6 +184,11 @@ export interface DocumentText extends DocumentSummary {
     truncated: boolean;
 }
 
+// @beta
+export interface ExtensionAnnotations {
+    registerAction(action: AnnotationAction): () => void;
+}
+
 // @public
 export interface ExtensionAssets {
     describe(ref: string): AssetDescription | null;
@@ -200,6 +231,8 @@ export interface ExtensionConcepts {
 
 // @public
 export interface ExtensionContext {
+    // @beta
+    readonly annotations: ExtensionAnnotations;
     readonly assets: ExtensionAssets;
     readonly auth: ExtensionAuth;
     readonly clientVersion: string;
@@ -224,8 +257,14 @@ export interface ExtensionContext {
     readonly journalPanels: ExtensionJournalPanels;
     readonly keybindings: ExtensionKeybindings;
     readonly layout: ExtensionLayout;
+    // @beta
+    readonly nameFilters: ExtensionNameFilters;
     notify(text: string, options?: NoticeOptions): void;
+    // @beta
+    readonly personalRecords: ExtensionPersonalRecords;
     readonly personStorage: ExtensionPersonStorage;
+    // @beta
+    readonly quotes: ExtensionQuotes;
     readonly records: ExtensionGraphRecords;
     readonly settings: ExtensionSettings;
     readonly storage: ExtensionStorage;
@@ -302,6 +341,8 @@ export interface ExtensionEditor {
         at?: 'caret' | 'end' | 'caret-or-end';
     }): InlinePanel | null;
     registerFence(info: string, widget: FenceWidget, options?: FenceOptions): () => void;
+    // @beta
+    registerLinkActions(actions: LinkActions): () => void;
 }
 
 // @public
@@ -440,6 +481,11 @@ export interface ExtensionModule {
     settingsSections?: readonly SettingsSection[];
 }
 
+// @beta
+export interface ExtensionNameFilters {
+    mount(element: HTMLElement, options: NameFilterOptions): MountedNameFilter;
+}
+
 // @public
 export interface ExtensionPackage {
     description?: string;
@@ -449,12 +495,25 @@ export interface ExtensionPackage {
     version: string;
 }
 
+// @beta
+export interface ExtensionPersonalRecords {
+    delete(name: string): Promise<void>;
+    names(): Promise<string[]>;
+    open(name: string): Promise<PersonalRecordCollection>;
+    problem(): string | null;
+}
+
 // @public
 export interface ExtensionPersonStorage {
     get<T>(key: string): T | undefined;
     remove(key: string): void;
     set(key: string, value: unknown): void;
     subscribe(listener: () => void): () => void;
+}
+
+// @beta
+export interface ExtensionQuotes {
+    mount(element: HTMLElement, options: QuoteOptions): MountedQuote;
 }
 
 // @public
@@ -479,6 +538,8 @@ export interface ExtensionTheme {
 // @public
 export interface ExtensionViews {
     register(kind: string, view: ViewContribution): () => void;
+    // @beta
+    setBadge(kind: string, count: number | null, label?: string): void;
 }
 
 // @public
@@ -648,6 +709,35 @@ export interface Keybinding {
     label: string;
 }
 
+// @beta
+export interface LinkAction {
+    icon: string;
+    id: string;
+    label: string;
+    run(target: LinkActionTarget, editor: LinkActionEditor): void;
+}
+
+// @beta
+export interface LinkActionEditor {
+    addChildBullet(): boolean;
+}
+
+// @beta
+export interface LinkActions {
+    actions(target: LinkActionTarget): readonly LinkAction[];
+    concept: string;
+    subscribe?(listener: () => void): () => void;
+}
+
+// @beta
+export interface LinkActionTarget {
+    concept: string;
+    document: string;
+    line: number;
+    panelId?: string;
+    text: string;
+}
+
 // @public
 export interface LinkGraph {
     concepts: LinkGraphConcept[];
@@ -696,6 +786,18 @@ export interface MountedJournalPanel {
     destroy(): void;
 }
 
+// @beta
+export interface MountedNameFilter {
+    destroy(): void;
+    set(value: string | null): void;
+}
+
+// @beta
+export interface MountedQuote {
+    destroy(): void;
+    update(options: QuoteOptions): void;
+}
+
 // @public
 export interface MountedSettingsSection {
     destroy(): void;
@@ -705,6 +807,14 @@ export interface MountedSettingsSection {
 export interface MountedView {
     destroy(): void;
     update?(props: ViewMountProps): void;
+}
+
+// @beta
+export interface NameFilterOptions {
+    clearLabel: string;
+    label: string;
+    onChoose(concept: string | null): void;
+    value: string | null;
 }
 
 // @public
@@ -718,6 +828,25 @@ export interface NoticeOptions {
     action?: NoticeAction;
 }
 
+// @beta
+export interface PersonalRecordCollection {
+    close(): void;
+    flush(): Promise<void>;
+    get<T>(key: string): T | undefined;
+    keys(): string[];
+    readonly name: string;
+    remove(key: string): void;
+    set(key: string, value: unknown): void;
+    subscribe(listener: (change: PersonalRecordsChange) => void): () => void;
+    transact(change: () => void): void;
+}
+
+// @beta
+export interface PersonalRecordsChange {
+    keys: string[];
+    remote: boolean;
+}
+
 // @public
 export interface PickDateOptions {
     anchor: HTMLElement;
@@ -727,7 +856,9 @@ export interface PickDateOptions {
 
 // @public
 export interface PromptOptions {
+    hint?: string;
     label: string;
+    multiline?: boolean;
     placeholder?: string;
     submitLabel?: string;
     title: string;
@@ -762,12 +893,28 @@ export interface PublishFenceRequest {
     readonly info: string;
 }
 
+// @beta
+export interface QuotedBlock {
+    depth: number;
+    done?: boolean;
+    text: string;
+}
+
 // @public
 export interface QuoteFenceRequest {
     readonly body: readonly string[];
     readonly dark: boolean;
     readonly document: string;
     readonly info: string;
+}
+
+// @beta
+export interface QuoteOptions {
+    blocks: QuotedBlock[];
+    bullets?: boolean;
+    document: string;
+    opensBeside?: boolean;
+    panelId?: string;
 }
 
 // @public

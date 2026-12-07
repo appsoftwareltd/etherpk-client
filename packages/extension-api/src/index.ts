@@ -41,6 +41,7 @@ export type {
     NoticeAction,
     NoticeOptions,
 } from './context'
+export type { AnnotationAction, AnnotationSnapshot, ExtensionAnnotations } from './annotations'
 export type { AssetDescription, ExtensionAssets, StoredImage, ViewImagesOptions } from './assets'
 export type { AuthorizeOptions, ExtensionAuth } from './auth'
 export type { ChooseChoice, ChooseOptions, ExtensionDialogs, PickDateOptions, PromptOptions } from './dialogs'
@@ -58,6 +59,10 @@ export type {
     InlinePanel,
     InlinePanelCloseReason,
     InlinePanelOptions,
+    LinkAction,
+    LinkActionEditor,
+    LinkActions,
+    LinkActionTarget,
     MountedFence,
     PublishedFence,
     PublishFenceRequest,
@@ -67,6 +72,7 @@ export type { ExtensionEmbeds, FrameOptions } from './embeds'
 export type { ExtensionEventName, ExtensionEventPayloads, ExtensionEvents } from './events'
 export type { ConceptCandidate, ConceptKind, ExtensionIndex, IndexUpdate, LinkGraph, LinkGraphConcept, LinkGraphLink } from './graph-index'
 export type { ExtensionJournalPanels, JournalPanel, JournalPanelProps, MountedJournalPanel } from './journal'
+export type { ExtensionNameFilters, MountedNameFilter, NameFilterOptions } from './name-filters'
 export type {
     ExtensionIsolation,
     ExtensionManifest,
@@ -91,6 +97,8 @@ export type {
     TabMenuTarget,
     WikilinkMenuTarget,
 } from './menus'
+export type { ExtensionPersonalRecords, PersonalRecordCollection, PersonalRecordsChange } from './personal-records'
+export type { ExtensionQuotes, MountedQuote, QuoteOptions, QuotedBlock } from './quotes'
 export type { ExtensionGraphRecords } from './records'
 export type { MountedSettingsSection, SettingsSection, SettingsSectionContext, SettingsSectionTab } from './settings-sections'
 export type { MountedView, ViewContribution, ViewMountProps, ViewRef, ViewVisibility } from './views'

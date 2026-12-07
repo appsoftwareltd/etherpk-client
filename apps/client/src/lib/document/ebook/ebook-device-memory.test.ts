@@ -62,3 +62,14 @@ describe('what a device remembers about reading EBooks', () => {
         expect(memory.ebook('g', 'h1').place).toBeUndefined()
     })
 })
+
+describe('a forgotten place on the device', () => {
+    it('keeps when the place was forgotten, and reads rubbish as never', () => {
+        const held = storage()
+        const memory = createEbookDeviceMemory(held)
+        memory.updateEbook('g', 'h', { place: { cfi: CFI, fraction: 0.5, at: 1 }, forgotAt: 4 })
+        expect(createEbookDeviceMemory(held).ebook('g', 'h')).toEqual({ place: { cfi: CFI, fraction: 0.5, at: 1 }, forgotAt: 4 })
+        memory.updateEbook('g', 'h', { forgotAt: 'soon' as never })
+        expect(memory.ebook('g', 'h').forgotAt).toBeUndefined()
+    })
+})

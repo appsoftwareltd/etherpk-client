@@ -25,6 +25,7 @@ import { readPdfBookmarks, writePdfBookmarks } from '#lib/storage/fs/pdf-bookmar
 import { unionDictionary } from '#lib/document/spelling/graph-dictionary.js'
 import { readDictionary, writeDictionary } from '#lib/storage/fs/dictionary-file.js'
 import { filesystemProtectionStore } from '#lib/document/protection/protection-store.js'
+import { importPersonalRecordsFiles } from '#lib/extensions/personal-records-files.js'
 
 import { buildReportPage } from './report'
 import { breathe, type ConvertedGraph, type ImportControl, type ImportFormat } from './types'
@@ -96,6 +97,9 @@ export async function materializeToFilesystem(
     await importPdfBookmarks(adapter, graph)
     await importEbookStateFiles(adapter, graph.ebookStates)
     await importEbookBookmarks(adapter, graph)
+    // Merged by key, so importing the same export twice adds nothing. A folder graph belongs to
+    // one browser, so the records become that person's.
+    await importPersonalRecordsFiles(adapter, graph.personalRecords)
     // A union, so importing the same export twice adds nothing (ADR 0095).
     if (graph.spellingDictionary?.length) {
         await writeDictionary(adapter, unionDictionary(await readDictionary(adapter), graph.spellingDictionary))

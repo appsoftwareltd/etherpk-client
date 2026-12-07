@@ -261,6 +261,134 @@ describe('convertLogseq', () => {
 })
 
 /**
+ * Logseq's flashcards become [[Flashcard]]s. Logseq makes a block a card with the tag `card` and hides
+ * `{{cloze text}}` while it is reviewed. EtherPK marks a Flashcard with `[[Flashcard]]` on its first
+ * line and hides each `==highlight==` of a Flashcard with no answer, so the tag becomes the marker and
+ * a cloze a highlight. Logseq's review schedule is not carried over.
+ */
+describe('convertLogseq flashcards', () => {
+    it('turns the card tag on a block’s first line into the Flashcard marker, in each form Logseq reads', async () => {
+        const graph = await convertLogseq([
+            src(
+                'pages/garden.md',
+                [
+                    '- When do the beans go in? #card',
+                    '  - After the last frost',
+                    '- Which bed gets the peas? [[card]]',
+                    '- Where do the leeks go? #[[card]]',
+                    '- #Card What month are the onions lifted?',
+                    '- TODO learn the herbs #card',
+                ].join('\n'),
+            ),
+        ])
+        const text = doc(graph, 'garden').text
+        expect(text).toContain('- When do the beans go in? [[Flashcard]]\n  - After the last frost')
+        expect(text).toContain('- Which bed gets the peas? [[Flashcard]]')
+        expect(text).toContain('- Where do the leeks go? [[Flashcard]]')
+        expect(text).toContain('- [[Flashcard]] What month are the onions lifted?')
+        // A task is no Flashcard in EtherPK, but the marker says what the block was in Logseq.
+        expect(text).toContain('- [ ] learn the herbs [[Flashcard]]')
+        expect(text).not.toContain('[[card]]')
+    })
+
+    it('leaves a card link that is not on a block’s first line, or names another page, as an ordinary link', async () => {
+        const uuid = '66f1a2b3-c4d5-e6f7-a8b9-c0d1e2f3a4b5'
+        const graph = await convertLogseq([
+            src(
+                'pages/shed.md',
+                [
+                    '- beds',
+                    '  the #card is under the pot',
+                    '- see [[card games]], #cards and #card-table',
+                    '- `#card` is code',
+                    '- ```text',
+                    '  #card',
+                    '  ```',
+                    `- When do the beans go in? #card\n  id:: ${uuid}`,
+                    `- quoted: ((${uuid}))`,
+                ].join('\n'),
+            ),
+        ])
+        const text = doc(graph, 'shed').text
+        expect(text).toContain('  the [[card]] is under the pot')
+        expect(text).toContain('- see [[card games]], [[cards]] and [[card-table]]')
+        expect(text).toContain('- `#card` is code')
+        expect(text).toContain('- ```text\n  #card\n  ```')
+        // A block reference quotes the card's words, which make the quoting block no Flashcard.
+        expect(text).toContain('- quoted: When do the beans go in? [[card]] ([[shed]])')
+    })
+
+    it('turns each cloze into a highlight, keeping a hint as words in brackets after it', async () => {
+        const graph = await convertLogseq([
+            src(
+                'pages/kitchen.md',
+                [
+                    '- Basil needs {{cloze full sun}} and {{cloze warm, damp}} soil #card',
+                    '- The shed key is under the {{cloze blue pot \\\\ a garden thing}} #card',
+                    '- an empty {{cloze }} and `{{cloze code}}`',
+                ].join('\n'),
+            ),
+        ])
+        const text = doc(graph, 'kitchen').text
+        expect(text).toContain('- Basil needs ==full sun== and ==warm, damp== soil [[Flashcard]]')
+        expect(text).toContain('- The shed key is under the ==blue pot== (a garden thing) [[Flashcard]]')
+        expect(text).toContain('- an empty {{cloze }} and `{{cloze code}}`')
+        const macros = graph.report.filter((r) => r.category === 'unsupported' && r.concept === 'kitchen').map((r) => r.detail)
+        expect(macros).toEqual(['Macro `{{cloze }}` left as-is (no EtherPK equivalent)'])
+    })
+
+    it('says in the report where a card does not come across as a Flashcard, once a page for each kind', async () => {
+        const graph = await convertLogseq([
+            src(
+                'pages/herbs.md',
+                [
+                    '- TODO learn the herbs #card',
+                    '- Basil',
+                    '  likes the sun #card',
+                    '- Mint grows in {{cloze shade}} #card',
+                    '  - and spreads fast',
+                    '- Sage grows in {{cloze dry soil}} #card',
+                    '- Thyme grows in {{cloze gravel}} #card',
+                    '  - in the rockery',
+                ].join('\n'),
+            ),
+        ])
+        const details = graph.report.filter((r) => r.category === 'drop' && r.concept === 'herbs').map((r) => r.detail)
+        expect(details).toHaveLength(3)
+        expect(details.join('\n')).toMatch(/later line of a block/)
+        expect(details.join('\n')).toMatch(/also a task/)
+        expect(details.join('\n')).toMatch(/cloze card had blocks nested under the card/)
+    })
+
+    it('drops the review history Logseq kept on its cards, and says so once for the page', async () => {
+        const graph = await convertLogseq([
+            src(
+                'pages/garden.md',
+                [
+                    '- When do the beans go in? #card',
+                    '  card-last-interval:: 4.1',
+                    '  card-repeats:: 2',
+                    '  card-ease-factor:: 2.6',
+                    '  card-next-schedule:: 2026-07-20T09:00:00.000Z',
+                    '  card-last-reviewed:: 2026-07-16T09:00:00.000Z',
+                    '  card-last-score:: 5',
+                    '  card-colour:: green',
+                    '  - After the last frost',
+                    '- Which bed gets the peas? #card',
+                    '  card-repeats:: 1',
+                ].join('\n'),
+            ),
+        ])
+        expect(doc(graph, 'garden').text).toBe(
+            ['---', 'title: garden', '---', '- When do the beans go in? [[Flashcard]]', '  card-colour:: green', '  - After the last frost', '- Which bed gets the peas? [[Flashcard]]'].join('\n'),
+        )
+        const dropped = graph.report.filter((r) => r.category === 'drop' && r.concept === 'garden')
+        expect(dropped).toHaveLength(1)
+        expect(dropped[0].detail).toContain('card-')
+    })
+})
+
+/**
  * Logseq image dimensions → the [[Display Size]] hint, the same alt-text form the Obsidian
  * importer already produces. Left unconverted these both showed as literal junk AND stopped
  * the image rendering, because the trailing `{...}` means the image is no longer a bullet's

@@ -71,6 +71,10 @@ export const ICON_PATHS: Record<string, string> = {
     'zoom-out': '<circle cx="7" cy="7" r="4"/><path d="M10 10 14 14M5 7h4"/>',
 
     // Slash menu
+    /**
+     * A calendar with today's dot. The Client's own Today row draws `todays-journal` now, the page
+     * its link opens; this one stays for an extension that names it (ADR 0120: none is taken away).
+     */
     today: '<rect x="2.5" y="3" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2M10.5 2v2"/><circle cx="8" cy="10" r="1.3" fill="currentColor" stroke="none"/>',
     calendar: '<rect x="2.5" y="3" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2M10.5 2v2"/>',
     /** The calendar with a chevron pointing back a day: the Yesterday row. */
@@ -272,7 +276,7 @@ export const ICON_PATHS: Record<string, string> = {
     default: '<circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>',
 }
 
-/** Icons drawn on Heroicons' 24-unit grid: Heroicons 2.2.0 outline, each path copied verbatim. */
+/** Icons drawn on Heroicons' 24-unit grid: Heroicons 2.2.0 outline, each path copied verbatim but `todays-journal`'s, which says why. */
 const HEROICON_PATHS: Record<string, string> = {
     /**
      * heroicons/outline `funnel`: narrow a list. Inside every filter box (`FilterInput.svelte`): the
@@ -302,10 +306,6 @@ const HEROICON_PATHS: Record<string, string> = {
     'headless-client':
         '<path d="m6.75 7.5 3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0 0 21 18V6a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 6v12a2.25 2.25 0 0 0 2.25 2.25Z"/>',
     /**
-     * heroicons/outline `calendar`: open today's [[Journal Entry]]. On the Explorer's Today's
-     * journal button and the phone top bar's, so the two read as the same action.
-     */
-    /**
      * heroicons/outline `clipboard-document`: copy a [[Task Reference]] to hand a task to an
      * agent. At the bottom right of each [[Kanban Board]] card.
      */
@@ -323,8 +323,17 @@ const HEROICON_PATHS: Record<string, string> = {
      */
     settings:
         '<path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>',
+    /**
+     * Today's [[Journal Entry]], where a graph opens: heroicons/outline `calendar` with its bottom
+     * right corner left open, and in the gap a house adapted from heroicons/outline `home`. The one
+     * drawing here that is not copied verbatim: the house is redrawn small in the calendar's own line,
+     * since `home` scaled down draws half as heavy, and its door, which closes up at 20px, is left out.
+     * The corner is opened as `calendar-events` opens it for its clock. On the Explorer's Today
+     * button, the workspace toolbar's and the phone top bar's, and the slash menu's Today row, whose
+     * link opens the same page.
+     */
     'todays-journal':
-        '<path d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0V11.25A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"/>',
+        '<path d="M6.75 3v2.25M17.25 3v2.25M21 11.25V7.5a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 7.5v11.25A2.25 2.25 0 0 0 5.25 21h5.25M3 11.25A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25"/><path d="M12.75 16.5 17.625 11.625 22.5 16.5M14.25 15v6.75h6.75V15"/>',
     /**
      * heroicons/outline `star`: a [[Favourite]]. On a favourite's tab, before the Explorer's Favourites
      * heading, and on the rows that add and remove one.

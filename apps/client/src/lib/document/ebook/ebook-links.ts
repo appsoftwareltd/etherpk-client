@@ -5,7 +5,9 @@
  * is open already. A CFI holds parentheses and `!`, which a markdown link and a fragment both trip on,
  * so it is percent-encoded in full.
  */
-import { isEbookCfi } from './ebook-state'
+import type { AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
+
+import { type EbookHighlight, isEbookCfi } from './ebook-state'
 
 const requests = new Map<string, string>()
 const listeners = new Set<() => void>()
@@ -42,12 +44,38 @@ export function ebookLinkMarkdown(label: string, ref: string, cfi: string): stri
     return `[${safe}](${ref}${ebookPlaceFragment(cfi)})`
 }
 
-/** A highlight or note quoted into the journal, with a link back to its passage. */
-export function ebookQuoteMarkdown(quote: string, note: string | undefined, label: string, ref: string, cfi: string): string {
+/** What Copy to journal names the link to a highlight: the EBook, then the highlight's chapter where it has one. */
+export function ebookHighlightLabel(file: string, chapter: string | undefined): string {
+    return chapter ? `${file}, ${chapter}` : file
+}
+
+/** The first bullet's words for a highlight quoted into the journal: the quote, then a link back to its passage. */
+function ebookQuoteLine(quote: string, label: string, ref: string, cfi: string): string {
     const text = plainEbookText(quote)
     const link = ebookLinkMarkdown(label, ref, cfi)
-    const first = text === '' ? `- ${link}\n` : `- ${text} ${link}\n`
+    return text === '' ? link : `${text} ${link}`
+}
+
+/** A highlight or note quoted into the journal, with a link back to its passage. */
+export function ebookQuoteMarkdown(quote: string, note: string | undefined, label: string, ref: string, cfi: string): string {
+    const first = `- ${ebookQuoteLine(quote, label, ref, cfi)}\n`
     return note ? `${first}  - ${plainEbookText(note)}\n` : first
+}
+
+/**
+ * A highlight as an extension's annotation action is told of it (`surface/annotation-actions.ts`): its
+ * words and note, the EBook's name, and the first bullet Copy to journal writes for it (the note is
+ * the bullet under that one, and is here on its own). Each is made safe as Copy to journal makes the
+ * words it writes, so an extension writing them into a page cannot make an image of them.
+ */
+export function ebookHighlightSnapshot(highlight: EbookHighlight, file: string, ref: string): AnnotationSnapshot {
+    return {
+        kind: 'ebook',
+        quote: plainEbookText(highlight.text),
+        note: highlight.note ? plainEbookText(highlight.note) || null : null,
+        file: plainEbookText(file),
+        line: ebookQuoteLine(highlight.text, ebookHighlightLabel(file, highlight.chapter), ref, highlight.cfi),
+    }
 }
 
 export function requestEbookPlace(target: string, cfi: string): void {

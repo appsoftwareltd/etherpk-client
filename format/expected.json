@@ -130,7 +130,7 @@
             "name": "kitchen",
             "aliases": [],
             "scopes": [],
-            "links": ["garden"],
+            "links": ["flashcard", "garden"],
             "tasks": []
         }
     }

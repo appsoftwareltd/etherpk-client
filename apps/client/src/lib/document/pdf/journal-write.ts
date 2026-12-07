@@ -1,8 +1,11 @@
 /**
- * Writing a line about a PDF into the graph: a quote from **Copy to journal**, or the link **Add to
- * graph** writes. Today's [[Journal Entry]] is created when the day has none. Otherwise the text is
- * one `external` change, so an editor open on the entry shows it land, as Quick Notes do.
+ * Writing a line about a PDF into the graph: a quote from **Copy to journal**, the link **Add to
+ * graph** writes, or the bullets an extension's annotation action answers. Today's [[Journal Entry]]
+ * is created when the day has none. Otherwise the text is one `external` change, so an editor open on
+ * the entry shows it land, as Quick Notes do.
  */
+import type { AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
+
 import { canCreateDocuments, whenDocumentText } from '../draft'
 import { type FencedBlockRange, fencedBlocks } from '../fenced-code'
 import { markdownLinks } from '../markdown-link-target'
@@ -11,6 +14,7 @@ import { frontmatterLineOffset } from '../reveal'
 import { codeRanges, isInCode } from '../wikilink/code-ranges'
 import { journalSeparator } from '../quick-notes-journal'
 import type { DocumentStore } from '../types'
+import type { PdfAnnotation } from './pdf-state'
 
 /** Append to the entry for `day`. Answers the entry's concept. */
 export async function appendToJournal(store: DocumentStore, day: string, text: string): Promise<string> {
@@ -87,9 +91,83 @@ export function pdfLinkMarkdown(label: string, ref: string, page?: number): stri
     return `[${safe}](${ref}${page ? `#page=${page}` : ''})`
 }
 
+/** Words from a PDF on one line, as a bullet holds them. */
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** The words Copy to journal quotes for an annotation: a highlight's or a note's, and none for a drawing. */
+export function pdfAnnotationWords(annotation: PdfAnnotation): string {
+    if (annotation.kind === 'note') return annotation.text
+    return annotation.kind === 'highlight' ? (annotation.text ?? '') : ''
+}
+
+/** The bullet's words for a highlight or note quoted into the journal: the quote, then a link back to its page. */
+function quoteLine(quote: string, label: string, ref: string, page: number): string {
+    const text = oneLine(quote)
+    const link = pdfLinkMarkdown(`${label} p.${page}`, ref, page)
+    return text === '' ? link : `${text} ${link}`
+}
+
 /** A highlight or note quoted into the journal, with a link back to its page. */
 export function quoteMarkdown(quote: string, label: string, ref: string, page: number): string {
-    const text = quote.replace(/\s+/g, ' ').trim()
-    const link = pdfLinkMarkdown(`${label} p.${page}`, ref, page)
-    return text === '' ? `- ${link}\n` : `- ${text} ${link}\n`
+    return `- ${quoteLine(quote, label, ref, page)}\n`
+}
+
+/**
+ * An annotation as an extension's annotation action is told of it (`surface/annotation-actions.ts`):
+ * its highlighted words, its note, the PDF's name, and the line Copy to journal writes for it. A note
+ * typed on the page has no highlighted words: its words are its note.
+ */
+export function pdfAnnotationSnapshot(annotation: PdfAnnotation, file: string, ref: string): AnnotationSnapshot {
+    return {
+        kind: 'pdf',
+        quote: annotation.kind === 'highlight' ? oneLine(annotation.text ?? '') : '',
+        note: annotation.kind === 'note' ? oneLine(annotation.text) || null : null,
+        file,
+        line: quoteLine(pdfAnnotationWords(annotation), file, ref, annotation.page),
+    }
+}
+
+/**
+ * Selected words on a page as an extension's annotation action is told of them: what
+ * `pdfAnnotationSnapshot` answers for the highlight they would make. A reader asks which actions
+ * apply to a selection with it, before anything is highlighted.
+ */
+export function pdfSelectionSnapshot(words: string, page: number, file: string, ref: string): AnnotationSnapshot {
+    const quote = oneLine(words)
+    return { kind: 'pdf', quote, note: null, file, line: quoteLine(quote, file, ref, page) }
+}
+
+/** Writes to today's [[Journal Entry]], and names the day it wrote to. */
+export interface JournalWriter {
+    write(text: string): Promise<void>
+    /** The entry written to, or null while nothing has been written. */
+    day(): string | null
+}
+
+/**
+ * A writer for today's journal, for words that are written after the person has answered a question,
+ * as an extension's annotation action asks one. The graph's store is taken as the writer is made, so
+ * an answer given once another graph is open is not written into that one. The day is read as the
+ * words are written, so a question left open past midnight goes into the entry of the day it was
+ * answered, and `day()` names that entry for the notice that follows.
+ */
+export function journalWriter(openStore: () => DocumentStore, today: () => string): JournalWriter {
+    let store: DocumentStore | null = null
+    let fault: unknown
+    try {
+        store = openStore()
+    } catch (error) {
+        // Told when the words are written, which is where a failure has a notice to go in.
+        fault = error
+    }
+    let written: string | null = null
+    return {
+        async write(text) {
+            if (!store) throw fault
+            const day = today()
+            await appendToJournal(store, day, text)
+            written = day
+        },
+        day: () => written,
+    }
 }

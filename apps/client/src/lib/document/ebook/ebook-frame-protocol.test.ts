@@ -51,6 +51,10 @@ describe('what the app accepts from the page an EBook reads in', () => {
         ])
     })
 
+    it('hears that the person read on, and nothing else in that message', () => {
+        expect(readFrameMessage({ type: 'readOn', cfi: 'epubcfi(/6/4)', anything: 4 })).toEqual({ type: 'readOn' })
+    })
+
     it('never takes a key press with a long name', () => {
         expect(readFrameMessage({ type: 'key', key: 'x'.repeat(100) })).toMatchObject({ key: 'x'.repeat(40) })
         expect(readFrameMessage({ type: 'key', key: '' })).toBeNull()

@@ -57,7 +57,10 @@ export type FormValue = Record<string, unknown>
 export interface PdfState {
     annotations: PdfAnnotation[]
     forms: Record<string, FormValue>
+    /** The place in force: left out when it was reached before the person last forgot their place. */
     place?: ReadingPlace
+    /** When the person last chose **Forget my place** (`reading-place.ts`). */
+    forgotAt?: number
 }
 
 export const emptyPdfState = (): PdfState => ({ annotations: [], forms: {} })
@@ -156,6 +159,11 @@ export interface PdfStateStore {
     putAnnotation(annotation: PdfAnnotation): void
     removeAnnotation(id: string): void
     setPlace(place: ReadingPlace): void
+    /**
+     * Forget the place as of `at`: a place reached at or before then is no longer in force, here or
+     * on the person's other devices. Answers the undo, which lifts this forget and no other.
+     */
+    forgetPlace(at: number): () => void
     /** `undefined` clears the field. */
     setFormValue(fieldId: string, value: FormValue | undefined): void
     /** A reason every write is being refused, shown to the person; `null` when saving works. */

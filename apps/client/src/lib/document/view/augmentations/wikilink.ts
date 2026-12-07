@@ -14,7 +14,6 @@
  * `#lib/document/wikilink/index.js` (see Wikilinks.md, ADR 0011).
  */
 
-import { foldedRanges } from '@codemirror/language'
 import { type ChangeDesc, type EditorState, type Extension, type Range, RangeSetBuilder, StateEffect, type Transaction } from '@codemirror/state'
 import {
     type Command,
@@ -27,6 +26,7 @@ import {
 } from '@codemirror/view'
 
 import { conceptKey } from '../../../storage/fs/identity'
+import { foldsChanged, hiddenTextEnds } from './hidden-text'
 import { isInCode } from '../../wikilink/code-ranges'
 import { parseWikilinks } from '../../wikilink/parser'
 import {
@@ -77,8 +77,12 @@ export interface WikilinkAugmentationOptions {
      * the renames it proposes, outermost first, each what a link named before and names now.
      */
     onLinksEdited?: (edits: readonly WikilinkEdit[]) => void
-    /** A right-click or long-press on a link, with the pointer position for the menu. */
-    onContextMenu?: (concept: string, x: number, y: number) => void
+    /**
+     * A right-click or long-press on a link, or the menu key with the caret at one, with where the
+     * menu goes. `near` is a place in the link or at its end, in the editor `view`, for a reader
+     * that wants the link itself and not only its concept (`link-actions.ts`).
+     */
+    onContextMenu?: (concept: string, x: number, y: number, view: EditorView, near: number) => void
 }
 
 /**
@@ -211,7 +215,7 @@ function linkMenuAtCaret(options: WikilinkAugmentationOptions): Command {
         if (!concept || !options.onContextMenu) return false
         const coords = view.coordsAtPos(view.state.selection.main.head)
         if (!coords) return false
-        options.onContextMenu(concept, coords.left, coords.bottom)
+        options.onContextMenu(concept, coords.left, coords.bottom, view, view.state.selection.main.head)
         return true
     }
 }
@@ -237,11 +241,16 @@ function contextMenuHandlers(options: WikilinkAugmentationOptions): Extension {
         timer = undefined
         start = null
     }
-    const conceptAt = (event: Event): string | null =>
-        (event.target as HTMLElement | null)?.closest?.(WIKILINK_TARGET)?.getAttribute('data-concept') ?? null
+    const linkAt = (event: Event): Element | null => (event.target as HTMLElement | null)?.closest?.(WIKILINK_TARGET) ?? null
+    const conceptAt = (event: Event): string | null => linkAt(event)?.getAttribute('data-concept') ?? null
+    /** Where the pressed link's text or its indicators start: a place in the link, or at its end. */
+    const nearAt = (event: Event, view: EditorView): number => {
+        const link = linkAt(event)
+        return link ? view.posAtDOM(link) : 0
+    }
 
     return EditorView.domEventHandlers({
-        contextmenu(event) {
+        contextmenu(event, view) {
             const concept = conceptAt(event)
             if (!concept || !options.onContextMenu) return false
             event.preventDefault()
@@ -251,10 +260,10 @@ function contextMenuHandlers(options: WikilinkAugmentationOptions): Extension {
             // next plain click on a link would be eaten, and only the one after would open it.
             clear()
             if (touch) fired = true
-            options.onContextMenu(concept, event.clientX, event.clientY)
+            options.onContextMenu(concept, event.clientX, event.clientY, view, nearAt(event, view))
             return true
         },
-        pointerdown(event) {
+        pointerdown(event, view) {
             // A new press is a new gesture: nothing of the last one is left to swallow.
             fired = false
             touch = event.pointerType === 'touch'
@@ -263,10 +272,11 @@ function contextMenuHandlers(options: WikilinkAugmentationOptions): Extension {
             if (!concept) return false
             start = { x: event.clientX, y: event.clientY }
             const { clientX, clientY } = event
+            const near = nearAt(event, view)
             timer = setTimeout(() => {
                 fired = true
                 clear()
-                options.onContextMenu?.(concept, clientX, clientY)
+                options.onContextMenu?.(concept, clientX, clientY, view, near)
             }, LONG_PRESS_MS)
             return false
         },
@@ -341,33 +351,6 @@ function decorationsFor(
     // after the indicators, which stay with their link.
     if (indicators && hasIndicators(indicators)) ranges.push(Decoration.widget({ widget: new WikilinkIndicatorsWidget(concept, indicators), side: -1 }).range(segment.end))
     return ranges
-}
-
-/**
- * The offsets where text hidden from its end backwards stops: the end of each fold, and of each
- * table a bullet holds, whose text the grid stands in for (base-renderer.ts). A widget standing at
- * such an offset is not hidden with the text before it, so a link that ends there is given none,
- * or its indicators would be drawn beside a folded bullet or after a grid, naming a link nobody can see.
- * A bullet's table shown as text loses the indicators of a link at its very end; its grid's cell has them.
- */
-function hiddenTextEnds(state: EditorState): Set<number> {
-    const ends = new Set<number>()
-    foldedRanges(state).between(0, state.doc.length, (_from, to) => {
-        ends.add(to)
-    })
-    for (const table of analysisFor(state).tables) {
-        if (table.headerStart > 0) ends.add(state.doc.line(table.endLine + 1).to)
-    }
-    return ends
-}
-
-/**
- * Whether the folds differ between two states. An edit maps the folds to a set of its own whatever
- * it holds, so across one only the count is compared: a fold the edit itself made or opened.
- */
-function foldsChanged(before: EditorState, after: EditorState, docChanged: boolean): boolean {
-    const [was, now] = [foldedRanges(before), foldedRanges(after)]
-    return docChanged ? was.size !== now.size : was !== now
 }
 
 /**

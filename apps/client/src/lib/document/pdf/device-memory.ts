@@ -40,6 +40,8 @@ export interface RememberedPdf {
     fitWidth?: boolean
     crop?: boolean
     place?: ReadingPlace
+    /** When the person last chose **Forget my place**: a place reached by then is not in force (`reading-place.ts`). */
+    forgotAt?: number
     /** The reference last clicked to open it, which a saved copy's link can follow. */
     openedFrom?: PdfOpenedFrom
 }
@@ -66,19 +68,29 @@ interface Record {
 
 type DeviceStorage = Pick<Storage, 'getItem' | 'setItem'>
 
-export function createPdfDeviceMemory(storage: DeviceStorage): PdfDeviceMemory {
-    const record: Record = read()
-
-    function read(): Record {
-        try {
-            const raw = JSON.parse(storage.getItem(KEY) ?? 'null') as Partial<Record> | null
-            return {
-                preferences: raw?.preferences && typeof raw.preferences === 'object' ? raw.preferences : {},
-                pdfs: Array.isArray(raw?.pdfs) ? raw.pdfs : [],
-            }
-        } catch {
-            return { preferences: {}, pdfs: [] }
+function readRecord(storage: DeviceStorage): Record {
+    try {
+        const raw = JSON.parse(storage.getItem(KEY) ?? 'null') as Partial<Record> | null
+        return {
+            preferences: raw?.preferences && typeof raw.preferences === 'object' ? raw.preferences : {},
+            pdfs: Array.isArray(raw?.pdfs) ? raw.pdfs : [],
         }
+    } catch {
+        return { preferences: {}, pdfs: [] }
+    }
+}
+
+export function createPdfDeviceMemory(storage: DeviceStorage): PdfDeviceMemory {
+    let record = readRecord(storage)
+    // Set while the browser refuses to store anything. What this window holds is then the only copy.
+    let unsaved = false
+
+    /**
+     * Read again before each use, because another window of this browser may have written since, and
+     * writing back an old copy would lose the place that window reached, or the forget it made.
+     */
+    function reread(): void {
+        if (!unsaved) record = readRecord(storage)
     }
 
     function save(): void {
@@ -86,32 +98,41 @@ export function createPdfDeviceMemory(storage: DeviceStorage): PdfDeviceMemory {
         // error worth interrupting them for. The record still answers for this session.
         try {
             storage.setItem(KEY, JSON.stringify(record))
+            unsaved = false
         } catch {
-            /* per-device convenience only */
+            unsaved = true
         }
     }
 
     const keyOf = (graphId: string, hash: string) => `${graphId}:${hash}`
 
     return {
-        preferences: () => ({ ...DEFAULTS, ...record.preferences }),
+        preferences() {
+            reread()
+            return { ...DEFAULTS, ...record.preferences }
+        },
         setPreferences(change) {
+            reread()
             record.preferences = { ...record.preferences, ...change }
             save()
         },
         pdf(graphId, hash) {
+            reread()
             const key = keyOf(graphId, hash)
             return record.pdfs.find(([k]) => k === key)?.[1] ?? {}
         },
         updatePdf(graphId, hash, change) {
+            reread()
             const key = keyOf(graphId, hash)
             const held = record.pdfs.find(([k]) => k === key)?.[1] ?? {}
             const pdfs = record.pdfs.filter(([k]) => k !== key)
-            pdfs.push([key, { ...held, ...change }])
+            // Through JSON, so a key set to `undefined` is gone in this window as it is in the storage.
+            pdfs.push([key, JSON.parse(JSON.stringify({ ...held, ...change })) as RememberedPdf])
             record.pdfs = pdfs.slice(-MAX_REMEMBERED_PDFS)
             save()
         },
         forgetPdf(graphId, hash) {
+            reread()
             const key = keyOf(graphId, hash)
             record.pdfs = record.pdfs.filter(([k]) => k !== key)
             save()

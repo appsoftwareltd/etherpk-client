@@ -71,7 +71,7 @@
     import ContextMenu from '#lib/surface/ui/ContextMenu.svelte'
     import KeyboardShortcutsDialog from '#lib/workspace/KeyboardShortcutsDialog.svelte'
     import PageHistoryButtons from '#lib/workspace/PageHistoryButtons.svelte'
-    import WorkspaceToolbar from '#lib/workspace/WorkspaceToolbar.svelte'
+    import WorkspaceToolbar, { type ToolbarAction } from '#lib/workspace/WorkspaceToolbar.svelte'
     import { plainHeading } from '#lib/workspace/workspace-heading.js'
     import { chosenGraphState } from '#lib/workspace/chosen-graph.js'
     import { openChosenFolder } from '#lib/workspace/open-chosen-folder.js'
@@ -294,6 +294,11 @@
 
     // The two Sidebars (ADR 0198): Files in the Primary, chosen from the Activity Bar, and Outline
     // in the Secondary, each where the person's Sidebar Arrangement keeps it (ADR 0199).
+    /** The buttons above the file tree, in their order: Go to file, then Search. */
+    const FOLDER_BUTTONS = [
+        { id: 'go-to-file', title: 'Go to file', icon: 'go-to-file', command: 'plain.goToFile' },
+        { id: 'search', title: 'Search', icon: 'search', command: 'plain.search' },
+    ] as const
     /** The shortcut a tooltip or a question names for a Command, or null: a phone has no keys to name. */
     const chord = (command: string | undefined) => (useMobile || !hasKeyboard() ? null : reopeningChord(keybindings.bindings, command, isApplePlatform()))
     const sidebars = createSidebars({
@@ -307,18 +312,20 @@
         name: (view) => registry.name(view),
         label: (view) => registry.label(view),
         icon: (view) => registry.icon(view),
-        // The buttons above the file tree, under their names.
-        shortcuts: () => [
-            { id: 'go-to-file', title: 'Go to file', icon: 'go-to-file', command: 'plain.goToFile' },
-            { id: 'search', title: 'Search', icon: 'search', command: 'plain.search' },
-        ],
-        run: (command, args) => {
-            if (commands.has(command)) void commands.execute(command, args)
-        },
+        // The buttons above the file tree, under their names, on a phone: its top bar has neither, and
+        // on a desktop they are at the toolbar's centre (ADR 0198, amended 2026-12-07).
+        shortcuts: () => (useMobile ? FOLDER_BUTTONS : []),
+        run: (command, args) => runFromButton(command, args),
         chord,
         settled: () => !disposed,
     })
     const activityBar = $derived(useMobile ? null : sidebars.bar())
+    /** Run a Command of the folder's workspace from a button. */
+    function runFromButton(command: string, args?: unknown): void {
+        if (commands.has(command)) void commands.execute(command, args)
+    }
+    /** The desktop toolbar's centre: the same two buttons, where a graph has Search and Today's journal. */
+    const toolbarActions = $derived<ToolbarAction[]>(FOLDER_BUTTONS.map(({ id, title, icon, command }) => ({ id, title, icon, chord: chord(command), run: () => runFromButton(command) })))
 
     /** The View a file opens in: the editor for text, a viewer for everything else. */
     const viewFor = (path: string): ViewRef => ({ kind: isEditableKind(fileKindOf(path)) ? 'document' : 'asset', target: path })
@@ -1161,6 +1168,7 @@
             leftLabel={sidebars.toggleLabel('left')}
             rightLabel={sidebars.toggleLabel('right')}
             heading={plainHeading(folderName, Boolean(onlyFile))}
+            actions={toolbarActions}
             history={installedDisplay ? toolbarHistory : undefined}
         />
         <div class={['layout-row', { 'primary-right': activityBar?.side === 'right' }]}>

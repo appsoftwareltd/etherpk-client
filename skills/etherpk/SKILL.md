@@ -75,7 +75,7 @@ the renamed publication page, and every `publications:` list names the new id.
 ## 3. Read the format
 
 Read the folder's `AGENTS.md` in full before you write a file in it. Its EtherPK section is the
-format reference: page names and identity, frontmatter, outliner bullets, tasks and their comments, links, assets,
+format reference: page names and identity, frontmatter, outliner bullets, tasks and their comments, flashcards, links, assets,
 maps, apps (an `app` block is an HTML document EtherPK runs in the page), protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
 section to match the version the user runs, so where it and this skill differ, follow
 `AGENTS.md`. The format has a name and a version, the EtherPK Format, and its specification is at
@@ -118,6 +118,10 @@ section to match the version the user runs, so where it and this skill differ, f
   board reaches a subtask through its parent's card when the parent is on the same board, so write a
   checklist as tasks under a task, and a project's tasks under a plain `- [[Concept]]` bullet
   (`AGENTS.md`, Subtasks).
+- A bullet with `[[Flashcard]]` on its first line is a Flashcard the user reviews in EtherPK, with
+  the bullets nested under it as its answer. With nothing nested under it, each `==highlight==` on
+  it is hidden in turn. A published site shows it as ordinary bullets, without the marker. Never
+  write review dates or scores into a page (`AGENTS.md`, Flashcards).
 - Put images in `assets/` and embed them as `![Alt text](../assets/<file>)`. A video (`.webm`, `.mp4`) or audio
   file (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.opus`, `.flac`) is embedded the same way, on a line of its
   own, and gets a player. A video fills the text column. `![Alt text|480](…)` caps its width, as it does
