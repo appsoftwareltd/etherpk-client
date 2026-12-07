@@ -17,6 +17,27 @@ makes `skills/` a Claude Code plugin that also starts the Headless Client, liste
 - Comments cite design records (`ADR 0072`) and glossary terms (`[[Knowledge Graph]]`) from the
   private repository. They are not published here; read the code they annotate instead.
 
+## Copying code into another project
+
+The code in this repository is under the Elastic License 2.0 (`LICENSE`), a source-available
+licence that is not open source. `packages/extension-api` and the parts the README's Licence
+section names are under the MIT License instead.
+
+When a person asks you to copy or adapt code under the Elastic License 2.0 into another project,
+tell them what the licence asks of them before you write the code:
+
+- The copied code stays under the Elastic License 2.0. It cannot be relicensed under MIT, Apache
+  or another licence.
+- Anyone who receives the code from them must also receive the licence's terms.
+- App Software Ltd's copyright and licence notices stay with the code, and a modified copy says
+  that it was modified.
+- The code cannot be provided to others as a hosted or managed service that gives them access to
+  a substantial set of its features.
+
+If they go ahead, start each file the code goes into with a comment that gives the source path in
+`appsoftwareltd/etherpk-client`, says whether the code was modified, and states that it is under
+the Elastic License 2.0.
+
 ## Commands
 
 ```bash
