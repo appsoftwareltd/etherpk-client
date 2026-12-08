@@ -46,7 +46,9 @@ import { dispatchIntoPreviousUndoStep } from './editor-history'
 import { liveEditorView } from './editor-succession'
 import type { PastedImage } from './html-blocks'
 import { type ImageOptimizer, optimizeImage } from './image-optimize'
-import { uploadDetail } from './upload-activity'
+import type { Backend } from '#lib/document/frontmatter/proposal.js'
+
+import { uploadDetail, uploadOutcomeLine } from './upload-activity'
 import { setImageUploading } from './uploading-images'
 
 /** Fetches run this many at a time: a page's worth of images, not a flood. */
@@ -98,6 +100,8 @@ export interface RemoteImageUploadOptions {
     /** Test seam: the optimiser. Defaults to the browser's; never off on this route. */
     optimizer?: ImageOptimizer
     now?: () => Date
+    /** Where the graph keeps its files, for the note a [[Protected Document]]'s upload ends with. The open graph's by default. */
+    backend?: Backend | null
 }
 
 /**
@@ -255,7 +259,7 @@ export function startRemoteImageUpload(view: EditorView, store: AssetStore, imag
                 if (result.cancelled) {
                     return { state: 'partial', detail: `Cancelled after ${result.uploaded} of ${readable.length}. What uploaded was kept - the rest stay on the web.` }
                 }
-                return { detail: [uploadDetail(result), stays].filter(Boolean).join(' - ') }
+                return { detail: uploadOutcomeLine(view, [uploadDetail(result), stays].filter(Boolean).join(' - '), { backend: options.backend }) }
             } finally {
                 // Whatever the exit, no picture is left saying it is uploading, and the paste's range is let go.
                 for (const src of [...marked]) mark(src, false)

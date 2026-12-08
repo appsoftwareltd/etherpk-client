@@ -407,7 +407,7 @@ export function registerDocumentCommands(
             // Open Map View (8), then Show Tasks (9) and the extension's Show Flashcards (9.5). On a
             // tab each acts on the tab's document whether or not that tab is in front; on a
             // wikilink, on the concept the link names - the innermost link under the pointer, as a
-            // click resolves it. The Sidebar rows (Favourites, Recents, All Documents) could carry
+            // click resolves it. The Sidebar rows (Favourites, Recents, the Library) could carry
             // them too, but have not been asked for. The group stands between dividers, apart from
             // the rows that open the link or search the tab above it and the rows that change
             // something below it (the Style Guide's Menus rule).

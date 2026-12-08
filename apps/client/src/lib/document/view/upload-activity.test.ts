@@ -88,6 +88,36 @@ describe('startAssetUpload on a Protected Document', () => {
         expect(inserts).toHaveLength(1)
     })
 
+    // A file added to a Protected Document is not protected with it (ADR 0224). A drop and a paste
+    // have no surface to say so before the file is stored, so the outcome says it.
+    it('ends the outcome with the note about files, worded for where the graph keeps them', async () => {
+        setActiveProtectionStatus(status(true))
+        const { store: s } = store()
+
+        const synced = await startAssetUpload(fakeView(true).view, s, [pdf()], 4, { backend: 'server' })
+        expect(synced.detail).toBe('1 asset uploaded. Files are not protected with this document: any member of the graph can open them.')
+
+        const folder = await startAssetUpload(fakeView(true).view, s, [pdf()], 4, { backend: 'filesystem' })
+        expect(folder.detail).toBe('1 asset uploaded. Files are not protected with this document: they are ordinary files in the graph folder.')
+    })
+
+    it('does not repeat the note when the caller has said it already, as the upload dialog has', async () => {
+        setActiveProtectionStatus(status(true))
+        const { store: s } = store()
+
+        const activity = await startAssetUpload(fakeView(true).view, s, [pdf()], 4, { backend: 'server', notedAlready: true })
+
+        expect(activity.detail).toBe('1 asset uploaded')
+    })
+
+    it('says nothing about protection after an upload into an ordinary document', async () => {
+        const { store: s } = store()
+
+        const activity = await startAssetUpload(fakeView(false).view, s, [pdf()], 4, { backend: 'server' })
+
+        expect(activity.detail).toBe('1 asset uploaded')
+    })
+
     it('leaves an ordinary document alone even with the graph locked', async () => {
         setActiveProtectionStatus(status(false))
         const { view } = fakeView(false)

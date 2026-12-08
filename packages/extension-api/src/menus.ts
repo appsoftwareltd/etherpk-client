@@ -4,7 +4,7 @@
  */
 
 /**
- * A document, reached from its tab, a Favourite, Recents or an All Documents row.
+ * A document, reached from its tab, a Favourite, Recents or a row of the Library.
  *
  * @public
  */

@@ -2,7 +2,7 @@
  * Name matching: ranking the [[Document]]s, [[Alias]]es and [[Pageless Concept]]s whose names
  * match a typed fragment. [[Search]]'s names group renders the rows verbatim, the same way the
  * wikilink completion popover renders `rankWikilinkCompletions`, and the Tasks View's
- * [[Name Filter]] and All Documents match with `nameMatchKey`.
+ * [[Name Filter]] and the Library match with `nameMatchKey`.
  *
  * Pure, so it unit-tests without a DOM. It reuses {@link matchScore} rather than growing a second
  * ranker - exact › prefix › substring › subsequence is already the app's answer to "how well does
@@ -35,7 +35,8 @@ export function nameMatchKey(concept: string): string {
         .trim()
 }
 
-export type NameMatchRowKind = 'page' | 'journal' | 'alias' | 'pageless' | 'draft'
+/** `file` is one of the graph's files, which [[Search]] lists after the documents: never a row {@link rankNames} makes. */
+export type NameMatchRowKind = 'page' | 'journal' | 'alias' | 'pageless' | 'draft' | 'file'
 
 export interface NameMatchRow {
     /** What the row shows - the concept as authored, or the typed text for a `draft` row. */
@@ -66,7 +67,7 @@ const KIND_DETAIL: Record<'page' | 'journal' | 'alias', string> = {
  * you typed the thing's name. This only settles genuine ties, where something that already
  * has content is the better guess than something that does not.
  */
-const KIND_RANK: Record<Exclude<NameMatchRowKind, 'draft'>, number> = {
+const KIND_RANK: Record<Exclude<NameMatchRowKind, 'draft' | 'file'>, number> = {
     page: 3,
     journal: 3,
     alias: 2,
@@ -87,7 +88,7 @@ function referencesDetail(references: number | undefined): string {
  * count, which is the one thing the draft row below can never show. That count is what makes
  * the two distinguishable, and it is why they were previously excluded.
  *
- * An empty query yields nothing: listing the whole graph is what [[All Documents]] is for.
+ * An empty query yields nothing: listing the whole graph is what the [[Library]] is for.
  *
  * A `draft` row is appended - always last - when the query names no existing candidate, so
  * an unmatched name can be opened as a Draft. It writes nothing, which is what makes a typo

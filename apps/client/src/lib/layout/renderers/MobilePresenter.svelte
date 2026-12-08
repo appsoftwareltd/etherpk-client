@@ -103,7 +103,7 @@
     /**
      * The [[Context Menu]] target an open main-region View stands for, from the document control
      * or its row in the list - the same mapping the dockview adapter makes for a desktop tab: a
-     * document's rows for a document, and for anything else (an Asset, All Documents) only the
+     * document's rows for a document, and for anything else (an Asset, the Library) only the
      * tab-management rows, which are the reason such a tab has a menu at all. The presenter has
      * the View and the panel id to hand, so unlike the adapter it needs no label lookup.
      * `vertical`, because the phone lists its open Views down the screen: the rows that close
@@ -163,7 +163,7 @@
      * column beside the content and covers nothing. Here it is an overlay, so it closes -
      * you asked to see something, so it stops sitting on top of it. Living here rather than
      * in the callers means it holds for every way a document gets opened: [[Search]], a
-     * [[Favourite]], a [[Recents]] row, [[All Documents]], a [[Backlink]] reference, a
+     * [[Favourite]], a [[Recents]] row, the [[Library]], a [[Backlink]] reference, a
      * [[Search]] result, history navigation, and whatever comes next.
      *
      * Keyed on the renderer's `focusRev` (see its doc comment) rather than on the active

@@ -154,6 +154,90 @@ export async function planAssetDelete(inputs: AssetDeleteInputs): Promise<AssetD
     return { deleteBytes: true, ...found }
 }
 
+/** Why a person's delete of a file cannot go ahead just now. */
+export type FileDeleteBlock =
+    /** The index has not finished, and the delete could not be undone: where the file is used must be known first. */
+    | 'index-building'
+    /** A synced graph with no connection: the Sync Server does the delete. */
+    | 'offline'
+
+/**
+ * What a delete a person asks for may do (ADR 0227). A file that documents link to can be deleted:
+ * the references are left as they are and show the file as missing, and restoring the file makes
+ * them work again. So, unlike {@link AssetDeletePlan}, a link is never a refusal. It is what the
+ * question says before the person confirms.
+ */
+export interface FileDeletePlan {
+    /** The delete may go ahead once the person confirms it. */
+    allowed: boolean
+    blockedBy?: FileDeleteBlock
+    /** Where the file is used is known. False while a synced graph's index is still being built. */
+    usageKnown: boolean
+    /** Documents that reference the file, the one a reference is being deleted from included. */
+    documents: AssetUsageDocument[]
+    /** References across the graph, including the one the delete accounts for. */
+    references: number
+    /** Quick Notes that reference the file, present only when there are some. */
+    quickNotes?: number
+    lockedProtected?: number
+    unreadProtected?: number
+    /**
+     * References beyond the ones the delete accounts for: each will show the file as missing. Always
+     * false while the usage is not known, since nothing was found.
+     */
+    linked: boolean
+}
+
+export interface FileDeleteInputs {
+    /** Count references, or `null` when the index cannot answer yet. */
+    usage: () => Promise<AssetUsage | null>
+    /** References inside protected documents, which the index never holds. */
+    protectedUsage?: () => Promise<ProtectedAssetUsage>
+    /** Whether the graph can delete bytes now. Only being offline refuses a person's delete. */
+    readiness: () => Promise<AssetByteReadiness>
+    /** One for the trash on a reference, which removes that reference. None for a delete of the file itself. */
+    ownReferences?: 0 | 1
+    quickNoteReferences?: () => number
+    /**
+     * The delete cannot be undone: a folder graph, or a synced graph that keeps nothing. Such a delete
+     * waits for the index, so the question can name every document the file is used in.
+     */
+    permanent: boolean
+}
+
+/**
+ * The plan for a delete a person asked for (ADR 0227): every check {@link planAssetDelete} makes is
+ * made and reported, and only two refuse. Being offline on a synced graph, because the server does
+ * the delete. And, for a delete that cannot be undone, an index still being built, because the
+ * person must be told which documents will show the file as missing before it goes for good. A
+ * synced graph that keeps deleted files lets the delete go while the index builds, and says where
+ * the file is used is not known.
+ *
+ * A device that has not caught up with the Sync Server is not refused: a reference it has not seen
+ * yet shows the file as missing, like any other, and the file can be restored.
+ */
+export async function planFileDelete(inputs: FileDeleteInputs): Promise<FileDeletePlan> {
+    const usage = await inputs.usage()
+    if (!usage && inputs.permanent) return { allowed: false, blockedBy: 'index-building', usageKnown: false, documents: [], references: 0, linked: false }
+
+    let found: FoundUsage = usage ? countedWithNotes(usage, inputs.quickNoteReferences) : countedWithNotes({ references: 0, documents: [] }, inputs.quickNoteReferences)
+    if (inputs.protectedUsage) {
+        const hidden = await inputs.protectedUsage()
+        found = {
+            ...found,
+            documents: [...found.documents, ...hidden.documents],
+            references: found.references + hidden.references,
+            ...(hidden.locked > 0 ? { lockedProtected: hidden.locked } : {}),
+            ...(hidden.unread > 0 ? { unreadProtected: hidden.unread } : {}),
+        }
+    }
+    const usageKnown = usage !== null
+    const linked = found.references > (inputs.ownReferences ?? 0)
+    const readiness = await inputs.readiness()
+    const offline = !readiness.ready && readiness.reason === 'offline'
+    return { allowed: !offline, ...(offline ? { blockedBy: 'offline' as const } : {}), usageKnown, ...found, linked }
+}
+
 /** Occurrences of any needle in `text`, each needle counted separately and non-overlapping. */
 function occurrencesOf(text: string, needles: readonly string[]): number {
     let n = 0

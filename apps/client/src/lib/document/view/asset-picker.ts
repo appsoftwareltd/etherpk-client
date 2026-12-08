@@ -12,6 +12,8 @@
 
 import type { EditorView } from '@codemirror/view'
 
+import type { SavedAsset } from '#lib/storage/fs/asset-store.js'
+
 import { getActiveEditorView } from '../active-editor'
 import { liveEditorView } from './editor-succession'
 
@@ -20,6 +22,15 @@ export interface AssetPickerState {
     view: EditorView | null
     /** The caret offset to insert at, pinned when the dialog opened. */
     pos: number
+    /**
+     * The dialog was opened from the [[Library]], which adds files to the graph and writes no
+     * reference anywhere: there is no editor and no caret. `uploaded` is told what was stored.
+     */
+    library?: {
+        uploaded(saved: readonly SavedAsset[]): void
+        /** Files dropped on the Library, which the dialog adds as it opens, as if dropped on the dialog itself. */
+        files?: readonly File[]
+    }
 }
 
 let state: AssetPickerState = { open: false, view: null, pos: 0 }
@@ -72,6 +83,12 @@ export function resolveAssetPickerTarget(): { view: EditorView; pos: number } | 
 /** Open the dialog, pinning the editor and the caret offset to insert at once files arrive. */
 export function openAssetPicker(view: EditorView): void {
     state = { open: true, view, pos: view.state.selection.main.head }
+    emit()
+}
+
+/** Open the dialog for the [[Library]]: the files chosen are added to the graph and no document is touched. */
+export function openLibraryUpload(uploaded: (saved: readonly SavedAsset[]) => void, files?: readonly File[]): void {
+    state = { open: true, view: null, pos: 0, library: { uploaded, ...(files && files.length > 0 ? { files } : {}) } }
     emit()
 }
 

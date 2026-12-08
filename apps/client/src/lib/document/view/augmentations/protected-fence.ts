@@ -31,6 +31,7 @@ import {
     getActiveProtectionStatus,
     protectionGeneration,
 } from '#lib/document/protection/active-protection.js'
+import { assetsNote } from '#lib/document/protection/file-notes.js'
 import type { FenceUnreadableReason } from '#lib/document/protection/protection-service.js'
 
 import { setTrustedMarkup } from '#lib/security/trusted-types.js'
@@ -70,21 +71,9 @@ export interface ProtectedFenceOptions {
     backend?: () => Backend | null
 }
 
-/**
- * What the locked card says about a document's attached images and files. Protection covers the
- * document's text and nothing else: an asset is stored by the graph, not inside the fence, and
- * any document can link to it. Said on the card, where someone is looking at a padlock and may
- * reasonably assume it covers the picture they dropped in.
- */
-export function assetsNote(backend: Backend | null): string {
-    if (backend === 'filesystem') {
-        return 'Images and files attached to this document are not protected: they are saved as ordinary files in the graph folder, and a link to one from any other document shows it.'
-    }
-    if (backend === 'server') {
-        return 'Images and files attached to this document are not protected by your passphrase: they are encrypted for the graph, so any member can open them, and a link to one from any other document shows it.'
-    }
-    return 'Images and files attached to this document are not protected, and a link to one from any other document shows it.'
-}
+// What the locked card says about a document's attached images and files: the one wording the
+// upload dialog shares (`protection/file-notes.ts`).
+export { assetsNote }
 
 /**
  * What the locked card says about the text itself, for someone who wants to know what "protected"

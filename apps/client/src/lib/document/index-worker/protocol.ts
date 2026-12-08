@@ -11,6 +11,7 @@
  */
 
 import type {
+    AssetReferenceDocument,
     AssetUsage,
     ConceptCandidate,
     DbBacklinkGroup,
@@ -101,6 +102,8 @@ export type IndexRequest =
      * identity, plus its percent-encoded form when that differs.
      */
     | { type: 'asset-usage'; id: number; needles: string[] }
+    /** Every document that references a file, with the files it references: the [[Library]]'s uses. */
+    | { type: 'asset-references'; id: number }
     /**
      * The [[Graph View]]'s whole picture: every concept and every pair a wikilink joins, from
      * rows the index already holds (index-link-graph.ts). Asked only while a Graph View is on
@@ -198,6 +201,7 @@ export type IndexResponse =
     | { type: 'task-labels'; id: number; tasks: TaskLabel[] }
     | { type: 'bullet-labels'; id: number; bullets: TaskLabel[] }
     | { type: 'asset-usage'; id: number; usage: AssetUsage }
+    | { type: 'asset-references'; id: number; documents: AssetReferenceDocument[] }
     | { type: 'link-graph'; id: number; graph: LinkGraph }
     | { type: 'map-items'; id: number; result: MapItemsResult }
     | { type: 'names'; id: number; documents: NamedDocument[] }

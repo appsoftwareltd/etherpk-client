@@ -35,6 +35,7 @@ import { inlineTransport, memoryDbHost } from '#lib/document/index-worker/transp
 import type { SemanticStatus } from '#lib/document/semantic/embedding-db.js'
 import type { EmbeddingModel } from '#lib/document/semantic/embedding-model.js'
 import { assetNameFromRef, createAssetStore } from '#lib/storage/fs/asset-store.js'
+import { listFolderFiles } from '#lib/storage/fs/folder-files.js'
 import { folderPublishReader, readPublishSource } from '#lib/document/publish/source.js'
 import { deleteGraphTheme, readGraphThemes, writeGraphTheme } from '#lib/storage/fs/theme-files.js'
 import type { DirectoryAdapter } from '#lib/storage/fs/directory-adapter.js'
@@ -271,8 +272,8 @@ export async function openHeadlessFolder(deps: HeadlessFolderDeps): Promise<Head
                 store: assetStore,
                 identify: assetNameFromRef,
                 sizes: async () => new Map((await deps.adapter.list('assets')).map((entry) => [entry.name, entry.size])),
+                list: () => listFolderFiles(deps.adapter),
                 downloadsDir: join(deps.persistDir ?? join(tmpdir(), 'etherpk-mcp', deps.graphId), 'downloads'),
-                uploaded: new Set(),
             },
             indexHost,
             persistDir: deps.persistDir,

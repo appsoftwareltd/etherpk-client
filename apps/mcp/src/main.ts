@@ -1056,7 +1056,7 @@ async function openSyncedGraph(syncServer: string, graphId: string, named: (name
         // The cache and index survive between launches, so a restart catches up rather than
         // rebuilding (persistence.ts); logout removes them with the keys.
         persistDir,
-        // The encrypted asset store over the same server, for upload_asset / read_asset (ADR 0085).
+        // The encrypted asset store over the same server, for upload_asset, read_asset and list_assets (ADR 0224).
         assets: { baseUrl: account.serverBaseUrl },
         embeddingModel: () => loadEmbeddingModel(process.env),
         onSemanticProgress: reportSemanticProgress,

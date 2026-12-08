@@ -8,7 +8,8 @@
  * each). Pure string helpers; no router imports.
  *
  * An [[Asset]] opened in its own tab is addressable the same way, at
- * `<graph address>/a/[assetId]`, and a graph [[Theme]] in its editor at `<graph address>/t/[themeId]`.
+ * `<graph address>/a/[assetId]`, a graph [[Theme]] in its editor at `<graph address>/t/[themeId]`,
+ * and the [[Library]] at `<graph address>/library/<tab>`.
  * An extension's View is addressed as its manifest declares (ADR 0121): a [[Kanban Board]] at
  * `<graph address>/k/<concept>`, a [[Map View]] at `<graph address>/m/<concept>` or
  * `<graph address>/map` for the whole graph's. One from the Extension Directory is under its id:
@@ -23,6 +24,7 @@
 import { BLOCK_VIEW_KIND, blockViewUrl } from '#lib/document/block-view.js'
 import { DIRECTORY_SEGMENT, EXTENSION_ADDRESS_KIND } from '#lib/extensions/addresses.js'
 import type { ViewRef } from '#lib/layout/index.js'
+import { LIBRARY_KIND } from '#lib/library/library-view.js'
 
 import { encodeConceptPath } from './concept-path'
 import { extensionAddresses } from './extension-addresses'
@@ -45,6 +47,11 @@ export function themeUrl(graph: GraphAddress, themeId: string): string {
     return `${graphUrl(graph)}/t/${encodeURIComponent(themeId)}`
 }
 
+/** The URL for the [[Library]] on one of its tabs (`documents`, `files`, `deleted`). */
+export function libraryUrl(graph: GraphAddress, tab: string): string {
+    return `${graphUrl(graph)}/library/${encodeURIComponent(tab)}`
+}
+
 /** The bare workspace URL for a graph. */
 export function graphUrl(graph: GraphAddress): string {
     return graphAddressPath(graph)
@@ -62,6 +69,8 @@ export function viewUrl(graph: GraphAddress, view: ViewRef): string | null {
     if (view.kind === 'document') return documentUrl(graph, view.target)
     if (view.kind === 'asset') return assetUrl(graph, view.target)
     if (view.kind === 'theme') return themeUrl(graph, view.target)
+    // The [[Library]], whose target is the tab in front (library-view.ts).
+    if (view.kind === LIBRARY_KIND) return libraryUrl(graph, view.target)
     // A [[Block View]] (ADR 0209): its document's address, with the Block in the fragment.
     if (view.kind === BLOCK_VIEW_KIND) return blockViewUrl(graph, view)
     // A page of an extension not installed here keeps the address it was opened at.

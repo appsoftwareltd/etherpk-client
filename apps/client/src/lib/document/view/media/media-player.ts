@@ -37,12 +37,20 @@ export interface MediaPlayerOptions {
     onResize?: () => void
     /** Escape was pressed on the player: where the keyboard goes next is the host's (the editor takes it back). */
     onLeave?: () => void
+    /**
+     * The file is not there: what to say in its place, and what can be done (Restore, Remove this
+     * reference), for a reference whose file was deleted or never arrived (ADR 0227). Absent, the
+     * player says the file is not in the graph's files.
+     */
+    missing?: () => Promise<{ text: string; actions: readonly { label: string; testId: string; run: () => void }[] }>
 }
 
 export interface MediaPlayer {
     readonly element: HTMLElement
     /** A video's picture, edge to edge in the player, for what a host puts over its corner. Null for audio. */
     readonly stage: HTMLElement | null
+    /** Read the file and play it: what pressing Play does. A restored file plays this way. */
+    play(): Promise<void>
     /** Stop playback and let go of the media element. The object URL belongs to whoever made it. */
     destroy(): void
 }
@@ -153,7 +161,9 @@ export function createMediaPlayer(options: MediaPlayerOptions): MediaPlayer {
     const retry = el('button', 'gk-media__retry', 'Try again')
     retry.type = 'button'
     retry.dataset.testid = 'media-retry'
-    notice.append(noticeText, retry)
+    /** What can be done about a file that is not there: filled by `missing`, emptied by every other state. */
+    const noticeActions = el('span', 'gk-media__notice-actions')
+    notice.append(noticeText, retry, noticeActions)
 
     const bar = el('div', 'gk-media__bar')
     const toggle = button('gk-media__toggle', 'Play', ICONS.play())
@@ -202,6 +212,7 @@ export function createMediaPlayer(options: MediaPlayerOptions): MediaPlayer {
         state = next
         root.dataset.state = next
         noticeText.textContent = message
+        noticeActions.replaceChildren()
         retry.hidden = next !== 'failed'
         notice.hidden = message === ''
         showToggle(next)
@@ -260,7 +271,7 @@ export function createMediaPlayer(options: MediaPlayerOptions): MediaPlayer {
         }
         if (destroyed) return false
         if (!source) {
-            setState('unplayable', `${name} is not in this graph's files.`)
+            await showMissing()
             return false
         }
         // Asked before the bytes are handed over: a type the browser has no decoder for never plays.
@@ -274,6 +285,22 @@ export function createMediaPlayer(options: MediaPlayerOptions): MediaPlayer {
         if (destroyed) return false
         if (resumeAt > 0) media.currentTime = resumeAt
         return true
+    }
+
+    /** The file is not there: say why, with what the caller offers to do about it (ADR 0227). */
+    async function showMissing(): Promise<void> {
+        const missing = options.missing ? await options.missing().catch(() => null) : null
+        if (destroyed) return
+        setState('unplayable', missing?.text ?? `${name} is not in this graph's files.`)
+        const actions = missing?.actions ?? []
+        for (const action of actions) {
+            const press = el('button', 'gk-media__retry', action.label)
+            press.type = 'button'
+            press.dataset.testid = action.testId
+            press.addEventListener('click', () => action.run())
+            noticeActions.append(press)
+        }
+        if (actions.length > 0) options.onResize?.()
     }
 
     /** Resolves at the first of `events` on the media element, or after `ms`. */
@@ -434,6 +461,7 @@ export function createMediaPlayer(options: MediaPlayerOptions): MediaPlayer {
     return {
         element: root,
         stage: kind === 'video' ? stage : null,
+        play,
         destroy() {
             destroyed = true
             document.removeEventListener('fullscreenchange', onFullscreenChange)

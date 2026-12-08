@@ -3,7 +3,7 @@
  * renaming and keeping a PDF, which differ by backend. Plain TypeScript over injected parts, so the
  * rules test without a workspace.
  */
-import { assetUsageNeedles, planAssetDelete, type ProtectedAssetUsage, quickNoteReferences } from '#lib/document/asset-delete.js'
+import { assetUsageNeedles, planFileDelete, type ProtectedAssetUsage, quickNoteReferences } from '#lib/document/asset-delete.js'
 import { whenDocumentText } from '#lib/document/draft.js'
 import type { AssetUsage } from '#lib/document/index-db.js'
 import { createFilePdfStateHost } from '#lib/document/pdf/file-pdf-state.js'
@@ -36,6 +36,8 @@ export interface PdfServiceContext {
     assetGone(target: string, hash: string | null): void
     /** The Asset has a new identity or name: its Favourite, its Recent and its tab follow. */
     assetRenamed(from: string, to: string, name: string): void
+    /** A delete here cannot be undone. Absent, it is taken to be so, and waits for the index. */
+    permanent?(): Promise<boolean>
 }
 
 /** A link's `#page=` and the like. */
@@ -46,20 +48,17 @@ async function deleteAsset(context: PdfServiceContext, state: PdfStateHost, targ
     const id = tools?.identify(`../assets/${target}`) ?? null
     if (!tools || !id) return { deleted: false, reason: 'not-ready', message: 'This graph cannot delete files just now.' }
     const needles = assetUsageNeedles(id)
-    const plan = await planAssetDelete({
+    // The rule every delete a person asks for follows (ADR 0227): a link is no refusal. The reader asks
+    // in the one delete dialog first, which names the links; this is the delete behind it.
+    const plan = await planFileDelete({
         usage: () => context.usage(needles),
         protectedUsage: () => context.protectedUsage(needles),
         readiness: () => tools.readyToDeleteBytes(),
         ownReferences: 0,
         quickNoteReferences: () => quickNoteReferences(context.quickNoteTexts?.() ?? [], needles),
+        permanent: context.permanent ? await context.permanent() : true,
     })
-    if (plan.lockedProtected || plan.unreadProtected) {
-        return { deleted: false, reason: 'not-ready', message: 'Unlock your Protected Documents first: a link inside one would be left broken.' }
-    }
-    if (!plan.deleteBytes) {
-        if (plan.blockedBy === 'used-elsewhere') return { deleted: false, reason: 'linked', documents: [...plan.documents.map((d) => d.concept), ...(plan.quickNotes ? ['Quick notes'] : [])] }
-        return { deleted: false, reason: 'not-ready', message: refusalMessage(plan.blockedBy) }
-    }
+    if (!plan.allowed) return { deleted: false, reason: 'not-ready', message: refusalMessage(plan.blockedBy) }
     await tools.remove([id])
     return forgetDeleted(context, state, tools, target, hash)
 }
@@ -81,8 +80,7 @@ async function forgetDeleted(context: PdfServiceContext, state: PdfStateHost, to
 
 function refusalMessage(blockedBy: string | undefined): string {
     if (blockedBy === 'index-building') return 'It cannot be deleted while this graph is still being read. Try again in a moment.'
-    if (blockedBy === 'offline') return 'It cannot be deleted while offline, because another device may have linked to it.'
-    if (blockedBy === 'behind') return 'It cannot be deleted until this device has caught up with the graph.'
+    if (blockedBy === 'offline') return 'It cannot be deleted while this device is offline.'
     return 'It cannot be deleted just now.'
 }
 

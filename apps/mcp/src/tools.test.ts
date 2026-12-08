@@ -10,6 +10,7 @@ import { createLoopbackRelay } from '#lib/sync/loopback-relay.js'
 import { fixedSyncToken } from '#lib/sync/sync-token.js'
 import { createMemoryDirectoryAdapter } from '#lib/storage/fs/memory-adapter.js'
 import { assetNameFromRef, createAssetStore } from '#lib/storage/fs/asset-store.js'
+import { listFolderFiles } from '#lib/storage/fs/folder-files.js'
 import { assetIdFromRef } from '#lib/storage/synced/server-asset-store.js'
 
 import { fakeEmbeddingModel } from '#lib/document/semantic/embedding-model.js'
@@ -94,8 +95,12 @@ const backends: Array<[string, Backend]> = [
                     connect: relay.connect,
                     // No HTTP server stands behind the loopback relay, so the encrypted asset
                     // store cannot be reached; the filesystem store over a memory folder gives
-                    // the tools a real AssetStore with the same contract.
-                    assets: { store: createAssetStore(createMemoryDirectoryAdapter({ now: () => (clock += 1000) })), identify: assetNameFromRef },
+                    // the tools a real AssetStore with the same contract, and the folder's
+                    // listing stands for the server's.
+                    assets: (() => {
+                        const folder = createMemoryDirectoryAdapter({ now: () => (clock += 1000) })
+                        return { store: createAssetStore(folder), identify: assetNameFromRef, list: () => listFolderFiles(folder) }
+                    })(),
                     ...extra,
                 })
             },
@@ -953,23 +958,27 @@ describe('assets', () => {
         expect((await uploadAsset(g, { path: read.path })).reused).toBe(true)
     })
 
-    it('serves an asset only where a readable document references it, or this session uploaded it', async () => {
+    it('serves and lists an asset before and after a document references it', async () => {
         const g = await graph('g-assets-reach')
         const { png } = await files()
         const image = await uploadAsset(g, { path: png })
 
-        // Uploaded this session: readable back before any document names it.
+        // No document names it yet: it is listed as unused, and read back all the same.
         const early = await readAsset(g, { reference: image.reference, out_dir: 'out' })
         expect(early.documents).toEqual([])
         expect(await readFile(early.path)).toEqual(PNG)
+        expect((await listAssets(g)).assets).toEqual([
+            expect.objectContaining({ reference: image.reference, name: 'diagram-one.png', type: 'image/png', kind: 'image', bytes: PNG.byteLength, documents: [], unused: true }),
+        ])
 
-        // Referenced from a page: listed, with the page.
+        // Referenced from a page: listed once, with the page, and no longer unused.
         await seed(g, 'Post', `- see ${image.markdown}`)
-        await indexed(g, async () => (await listAssets(g)).total === 1)
+        await indexed(g, async () => (await listAssets(g)).assets[0]?.documents.length === 1)
         const listed = await listAssets(g)
-        expect(listed.assets).toEqual([expect.objectContaining({ reference: image.reference, name: 'diagram-one.png', type: 'image/png', documents: ['Post'] })])
-        // Size is reported where the backend can say cheaply (a folder's listing, the server's enumeration).
-        if (listed.assets[0]!.bytes !== undefined) expect(listed.assets[0]!.bytes).toBe(PNG.byteLength)
+        expect(listed.assets).toEqual([expect.objectContaining({ reference: image.reference, name: 'diagram-one.png', type: 'image/png', kind: 'image', documents: ['Post'] })])
+        expect(listed.assets[0]).not.toHaveProperty('unused')
+        expect(listed.assets[0]!.bytes).toBe(PNG.byteLength)
+        expect(Number.isNaN(Date.parse(listed.assets[0]!.added!))).toBe(false)
         expect((await listAssets(g, { concept: 'Post' })).assets.map((a) => a.reference)).toEqual([image.reference])
         const read = await readAsset(g, { reference: image.reference, out_dir: 'out' })
         expect(read.documents).toEqual([{ concept: 'Post', kind: 'page' }])
@@ -983,7 +992,7 @@ describe('assets', () => {
         const saved = await g.assets!.store.save({ name: 'garden-plan.png', bytes: new Uint8Array(PNG) as Uint8Array<ArrayBuffer>, type: 'image/png' })
         const line = JSON.stringify({ type: 'image', customData: { asset: saved.ref }, x: 0, y: 0, width: 200, height: 100 })
         await seed(g, 'Post', ['```excalidraw.drawing', '{"type":"excalidraw.drawing","version":1,"id":"k1"}', line, '```'].join('\n'))
-        await indexed(g, async () => (await listAssets(g)).total === 1)
+        await indexed(g, async () => (await listAssets(g)).assets[0]?.documents.length === 1)
         expect((await listAssets(g)).assets).toEqual([expect.objectContaining({ reference: saved.ref, documents: ['Post'] })])
         const read = await readAsset(g, { reference: saved.ref, out_dir: 'out' })
         expect(read).toMatchObject({ width: 1, height: 1, documents: [{ concept: 'Post', kind: 'page' }] })
@@ -1001,18 +1010,52 @@ describe('assets', () => {
         expect((await readDocument(g, 'Post')).text).toBe(['Before', '```excalidraw.drawing', header, shape, line, '```', 'After'].join('\n'))
     })
 
-    it('does not serve or list an asset nothing readable references', async () => {
+    it('lists and serves an asset no readable document references, marked unused', async () => {
         const g = await graph('g-assets-orphan')
         // Put bytes in the store behind the tools' back, as another device or a person would.
-        const saved = await g.assets!.store.save({ name: 'secret.png', bytes: new Uint8Array(PNG) as Uint8Array<ArrayBuffer>, type: 'image/png' })
+        const saved = await g.assets!.store.save({ name: 'pond-liner.png', bytes: new Uint8Array(PNG) as Uint8Array<ArrayBuffer>, type: 'image/png' })
         await seed(g, 'Post', '- nothing here')
         await indexed(g, async () => (await backlinks(g, 'Post')) !== undefined)
 
-        expect((await listAssets(g)).assets).toEqual([])
-        const refused = await rejectsWith(readAsset(g, { reference: saved.ref }), 'asset_not_found')
-        expect(refused.message).toContain('No document you can read references')
+        expect((await listAssets(g)).assets).toEqual([expect.objectContaining({ reference: saved.ref, name: 'pond-liner.png', kind: 'image', documents: [], unused: true })])
+        const read = await readAsset(g, { reference: saved.ref, out_dir: 'out' })
+        expect(read.documents).toEqual([])
+        expect(await readFile(read.path)).toEqual(PNG)
+        // One document's listing is that document's files, never the unused ones.
+        expect((await listAssets(g, { concept: 'Post' })).assets).toEqual([])
+        await rejectsWith(readAsset(g, { reference: '../assets/never-added.00000000.png' }), 'asset_not_found')
         await rejectsWith(readAsset(g, { reference: 'https://example.com/x.png' }), 'invalid_argument')
         await rejectsWith(listAssets(g, { concept: 'Nope' }), 'not_found')
+    })
+
+    it('lists and serves a file a protected page references, and never names the page', async () => {
+        const g = await graph('g-assets-in-protected')
+        const saved = await g.assets!.store.save({ name: 'tenancy.png', bytes: new Uint8Array(PNG) as Uint8Array<ArrayBuffer>, type: 'image/png' })
+        await seed(g, 'Bank', PROTECTED)
+        await seed(g, 'Post', '- nothing here')
+        await indexed(g, async () => (await backlinks(g, 'Post')) !== undefined)
+
+        const listed = await listAssets(g)
+        expect(listed.assets).toEqual([expect.objectContaining({ reference: saved.ref, documents: [], unused: true })])
+        expect(JSON.stringify(listed)).not.toContain('Bank')
+        const read = await readAsset(g, { reference: saved.ref, out_dir: 'out' })
+        expect(read.documents).toEqual([])
+        expect(JSON.stringify(read)).not.toContain('Bank')
+    })
+
+    it('answers the referenced files alone, and says so, when the files of the graph cannot be listed', async () => {
+        const g = await graph('g-assets-not-listed')
+        const { png } = await files()
+        const image = await uploadAsset(g, { path: png })
+        await g.assets!.store.save({ name: 'pond-liner.txt', bytes: new TextEncoder().encode('liner') as Uint8Array<ArrayBuffer>, type: 'text/plain' })
+        await seed(g, 'Post', `- see ${image.markdown}`)
+        await indexed(g, async () => (await listAssets(g)).assets.some((a) => a.documents.length === 1))
+        const offline: HeadlessGraph = { ...g, assets: { ...g.assets!, list: () => Promise.reject(new Error('fetch failed')) } }
+
+        const listed = await listAssets(offline)
+        expect(listed.assets.map((a) => a.name)).toEqual(['diagram-one.png'])
+        expect(listed.incomplete).toBe('The files of the graph could not be listed just now, so a file that no document references is missing from this answer.')
+        expect(await listAssets(g)).not.toHaveProperty('incomplete')
     })
 
     it('answers a protected page\'s assets as a name nothing has', async () => {

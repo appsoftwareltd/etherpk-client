@@ -3,18 +3,20 @@
  *
  * Backfills the dedup token (ADR 0053) onto assets uploaded before the token existed. The
  * server cannot compute one: the content hash sits inside the encrypted metadata, so only a
- * key-holding client can read it, derive the token and hand it back. It runs inside the
- * orphan scan (`asset-orphans.ts`), which already lists every asset of a graph, and touches
- * only the assets the list reports as untokened and complete: a pending asset never matches
- * a lookup anyway, and re-tokening a tokened one is wasted round trips.
+ * key-holding client can read it, derive the token and hand it back. It runs when the
+ * [[Library]] lists a synced graph's files (`server-files.ts` `onListed`, wired in
+ * `GraphWorkspace.svelte`), which already lists every asset of a graph, and touches only the
+ * assets the list reports as untokened and complete: a pending asset never matches a lookup
+ * anyway, and re-tokening a tokened one is wasted round trips. The orphan scan
+ * (`asset-orphans.ts`) runs it too, and has had no caller since the Library took its place.
  *
- * Best effort by design: a failure is counted, never thrown, because the scan it rides in is
- * a safety-critical orphan check that must not be derailed by a cosmetic index.
+ * Best effort by design: a failure is counted, never thrown, because the listing it rides in
+ * must not be derailed by a cosmetic index.
  *
- * Removal: delete this module and its test, drop the `keyring` dependency and the backfill
- * call from `asset-orphans.ts`, the `dedupBackfill` field from `OrphanScan` and its line in
- * `OrphanAssetsSection.svelte`. The server's PATCH route and `hasDedupToken` list field can
- * stay; they are harmless.
+ * Removal: delete this module and its test, drop `onListed` from `server-files.ts` and its use
+ * in `GraphWorkspace.svelte`, and drop the `keyring` dependency, the backfill call and the
+ * `dedupBackfill` field of `OrphanScan` from `asset-orphans.ts`. The server's PATCH route and
+ * `hasDedupToken` list field can stay; they are harmless.
  */
 
 import { assetDedupToken, contextAad, deriveAssetDedupSecret, fromBase64Url, type GraphKeyring, keyForEpoch, openSymmetric } from '#lib/crypto/index.js'

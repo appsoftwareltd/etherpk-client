@@ -8,7 +8,7 @@ import { untypedDialogButtons } from '@appsoftwareltd/etherpk-shared/dialog-butt
  * `dialog-buttons.ts`. Its sibling in `packages/shared` covers the shared surfaces.
  *
  * `wholeFile` marks components that render INTO someone else's dialog rather than hosting one:
- * `OrphanAssetsSection` is exactly that, and its untyped scan button started saving and closing
+ * The orphan scan's section was exactly that, and its untyped scan button started saving and closing
  * the Graph Settings dialog (2026-08-30).
  */
 

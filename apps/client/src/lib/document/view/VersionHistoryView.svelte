@@ -238,7 +238,7 @@
         </p>
     {:else if !docId}
         <p class="p-4 text-sm text-(--gk-text-muted)" data-testid="version-history-gone">
-            "{concept}" is not in this graph any more. A deleted document can be restored from All Documents.
+            "{concept}" is not in this graph any more. A deleted document can be restored from the Library.
         </p>
     {:else}
         <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-(--gk-border-soft) px-4 py-3">
@@ -303,8 +303,8 @@
                         {#if removeArmed}
                             <div class="space-y-2" role="group" aria-label="Remove history" data-testid="version-history-remove-confirm">
                                 <p class="text-sm text-(--gk-text-default)">
-                                    Remove every earlier version of {concept} for good? The document itself stays as it is. This
-                                    cannot be undone.
+                                    Remove every earlier version of {concept} permanently? The document itself stays as it is. A
+                                    removed version cannot be brought back.
                                 </p>
                                 <div class="flex gap-2">
                                     <button
@@ -383,7 +383,7 @@
                         {#if preview.missing.length > 0}
                             <p class="border-b border-(--gk-border-soft) px-4 py-2 text-sm text-amber-800 dark:text-amber-300" data-testid="version-history-missing">
                                 {preview.missing.length === 1 ? "A file this version shows has" : `${preview.missing.length} files this version shows have`}
-                                been removed for good. Restoring it shows {preview.missing.length === 1 ? "that file" : "those files"} as missing.
+                                been deleted permanently. Restoring it shows {preview.missing.length === 1 ? "that file" : "those files"} as missing.
                             </p>
                         {/if}
                         {#if shown === "changes" && preview.compared.kind === "ready"}

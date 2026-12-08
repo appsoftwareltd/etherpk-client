@@ -63,6 +63,7 @@ import { OPEN_TASK_STATUSES, TASK_PRIORITY_FILTERS, TASK_STATUSES, type TaskDueW
 import { landedName, type RenameLinkStrategy, type RenamePlan, RenameUnconfirmedError, mergeCount, renameSteps } from '#lib/storage/rename.js'
 import { buildAssetMarkdown, displayAssetName, mimeTypeForExt, splitNameExt } from '#lib/storage/fs/asset-store.js'
 import { AssetRefusedError, assetIdFromRef } from '#lib/storage/synced/server-asset-store.js'
+import { type GraphFile, fileKindOf } from '#lib/storage/graph-files.js'
 
 import { offlineSince, type GraphConnection } from './graph-connection'
 import { readLocalFile, writeDownload } from './headless-assets'
@@ -1284,7 +1285,7 @@ export async function setAliases(graph: HeadlessGraph, args: SetAliasesArgs) {
     return { concept: identity.concept, aliases: resolveIdentity(graph, identity.concept)?.aliases ?? aliases }
 }
 
-// ── Assets (ADR 0085) ─────────────────────────────────────────────────────────────────────
+// ── Assets (ADR 0224) ─────────────────────────────────────────────────────────────────────
 
 // Every asset reference in a body, as the Task Editor lists a task's assets: one rule for both.
 export { assetReferencesIn }
@@ -1310,18 +1311,14 @@ function displayNameOf(ref: string): string {
 }
 
 /**
- * Whether an asset can reach this agent: some document it can read references it, or this
- * session uploaded it. The index counts references over unprotected bodies only, so an asset
- * named solely inside a [[Protected Document]] is not here, nor is an orphan (ADR 0085).
+ * The documents the agent can read that reference an asset. The index counts references over
+ * unprotected bodies only, and a document the tools hide is taken out, so a [[Protected
+ * Document]] is never named here: an asset used only in one answers no documents (ADR 0224).
  */
-async function reachable(graph: HeadlessGraph, identity: string): Promise<{ concept: string; kind: 'page' | 'journal' }[] | null> {
-    const assets = requireAssets(graph)
+async function readableUses(graph: HeadlessGraph, identity: string): Promise<{ concept: string; kind: 'page' | 'journal' }[]> {
     const usage = await graph.index.assetUsage([identity])
     const hidden = hiddenKeys(graph)
-    const documents = usage.documents.filter((d) => !hidden.has(conceptKey(d.concept)))
-    if (documents.length > 0) return documents.map((d) => ({ concept: d.concept, kind: d.kind }))
-    if (assets.uploaded.has(identity)) return []
-    return null
+    return usage.documents.filter((d) => !hidden.has(conceptKey(d.concept))).map((d) => ({ concept: d.concept, kind: d.kind }))
 }
 
 /**
@@ -1348,8 +1345,6 @@ export async function uploadAsset(graph: HeadlessGraph, args: UploadAssetArgs) {
         if (error instanceof AssetRefusedError) throw new ToolError('asset_refused', `The server declined the upload (${error.code}): ${error.message}`)
         throw error
     }
-    const identity = assets.identify(saved.ref)
-    if (identity) assets.uploaded.add(identity)
     return {
         reference: saved.ref,
         name: displayNameOf(saved.ref),
@@ -1363,9 +1358,10 @@ export async function uploadAsset(graph: HeadlessGraph, args: UploadAssetArgs) {
 }
 
 /**
- * Write an asset's bytes to a file on this machine and say where. Served only where a document
- * the agent can read references it (ADR 0085); otherwise `asset_not_found`, whether the graph
- * holds the asset or not.
+ * Write an asset's bytes to a file on this machine and say where. Any asset the graph holds is
+ * served, whether or not a document references it (ADR 0224): protection covers a document's
+ * text and never a file, and every member of the graph can open one. `documents` names the
+ * readable documents that reference it, which may be none.
  */
 export async function readAsset(graph: HeadlessGraph, args: ReadAssetArgs) {
     const assets = requireAssets(graph)
@@ -1375,8 +1371,7 @@ export async function readAsset(graph: HeadlessGraph, args: ReadAssetArgs) {
     const ref = normaliseRef(args.reference)
     const identity = assets.identify(ref)
     if (!identity) throw new ToolError('invalid_argument', `"${args.reference}" is not an asset reference of this graph.`)
-    const documents = await reachable(graph, identity)
-    if (!documents) throw new ToolError('asset_not_found', `No document you can read references "${displayNameOf(ref)}", so it is not available here.`)
+    const documents = await readableUses(graph, identity)
     const asset = await assets.store.readBytes(ref)
     if (!asset) throw new ToolError('asset_not_found', `The graph does not hold "${displayNameOf(ref)}" (the reference may be broken).`)
     let directory
@@ -1391,10 +1386,14 @@ export async function readAsset(graph: HeadlessGraph, args: ReadAssetArgs) {
     return { path, name: asset.name || displayNameOf(ref), type: asset.type, bytes: asset.bytes.byteLength, ...imagePixelSize(asset.bytes), reference: ref, documents }
 }
 
+/** Said when the graph's own listing could not be read, so the answer holds referenced assets only. */
+const ASSETS_NOT_LISTED = 'The files of the graph could not be listed just now, so a file that no document references is missing from this answer.'
+
 /**
- * The assets referenced from documents the agent can read - all of them, or one document's -
- * each with the documents that reference it. Built from the bodies rather than the server's
- * enumeration, so an orphan or a protected document's attachment is never listed (ADR 0085).
+ * The graph's assets - every one it holds, or the ones a single document references - each with
+ * the readable documents that reference it. A file that no readable document references is
+ * listed too, marked `unused` (ADR 0224): it may still be referenced from a [[Protected
+ * Document]] or a [[Quick Note]], neither of which is read here.
  */
 export async function listAssets(graph: HeadlessGraph, args: ListAssetsArgs = {}) {
     const assets = requireAssets(graph)
@@ -1428,22 +1427,49 @@ export async function listAssets(graph: HeadlessGraph, args: ListAssetsArgs = {}
             found.set(key, entry)
         }
     }
-    let sizes: Map<string, number> | undefined
-    try {
-        sizes = await assets.sizes?.()
-    } catch {
-        sizes = undefined // the listing is still right without sizes
+    // What the graph itself holds, by identity: sizes and dates for the referenced files, and
+    // the files nothing readable references. One document's listing needs neither the unused.
+    const whole = args.concept === undefined || args.concept.trim() === ''
+    let held: Map<string, GraphFile> | undefined
+    let notListed = false
+    if (assets.list) {
+        try {
+            held = new Map((await assets.list()).map((file) => [file.id, file]))
+        } catch {
+            notListed = true // the referenced files are still right
+        }
     }
-    const list = [...found.values()]
-        .map((entry) => ({
+    let sizes: Map<string, number> | undefined
+    if (!held) {
+        try {
+            sizes = await assets.sizes?.()
+        } catch {
+            sizes = undefined // the listing is still right without sizes
+        }
+    }
+    const facts = (id: string) => {
+        const file = held?.get(id)
+        const bytes = file?.size ?? sizes?.get(id)
+        return { ...(bytes === undefined ? {} : { bytes }), ...(file?.added === undefined ? {} : { added: new Date(file.added).toISOString() }) }
+    }
+    const referenced = new Set([...found.values()].map((entry) => entry.id))
+    const list = [
+        ...[...found.values()].map((entry) => ({
             reference: entry.ref,
             name: entry.name,
             type: entry.type,
-            ...(sizes?.has(entry.id) ? { bytes: sizes.get(entry.id) } : {}),
+            kind: fileKindOf(entry.name),
+            ...facts(entry.id),
             documents: [...entry.documents].sort(),
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name))
-    return { assets: list, total: list.length, ...(unconfirmed.length > 0 ? { unconfirmed } : {}) }
+        })),
+        ...(whole && held ? [...held.values()] : [])
+            .filter((file) => !referenced.has(file.id))
+            .map((file) => {
+                const name = file.name || displayNameOf(file.ref)
+                return { reference: file.ref, name, type: mimeTypeForExt(splitNameExt(name).ext), kind: fileKindOf(name), ...facts(file.id), documents: [] as string[], unused: true as const }
+            }),
+    ].sort((a, b) => a.name.localeCompare(b.name) || a.reference.localeCompare(b.reference))
+    return { assets: list, total: list.length, ...(unconfirmed.length > 0 ? { unconfirmed } : {}), ...(whole && notListed ? { incomplete: ASSETS_NOT_LISTED } : {}) }
 }
 
 // ── Reading several, tasks, orientation ───────────────────────────────────────────────────

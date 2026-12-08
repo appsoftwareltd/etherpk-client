@@ -20,7 +20,7 @@
      *   no room for and which showed "Mirroring" with nothing to say where or what that meant.
      * - **Publish** — the graph's [[Publication]]s, their themes and includes, and where each is
      *   published on this device (ADR 0082).
-     * - **Maintenance** — rebuild the index, scan for orphaned assets, read the storage footprint,
+     * - **Maintenance** — rebuild the index, read the storage footprint,
      *   and scan for formatting issues (ADR 0109), with a diff to approve for each fix.
      *
      * The last tab is deliberately NOT called "Graph": nothing in it is graph content. The
@@ -47,8 +47,6 @@
         MIN_RECENT_COUNT,
         normalizeHexColor,
     } from "#lib/storage/fs/graph-settings.js";
-    import type { GraphAssetTools } from "#lib/storage/fs/asset-orphans.js";
-    import OrphanAssetsSection from "#lib/storage/ui/OrphanAssetsSection.svelte";
     import VersionHistorySettings from "./VersionHistorySettings.svelte";
     import type { VersionHistory } from "#lib/sync/version-history/version-history.js";
     import FormattingSection from "#lib/document/formatting/ui/FormattingSection.svelte";
@@ -92,7 +90,6 @@
         graphId,
         name,
         settings,
-        assetTools = null,
         storageInfo = null,
         versionHistory = null,
         graphOwner = false,
@@ -125,8 +122,6 @@
         graphId: string;
         name: string;
         settings: GraphSettings;
-        /** Orphaned-asset scan/cleanup; null hides the section (dialog opened outside an open graph). */
-        assetTools?: GraphAssetTools | null;
         /** Storage Footprint figures (synced graphs, ADR 0033); null hides the line. */
         storageInfo?: { docBytes: number; assetBytes: number; versionBytes?: number; deletedAssetBytes?: number } | null;
         /** The open synced graph's Version History (ADR 0184); null where there is none. */
@@ -222,7 +217,7 @@
 
     /** The Storage tools exist only inside an open graph; the /graphs picker opens this dialog too. */
     const showStorage = $derived(
-        assetTools !== null || storageInfo !== null || indexPersisted !== null || versionHistory !== null,
+        storageInfo !== null || indexPersisted !== null || versionHistory !== null,
     );
     const showTools = $derived(showStorage || formatting !== null || duplicateNames !== null);
 
@@ -1481,9 +1476,6 @@
                         {rebuildError}
                     </p>{/if}
             </div>
-        {/if}
-        {#if assetTools}
-            <OrphanAssetsSection {assetTools} keptDeleted={versionHistory !== null} />
         {/if}
     </div>
 {/snippet}

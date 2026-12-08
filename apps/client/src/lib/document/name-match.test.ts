@@ -118,7 +118,7 @@ describe('rankNames', () => {
     })
 
     it('returns nothing for an empty query', () => {
-        // A jump box, not a dump of the graph — that is what All Documents is for.
+        // A jump box, not a dump of the graph — that is what the Library is for.
         expect(rankNames([page('Physics')], '')).toEqual([])
         expect(rankNames([page('Physics')], '   ')).toEqual([])
     })

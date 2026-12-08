@@ -1,17 +1,18 @@
 /**
  * What the asset tools need from a graph's [[Asset]]s, behind one seam for both backends
- * ([[2026-09-20 Headless Client Assets Rename And Publishing]], ADR 0085). The store is the
+ * ([[2026-09-20 Headless Client Assets Rename And Publishing]], ADR 0224). The store is the
  * client's own `AssetStore` - the encrypted one over the Sync Server's asset API on a synced
  * graph, the `assets/` directory on a folder - so an agent's upload is named, deduplicated and
- * (on a synced graph) encrypted exactly as a person's is. What differs per backend is only how a
- * reference names an asset (`identify`), which is what the index is asked about when the tools
- * decide whether an asset is reachable from a document the agent can read.
+ * (on a synced graph) encrypted exactly as a person's is. What differs per backend is how a
+ * reference names an asset (`identify`), which is what the index counts references by, and how
+ * the graph's assets are enumerated (`list`).
  */
 
 import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 
 import type { AssetStore } from '#lib/storage/fs/asset-store.js'
+import type { GraphFile } from '#lib/storage/graph-files.js'
 
 import { defaultConfigPath } from './config'
 import { within } from './local-folders'
@@ -27,14 +28,15 @@ export interface HeadlessAssets {
     identify(ref: string): string | null
     /** Bytes the graph holds per identity, when the backend can say cheaply; absent otherwise. */
     sizes?(): Promise<Map<string, number>>
+    /**
+     * Every asset the graph holds, whether or not a document references it (ADR 0224): the
+     * folder's `assets/` directory, or the Sync Server's listing with each name opened on this
+     * machine. Absent where the backend cannot enumerate, and `list_assets` then answers from the
+     * documents alone.
+     */
+    list?(): Promise<GraphFile[]>
     /** Where `read_asset` writes when the agent names no directory. */
     downloadsDir: string
-    /**
-     * Identities this session uploaded. An upload is readable back until a document references
-     * it, which is the one exception to "reachable from a readable document" (ADR 0085): the
-     * agent that just added it plainly has it.
-     */
-    uploaded: Set<string>
 }
 
 /**

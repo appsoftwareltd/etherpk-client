@@ -32,6 +32,10 @@ import type { TaskFilterStore } from '#lib/document/task-filter-store.js'
 import type { BacklinksPreferencesStore } from '#lib/document/backlinks-preferences.js'
 import type { Backend, ProposalStep } from '#lib/document/frontmatter/proposal.js'
 import type { DocumentIdentity } from './frontmatter-controller'
+import type { LibraryFiles } from '#lib/library/library-files.js'
+import type { FileDeleteAnswer, FileDeleteQuestion } from '#lib/document/file-delete-question.js'
+import type { LibraryStorage } from '#lib/library/library-storage.js'
+import type { Thumbnails } from '#lib/library/thumbnails.js'
 
 export type WorkspaceHealthCode =
     | 'cache-unavailable'
@@ -162,6 +166,14 @@ export interface WorkspaceServices {
      * synced graph opened without the Sync Server's HTTP API.
      */
     versions?: VersionHistory
+    /** The open graph's files, for the [[Library]]: listing them, where each is used, and deleting. */
+    libraryFiles?: LibraryFiles
+    /** The open graph's thumbnails: the small picture the [[Library]]'s grid draws for a file. */
+    thumbnails?: Thumbnails
+    /** Ask about a delete in the one delete dialog (ADR 0227). Answers what the person chose. */
+    askFileDelete?: (question: FileDeleteQuestion) => Promise<FileDeleteAnswer>
+    /** What the open synced graph takes on the Sync Server, for the [[Library]]. Absent on a folder graph. */
+    libraryStorage?: () => Promise<LibraryStorage | null>
     /** The open graph's PDF state and the file operations that differ by backend. */
     pdf?: PdfGraphService
     /** The open graph's state for EBooks. Deleting, renaming and keeping a file go through `pdf`. */

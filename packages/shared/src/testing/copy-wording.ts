@@ -71,6 +71,11 @@ export const RETIRED_TERMS: readonly { pattern: RegExp; now: string }[] = [
     { pattern: /\bgraph sidebar\b/gi, now: 'Explorer' },
     { pattern: /(?<![a-z])book bookmarks\b/gi, now: 'EBook Bookmarks' },
     { pattern: /\bReplace Encryption Keys and lock out other\s+devices\b/gi, now: 'Replace Encryption Keys' },
+    // The View's name, capitalised: "all documents in the graph" is plain English.
+    { pattern: /\b(?:All [Dd]ocuments|ALL DOCUMENTS)\b/g, now: 'the Library' },
+    // The Library's Deleted tab: the button, and every sentence about what it does.
+    // "It stops working for good" removes nothing, and is plain English.
+    { pattern: /\bremov(?:e|ed|es|ing|al)\b[^.?!\n]{0,60}?\bfor good\b/gi, now: 'Delete permanently' },
 ]
 
 const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accounts?|cop(?:y|ies)|tasks?'

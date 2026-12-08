@@ -44,6 +44,66 @@ describe('createSearchController', () => {
         vi.useFakeTimers()
     })
 
+    describe('the graph_s files', () => {
+        const fileRow = (name: string) => ({ label: name, target: `../assets/${name}`, detail: 'PDF' })
+
+        it('follow the documents and the new page row, landing after them without moving a row', async () => {
+            let answer: (rows: ReturnType<typeof fileRow>[]) => void = () => {}
+            const fileNames = vi.fn(() => new Promise<ReturnType<typeof fileRow>[]>((resolve) => (answer = resolve)))
+            controller = createSearchController(makeSources({ fileNames }))
+            controller.open('orphan')
+            const before = controller.getState().nameRows
+            expect(before.map((row) => row.kind)).toEqual(['page', 'pageless', 'draft'])
+            expect(fileNames).toHaveBeenCalledWith('orphan')
+
+            answer([fileRow('orphan-audit.pdf'), fileRow('orphans.pdf')])
+            await vi.waitFor(() => expect(controller.getState().nameTotal).toBe(5))
+            const after = controller.getState().nameRows
+            expect(after.slice(0, 3)).toEqual(before)
+            expect(after.slice(3)).toEqual([
+                { label: 'orphan-audit.pdf', target: '../assets/orphan-audit.pdf', detail: 'PDF', kind: 'file' },
+                { label: 'orphans.pdf', target: '../assets/orphans.pdf', detail: 'PDF', kind: 'file' },
+            ])
+        })
+
+        it('drop an answer for a query that has since changed', async () => {
+            const answers = new Map<string, (rows: ReturnType<typeof fileRow>[]) => void>()
+            const fileNames = (words: string) => new Promise<ReturnType<typeof fileRow>[]>((resolve) => answers.set(words, resolve))
+            controller = createSearchController(makeSources({ fileNames }))
+            controller.open('orphan')
+            controller.setQuery('orphaned')
+            await settle()
+            answers.get('orphan')?.([fileRow('late.pdf')])
+            answers.get('orphaned')?.([fileRow('orphaned-list.pdf')])
+            await vi.waitFor(() => expect(controller.getState().nameRows.some((row) => row.kind === 'file')).toBe(true))
+            expect(controller.getState().nameRows.filter((row) => row.kind === 'file').map((row) => row.label)).toEqual(['orphaned-list.pdf'])
+        })
+
+        it('are not asked for with nothing typed, or with a Property Filter, which no file carries', async () => {
+            const fileNames = vi.fn(async (_words: string) => [fileRow('orphans.pdf')])
+            controller = createSearchController(
+                makeSources({
+                    fileNames,
+                    propertyKeys: async () => [{ key: 'status', documents: 1 }],
+                    propertyMatch: async () => [],
+                }),
+            )
+            controller.open('')
+            await settle()
+            controller.setQuery('status:done orphan')
+            await settle()
+            expect(fileNames.mock.calls.map(([words]) => words)).not.toContain('')
+            expect(controller.getState().nameRows.some((row) => row.kind === 'file')).toBe(false)
+        })
+
+        it('leave the documents standing when the files cannot be listed', async () => {
+            controller = createSearchController(makeSources({ fileNames: () => Promise.reject(new Error('offline')) }))
+            controller.open('orphan')
+            await settle()
+            expect(controller.getState().nameRows.map((row) => row.kind)).toEqual(['page', 'pageless', 'draft'])
+        })
+    })
+
     function settle() {
         vi.runAllTimers()
         return vi.waitFor(() => {})

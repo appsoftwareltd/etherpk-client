@@ -104,7 +104,7 @@ describe('findCopyViolations', () => {
     // without it is clean: the patterns neither miss their own name nor match plain words.
     it('finds each retired name in any sentence, and nothing in the sentence without it', () => {
         const frames = ['Open %s to see them.', 'The %s is on the left', '%s', 'under "%s", choose one', 'see (%s).']
-        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks']
+        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good']
         expect(names.length).toBeGreaterThanOrEqual(RETIRED_TERMS.length - 1)
         for (const frame of frames) {
             expect(rules(frame.replace('%s', 'the page'), 'Page.md'), frame).toEqual([])
@@ -112,6 +112,11 @@ describe('findCopyViolations', () => {
                 expect(rules(frame.replace('%s', name), 'Page.md'), `${frame} with ${name}`).toEqual(['retired-term:1'])
             }
         }
+        // The View's old name had a capital. The same words in lower case are plain English.
+        expect(rules('It lists all documents in the graph.', 'Page.md')).toEqual([])
+        // The retired button's words with other words between them, and "for good" where nothing is removed.
+        expect(rules('Removing a deleted document for good also takes its versions.', 'Page.md')).toEqual(['retired-term:1'])
+        expect(rules('When you continue, the old code stops working for good.', 'Page.md')).toEqual([])
     })
 })
 

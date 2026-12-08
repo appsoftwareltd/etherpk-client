@@ -14,6 +14,7 @@ import {
     type SqlDb,
     abortIndexRebuild,
     activeIndexGeneration,
+    assetReferences,
     assetUsage,
     advanceIndexRevision,
     backlinksFor,
@@ -504,6 +505,11 @@ export function createIndexCore(host: IndexDbHost): IndexCore {
                     const usage = db ? assetUsage(db, request.needles) : { references: 0, documents: [] }
                     return [{ type: 'asset-usage', id: request.id, usage }]
                 }
+
+                case 'asset-references':
+                    // No database reads as no references. The caller asks only once the index has
+                    // been built (`isBuilding`), and a delete asks `asset-usage` again whatever this says.
+                    return [{ type: 'asset-references', id: request.id, documents: db ? assetReferences(db) : [] }]
 
                 case 'names':
                     return [{ type: 'names', id: request.id, documents: db ? indexedNames(db) : [] }]

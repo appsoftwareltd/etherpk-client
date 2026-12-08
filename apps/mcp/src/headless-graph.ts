@@ -38,6 +38,8 @@ import { conceptKey } from '#lib/storage/fs/identity.js'
 import { createServerDocumentStore } from '#lib/storage/synced/server-document-store.js'
 import { assetIdFromRef, createServerAssetStore } from '#lib/storage/synced/server-asset-store.js'
 import { listServerAssets } from '#lib/storage/synced/asset-orphans.js'
+import { listServerFiles } from '#lib/storage/synced/server-files.js'
+import type { GraphFile } from '#lib/storage/graph-files.js'
 import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -118,7 +120,7 @@ export interface HeadlessGraphDeps {
      * store, or - for a test, which has no HTTP server behind the loopback relay - a store to
      * use as it is. Absent, the asset tools refuse with a message saying so.
      */
-    assets?: { baseUrl: string; fetch?: typeof fetch } | { store: AssetStore; identify: (ref: string) => string | null }
+    assets?: { baseUrl: string; fetch?: typeof fetch } | { store: AssetStore; identify: (ref: string) => string | null; list?: () => Promise<GraphFile[]> }
 }
 
 /**
@@ -499,8 +501,12 @@ export async function openHeadlessGraph(deps: HeadlessGraphDeps): Promise<Headle
                           },
                       }
                     : {}),
+                ...(listing
+                    ? { list: () => listServerFiles({ graphId: deps.graphId, baseUrl: listing.baseUrl, syncToken: deps.token, keyring: deps.keyring, fetch: listing.fetch }) }
+                    : 'list' in deps.assets && deps.assets.list
+                      ? { list: deps.assets.list }
+                      : {}),
                 downloadsDir: join(deps.persistDir ?? join(tmpdir(), 'etherpk-mcp', deps.graphId), 'downloads'),
-                uploaded: new Set(),
             }
         }
 

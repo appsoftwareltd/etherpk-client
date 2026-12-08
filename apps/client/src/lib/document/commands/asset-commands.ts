@@ -11,10 +11,12 @@
  * Each takes an {@link AssetContextMenuTarget}, because these act on a target rather than on
  * whatever happens to be focused.
  *
- * The delete is the involved one; ADR 0054 is the decision it implements. This module owns the
- * *sequence* — identify, count, prove, ask, act — while the rule about what is allowed lives in
- * `asset-delete.ts` and the dialog lives in the workspace. Nothing destructive happens without
- * an answer from the dialog.
+ * The delete is the involved one; ADR 0227 is the decision it implements, in place of ADR 0054's
+ * rule that a file goes only with its last reference. This module owns the *sequence* — identify,
+ * count, ask, act — while what may be deleted lives in `asset-delete.ts`, what the question says in
+ * `file-delete-question.ts`, and the dialog in the workspace. Nothing is deleted without an answer
+ * from the dialog. Two Commands delete: one from the trash on a reference, which can also remove
+ * that reference alone, and one for the file itself (a file's tab, a reader, the Library).
  */
 
 import {
@@ -27,10 +29,12 @@ import {
     registerContextMenuItem,
 } from '#lib/surface/index.js'
 import type { LightboxImage } from '#lib/components/lightbox/lightbox-image.js'
-import { type AssetStore, displayNameForRef, isImageAssetRef, type ResolvedAsset } from '#lib/storage/fs/asset-store.js'
+import { type AssetStore, displayNameForRef, isImageAssetRef, nameAsNamedForRef, type ResolvedAsset } from '#lib/storage/fs/asset-store.js'
 import type { GraphAssetTools } from '#lib/storage/fs/asset-orphans.js'
 
-import { type AssetDeletePlan, type ProtectedAssetUsage, assetUsageNeedles, planAssetDelete, quickNoteReferences } from '../asset-delete'
+import { type FileDeletePlan, type ProtectedAssetUsage, assetUsageNeedles, planFileDelete, quickNoteReferences } from '../asset-delete'
+import { type FileDeleteAnswer, type FileDeleteQuestion, fileDeleteQuestion } from '../file-delete-question'
+import type { FileHoldings } from '../pdf/orphan-notes'
 import { removeAssetReference } from '../view/asset-remove'
 import type { EditorView } from '@codemirror/view'
 import { whenDocumentText } from '../draft'
@@ -43,6 +47,12 @@ import type { RemoteGraphIndex } from '../index-worker/client'
 
 export const ASSET_DOWNLOAD = 'asset.download'
 export const ASSET_DELETE = 'asset.delete'
+/** Delete the file itself, from wherever it is shown: its tab, a reader, the Library (ADR 0227). */
+export const ASSET_DELETE_FILE = 'asset.delete-file'
+/** Bring back a deleted file a reference names, from the reference's missing-file placeholder. */
+export const ASSET_RESTORE_FILE = 'asset.restore-file'
+/** Remove one reference and leave the file: a reference whose file is missing has nothing to lose. */
+export const ASSET_REMOVE_REFERENCE = 'asset.remove-reference'
 export const ASSET_OPEN = 'asset.open'
 export const ASSET_COPY_IMAGE = 'asset.copy-image'
 export const ASSET_VIEW_IMAGE = 'asset.view-image'
@@ -51,17 +61,24 @@ export const ASSET_ROTATE_IMAGE = 'asset.rotate-image'
 /** Save a turn shown by Rotate (`../image-rotation.ts`). */
 export const ASSET_SAVE_ROTATION = 'asset.save-rotation'
 
-/** What the delete dialog was asked about, and what it may offer. */
-export interface AssetDeletePrompt {
-    /** What to call the asset in the dialog — the resolved name, else the reference. */
+/** A file that went: what an Undo needs, and what the notice names. */
+export interface DeletedFile {
+    assetId: string
     name: string
-    plan: AssetDeletePlan
-    /** Deleting the file takes what the person wrote on it, which the dialog says. */
-    takesNotes?: boolean
 }
 
-/** What the user chose. `delete` is only ever offered when the plan allows it. */
-export type AssetDeleteChoice = 'delete' | 'unlink' | 'cancel'
+/**
+ * What `asset.delete-file` takes besides the file's reference: its name as the person knows it, and,
+ * from a surface that says what happened itself (the Library's outcome line), who to tell in place
+ * of the workspace's notice.
+ */
+export interface DeleteFileArg {
+    name?: string
+    onDeleted?: (files: readonly DeletedFile[]) => void
+}
+
+/** The answer a restore gives: back, already there, or deleted permanently. */
+export type FileRestoreOutcome = 'restored' | 'live' | 'gone'
 
 export interface AssetCommandDeps {
     /** The active asset store, or `null` when no graph is open. */
@@ -99,10 +116,23 @@ export interface AssetCommandDeps {
     canCopyImage: (ref: string) => boolean
     /** Apply an editor change; the workspace supplies the focused editor. */
     applyToEditor: (command: ReturnType<typeof removeAssetReference>) => boolean
-    /** Whether deleting the asset would delete annotations the person has on it. */
-    holdsNotes?: (assetId: string, ref: string) => Promise<boolean>
-    /** Ask the user. Resolves with their choice. */
-    promptDelete: (prompt: AssetDeletePrompt) => Promise<AssetDeleteChoice>
+    /** What the person keeps on the file that deleting it would take: their annotations, a Favourite. */
+    holdings?: (assetId: string, ref: string) => Promise<FileHoldings | undefined>
+    /** Ask the person, in the one delete dialog. Resolves with their answer. */
+    askDelete: (question: FileDeleteQuestion) => Promise<FileDeleteAnswer>
+    /** How long a deleted file can be restored, or that the delete cannot be undone, for one file. */
+    keptSentence: () => Promise<string>
+    /** A delete here cannot be undone: a folder graph, or a synced graph that keeps nothing. */
+    permanent: () => Promise<boolean>
+    /** A file was deleted: say so, with an Undo where the graph keeps deleted files. */
+    deleted?: (files: readonly DeletedFile[]) => void
+    /**
+     * The file a trash click deleted was in no other place, so an undo in the editor that brings the
+     * reference back brings the file back too (the store restores it when the reference is shown).
+     */
+    noteDeleted?: (assetId: string) => void
+    /** Bring a deleted file back. Absent where deleted files are not kept. */
+    restore?: (assetId: string) => Promise<FileRestoreOutcome>
     /** Surface a failure (the workspace's status line). */
     onError?: (message: string) => void
     /** Confirm an outcome nothing on screen shows (the same status line). */
@@ -211,40 +241,96 @@ export function registerAssetCommands(
         deps.openAsset(assetViewTarget(assetId, target.ref), target.ref, target.line, target.concept, target.beside)
     }
 
-    /** What the prompt adds when the file goes and takes annotations with it. Not known counts as none. */
-    async function notesTaken(deletesFile: boolean, assetId: string, ref: string): Promise<Pick<AssetDeletePrompt, 'takesNotes'>> {
-        if (!deletesFile || !deps.holdsNotes) return {}
-        return (await deps.holdsNotes(assetId, ref).catch(() => false)) ? { takesNotes: true } : {}
+    /** What the person keeps on the file, for the question. Not known counts as nothing. */
+    async function holdingsOf(assetId: string, ref: string): Promise<FileHoldings | undefined> {
+        return deps.holdings ? deps.holdings(assetId, ref).catch(() => undefined) : undefined
     }
 
+    /** Where the file is used and whether it may go (`planFileDelete`), asking the index, the protected documents and the Quick Notes. */
+    async function planFor(tools: GraphAssetTools, assetId: string, ownReferences: 0 | 1) {
+        const index = deps.index()
+        const needles = assetUsageNeedles(assetId)
+        const protectedUsage = deps.protectedUsage
+        return planFileDelete({
+            // A building index has no answer. For a delete that cannot be undone that is a refusal;
+            // otherwise the question says where the file is used is not known.
+            usage: async () => (!index || index.isBuilding() ? null : index.assetUsage(needles)),
+            ...(protectedUsage ? { protectedUsage: () => protectedUsage(needles) } : {}),
+            readiness: () => tools.readyToDeleteBytes(),
+            ownReferences,
+            quickNoteReferences: () => quickNoteReferences(deps.quickNoteTexts?.() ?? [], needles),
+            permanent: await deps.permanent(),
+        })
+    }
+
+    /** The one question about deleting a file, with what the person keeps on it where the delete can go ahead. */
+    async function questionFor(assetId: string, ref: string, name: string, plan: FileDeletePlan, fromDocument?: string) {
+        return fileDeleteQuestion({
+            name,
+            plan,
+            keptSentence: await deps.keptSentence(),
+            ...(plan.allowed ? { holdings: await holdingsOf(assetId, ref) } : {}),
+            ...(fromDocument === undefined ? {} : { fromDocument }),
+        })
+    }
+
+    /**
+     * The file's name, for the question. A file that cannot be fetched just now, or that arrived
+     * damaged, must still be removable, so a failed lookup falls back to the reference's name.
+     */
+    async function nameOf(ref: string): Promise<string> {
+        const resolved = await deps.store()?.resolve(ref).catch(() => null)
+        return resolved?.name ?? nameAsNamedForRef(ref)
+    }
+
+    /** The trash on a reference: remove that reference, or delete the file it names, which may be linked elsewhere. */
     async function remove(target: EditableAssetTarget): Promise<void> {
         const tools = deps.tools()
         const assetId = tools?.identify(target.ref)
         if (!tools || !assetId) return
 
-        const index = deps.index()
-        const needles = assetUsageNeedles(assetId)
-        const protectedUsage = deps.protectedUsage
-        const plan = await planAssetDelete({
-            // A building index has no answer, and silence must not read as "nothing references
-            // it" — `planAssetDelete` treats null as a refusal to destroy bytes.
-            usage: async () => (!index || index.isBuilding() ? null : index.assetUsage(needles)),
-            ...(protectedUsage ? { protectedUsage: () => protectedUsage(needles) } : {}),
-            readiness: () => tools.readyToDeleteBytes(),
-            quickNoteReferences: () => quickNoteReferences(deps.quickNoteTexts?.() ?? [], needles),
-        })
+        const plan = await planFor(tools, assetId, 1)
+        const name = await nameOf(target.ref)
+        const answer = await deps.askDelete(await questionFor(assetId, target.ref, name, plan, target.concept ?? ''))
+        if (answer.action === 'cancel') return
 
-        // The name is only for the prompt. A file that cannot be fetched just now, or that arrived
-        // damaged, must still be removable, so a failed lookup falls back to the reference.
-        const name = (await deps.store()?.resolve(target.ref).catch(() => null))?.name ?? target.ref
-        const choice = await deps.promptDelete({ name, plan, ...(await notesTaken(plan.deleteBytes, assetId, target.ref)) })
-        if (choice === 'cancel') return
-
-        // The reference goes first, and only if it actually went do the bytes follow: an editor
+        // The reference goes first, and only if it actually went does the file follow: an editor
         // that has moved on (the document closed, the line edited away) must not leave a
-        // dangling reference behind a destroyed asset.
+        // reference behind a file it did not mean to delete.
         if (!deps.applyToEditor(removeAssetReference(target))) return
-        if (choice === 'delete' && plan.deleteBytes) await tools.remove([assetId])
+        if (answer.action === 'delete' && plan.allowed) await deleteAfterTrash(tools, assetId, name, plan)
+    }
+
+    /**
+     * The file goes after its reference did. Used nowhere else, an undo in the editor brings the
+     * reference and the file back together. Used elsewhere, those references would restore it the
+     * moment they were shown, so the notice's Undo is the way back instead.
+     */
+    async function deleteAfterTrash(tools: GraphAssetTools, assetId: string, name: string, plan: FileDeletePlan): Promise<void> {
+        await tools.remove([assetId])
+        if (!plan.linked && plan.usageKnown) deps.noteDeleted?.(assetId)
+        else deps.deleted?.([{ assetId, name }])
+    }
+
+    /** Delete the file itself: from its tab, a reader or the Library. Every reference stays, and shows it as missing. */
+    async function deleteFile(target: AssetContextMenuTarget & DeleteFileArg): Promise<void> {
+        const tools = deps.tools()
+        const assetId = tools?.identify(target.ref)
+        if (!tools || !assetId) return
+        const plan = await planFor(tools, assetId, 0)
+        const name = target.name || nameAsNamedForRef(target.ref)
+        const answer = await deps.askDelete(await questionFor(assetId, target.ref, name, plan))
+        if (answer.action !== 'delete' || !plan.allowed) return
+        await tools.remove([assetId])
+        ;(target.onDeleted ?? deps.deleted)?.([{ assetId, name }])
+    }
+
+    /** Bring back the deleted file a reference names. */
+    async function restoreFile(target: AssetContextMenuTarget): Promise<void> {
+        const assetId = deps.tools()?.identify(target.ref)
+        if (!assetId || !deps.restore) throw new Error('This graph cannot restore files.')
+        const outcome = await deps.restore(assetId)
+        if (outcome === 'gone') throw new Error(`${nameAsNamedForRef(target.ref)} has been deleted permanently, so it cannot be restored.`)
     }
 
     /** The documents the index has holding a reference to the Asset, or null while it is building. */
@@ -332,6 +418,27 @@ export function registerAssetCommands(
         commands.register(ASSET_DELETE, (arg) => {
             const target = editableTargetOf(arg)
             return target ? guard(remove(target)) : undefined
+        }),
+        commands.register(ASSET_DELETE_FILE, (arg) => {
+            const target = targetOf(arg)
+            const { name, onDeleted } = (arg ?? {}) as { name?: unknown; onDeleted?: unknown }
+            return target
+                ? guard(
+                      deleteFile({
+                          ...target,
+                          ...(typeof name === 'string' ? { name } : {}),
+                          ...(typeof onDeleted === 'function' ? { onDeleted: onDeleted as DeleteFileArg['onDeleted'] } : {}),
+                      }),
+                  )
+                : undefined
+        }),
+        commands.register(ASSET_RESTORE_FILE, (arg) => {
+            const target = targetOf(arg)
+            return target ? guard(restoreFile(target)) : undefined
+        }),
+        commands.register(ASSET_REMOVE_REFERENCE, (arg) => {
+            const target = editableTargetOf(arg)
+            return target ? Promise.resolve(deps.applyToEditor(removeAssetReference(target))) : undefined
         }),
     )
 

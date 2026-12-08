@@ -8,9 +8,7 @@ import type { PdfStateHost } from './pdf-state'
 export type AssetDeleteAnswer =
     /** `copyLeft`: another file has the same bytes, and keeps what was written on them. */
     | { deleted: true; copyLeft?: boolean }
-    /** Links still exist, so the bytes stay (ADR 0054). */
-    | { deleted: false; reason: 'linked'; documents: string[] }
-    /** It cannot be proved safe just now: the index is building, or this device is behind or offline. */
+    /** It cannot go just now: this device is offline, or a delete that cannot be undone waits for the index. */
     | { deleted: false; reason: 'not-ready'; message: string }
 
 export interface PdfGraphService {
@@ -27,7 +25,7 @@ export interface PdfGraphService {
      * question names it, or null. A copy of the file elsewhere in the folder keeps it.
      */
     notesGoingWith?(target: string): Promise<string | null>
-    /** Delete the PDF, when nothing links to it. Its state goes with it. */
+    /** Delete the PDF, links and all (ADR 0227): they show it as missing. Its state goes with it. */
     deleteAsset(target: string, hash: string): Promise<AssetDeleteAnswer>
     /** Give the PDF a new name, in its links too. Answers the name and identity it has afterwards. */
     renameAsset(target: string, name: string, oldName: string): Promise<{ target: string; name: string }>

@@ -80,7 +80,7 @@
     <p class="text-sm text-neutral-600 dark:text-neutral-300" data-testid="version-history-kept">
         {keptBytes === null ? "Version history" : `${formatBytes(keptBytes)} kept for version history`}: earlier versions of
         documents, and deleted documents and files, which any member can restore from a document's Version history or from
-        All Documents.
+        the Library.
     </p>
     {#if policy}
         <p class="text-sm text-neutral-500 dark:text-neutral-400" data-testid="version-history-settings-policy">{policyNotice(policy)}</p>

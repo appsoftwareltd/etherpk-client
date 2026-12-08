@@ -4,7 +4,7 @@ import { createAddressBook } from '#lib/extensions/addresses.js'
 
 import { EXTENSION_ADDRESS_KIND } from '#lib/extensions/addresses.js'
 
-import { assetUrl, documentUrl, encodeConceptPath, graphUrl, themeUrl, viewUrl, withSearch } from './document-url'
+import { assetUrl, documentUrl, encodeConceptPath, graphUrl, libraryUrl, themeUrl, viewUrl, withSearch } from './document-url'
 import { setExtensionAddresses } from './extension-addresses'
 
 describe("an extension View's address", () => {
@@ -88,6 +88,21 @@ describe('viewUrl', () => {
         expect(viewUrl({ where: 'sync', name: 'g1' }, { kind: 'tasks', target: 'tasks' })).toBeNull()
         expect(viewUrl({ where: 'sync', name: 'g1' }, { kind: 'document-tree', target: 'root' })).toBeNull()
         expect(viewUrl({ where: 'sync', name: 'g1' }, { kind: 'graph-view.local', target: 'local' })).toBeNull()
+    })
+})
+
+describe('libraryUrl', () => {
+    it('names the Library and the tab in front', () => {
+        expect(libraryUrl({ where: 'sync', name: 'g1' }, 'files')).toBe('/graph/sync/g1/library/files')
+        expect(libraryUrl({ where: 'folder', name: 'garden notes' }, 'documents')).toBe('/graph/folder/garden%20notes/library/documents')
+    })
+
+    it('is the address of a Library View, whose target is its tab', () => {
+        expect(viewUrl({ where: 'sync', name: 'g1' }, { kind: 'library', target: 'deleted' })).toBe('/graph/sync/g1/library/deleted')
+    })
+
+    it('gives the kind All Documents had no address, as it never had one', () => {
+        expect(viewUrl({ where: 'sync', name: 'g1' }, { kind: 'all-documents', target: 'all-documents' })).toBeNull()
     })
 })
 

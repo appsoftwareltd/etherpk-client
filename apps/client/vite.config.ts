@@ -148,6 +148,8 @@ export default defineConfig({
         // Discovered lazily (only /dev/editor?yjs=1 / Server-backed graphs import them);
         // without this, the first hit triggers a mid-session re-optimize + server reload,
         // which mass-fails a running e2e suite with goto timeouts.
-        include: ['yjs', 'y-codemirror.next']
+        // The PDF worker is the same: it is reached through a `?worker&url` import the scan does not
+        // follow, so the first PDF drawn on a cold cache reloaded the page under whatever showed it.
+        include: ['yjs', 'y-codemirror.next', 'pdfjs-dist/build/pdf.worker.min.mjs']
     }
 })

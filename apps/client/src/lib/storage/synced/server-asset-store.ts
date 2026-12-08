@@ -163,6 +163,23 @@ export interface ServerAssetStore extends AssetStore {
      * from this device's copy while the server removes it at the end of the retention period.
      */
     noteDeleted(assetId: string): void
+    /**
+     * These assets are Deleted Assets (ADR 0184): a reference to one shows it as missing, with a way
+     * to restore it, rather than this device's copy of the file or the bytes the server still keeps
+     * (ADR 0227). Told by this device's deletes and by the Sync Server's list of deleted items.
+     */
+    markDeleted(assetIds: Iterable<string>): void
+    /** A Deleted Asset was brought back: references to it show it again. */
+    markRestored(assetId: string): void
+    /** The Sync Server's whole list of Deleted Assets, in place of what this device knew. */
+    replaceDeleted(assetIds: Iterable<string>): void
+    /**
+     * The list is on its way: a file is not shown from this device's copy until it has arrived, or a
+     * moment has passed, so a file another device deleted does not show from the copy at open.
+     */
+    waitForDeleted(listing: Promise<unknown>): void
+    /** Why a reference resolves to nothing: its file was deleted, and can still be restored, or it is not in the graph. */
+    missingReason(ref: string): Promise<'deleted' | 'missing'>
 }
 
 /**
@@ -217,6 +234,15 @@ export interface ServerAssetStoreDeps {
      * carries no dedup token, as any queued upload does not.
      */
     queueFirst?: boolean
+}
+
+/**
+ * The reference a document writes for an asset under the name it was added with:
+ * `../assets/<stem>.<id>.<ext>`. Only the id is read back (`assetIdFromRef`); the stem and the
+ * extension are for the person reading the markdown and for choosing a viewer.
+ */
+export function serverAssetRef(assetId: string, name: string): string {
+    return `../assets/${kebabStem(name)}.${assetId}.${extOf(name)}`
 }
 
 function kebabStem(name: string): string {
@@ -282,6 +308,12 @@ export function createServerAssetStore(deps: ServerAssetStoreDeps): ServerAssetS
     const objectUrls: string[] = []
     /** Assets a person deleted in this session, which a reference coming back brings back (ADR 0184). */
     const deletedThisSession = new Set<string>()
+    /** Deleted Assets this device knows of: a reference to one resolves to nothing, and says why. */
+    let deletedIds = new Set<string>()
+    /** The Sync Server's list of Deleted Assets on its way, which a read waits for a moment. */
+    let deletedListing: Promise<unknown> = Promise.resolve()
+    /** How long a read waits for that list before it goes on without it. */
+    const DELETED_LIST_WAIT_MS = 2000
     const keyring = keyringReader(deps.keyring)
     // The dedup secret (ADR 0053) comes from the newest epoch, so it changes only when the graph
     // moves to a new one: derive it lazily, once per epoch - a store that only ever resolves
@@ -337,7 +369,7 @@ export function createServerAssetStore(deps: ServerAssetStoreDeps): ServerAssetS
      * server has no such asset or refuses it; `AssetUnavailableError` when the connection fails or
      * the status means "try again" (a 401 after one fresh token).
      */
-    async function requestAsset(assetId: string): Promise<{ encryptedMetadata: string; downloadUrls: string[] } | null> {
+    async function requestAsset(assetId: string): Promise<{ encryptedMetadata: string; downloadUrls: string[]; deletedAt?: string | null } | null> {
         const url = `${base}/api/v1/sync/assets/${deps.graphId}/${assetId}`
         let res = await readRequest(url, { headers: { 'x-sync-token': await deps.syncToken() } })
         // A token can be refused for having expired under a slow clock; one freshly minted says
@@ -351,7 +383,7 @@ export function createServerAssetStore(deps: ServerAssetStoreDeps): ServerAssetS
             }
             return null
         }
-        return (await res.json()) as { encryptedMetadata: string; downloadUrls: string[] }
+        return (await res.json()) as { encryptedMetadata: string; downloadUrls: string[]; deletedAt?: string | null }
     }
 
     /** Ask the server to bring a Deleted Asset back (ADR 0184). */
@@ -487,11 +519,18 @@ export function createServerAssetStore(deps: ServerAssetStoreDeps): ServerAssetS
     async function fetchAssetBytesOnce(ref: string): Promise<AssetBytes | null> {
         const assetId = assetIdFromRef(ref)
         if (!assetId) return null
+        // A deleted file is not shown, from a copy or from the bytes the server keeps to restore it (ADR 0227).
+        await Promise.race([deletedListing, new Promise((resolve) => setTimeout(resolve, DELETED_LIST_WAIT_MS))])
+        if (deletedIds.has(assetId)) return null
         // An asset id names its bytes for good, so a copy on this device is always the right file.
         const copied = await fromCopy(ref, assetId)
         if (copied) return copied
         const body = await requestAsset(assetId)
         if (!body) return null
+        if (body.deletedAt) {
+            deletedIds.add(assetId)
+            return null
+        }
         // Decrypt metadata under the epoch key → the per-asset key + MIME. The chunk count is
         // checked before anything is downloaded.
         const metadata = await openMetadata(assetId, body.encryptedMetadata)
@@ -835,11 +874,52 @@ export function createServerAssetStore(deps: ServerAssetStoreDeps): ServerAssetS
             deletedThisSession.add(assetId)
         },
 
+        markDeleted(assetIds) {
+            for (const id of assetIds) deletedIds.add(id)
+        },
+
+        removed(assetIds) {
+            for (const id of assetIds) deletedIds.add(id)
+        },
+
+        markRestored(assetId) {
+            deletedIds.delete(assetId)
+            deletedThisSession.delete(assetId)
+        },
+
+        replaceDeleted(assetIds) {
+            deletedIds = new Set(assetIds)
+        },
+
+        waitForDeleted(listing) {
+            deletedListing = listing.catch(() => undefined)
+        },
+
+        async missingReason(ref) {
+            const id = assetIdFromRef(ref)
+            if (!id) return 'missing'
+            if (deletedIds.has(id)) return 'deleted'
+            // Asked of the server: a file another device deleted is one this device has not heard of.
+            const body = await requestAsset(id).catch(() => null)
+            if (body?.deletedAt) {
+                deletedIds.add(id)
+                return 'deleted'
+            }
+            return 'missing'
+        },
+
         async resolve(ref: string): Promise<ResolvedAsset | null> {
             const id = assetIdFromRef(ref)
             if (id && deletedThisSession.delete(id)) {
-                // Best effort: a failure leaves it a Deleted Asset, restorable from All Documents.
-                void restoreDeleted(id).catch(() => deletedThisSession.add(id))
+                // An undo brought a reference back to a file a trash click deleted: bring the file back
+                // first, so the reference shows it. A failure leaves it a Deleted Asset, shown missing,
+                // which its Restore or the Library brings back.
+                try {
+                    await restoreDeleted(id)
+                    deletedIds.delete(id)
+                } catch {
+                    deletedThisSession.add(id)
+                }
             }
             const asset = await fetchAssetBytes(ref)
             if (!asset) return null

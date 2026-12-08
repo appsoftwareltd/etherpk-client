@@ -1,13 +1,12 @@
 <script lang="ts">
     /**
-     * The Explorer: a group of action buttons ([[Search]], today's [[Journal Entry]],
-     * the buttons extensions add) fixed at its top, and scrolling
-     * under them the [[Journal Calendar]], [[Favourite]]s, [[Recents]], the way
-     * into [[All Documents]], and a synced graph's sync status at its foot (ADR 0139).
+     * The Explorer: a group of action buttons ([[Search]], today's [[Journal Entry]], the
+     * buttons extensions add and the [[Library]]'s) fixed at its top, and scrolling under them the
+     * [[Journal Calendar]], [[Favourite]]s and [[Recents]] (ADR 0139).
      *
      * Replaces the old `document-tree`, which listed every journal and every page flat -
-     * unusable at real scale (2838 documents on the graph this was built against) and, until
-     * All Documents landed, the app's only browse-everything surface.
+     * unusable at real scale (2838 documents on the graph this was built against). The Library
+     * is where the whole graph is listed.
      *
      * Mounted through the dockview adapter, so like DocumentTreeView before it this cannot
      * read Svelte context and reaches the active store, layout controller and command
@@ -57,6 +56,7 @@
     import { getActiveRecents } from "#lib/navigation/active-recents.js";
     import type { RecentEntry } from "#lib/navigation/recents.js";
     import type { FilesystemDocumentStore } from "#lib/storage/index.js";
+    import { withLibraryButton } from "#lib/library/library-button.js";
     import { recentCountOf } from "#lib/storage/fs/graph-settings.js";
     import {
         attachContextMenu,
@@ -260,7 +260,8 @@
     const watchButtons = createSubscriber((update) => contributions?.subscribe(GRAPH_SIDEBAR_BUTTON_KIND, update) ?? (() => {}));
     const extensionButtons = $derived.by<GraphSidebarButton[]>(() => {
         watchButtons();
-        return contributions ? graphSidebarButtons(contributions) : [];
+        // The Library's button stands among the extensions' (library-button.ts).
+        return withLibraryButton(contributions ? graphSidebarButtons(contributions) : []);
     });
 
     /** Run a button's Command, as the Command Menu runs a row's. A Command gone with its extension does nothing. */
@@ -594,13 +595,6 @@
         unsubscribers = [];
     });
 
-    function openAllDocuments() {
-        getActiveLayoutController().openView({
-            kind: "all-documents",
-            target: "all-documents",
-        });
-    }
-
     /**
      * Whether the workspace offers its Settings modal as a Command. Read once at mount: the
      * registry is not reactive, the Sidebar is remounted with its presenter, and the dev harness
@@ -906,20 +900,9 @@
         {/if}
     </section>
 
-    <!-- ── All Documents ──────────────────────────────────────────────────────── -->
-    <div class="mt-auto border-t border-(--gk-border-soft) pt-2">
-        <button
-            type="button"
-            data-testid="open-all-documents"
-            onclick={openAllDocuments}
-            class="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-(--gk-surface-2) pointer-coarse:min-h-11"
-        >
-            <span>All documents</span>
-            <span class="text-sm text-(--gk-text-subtle)"
-                >{documents.length}</span
-            >
-        </button>
-        {#if hasSettingsCommand}
+    <!-- ── Settings, on a phone ───────────────────────────────────────────────── -->
+    {#if hasSettingsCommand}
+        <div class="mt-auto border-t border-(--gk-border-soft) pt-2 lg:hidden">
             <!--
                 Below the layout breakpoint only (`lg`, the same 1024px the presenters swap at).
                 Settings is a row of the Activity Bar's menu in both layouts; on a phone this row
@@ -952,7 +935,7 @@
                 </svg>
                 <span>Settings</span>
             </button>
-        {/if}
-    </div>
+        </div>
+    {/if}
 </div>
 </div>

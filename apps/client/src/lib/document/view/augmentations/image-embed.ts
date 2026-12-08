@@ -52,7 +52,7 @@
 import { EditorSelection, EditorState, type Extension, Facet, findClusterBreak, Prec, type Range, StateEffect, StateField, type TransactionSpec } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, type MouseSelectionStyle, ViewPlugin, WidgetType, keymap } from '@codemirror/view'
 
-import { AssetUnavailableError, type ResolvedAsset, assetNameFromRef, displayNameForRef } from '#lib/storage/fs/asset-store.js'
+import { AssetUnavailableError, type ResolvedAsset, assetNameFromRef, displayNameForRef, nameAsNamedForRef } from '#lib/storage/fs/asset-store.js'
 import { type AssetContextMenuTarget, tryGetActiveCommandRegistry } from '#lib/surface/index.js'
 
 import { assetTargetAt, attachAssetContextMenu, buildAssetActions, raiseAssetMenu } from './asset-actions'
@@ -62,7 +62,8 @@ import { BLOCK_WIDGET_SPACING, BULLET_BLOCK_DROP, blockWidgetIndent, proseTextIn
 import { displayMaxWidth, parseImageDisplaySizeHint } from './image-display-size'
 import { type ImageFootprint, activeImageFootprints, persistableImageUrl } from './image-footprints'
 import { isDirectImageUrl } from './image-target'
-import { ASSET_SAVE_ROTATION } from '../../commands/asset-commands'
+import { ASSET_REMOVE_REFERENCE, ASSET_RESTORE_FILE, ASSET_SAVE_ROTATION } from '../../commands/asset-commands'
+import { runAssetCommand } from '../../asset-affordances'
 import { leaveOnEscape, pictureKeepsEvent } from './image-keyboard'
 import { type PictureRotation, endRotationSpec, pictureRotation, rotationField, savingSpec, turnRotationSpec } from './image-rotate'
 import {
@@ -119,6 +120,12 @@ export interface ImageEmbedOptions {
     /** Resolve an [[Asset Reference]] to its bytes, name and type; `null` ⇒ render a broken-image
      *  affordance. The widget needs more than the url: the overlay's download names the file. */
     resolveAsset: (ref: string) => Promise<ResolvedAsset | null>
+    /**
+     * Why an asset resolved to nothing: `deleted`, a file a person deleted that can still be restored,
+     * or `missing`, one the graph does not hold. The picture's place says which, with Restore for a
+     * deleted one (ADR 0227). Absent, every such picture is missing.
+     */
+    missingReason?: (ref: string) => Promise<'deleted' | 'missing'>
     /**
      * Whether a picture at an address on the network may load. Without it every such picture
      * loads, as in a graph. A [[Plain Folder]] gives one: its pictures wait for the person's word.
@@ -317,6 +324,49 @@ export function imageKey(url: string, maxWidth?: number, maxHeight?: number): st
 const decodeGenerations = new Map<string, number>()
 export const imageDecoded = StateEffect.define<string>()
 
+/**
+ * How many times a missing picture's file was restored from its place, by url: a new number is a new
+ * widget, built from scratch, which reads the file again and shows it (ADR 0227). The redraw is the
+ * {@link imageDecoded} effect's.
+ */
+const loadGenerations = new Map<string, number>()
+
+/** How many times the picture `url` names has been loaded again after a restore or a delete. */
+function loadGenerationOf(url: string): number {
+    return loadGenerations.get(url) ?? 0
+}
+
+/** Every editor that draws pictures, so a file deleted or restored elsewhere is drawn again in each. */
+const pictureViews = new Set<EditorView>()
+
+const tracksPictureViews = ViewPlugin.define((view) => {
+    pictureViews.add(view)
+    return { destroy: () => void pictureViews.delete(view) }
+})
+
+/**
+ * Files were deleted or restored, by their identities: a Folder graph's file names, a synced
+ * graph's asset ids (ADR 0227). Each open editor draws its pictures of them again, so a deleted
+ * one shows as missing and a restored one shows the picture, without the document being reopened.
+ */
+export function redrawAssetPictures(ids: readonly string[]): void {
+    if (ids.length === 0) return
+    const isOneOf = (url: string): boolean => {
+        const name = assetNameFromRef(url)
+        return !!name && ids.some((id) => name === id || name.includes(`.${id}.`) || name.endsWith(`.${id}`))
+    }
+    for (const view of pictureViews) {
+        const urls = new Set<string>()
+        for (let n = 1; n <= view.state.doc.lines; n++) {
+            const image = parseImageLine(view.state.doc.line(n).text)
+            if (image && isOneOf(image.url)) urls.add(image.url)
+        }
+        if (urls.size === 0) continue
+        for (const url of urls) loadGenerations.set(url, (loadGenerations.get(url) ?? 0) + 1)
+        view.dispatch({ effects: imageDecoded.of('') })
+    }
+}
+
 /** One more decode of the image `key` names; the {@link imageDecoded} dispatched after it redraws the widget. */
 export function markImageDecoded(key: string): void {
     decodeGenerations.set(key, (decodeGenerations.get(key) ?? 0) + 1)
@@ -354,18 +404,19 @@ class ImageWidget extends WidgetType {
         readonly selected = false,
         /** Rotate is showing it turned (image-rotate.ts): Rotate again, Save and Cancel stand in for its actions. */
         readonly rotation: Omit<PictureRotation, 'pos'> | null = null,
+        readonly missingReason?: ImageEmbedOptions['missingReason'],
+        /** See {@link loadGenerations}: differs once a missing picture's file was restored, so it loads again. */
+        readonly loadGeneration = 0,
     ) {
         super()
     }
 
     eq(other: ImageWidget): boolean {
+        // The identity holds the address, the alt text, the indent, the inline form and the load generation.
         return (
-            this.url === other.url &&
-            this.alt === other.alt &&
+            this.identity() === other.identity() &&
             this.maxWidth === other.maxWidth &&
             this.maxHeight === other.maxHeight &&
-            this.indent === other.indent &&
-            this.inline === other.inline &&
             this.uploading === other.uploading &&
             this.decodeGeneration === other.decodeGeneration &&
             this.selected === other.selected &&
@@ -385,7 +436,7 @@ class ImageWidget extends WidgetType {
 
     /** The widget apart from its notice and its size hint, stamped on the DOM so either changes in place. */
     private identity(): string {
-        return [this.url, this.alt, this.indent, this.inline].join('\u0000')
+        return [this.url, this.alt, this.indent, this.inline, this.loadGeneration].join('\u0000')
     }
 
     /** The size hint, stamped on the DOM beside the identity. */
@@ -517,8 +568,80 @@ class ImageWidget extends WidgetType {
         }
         const held = this.heldBack(view, placeholder, () => start(this.url))
         if (held) pendingLoads.set(root, held)
-        else this.fetchPicture(root, placeholder, start, fail)
+        else this.fetchPicture(root, placeholder, start, fail, () => this.showMissing(view, root, placeholder))
         return root
+    }
+
+    /**
+     * The file the reference names is not there: deleted, or never in the graph (a [[Broken
+     * Reference]], ADR 0227). The picture's place says which, by name, with **Restore** for a deleted
+     * file and **Remove this reference**. Asked once the store has answered, so a file still coming
+     * from the network is never called missing.
+     */
+    private showMissing(view: EditorView, root: HTMLElement, placeholder: HTMLElement): void {
+        const reason = this.missingReason ? this.missingReason(this.url).catch(() => 'missing' as const) : Promise.resolve('missing' as const)
+        void reason.then((why) => {
+            if (!placeholder.isConnected && !root.isConnected) return
+            this.drawMissing(view, root, placeholder, why)
+            if (!root.isConnected) return
+            // The box changed height behind CodeMirror's height map: measure again, as after a decode.
+            const key = imageKey(this.url, this.maxWidth, this.maxHeight)
+            markImageDecoded(key)
+            view.dispatch({ effects: imageDecoded.of(key) })
+        })
+    }
+
+    private drawMissing(view: EditorView, root: HTMLElement, placeholder: HTMLElement, why: 'deleted' | 'missing'): void {
+        // The file's name as a person gave it: a synced reference's id is not a name.
+        const name = nameAsNamedForRef(this.url)
+        placeholder.className = 'cm-md-image--missing'
+        placeholder.setAttribute('role', 'group')
+        placeholder.setAttribute('aria-label', why === 'deleted' ? `${name}, deleted` : `${name}, missing`)
+        placeholder.setAttribute('data-testid', 'image-missing')
+        placeholder.dataset.reason = why
+        placeholder.style.width = ''
+        placeholder.style.height = ''
+        placeholder.style.minHeight = ''
+        placeholder.replaceChildren()
+        const note = placeholder.appendChild(document.createElement('span'))
+        note.className = 'cm-md-image-missing-note'
+        note.textContent = why === 'deleted' ? `${name} was deleted.` : `${name} is not in this graph.`
+        const target = () => assetTargetAt(view, wrapOf(root), this.url, 'start')
+        const key = imageKey(this.url, this.maxWidth, this.maxHeight)
+        if (why === 'deleted') {
+            this.missingButton(placeholder, 'Restore', 'image-missing-restore', async () => {
+                const at = target()
+                if (!at || !(await runAssetCommand(ASSET_RESTORE_FILE, at))) return
+                // A new widget, built from scratch, reads the restored file and shows it.
+                loadGenerations.set(this.url, (loadGenerations.get(this.url) ?? 0) + 1)
+                if (root.isConnected) view.dispatch({ effects: imageDecoded.of(key) })
+            })
+        }
+        if (!view.state.readOnly) {
+            this.missingButton(placeholder, 'Remove this reference', 'image-missing-remove', async () => {
+                const at = target()
+                if (at) await runAssetCommand(ASSET_REMOVE_REFERENCE, at)
+            })
+        }
+    }
+
+    /** A button in a missing picture's place. Pressed on mousedown and kept there: a press on the widget otherwise reveals the line. */
+    private missingButton(placeholder: HTMLElement, label: string, testId: string, run: () => Promise<void>): void {
+        const button = placeholder.appendChild(document.createElement('button'))
+        button.type = 'button'
+        button.className = 'gk-button gk-button--small'
+        button.textContent = label
+        button.setAttribute('data-testid', testId)
+        button.addEventListener('mousedown', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            void run()
+        })
+        button.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.preventDefault()
+            void run()
+        })
     }
 
     /**
@@ -540,7 +663,7 @@ class ImageWidget extends WidgetType {
     }
 
     /** Start the picture from its address, or from the Asset Store when it names an asset. */
-    private fetchPicture(root: HTMLElement, placeholder: HTMLElement, start: (url: string) => void, fail: () => void): void {
+    private fetchPicture(root: HTMLElement, placeholder: HTMLElement, start: (url: string) => void, fail: () => void, missing: () => void): void {
         if (isDirectImageUrl(this.url)) {
             start(this.url)
             return
@@ -551,7 +674,9 @@ class ImageWidget extends WidgetType {
         let reported = false
         const cancel = loadAssetWithRetry(() => this.resolveAsset(this.url), {
             resolved: (resolved) => start(resolved.url),
-            missing: fail,
+            // An asset the graph does not hold says so in its place. A picture at an address is
+            // simply broken, as the browser shows it.
+            missing: assetNameFromRef(this.url) !== null ? missing : fail,
             unavailable: (error) => {
                 if (!reported) console.warn('[image] could not load an asset; retrying', error)
                 reported = true
@@ -1038,11 +1163,12 @@ function buildDecorations(state: EditorState, options: ImageEmbedOptions): Decor
         if (!image) continue
         const { cleanAlt, maxWidth, maxHeight } = parseImageDisplaySizeHint(image.alt)
         const decoded = decodeGenerations.get(imageKey(image.url, maxWidth, maxHeight)) ?? 0
+        const loaded = loadGenerationOf(image.url)
         if (image.kind === 'standalone') {
             const indent = blockWidgetIndent(state, line.from)
             decos.push(
                 Decoration.replace({
-                    widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, indent, false, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n)),
+                    widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, indent, false, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n), options.missingReason, loaded),
                     block: true,
                 }).range(line.from, line.to),
             )
@@ -1052,7 +1178,7 @@ function buildDecorations(state: EditorState, options: ImageEmbedOptions): Decor
         // just the image span, leaving the `- ` marker as real text so the line stays a list item.
         decos.push(
             Decoration.replace({
-                widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, null, true, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n)),
+                widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, null, true, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n), options.missingReason, loaded),
                 block: false,
             }).range(line.from + image.imageStart, line.to),
         )
@@ -1294,6 +1420,23 @@ const theme = EditorView.baseTheme({
     },
     // A remote picture not asked for: a row in a frame of its own, the sentence and the button
     // that loads them. Chrome inside the text keeps to 14px whatever the editor's zoom.
+    // A picture whose file is not there (ADR 0227): a row in a dashed frame, as a remote picture not
+    // asked for has, with the file's name and what can be done. Chrome, so 14px whatever the zoom.
+    '.cm-md-image--missing': {
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '0.5em 0.75em',
+        padding: '0.5em 0.75em',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+        border: '1px dashed var(--gk-border-strong)',
+        borderRadius: '8px',
+        color: 'var(--gk-text-muted)',
+        fontSize: 'max(0.875rem, 0.85em)',
+        lineHeight: '1.4',
+    },
+    '.cm-md-image-missing-note': { minWidth: '0', overflowWrap: 'anywhere' },
     '.cm-md-image--blocked': {
         justifyContent: 'flex-start',
         flexWrap: 'wrap',
@@ -1651,6 +1794,7 @@ export function imageEmbedAugmentation(options: ImageEmbedOptions): Extension {
     // the order below is for the reader: the parked caret, which the reveal policy and the frozen
     // height read, then the selection, which reads the reveal.
     return [
+        tracksPictureViews,
         imageLinesDrawnWithoutKeyboard,
         parkedImageField,
         frozenHeightField,

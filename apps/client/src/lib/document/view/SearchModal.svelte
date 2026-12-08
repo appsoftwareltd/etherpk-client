@@ -19,6 +19,7 @@
 
     import LoadingSweep from "#lib/components/LoadingSweep.svelte";
     import { getActiveLayoutController } from "#lib/layout/index.js";
+    import { openGraphFile } from "#lib/library/open-graph-file.js";
     import {
         namePageCount,
         namePageRows,
@@ -102,10 +103,12 @@
      */
     type Selectable =
         | { kind: "name"; target: string }
+        /** One of the graph's files, by its reference. */
+        | { kind: "file"; target: string }
         | { kind: "hit"; target: string; line: number };
 
     const selectable = $derived.by<Selectable[]>(() => {
-        const items: Selectable[] = nameRows.map((row) => ({ kind: "name", target: row.target }));
+        const items: Selectable[] = nameRows.map((row) => ({ kind: row.kind === "file" ? "file" : "name", target: row.target }));
         for (const group of search.textGroups) {
             for (const hit of group.hits) {
                 items.push({ kind: "hit", target: group.concept, line: hit.line });
@@ -133,6 +136,11 @@
         // it just opened, whatever happens downstream.
         controller.close();
         returnFocusTo = null;
+        if (item.kind === "file") {
+            // A file a viewer can show opens in a tab. Any other opens in the Library, in front.
+            openGraphFile(getActiveLayoutController(), item.target);
+            return;
+        }
         if (item.kind === "hit") revealLine(item.target, item.line);
         getActiveLayoutController().openView({ kind: "document", target: item.target });
     }
@@ -562,7 +570,8 @@
                         {/if}
                     </header>
                     <ul>
-                        {#each nameRows as row, index (row.kind + row.label)}
+                        <!-- Two files may share a name, so a file's key carries its reference too. -->
+                        {#each nameRows as row, index (row.kind + row.label + (row.kind === "file" ? row.target : ""))}
                             <li>
                                 <button
                                     type="button"

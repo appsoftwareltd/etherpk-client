@@ -1,17 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { AssetIntegrityError } from '#lib/storage/fs/asset-store.js'
+import type { FileDeleteAnswer, FileDeleteQuestion } from '../file-delete-question'
 import { createCommandRegistry, createContributionRegistry, listContextMenuItems } from '#lib/surface/index.js'
 import type { AssetContextMenuTarget } from '#lib/surface/index.js'
 
 import {
     ASSET_COPY_IMAGE,
     ASSET_DELETE,
+    ASSET_DELETE_FILE,
     ASSET_DOWNLOAD,
+    ASSET_REMOVE_REFERENCE,
+    ASSET_RESTORE_FILE,
     ASSET_OPEN,
     ASSET_VIEW_IMAGE,
     type AssetCommandDeps,
-    type AssetDeleteChoice,
     assetViewTarget,
     registerAssetCommands,
 } from './asset-commands'
@@ -22,7 +25,9 @@ const target: AssetContextMenuTarget = { kind: 'asset', ref: REF, line: 3, occur
 const IMAGE_REF = '../assets/chart.a1b2c3d4.png'
 const imageTarget: AssetContextMenuTarget = { kind: 'asset', ref: IMAGE_REF, line: 5, occurrence: 0 }
 
-function harness(overrides: Partial<AssetCommandDeps> = {}, choice: AssetDeleteChoice = 'delete') {
+const KEPT = 'Any member can restore it from the Library for 30 days.'
+
+function harness(overrides: Partial<AssetCommandDeps> = {}, action: FileDeleteAnswer['action'] = 'delete') {
     const removed: string[][] = []
     const deps = {
         store: () => ({ resolve: async () => ({ url: 'blob:x', name: 'Q3 Report.pdf', type: 'application/pdf' }) }),
@@ -47,7 +52,11 @@ function harness(overrides: Partial<AssetCommandDeps> = {}, choice: AssetDeleteC
         viewImage: vi.fn(),
         onNotice: vi.fn(),
         applyToEditor: vi.fn(() => true),
-        promptDelete: vi.fn(async () => choice),
+        askDelete: vi.fn(async () => ({ action, include: false })),
+        keptSentence: async () => KEPT,
+        permanent: async () => false,
+        deleted: vi.fn(),
+        noteDeleted: vi.fn(),
         onError: vi.fn(),
         ...overrides,
     } as unknown as AssetCommandDeps & Record<string, ReturnType<typeof vi.fn>>
@@ -233,150 +242,103 @@ describe('assetViewTarget', () => {
     })
 })
 
-describe('asset.delete', () => {
-    it('removes the reference and destroys the bytes when it is the last one', async () => {
-        const h = harness()
+/** The question the dialog was asked, last. */
+const asked = (h: ReturnType<typeof harness>): FileDeleteQuestion => (vi.mocked(h.deps.askDelete).mock.calls.at(-1) as [FileDeleteQuestion])[0]
+const usedIn = (...concepts: string[]) => () =>
+    ({ isBuilding: () => false, assetUsage: async () => ({ references: concepts.length, documents: concepts.map((concept) => ({ concept, kind: 'page', references: 1 })) }) }) as never
 
+describe('asset.delete (the trash on a reference)', () => {
+    it('removes the reference and deletes the file when it is the only place the file is used', async () => {
+        const h = harness({ index: usedIn('Garden') })
         await h.commands.execute(ASSET_DELETE, target)
-
+        expect(asked(h)).toMatchObject({
+            title: 'Delete Q3 Report.pdf?',
+            lines: ['This is the only place the file is used.', KEPT],
+            unlink: true,
+            confirm: 'Delete the file',
+        })
         expect(h.deps.applyToEditor).toHaveBeenCalled()
         expect(h.removed).toEqual([[ASSET_ID]])
+        // Used nowhere else: an undo in the editor brings the reference and the file back together.
+        expect(h.deps.noteDeleted).toHaveBeenCalledWith(ASSET_ID)
+        expect(h.deps.deleted).not.toHaveBeenCalled()
     })
 
-    it('names the asset and the plan to the dialog', async () => {
-        const h = harness()
-
+    it('deletes a file other documents link to, naming them, and says so with a notice whose Undo restores it', async () => {
+        const h = harness({ index: usedIn('Garden', 'Watering', 'Soil') })
         await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.deps.promptDelete).toHaveBeenCalledWith({
-            name: 'Q3 Report.pdf',
-            plan: {
-                deleteBytes: true,
-                references: 1,
-                documents: [{ concept: 'Alpha', kind: 'page', references: 1 }],
-            },
-        })
+        expect(asked(h).lines[0]).toBe('Watering and Soil also link to this file. Those links will show the file as missing.')
+        expect(h.removed).toEqual([[ASSET_ID]])
+        // Those references would restore it the moment they were drawn, so the editor's undo does not.
+        expect(h.deps.noteDeleted).not.toHaveBeenCalled()
+        expect(h.deps.deleted).toHaveBeenCalledWith([{ assetId: ASSET_ID, name: 'Q3 Report.pdf' }])
     })
 
-    it('tells the dialog when annotations go with the file, and only when the file goes', async () => {
-        const h = harness({ holdsNotes: async () => true })
+    it('says what the person loses with the file, and nothing when that cannot be told', async () => {
+        const h = harness({ holdings: async () => ({ annotated: true, favourite: false }) })
         await h.commands.execute(ASSET_DELETE, target)
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(expect.objectContaining({ takesNotes: true }))
+        expect(asked(h).lines).toContain('Your annotations on Q3 Report.pdf are removed with the file.')
 
-        const unsure = harness({ holdsNotes: async () => Promise.reject(new Error('offline')) })
+        const unsure = harness({ holdings: async () => Promise.reject(new Error('offline')) })
         await unsure.commands.execute(ASSET_DELETE, target)
-        expect(unsure.deps.promptDelete).toHaveBeenCalledWith(expect.not.objectContaining({ takesNotes: true }))
+        expect(asked(unsure).lines).toHaveLength(2)
     })
 
     it('does nothing at all when the dialog is cancelled', async () => {
         const h = harness({}, 'cancel')
-
         await h.commands.execute(ASSET_DELETE, target)
-
         expect(h.deps.applyToEditor).not.toHaveBeenCalled()
         expect(h.removed).toEqual([])
     })
 
-    it('removes only the reference when the user chose to unlink', async () => {
+    it('removes only the reference when the person chose to remove it', async () => {
         const h = harness({}, 'unlink')
-
         await h.commands.execute(ASSET_DELETE, target)
-
         expect(h.deps.applyToEditor).toHaveBeenCalled()
         expect(h.removed).toEqual([])
     })
 
-    it('keeps the bytes when the asset is used elsewhere, whatever the dialog returns', async () => {
-        const h = harness({
-            index: () => ({
-                isBuilding: () => false,
-                assetUsage: async () => ({
-                    references: 3,
-                    documents: [{ concept: 'Alpha', kind: 'page', references: 2 }],
-                }),
-            }),
-        } as never)
-
-        await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.removed).toEqual([])
-    })
-
-    it('never destroys bytes without first removing the reference', async () => {
-        // The editor moved on: the line was edited away while the dialog was open. Destroying
-        // the bytes now would leave a live reference pointing at nothing.
+    it('never deletes the file without first removing the reference', async () => {
+        // The editor moved on: the line was edited away while the dialog was open.
         const h = harness({ applyToEditor: vi.fn(() => false) } as never)
-
         await h.commands.execute(ASSET_DELETE, target)
-
         expect(h.removed).toEqual([])
     })
 
-    it('keeps the bytes while the index is still building', async () => {
+    it('while the index builds: deletes a file the graph keeps, saying where it is used is not known, and refuses one it would delete permanently', async () => {
+        const building = () => ({ isBuilding: () => true, assetUsage: async () => ({ references: 0, documents: [] }) }) as never
+        const kept = harness({ index: building })
+        await kept.commands.execute(ASSET_DELETE, target)
+        expect(asked(kept).lines[0]).toMatch(/^Where this file is used is not known yet/)
+        expect(kept.removed).toEqual([[ASSET_ID]])
+        // Not known, so not proved unused: the notice's Undo is the way back, not the editor's.
+        expect(kept.deps.noteDeleted).not.toHaveBeenCalled()
+
+        const folder = harness({ index: building, permanent: async () => true })
+        await folder.commands.execute(ASSET_DELETE, target)
+        expect(asked(folder)).toMatchObject({ confirm: null, unlink: true })
+        expect(folder.removed).toEqual([])
+    })
+
+    it('refuses to delete the file while offline, and still lets the reference go', async () => {
         const h = harness({
-            index: () => ({ isBuilding: () => true, assetUsage: async () => ({ references: 0, documents: [] }) }),
+            tools: () => ({ identify: () => ASSET_ID, readyToDeleteBytes: async () => ({ ready: false, reason: 'offline' }), remove: async () => 0 }),
         } as never)
-
         await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(
-            expect.objectContaining({ plan: expect.objectContaining({ deleteBytes: false, blockedBy: 'index-building' }) }),
-        )
+        expect(asked(h)).toMatchObject({ confirm: null, unlink: true })
         expect(h.removed).toEqual([])
     })
 
-    it('keeps the bytes when the synced graph cannot prove it is current', async () => {
-        const h = harness({
-            tools: () => ({
-                identify: () => ASSET_ID,
-                readyToDeleteBytes: async () => ({ ready: false, reason: 'offline' }),
-                remove: async () => 0,
-                scan: async () => ({ orphans: [], totalAssets: 0, scannedDocuments: 0 }),
-            }),
-        } as never)
-
-        await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(
-            expect.objectContaining({ plan: expect.objectContaining({ deleteBytes: false, blockedBy: 'offline' }) }),
-        )
-    })
-
-    it('destroys the bytes past a locked protected document, asking it with the asset identity', async () => {
-        // The index never holds a protected document, so it is asked on its own.
+    it('warns about a protected document it could not check, asking it with the asset identity, and deletes', async () => {
         const protectedUsage = vi.fn(async () => ({ references: 0, documents: [], locked: 1, unread: 0 }))
         const h = harness({ protectedUsage } as never)
-
         await h.commands.execute(ASSET_DELETE, target)
-
         expect(protectedUsage).toHaveBeenCalledWith([ASSET_ID])
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(
-            expect.objectContaining({ plan: expect.objectContaining({ deleteBytes: true, lockedProtected: 1 }) }),
-        )
+        expect(asked(h).warning).toBe('1 protected document was not checked. A link to this file there will show the file as missing.')
         expect(h.removed).toEqual([[ASSET_ID]])
     })
 
-    it('destroys the bytes past a protected document that could not be read at all', async () => {
-        const protectedUsage = vi.fn(async () => ({ references: 0, documents: [], locked: 0, unread: 1 }))
-        const h = harness({ protectedUsage } as never)
-
-        await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(
-            expect.objectContaining({ plan: expect.objectContaining({ deleteBytes: true, unreadProtected: 1 }) }),
-        )
-        expect(h.removed).toEqual([[ASSET_ID]])
-    })
-
-    it('falls back to the reference when the asset cannot be resolved for a name', async () => {
-        const h = harness({ store: () => ({ resolve: async () => null }) as never })
-
-        await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(expect.objectContaining({ name: REF }))
-    })
-
-    it('still deletes a file that arrived damaged or cannot be fetched: the name is only for the prompt', async () => {
+    it('names the file by its reference when it cannot be fetched, and still deletes it', async () => {
         const h = harness({
             store: () => ({
                 resolve: async () => {
@@ -384,10 +346,8 @@ describe('asset.delete', () => {
                 },
             }) as never,
         })
-
         await h.commands.execute(ASSET_DELETE, target)
-
-        expect(h.deps.promptDelete).toHaveBeenCalledWith(expect.objectContaining({ name: REF }))
+        expect(asked(h).title).toBe('Delete q3-report.pdf?')
         expect(h.removed).toEqual([[ASSET_ID]])
         expect(h.deps.onError).not.toHaveBeenCalled()
     })
@@ -400,23 +360,74 @@ describe('asset.delete', () => {
                 },
             }) as never,
         })
-
         await h.commands.execute(ASSET_DOWNLOAD, target)
-
         expect(h.deps.download).not.toHaveBeenCalled()
         expect(h.deps.onError).toHaveBeenCalledWith('This file did not arrive complete, so it was not opened. Try again in a moment.')
     })
 
     it('refuses a reference the surface only shows, having no line to take it out of', async () => {
-        // The Backlinks View renders another document's line. Delete edits the ACTIVE editor,
-        // which is not that document, so there is nothing here it could correctly remove.
         const h = harness()
-
         await h.commands.execute(ASSET_DELETE, { kind: 'asset', ref: REF })
-
-        expect(h.deps.promptDelete).not.toHaveBeenCalled()
+        expect(h.deps.askDelete).not.toHaveBeenCalled()
         expect(h.deps.applyToEditor).not.toHaveBeenCalled()
         expect(h.removed).toEqual([])
+    })
+})
+
+describe('asset.delete-file (a file\'s tab, a reader, the Library)', () => {
+    it('deletes the file and leaves every reference, naming the documents that link to it', async () => {
+        const h = harness({ index: usedIn('Garden', 'Watering') })
+        await h.commands.execute(ASSET_DELETE_FILE, { kind: 'asset', ref: REF, name: 'Q3 Report.pdf' })
+        expect(asked(h)).toMatchObject({
+            title: 'Delete Q3 Report.pdf?',
+            lines: ['Garden and Watering link to this file. Those links will show the file as missing.', KEPT],
+            unlink: false,
+            confirm: 'Delete',
+        })
+        expect(h.deps.applyToEditor).not.toHaveBeenCalled()
+        expect(h.removed).toEqual([[ASSET_ID]])
+        expect(h.deps.deleted).toHaveBeenCalledWith([{ assetId: ASSET_ID, name: 'Q3 Report.pdf' }])
+    })
+
+    it('deletes nothing when cancelled, and asks nothing for a reference that names no file', async () => {
+        const cancelled = harness({}, 'cancel')
+        await cancelled.commands.execute(ASSET_DELETE_FILE, { kind: 'asset', ref: REF })
+        expect(cancelled.removed).toEqual([])
+        expect(cancelled.deps.deleted).not.toHaveBeenCalled()
+
+        const unknown = harness()
+        await unknown.commands.execute(ASSET_DELETE_FILE, { kind: 'asset', ref: '../assets/other.pdf' })
+        expect(unknown.deps.askDelete).not.toHaveBeenCalled()
+    })
+
+    it('names the file from its reference when no name is given, without reading the file', async () => {
+        const resolve = vi.fn(async () => ({ url: 'blob:x', name: 'Q3 Report.pdf', type: 'application/pdf' }))
+        const h = harness({ store: () => ({ resolve }) as never })
+        await h.commands.execute(ASSET_DELETE_FILE, { kind: 'asset', ref: REF })
+        expect(asked(h).title).toBe('Delete q3-report.pdf?')
+        expect(resolve).not.toHaveBeenCalled()
+    })
+})
+
+describe('asset.restore-file and asset.remove-reference (a reference whose file is missing)', () => {
+    it('restores the file, and says plainly when it was deleted permanently', async () => {
+        const restore = vi.fn(async () => 'restored' as const)
+        const h = harness({ restore })
+        expect(await h.commands.execute(ASSET_RESTORE_FILE, target)).toBe(true)
+        expect(restore).toHaveBeenCalledWith(ASSET_ID)
+
+        const gone = harness({ restore: async () => 'gone' as const })
+        expect(await gone.commands.execute(ASSET_RESTORE_FILE, target)).toBe(false)
+        expect(gone.deps.onError).toHaveBeenCalledWith('q3-report.pdf has been deleted permanently, so it cannot be restored.')
+    })
+
+    it('removes the reference alone, asking nothing, and only where there is a line to take it from', async () => {
+        const h = harness()
+        await h.commands.execute(ASSET_REMOVE_REFERENCE, target)
+        expect(h.deps.applyToEditor).toHaveBeenCalledTimes(1)
+        expect(h.deps.askDelete).not.toHaveBeenCalled()
+        await h.commands.execute(ASSET_REMOVE_REFERENCE, { kind: 'asset', ref: REF })
+        expect(h.deps.applyToEditor).toHaveBeenCalledTimes(1)
     })
 })
 

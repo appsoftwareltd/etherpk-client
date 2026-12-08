@@ -11,6 +11,8 @@
 
 import type { DocumentKind } from '#lib/storage/index.js'
 
+import { referencedAssetNames } from '#lib/storage/synced/mirror-assets.js'
+
 import { conceptKey } from './backlinks'
 import { fencedBlocks } from './fenced-code'
 import {
@@ -1887,7 +1889,7 @@ export function propertyValues(db: SqlDb, key: string, limit = PROPERTY_VALUE_LI
 /**
  * Every document that passes all `filters`, in name order, with the values of the keys the
  * positive filters name (not `title`, which the row already shows). Empty without a filter:
- * listing the whole graph is [[All Documents]]' job.
+ * listing the whole graph is the [[Library]]' job.
  */
 export function documentsMatchingProperties(db: SqlDb, filters: readonly PropertyFilter[], limit = PROPERTY_MATCH_CAP): PropertyMatch[] {
     if (filters.length === 0) return []
@@ -1996,6 +1998,47 @@ export function assetUsage(db: SqlDb, needles: readonly string[]): AssetUsage {
         references,
         documents: [...byConcept.values()].sort((a, b) => a.concept.localeCompare(b.concept)),
     }
+}
+
+/** One document and the asset file names its text references, each name once. */
+export interface AssetReferenceDocument {
+    concept: string
+    kind: DocumentKind
+    /** The file names after `assets/` in its references, decoded, in the order first written. */
+    names: string[]
+}
+
+/**
+ * Every document that holds an [[Asset Reference]], with the files it references: what the
+ * [[Library]] lists a file's uses from, for every file of the graph in one pass.
+ *
+ * A reference is read as one: an `assets/<name>` path, whether in a markdown link, an image or a
+ * drawing's data (`referencedAssetNames`). That is narrower than {@link assetUsage}, which counts
+ * any mention of an asset's identity because it stands in front of a permanent delete. The two
+ * differ only for an identity written with no path, and a delete asks `assetUsage` again whatever
+ * this says.
+ *
+ * A [[Protected Document]]'s text is not in the index, so none is here: the caller reads those
+ * through the graph's protection session.
+ */
+export function assetReferences(db: SqlDb): AssetReferenceDocument[] {
+    const rows = db.all<{ concept: string; kind: DocumentKind; text: string }>(
+        `SELECT p.concept AS concept, p.kind AS kind, b.text AS text
+           FROM blocks b
+           JOIN pages p ON p.id = b.page_id AND p.generation = ?
+          WHERE b.text LIKE '%assets/%'
+          ORDER BY p.concept, b.rowid`,
+        [activeIndexGeneration(db)],
+    )
+    const byConcept = new Map<string, { kind: DocumentKind; names: Set<string> }>()
+    for (const row of rows) {
+        const names = referencedAssetNames(row.text)
+        if (names.length === 0) continue
+        const held = byConcept.get(row.concept) ?? { kind: row.kind, names: new Set<string>() }
+        for (const name of names) held.names.add(name)
+        byConcept.set(row.concept, held)
+    }
+    return [...byConcept].map(([concept, { kind, names }]) => ({ concept, kind, names: [...names] }))
 }
 
 // ── The Tasks View ──────────────────────────────────────────────────────────

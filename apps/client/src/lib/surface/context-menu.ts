@@ -262,7 +262,7 @@ export interface MisspellingContextMenuTarget {
     line?: EditorLine
 }
 
-/** A [[Document]], reached from its tab, a [[Favourite]], [[Recents]], or an All Documents row. */
+/** A [[Document]], reached from its tab, a [[Favourite]], [[Recents]], or a row of the Library. */
 export interface DocumentContextMenuTarget {
     kind: 'document-tab' | 'favourite' | 'recent' | 'document-row'
     /** The [[Concept]] the row acts on. */
@@ -274,7 +274,7 @@ export interface DocumentContextMenuTarget {
 }
 
 /**
- * A [[Pane]] tab that is not a [[Document]] — an [[Asset]] tab, All Documents, anything else
+ * A [[Pane]] tab that is not a [[Document]] — an [[Asset]] tab, the Library, anything else
  * openable into the main region. It carries no concept, so the document rows do not apply; the
  * tab-management rows (close others, close to the right) do, and those are the whole reason a
  * non-document tab has a menu at all.
@@ -346,6 +346,12 @@ export interface AssetContextMenuTarget {
      * menu then carries the line's rows too (ADR 0159), as Shift+F10 elsewhere on a line does.
      */
     editorLine?: EditorLine
+    /**
+     * The menu was raised on a row of the [[Library]]'s Files tab, for the file with this identity.
+     * The menu then has the rows that act on the file itself and on no reference: Copy link,
+     * Rename and Delete.
+     */
+    library?: { fileId: string }
 }
 
 /** An asset target that carries the position an edit needs. */

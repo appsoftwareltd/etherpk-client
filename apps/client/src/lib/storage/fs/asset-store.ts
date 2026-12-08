@@ -135,6 +135,16 @@ export interface AssetStore {
     dispose(): void
     /** A file was renamed outside this store: nothing it remembers may name the old one. */
     renamed?(from: string, to: string): void
+    /**
+     * Files were deleted outside this store, by their identities: a reference to one resolves to
+     * nothing from now on, never to a copy this store still holds (ADR 0227).
+     */
+    removed?(ids: readonly string[]): void
+    /**
+     * Why a reference resolves to nothing: `deleted`, a file a person deleted that can still be
+     * restored, or `missing`, a file the graph does not hold. Absent, every such file is missing.
+     */
+    missingReason?(ref: string): Promise<'deleted' | 'missing'>
 }
 
 /** An [[Asset]]'s plain bytes with the two things a caller needs to name them. */
@@ -207,6 +217,12 @@ const SYNCED_ASSET_ID_SEGMENT = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  */
 export function assetNameAsNamed(fileName: string): string {
     return displayAssetName(fileName).replace(SYNCED_ASSET_ID_SEGMENT, '')
+}
+
+/** A reference's file as a person named it, on either backend, from the reference alone: `../assets/plan.<uuid>.png` reads `plan.png`. */
+export function nameAsNamedForRef(ref: string): string {
+    const name = assetNameFromRef(ref)
+    return name ? assetNameAsNamed(name) : ref
 }
 
 /** A synced graph's asset id, with or without its extension: what a tab has until the real name arrives. */
@@ -448,6 +464,21 @@ export function createAssetStore(adapter: DirectoryAdapter): AssetStore {
         dispose() {
             for (const url of urlCache.values()) URL.revokeObjectURL(url)
             urlCache.clear()
+        },
+
+        removed(ids) {
+            for (const name of ids) {
+                const url = urlCache.get(name)
+                if (url) URL.revokeObjectURL(url)
+                urlCache.delete(name)
+            }
+            // A deleted file is no copy to reuse for the same bytes.
+            const gone = new Set(ids)
+            contentIndex
+                ?.then((index) => {
+                    for (const [key, name] of index) if (gone.has(name)) index.delete(key)
+                })
+                .catch(() => {})
         },
 
         renamed(from, to) {

@@ -5,6 +5,54 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.12.0 - 2026-12-08
+
+### Client
+
+- **The Library replaces All documents.** One View lists everything a graph holds, on three tabs.
+  Open it with the **Library** button in the Explorer, or its icon in the Activity Bar.
+  - **Documents** is the list All documents had, with a sort by name or kind, a padlock on
+    protected documents and an **Actions** button on each row.
+  - **Files** lists every file in the graph, with its kind, its size, the day it was added and the
+    documents that use it. Filter by name or kind, show the files nothing uses with **Not used**,
+    and select a file to see the documents that use it, rename it, download it or copy its link.
+    Drag the line beside the file's panel to make it wider; the width is kept on the device.
+    **Upload files** adds files with no document. Tick several files to download or delete them
+    together: several files download as one .zip.
+  - **Grid** shows the files as pictures: an image, a PDF's first page, an EBook's cover or a
+    frame of a video. On a synced graph the device that adds a file makes its picture, so other
+    devices show the grid without downloading the files.
+  - **Preview** shows a file large, over the Library: select a file and press **Space**, or
+    select **Preview**. **Previous** and **Next** step through the files as they are listed.
+    A recording plays there, and a PDF shows its first page.
+  - On a synced graph the Files tab says how much storage the graph uses. The graph's owner
+    also sees what all their graphs use.
+  - **Deleted**, on a synced graph, takes the place of the section at the foot of All documents.
+    It has a name filter and a choice of documents or files, and ticked items are restored or
+    deleted permanently together.
+- **A file can be deleted while documents link to it.** The delete names the documents that link
+  to the file, and each of their links then shows the file as missing, with **Restore** while the
+  file can still be restored and **Remove this reference**. Every delete asks the same question:
+  the bin on a picture or link, the PDF and EBook readers, the Library, and **Delete…** on a
+  file's tab. A delete of several files from the Library leaves the linked ones out unless you tick
+  the box that adds them. On a synced graph, **Undo** follows the delete.
+- **Show in Library** on a file's tab opens the Library with the file in front.
+- **Search finds files by name.** They follow the documents under **Names**. A file EtherPK can
+  show opens in a tab, and any other opens in the Library.
+- **Unused files are found in the Library.** The scan for unused files has left **Settings >
+  Maintenance**: the Library's **Not used** filter lists them, and they can be deleted there.
+- **Adding a file to a protected page says the file is not protected.** Protection covers a
+  page's text and not its files. The upload dialog now says so when it opens from a protected
+  page, and a file you drop or paste there says so in the notice that reports the upload.
+
+### Headless Client
+
+- **An agent can list and read every file in a graph.** `list_assets` lists every file the graph
+  holds, with its kind, its size and the time it was added. A file that no document the agent can
+  read references is marked `unused`. `read_asset` reads any file by its reference. Before, both
+  answered only for files that a readable document referenced. A file attached to a protected
+  document is listed and read like any other, and the protected document is still never named.
+
 ## 1.11.1 - 2026-12-08
 
 ### Client

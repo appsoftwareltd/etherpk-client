@@ -40,6 +40,7 @@
     import { createSubscriber, MediaQuery } from "svelte/reactivity";
 
     import { getActiveDocumentStore } from "../../../active-store";
+    import { ASSET_DELETE_FILE } from "#lib/document/commands/asset-commands.js";
     import { assetRefOf } from "../pdf/pdf-asset-ref";
     import EbookDictionaries from "./EbookDictionaries.svelte";
     import EbookFindBar from "./EbookFindBar.svelte";
@@ -495,6 +496,14 @@
     function openDelete() {
         moreOpen = false;
         deleteMessage = "";
+        // In a graph, the one delete dialog asks, as the file's tab and the Library do (ADR 0227): it
+        // names the documents that link to the file, which may still be deleted. A Plain Folder has
+        // no links to name, and keeps the question in the bar below.
+        const commands = tryGetActiveCommandRegistry();
+        if (!files?.plain && commands?.has(ASSET_DELETE_FILE)) {
+            void commands.execute(ASSET_DELETE_FILE, { kind: "asset", ref: ebookRef, name: displayName });
+            return;
+        }
         const held = reader.highlights.length;
         deleteNotes = held > 0 ? `${held} highlight${held === 1 ? "" : "s"}` : null;
         // A Plain Folder is asked: a copy of the file keeps what was written on it.
@@ -522,7 +531,7 @@
                 if (!files.plain && !answer.copyLeft) await forgetDeletedEbook(hash);
                 return;
             }
-            deleteMessage = answer.reason === "linked" ? `It cannot be deleted while it is linked. Remove the links in ${answer.documents.join(", ")} first.` : answer.message;
+            deleteMessage = answer.message;
         } catch (error) {
             deleteMessage = `It could not be deleted (${error instanceof Error ? error.message : String(error)}).`;
         } finally {

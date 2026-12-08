@@ -115,7 +115,24 @@
     } from "#lib/document/index.js";
     import { todayISO } from "#lib/document/calendar/month-grid-core.js";
     import { canonicalConceptName, openConcept, openConceptAtDocumentLine, openConceptAtLine, openConceptBeside, openViewInPaneOf } from "#lib/document/open-concept.js";
-    import AllDocumentsView from "#lib/document/view/AllDocumentsView.svelte";
+    import LibraryView from "#lib/library/LibraryView.svelte";
+    import { LIBRARY_OPEN, withLibraryButton } from "#lib/library/library-button.js";
+    import { registerAssetTabRows, registerLibraryFileRows } from "#lib/library/library-file-actions.js";
+    import { openGraphFile } from "#lib/library/open-graph-file.js";
+    import { type LibraryFiles, createLibraryFiles } from "#lib/library/library-files.js";
+    import { openLibrary } from "#lib/library/library-open.js";
+    import { listFolderFiles } from "#lib/storage/fs/folder-files.js";
+    import type { GraphFile } from "#lib/storage/graph-files.js";
+    import { referencedAssetNames } from "#lib/storage/synced/mirror-assets.js";
+    import { type ListedFileRow, listServerFiles } from "#lib/storage/synced/server-files.js";
+    import type { Thumbnails } from "#lib/library/thumbnails.js";
+    import { backfillAssetDedupTokens } from "#lib/storage/synced/asset-dedup-backfill.js";
+    import type { ServerThumbnailDeps } from "#lib/storage/synced/server-thumbnails.js";
+    import { assetIdFromRef } from "#lib/storage/synced/server-asset-store.js";
+    import { drawThumbnailOnSave, graphThumbnails } from "#lib/library/thumbnail-service.js";
+    import { type FileNameRow, createFileNameSearch } from "#lib/library/search-files.js";
+    import { type LibraryStorage, libraryStorageOf } from "#lib/library/library-storage.js";
+    import { ALL_DOCUMENTS_KIND, LIBRARY_KIND, LIBRARY_NAME, libraryTabFromAddress, libraryViewOfRoute } from "#lib/library/library-view.js";
     import GraphSidebarView from "#lib/document/view/GraphSidebarView.svelte";
     import RenameDocumentDialog from "#lib/document/view/RenameDocumentDialog.svelte";
     import LinkRenameDialog from "#lib/document/view/LinkRenameDialog.svelte";
@@ -176,7 +193,7 @@
         SPELLING_OPEN_SETTINGS,
     } from "#lib/document/commands/spelling-commands.js";
     import { setActiveSpellService } from "#lib/document/spelling/active-spell-service.js";
-    import { forgetImageFootprintsIn } from "#lib/document/view/augmentations/image-embed.js";
+    import { forgetImageFootprintsIn, redrawAssetPictures } from "#lib/document/view/augmentations/image-embed.js";
     import {
         browserImageFootprints,
         releaseActiveImageFootprints,
@@ -335,16 +352,18 @@
     import SetProtectionPassphraseDialog from "#lib/document/protection/ui/SetProtectionPassphraseDialog.svelte";
     import UnlockProtectionDialog from "#lib/document/protection/ui/UnlockProtectionDialog.svelte";
     import { registerTabCommands } from "#lib/layout/tab-commands.js";
-    import {
-        type AssetDeleteChoice,
-        type AssetDeletePrompt,
-        registerAssetCommands,
-    } from "#lib/document/commands/asset-commands.js";
+    import { type DeletedFile, registerAssetCommands } from "#lib/document/commands/asset-commands.js";
+    import type { FileDeleteAnswer, FileDeleteQuestion } from "#lib/document/file-delete-question.js";
+    import FileDeleteDialog from "#lib/document/ui/FileDeleteDialog.svelte";
+    import { deleteOutcomeSentence, keptDaysOf } from "#lib/sync/version-history/kept-copy.js";
+    import { trackingDeletedAssets } from "#lib/sync/version-history/deleted-assets.js";
     import type { ProtectedAssetUsage } from "#lib/document/asset-delete.js";
     import {
         filesystemStoredTexts,
         protectedUsageReader,
         serverStoredTexts,
+        unreadProtectedTexts,
+        unreadProtectedUsage,
     } from "#lib/workspace/protected-asset-usage.js";
     import {
         filesystemFormattingSource,
@@ -360,7 +379,6 @@
     import { canCopyImageAsset, canOpenAsset } from "#lib/document/asset-affordances.js";
     import { copyImageToClipboard } from "#lib/document/view/clipboard-image.js";
     import AssetView from "#lib/document/view/AssetView.svelte";
-    import DeleteAssetDialog from "#lib/document/ui/DeleteAssetDialog.svelte";
     import VersionHistoryView from "#lib/document/view/VersionHistoryView.svelte";
     import {
         addFavourite,
@@ -399,7 +417,7 @@
     import { pageFromReference, requestPdfPage, notePdfOpenedFrom } from "#lib/document/pdf/page-requests.js";
     import { pdfHashFromStateFile } from "#lib/document/pdf/file-pdf-state.js";
     import { followPdfRename, getPdfBookmarks, removePdfBookmarksAt, resetPdfBookmarks } from "#lib/document/pdf/pdf-bookmarks.js";
-    import { orphanNote, type OrphanNotesInput } from "#lib/document/pdf/orphan-notes.js";
+    import type { FileHoldings, OrphanNotesInput } from "#lib/document/pdf/orphan-notes.js";
     import { pdfFavouriteTarget, removePdfFavourite, renamePdfFavourite } from "#lib/document/pdf/pdf-favourites.js";
     import { readOwnPdfStateFiles } from "#lib/document/pdf/synced-pdf-files.js";
     import type { PdfGraphService } from "#lib/document/pdf/pdf-service.js";
@@ -777,6 +795,7 @@
         createGraphKeyring,
         fromBase64Url,
         type GraphKeyring,
+        keyringReader,
         type KeyringSource,
         type ProtectionRecord,
     } from "#lib/crypto/index.js";
@@ -1539,6 +1558,12 @@
     let exportLeftover = $state.raw<ScratchFile | null>(null);
     /** The server's asset list with sizes, for the export's estimate; null off the real server path. */
     let listExportAssets: (() => Promise<ListedAsset[]>) | null = null;
+    /** Every file the open graph holds, named, for the Library (storage/graph-files.ts). */
+    let listGraphFiles: (() => Promise<GraphFile[]>) | null = null;
+    /** The graph's files by name, for Search (search-files.ts). Made at the first search of an open graph. */
+    let fileNameSearch: ((words: string) => Promise<FileNameRow[]>) | null = null;
+    /** A synced graph's Sync Server, as the thumbnails reach it (ADR 0226). Null on a folder graph. */
+    let thumbnailServer: ServerThumbnailDeps | null = null;
     /**
      * The graph's protection record store, and the record as last read (ADR 0093): what the
      * mirror and the export write as `etherpk/protection.json`. `null` is "the graph has none",
@@ -1670,14 +1695,28 @@
     let detachTabCommands: (() => void) | undefined;
     let detachAssetViewers: (() => void) | undefined;
     /**
-     * The open [[Asset]] delete dialog and the promise the Command is waiting on. One at a
-     * time: the Command awaits the user's answer, so a second delete cannot start until the
-     * first is resolved.
+     * The open delete dialog (ADR 0227) and the promise waiting on it. One at a time: a second
+     * question answers the first as cancelled, so nothing waits on a dialog that is gone.
      */
-    let deletingAsset = $state<{
-        prompt: AssetDeletePrompt;
-        decide: (choice: AssetDeleteChoice) => void;
+    let askingDelete = $state.raw<{
+        question: FileDeleteQuestion;
+        answer: (answer: FileDeleteAnswer) => void;
     } | null>(null);
+
+    /** Ask about a delete in the one delete dialog, wherever it started: the Commands, the Library. */
+    function askFileDelete(question: FileDeleteQuestion): Promise<FileDeleteAnswer> {
+        askingDelete?.answer({ action: "cancel", include: false });
+        return new Promise<FileDeleteAnswer>((resolve) => {
+            const asked = {
+                question,
+                answer: (answer: FileDeleteAnswer) => {
+                    if (askingDelete === asked) askingDelete = null;
+                    resolve(answer);
+                },
+            };
+            askingDelete = asked;
+        });
+    }
     let detachRenderers: (() => void) | undefined;
     /** Per-device Recents for this graph (ADR 0036 §3); null until the graph opens. */
     let recents: RecentsStore | null = null;
@@ -1950,27 +1989,86 @@
     /** The hashes of files a delete has been asked about, null for a file no reader opens (asset-forgetting.ts). */
     const assetHashes = new Map<string, string | null>();
 
-    /** Whether deleting the asset would delete annotations this person has on it. Asked before the delete's question. */
-    async function assetHoldsNotes(assetId: string, ref: string): Promise<boolean> {
+    /**
+     * What a person keeps on a file that deleting it takes: their annotations on a PDF or an EBook,
+     * and a Favourite. Asked before the delete's question, which says so. A synced graph that keeps
+     * deleted files keeps the annotations with the file (ADR 0184), so they are not said to go.
+     */
+    async function assetHoldings(assetId: string, ref: string): Promise<FileHoldings | undefined> {
+        const notes = await orphanNotesInput();
+        const favourite = notes.favourites.has(assetId);
         if (!isReaderFile(ref)) {
             assetHashes.set(assetId, null);
-            return false;
+            return favourite ? { annotated: false, favourite } : undefined;
         }
-        const [notes, hashes, kept] = await Promise.all([orphanNotesInput(), assetTools?.hashesOf?.([assetId]), serverGraph ? keepsDeletedFiles() : false]);
-        const hash = hashes?.get(assetId) ?? null;
-        // Read for each question: a file can be replaced on disk between two.
+        const [hash, kept] = await Promise.all([readerFileHash(assetId), serverGraph ? keepsDeletedFiles() : false]);
+        const annotated = hash !== null && !kept && notes.annotatedHashes.includes(hash);
+        return annotated || favourite ? { annotated, favourite } : undefined;
+    }
+
+    /** A reader's file's hash, which its annotations are kept under, remembered for the delete. Read for each question: a file can be replaced on disk between two. */
+    async function readerFileHash(assetId: string): Promise<string | null> {
+        const hash = (await assetTools?.hashesOf?.([assetId]))?.get(assetId) ?? null;
         if (hash === null) assetHashes.delete(assetId);
         else assetHashes.set(assetId, hash);
-        return hash !== null && !kept && notes.annotatedHashes.includes(hash);
+        return hash;
+    }
+
+    /** How long a deleted file can be restored here, or that a delete cannot be undone, for one file or several. */
+    async function keptSentence(many = false): Promise<string> {
+        refreshKeptDays();
+        return deleteOutcomeSentence(await keptDaysOf(graphVersions?.history), many);
+    }
+
+    /** A delete here cannot be undone: a folder graph, or a synced graph that keeps nothing. */
+    async function deletesPermanently(): Promise<boolean> {
+        if (!serverGraph) return true;
+        return !(await keepsDeletedFiles());
+    }
+
+    /**
+     * Say that files were deleted, with an Undo where the graph keeps them: the Undo restores each
+     * from the Sync Server, as the Library's Deleted tab would.
+     */
+    function announceDeleted(files: readonly DeletedFile[]): void {
+        const id = "files-deleted";
+        const text = files.length === 1 ? `Deleted ${files[0].name}.` : `Deleted ${files.length} files.`;
+        if (!graphVersions || !serverGraph) {
+            showNotice({ id, tone: "info", text });
+            return;
+        }
+        showNotice({
+            id,
+            tone: "info",
+            text,
+            actions: [{ id: "files-deleted-undo", label: "Undo", run: () => undoDelete(id, files) }],
+        });
+    }
+
+    /** The notice's Undo: each file back from the Sync Server, and a notice for any that could not come back. */
+    async function undoDelete(id: string, files: readonly DeletedFile[]): Promise<void> {
+        dismissNotice(id);
+        const outcomes = await Promise.all(files.map((file) => restoreDeletedFile(file.assetId).catch(() => "gone" as const)));
+        const failed = outcomes.filter((outcome) => outcome === "gone").length;
+        if (failed === 0) return;
+        const text = failed === files.length ? "The delete could not be undone. Restore the files from the Library's Deleted tab." : `${failed} of the files could not be restored. Restore them from the Library's Deleted tab.`;
+        showNotice({ id, tone: "error", text });
+    }
+
+    /** Bring a deleted file back from the Sync Server, and let the references on screen show it again. */
+    async function restoreDeletedFile(assetId: string): Promise<"restored" | "live" | "gone"> {
+        const versions = versionHistoryService();
+        return versions ? versions.restoreAsset(assetId) : "gone";
     }
 
     /** The PDF tab's side of the open graph, for whichever backend it is on. */
     function createPdfService(): PdfGraphService | undefined {
         const context: PdfServiceContext = {
             graphId,
+            permanent: deletesPermanently,
             tools: () => assetTools,
             usage: async (needles) => (!graphIndex || graphIndex.isBuilding() ? null : graphIndex.assetUsage(needles)),
-            protectedUsage: protectedUsageOf,
+            protectedUsage: unreadProtectedUsage(protectedConcepts),
             quickNoteTexts: allQuickNoteTexts,
             assetGone: (target, hash) => assetGone([target], hash),
             assetRenamed: (from, to, name) => {
@@ -1980,8 +2078,10 @@
                 recents?.renamePdf(from, to, name);
                 if (from === to) return;
                 // The tab is keyed by the Asset's identity, which on a folder graph is the file's name.
-                controller?.openView({ kind: "asset", target: to });
-                controller?.closeView({ kind: "asset", target: from });
+                // Only a file that is open in a tab has one to re-key: a rename from the Library opens none.
+                if (!controller?.isOpen({ kind: "asset", target: from })) return;
+                controller.openView({ kind: "asset", target: to });
+                controller.closeView({ kind: "asset", target: from });
             },
         };
         if (fsAdapter) {
@@ -2060,6 +2160,89 @@
         });
     }
 
+    /**
+     * The Library's side of the open graph: its files, where each is used, and a delete that keeps
+     * every file something references (library-files.ts). Undefined where the graph has no asset storage.
+     */
+    function createLibraryFilesService(): LibraryFiles | undefined {
+        const list = listGraphFiles;
+        if (!list) return undefined;
+        return createLibraryFiles({
+            list,
+            identify: (ref) => assetTools?.identify(ref) ?? null,
+            references: async () => (!graphIndex || graphIndex.isBuilding() ? null : graphIndex.assetReferences()),
+            mentions: async (needles) => (!graphIndex || graphIndex.isBuilding() ? null : graphIndex.assetUsage(needles)),
+            // Never read: a question a person asks about files counts every Protected Document as not checked.
+            protectedTexts: unreadProtectedTexts(protectedConcepts),
+            namesIn: referencedAssetNames,
+            quickNoteTexts: allQuickNoteTexts,
+            // No tools to ask: the bytes stay, as they do offline.
+            readiness: async () => (await assetTools?.readyToDeleteBytes()) ?? { ready: false, reason: "offline" },
+            // The tools a delete from Settings uses: what was kept about a file goes with it, and the mirror follows.
+            remove: async (ids) => (await mirrorAwareAssetTools()?.remove(ids)) ?? 0,
+            // A PDF or an EBook can be read through a Favourite, or have notes on it, which go with it.
+            holdings: async (files) => {
+                const held = new Map<string, FileHoldings>();
+                for (const file of files) {
+                    const holds = await assetHoldings(file.id, file.ref).catch(() => undefined);
+                    if (holds) held.set(file.id, holds);
+                }
+                return held;
+            },
+            permanent: deletesPermanently,
+        });
+    }
+
+    /** The open graph's thumbnails (thumbnail-service.ts). Undefined where the graph has no files to list. */
+    function createThumbnailsService(): Thumbnails | undefined {
+        if (!listGraphFiles) return undefined;
+        const backend = isServerStore ? "sync" : "folder";
+        return graphThumbnails({ graphKey: `${backend}:${graphId}`, assets: () => tryGetActiveAssetStore(), server: thumbnailServer ?? undefined });
+    }
+
+    /** The reader of the graph's storage figures, on a synced graph that can be asked for them. */
+    function libraryStorageService(): (() => Promise<LibraryStorage | null>) | undefined {
+        return fetchGraphStorage ? readLibraryStorage : undefined;
+    }
+
+    /**
+     * A synced graph's files, listed from its Sync Server. Each listing also carries the
+     * TEMPORARY dedup token backfill (ADR 0053): an asset from before dedup tokens gets one, so its
+     * next upload is reused. It rode on the orphan scan, which the Library's listing replaced. Best
+     * effort: it counts its own failures and never fails the listing.
+     */
+    function syncedFileListing(server: ServerThumbnailDeps): () => Promise<GraphFile[]> {
+        const backfill = (rows: readonly ListedFileRow[]) =>
+            void backfillAssetDedupTokens({ graphId: server.graphId, baseUrl: server.baseUrl, syncToken: server.syncToken, keyring: keyringReader(server.keyring)() }, rows).catch((error: unknown) =>
+                console.warn("[assets] the dedup tokens could not be backfilled", error),
+            );
+        return () => listServerFiles({ ...server, onListed: backfill });
+    }
+
+    /** The graph's files whose names match, for Search. Made at the first search: the listing it reads is set late in a graph's opening. */
+    function searchFileNames(words: string): Promise<FileNameRow[]> {
+        if (!fileNameSearch && listGraphFiles) fileNameSearch = createFileNameSearch(listGraphFiles);
+        return fileNameSearch ? fileNameSearch(words) : Promise.resolve([]);
+    }
+
+    /**
+     * What the open graph takes on the Sync Server, for the Library (library-storage.ts): the
+     * graph's own figure for every member, and the owner's allowance for the owner alone.
+     */
+    async function readLibraryStorage(): Promise<LibraryStorage | null> {
+        const figures = await fetchGraphStorage?.();
+        if (!figures) return null;
+        const api = serverApi;
+        const [account, graphs] = api ? await Promise.all([api.me().catch(() => null), api.listGraphs().catch(() => null)]) : [null, null];
+        return libraryStorageOf(figures, account, graphs?.find((graph) => graph.id === graphId)?.role === "owner");
+    }
+
+    /** The open graph's concepts, among them its Protected Documents. */
+    function protectedConcepts() {
+        return graphIndex?.allConcepts() ?? [];
+    }
+
+    /** How the open graph's Protected Documents are read for an automatic delete, a discarded Quick Note's files (protected-asset-usage.ts). */
     async function protectedUsageOf(needles: readonly string[]): Promise<ProtectedAssetUsage> {
         const current = store;
         const readStored =
@@ -3533,14 +3716,24 @@
         name: () => EXPLORER_NAME,
         icon: "compass",
     });
-    // All Documents lives in the MAIN region, not the sidebar: at real scale (2838 documents
-    // on the graph this was built against) a browse-everything list needs the room, which is
-    // why the sidebar stopped being one.
+    // The Library lives in the MAIN region, not the sidebar: at real scale (2838 documents
+    // on the graph this was built against) a list of everything a graph holds needs the room.
+    // Its target is the tab in front, so each tab has an address (library-view.ts).
     registry.register({
-        kind: "all-documents",
-        component: AllDocumentsView,
+        kind: LIBRARY_KIND,
+        component: LibraryView,
         naturalRegion: "main",
-        title: () => "All documents",
+        title: () => LIBRARY_NAME,
+        icon: "library",
+    });
+    // The kind the Library had. A Layout saved before the Library still names it, so it shows
+    // the Library's Documents tab until that tab is left (MAINTENANCE.md).
+    registry.register({
+        kind: ALL_DOCUMENTS_KIND,
+        component: LibraryView,
+        naturalRegion: "main",
+        title: () => LIBRARY_NAME,
+        icon: "library",
     });
     // A document's [[Version History]] (ADR 0184), addressed by the document's name like its tab.
     registry.register({
@@ -3802,7 +3995,7 @@
     const watchShortcuts = createSubscriber((update) => contributions.subscribe(GRAPH_SIDEBAR_BUTTON_KIND, update));
     function activityShortcuts(): Omit<ActivityShortcut, "chord">[] {
         watchShortcuts();
-        return graphSidebarButtons(contributions).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args }));
+        return withLibraryButton(graphSidebarButtons(contributions)).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args }));
     }
     /**
      * The desktop toolbar's centre: Search, and Today's journal, where the graph opens. In one place
@@ -4542,6 +4735,8 @@
             versions.dispose();
             if (graphVersions === versions) graphVersions = undefined;
         });
+        // Which files are deleted, before a reference shows one from this device's copy (ADR 0227).
+        assets.waitForDeleted(trackingDeletedAssets(versions.history, assets).deleted());
         // Only the Owner removes all of a graph's history, so Graph Settings offers it to them alone.
         graphOwner = false;
         void params.ownerRole?.then((owner) => {
@@ -4549,9 +4744,23 @@
         });
     }
 
-    /** The open graph's Version History for the workspace services: none on a Folder graph. */
+    /**
+     * The open graph's Version History for the workspace services: none on a Folder graph. Wrapped so
+     * the asset store hears of every file deleted and brought back (deleted-assets.ts, ADR 0227).
+     */
     function versionHistoryService(): VersionHistory | undefined {
-        return graphVersions?.history;
+        const history = graphVersions?.history;
+        if (!history) return undefined;
+        if (!serverAssetStore) return history;
+        const store = serverAssetStore;
+        return trackingDeletedAssets(history, {
+            replaceDeleted: (ids) => store.replaceDeleted(ids),
+            // A file back from the Library or an Undo shows again in every open document.
+            markRestored: (id) => {
+                store.markRestored(id);
+                redrawAssetPictures([id]);
+            },
+        });
     }
 
     /** Is this a Server-backed graph? The dev gate, or a registry record with backend 'server'. */
@@ -4688,6 +4897,8 @@
                 propertyKeys: () => graphIndex?.propertyKeys() ?? Promise.resolve([]),
                 propertyValues: (key) => graphIndex?.propertyValues(key) ?? Promise.resolve([]),
                 propertyMatch: (filters) => graphIndex?.propertyMatch(filters) ?? Promise.resolve([]),
+                // The graph's files, after the documents.
+                fileNames: searchFileNames,
                 // Refuse text results rather than showing partial ones: a user cannot tell
                 // "not found" from "not indexed yet", and a wrong "no" is this feature's one
                 // unacceptable failure.
@@ -4859,6 +5070,7 @@
                 readProtected: readProtectedText,
                 settle: settlePendingWrites,
             });
+            listGraphFiles = () => listFolderFiles(adapter);
         } else {
             const s = await buildServerStore(useServer, attempt);
             attempt.own(() => s.dispose());
@@ -4968,12 +5180,15 @@
                     readProtected: readProtectedText,
                     settle: settlePendingWrites,
                     // An undo that brings a deleted file's reference back brings the file back (ADR 0184).
-                    onRemoved: (assetId: string) => serverAssets.noteDeleted(assetId),
                 };
                 assetTools = serverAssetTools(orphanDeps);
                 listMirrorAssetIds = () =>
                     listCompleteServerAssetIds(orphanDeps);
                 listExportAssets = () => listServerAssets(orphanDeps);
+                thumbnailServer = { graphId, baseUrl: orphanDeps.baseUrl, syncToken: orphanDeps.syncToken, keyring: useServer.keyring };
+                listGraphFiles = syncedFileListing(thumbnailServer);
+                // The device that adds a file draws its thumbnail, from the bytes in hand.
+                drawThumbnailOnSave(serverAssets, () => workspaceService("thumbnails"), assetIdFromRef);
                 // An export's scratch file is swept when a graph opens, when an export starts
                 // and on a timer while the graph is open (ADR 0092, decision 5).
                 if (scratchAvailable()) {
@@ -5294,12 +5509,11 @@
             if (typeof day === "string" && isJournalConcept(day))
                 openJournalDay(day);
         });
-        commandRegistry.register("document.openAllDocuments", () =>
-            controller?.openView({
-                kind: "all-documents",
-                target: "all-documents",
-            }),
-        );
+        // The Library, on the tab named or on the one it shows. One Library to a graph: an
+        // open one comes to the front (library-open.ts).
+        commandRegistry.register(LIBRARY_OPEN, (tab?: unknown) => {
+            if (controller) openLibrary(controller, libraryTabFromAddress(typeof tab === "string" ? tab : undefined) ?? undefined);
+        });
         commandRegistry.register("search.open", (argument?: unknown) =>
             // An optional query to open with; without one Search restores its last.
             searchController?.open(
@@ -5648,16 +5862,38 @@
         });
         // The [[Asset Reference]] Commands and their Context Menu rows (ADR 0054), plus
         // the viewers that decide what "open in a new tab" is offered for (ADR 0055).
-        detachAssetViewers = registerAssetViewers(contributions);
+        const detachViewers = registerAssetViewers(contributions);
+        // A file's row in the Library raises the same menu, with the rows that act on the file itself.
+        const detachLibraryRows = registerLibraryFileRows(commandRegistry, contributions);
+        // A file's tab: Show in Library, and Delete…, which asks the Library's question (ADR 0227).
+        const commands = commandRegistry;
+        const detachFileTabRows = registerAssetTabRows(commands, contributions, {
+            execute: (command, arg) => commands.execute(command, arg),
+            showInLibrary: (ref) => {
+                if (controller) openGraphFile(controller, ref, { canOpen: () => false });
+            },
+        });
+        detachAssetViewers = () => {
+            detachViewers();
+            detachLibraryRows();
+            detachFileTabRows();
+        };
         detachAssetCommands = registerAssetCommands(
             commandRegistry,
             contributions,
             {
                 store: () => assetStore ?? null,
-                tools: forgettingTools,
-                holdsNotes: assetHoldsNotes,
+                // The tools a delete from the Library uses: what was kept about a file goes with it, and the mirror follows.
+                tools: mirrorAwareAssetTools,
+                holdings: assetHoldings,
+                keptSentence: () => keptSentence(),
+                permanent: deletesPermanently,
+                deleted: announceDeleted,
+                noteDeleted: (assetId) => serverAssetStore?.noteDeleted(assetId),
+                restore: (assetId) => restoreDeletedFile(assetId),
                 index: () => graphIndex ?? null,
-                protectedUsage: protectedUsageOf,
+                // A person's delete reads no Protected Document: each counts as not checked.
+                protectedUsage: unreadProtectedUsage(protectedConcepts),
                 quickNoteTexts: allQuickNoteTexts,
                 download: downloadUrl,
                 copyImage: copyImageToClipboard,
@@ -5712,17 +5948,7 @@
                             },
                         ],
                     }),
-                promptDelete: (prompt) =>
-                    new Promise<AssetDeleteChoice>((resolve) => {
-                        refreshKeptDays();
-                        deletingAsset = {
-                            prompt,
-                            decide: (choice) => {
-                                deletingAsset = null;
-                                resolve(choice);
-                            },
-                        };
-                    }),
+                askDelete: askFileDelete,
                 onError: (text) => notify(text),
                 onNotice: (text) => notify(text),
             },
@@ -5985,6 +6211,10 @@
             versions: versionHistoryService(),
             pdf: createPdfService(),
             ebook: createEbookService(),
+            libraryFiles: createLibraryFilesService(),
+            libraryStorage: libraryStorageService(),
+            askFileDelete,
+            thumbnails: createThumbnailsService(),
             index: graphIndex,
             settings: isServerStore
                 ? sanitizeGraphSettings(serverGraph?.getMeta().settings ?? {})
@@ -6381,6 +6611,9 @@
         if (assetId) return { kind: "asset", target: assetId };
         const themeId = page.params.themeId;
         if (themeId) return { kind: "theme", target: themeId };
+        // The Library, on the tab its address names. An address that names none opens Documents.
+        const library = libraryViewOfRoute(page.route.id, page.params.tab);
+        if (library) return library;
         // An address an extension declares (ADR 0121): the address book says which View it names,
         // and a concept in it is resolved like a document's.
         const address = page.params.address;
@@ -8516,13 +8749,11 @@
         if (!tools) return null;
         return {
             ...tools,
-            async scan() {
-                const scan = await tools.scan();
-                const notes = await orphanNotesInput();
-                return { ...scan, orphans: scan.orphans.map((orphan) => ({ ...orphan, note: orphanNote(orphan, notes) })) };
-            },
             async remove(ids) {
                 const removed = await tools.remove(ids);
+                // A reference to one of them shows it as missing from now on, not a copy a store still holds.
+                assetStore?.removed?.(ids);
+                redrawAssetPictures(ids);
                 if (removed > 0) void mirror?.sync();
                 return removed;
             },
@@ -8715,6 +8946,9 @@
             workspaceGeneration = undefined;
         }
         assetTools = null;
+        listGraphFiles = null;
+        fileNameSearch = null;
+        thumbnailServer = null;
         resetPdfBookmarks();
         resetEbookBookmarks();
         formattingScan?.dispose();
@@ -8811,7 +9045,7 @@
         detachAssetViewers?.();
         detachAssetViewers = undefined;
         // A dialog still waiting on an answer would leave its Command pending forever.
-        deletingAsset?.decide("cancel");
+        askingDelete?.answer({ action: "cancel", include: false });
         // Last, and awaited: the session disposes the store, the root document and the cache only
         // after this resolves (graph-session.ts runs session teardown before the open's resources),
         // so the bookmark writes made before the close land in this graph. The wait is bounded by
@@ -9164,13 +9398,13 @@
     />
 {/if}
 
-{#if deletingAsset}
-    <DeleteAssetDialog
-        prompt={deletingAsset.prompt}
-        keptDays={graphKeptDays}
-        onchoose={(choice) => deletingAsset?.decide(choice)}
+{#if askingDelete}
+    {@const asked = askingDelete}
+    <FileDeleteDialog
+        question={asked.question}
+        onanswer={(answer) => asked.answer(answer)}
         onopendocument={(concept) => {
-            deletingAsset?.decide("cancel");
+            asked.answer({ action: "cancel", include: false });
             void openConcept(concept);
         }}
     />
@@ -9228,14 +9462,13 @@
         name={graphSettingsDialog.name}
         settings={graphSettingsDialog.settings}
         storageInfo={graphSettingsDialog.storage}
-        versionHistory={graphVersions?.history ?? null}
+        versionHistory={versionHistoryService() ?? null}
         {graphOwner}
         onstoragechanged={() => void refreshGraphSettingsStorage()}
         {indexPersisted}
         {indexPersistenceBlocked}
         indexProgress={indexed}
         onrebuildindex={rebuildIndex}
-        assetTools={mirrorAwareAssetTools()}
         extensions={extensionHost}
         {extensionDirectory}
         {installedSync}

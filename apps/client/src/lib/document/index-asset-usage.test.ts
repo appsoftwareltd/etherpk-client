@@ -1,7 +1,7 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { assetUsage, createSchema, type IndexDoc, ingest, type SqlDb } from './index-db'
+import { assetReferences, assetUsage, createSchema, type IndexDoc, ingest, type SqlDb } from './index-db'
 import { wrapOo1Db } from './index-db-sqlite'
 
 // Which documents reference an [[Asset]] — the safety gate in front of a permanent delete
@@ -91,5 +91,41 @@ describe('assetUsage', () => {
         ingest(db, [page('Alpha', 'the reference is gone now')])
 
         expect(assetUsage(db, [NAME])).toEqual({ references: 0, documents: [] })
+    })
+})
+
+// Every document's file references in one pass: what the [[Library]] shows as Used in.
+describe('assetReferences', () => {
+    const UUID = '7f3a1b2c-0000-4000-8000-000000000001'
+
+    it('lists each document with the files it references, each file once, in concept order', () => {
+        const db = dbWith(
+            page('Watering', `- rota [seed-list](../assets/seed-list.5e6f7a8b.pdf)\n- again [seed-list](../assets/seed-list.5e6f7a8b.pdf)`),
+            page('Garden', `![beans|800](../assets/bean-rows.a1b2c3d4.webp)\n\n[seed-list](../assets/seed-list.5e6f7a8b.pdf#page=3)`),
+            page('Compost', 'Three bays, no pictures.'),
+        )
+        expect(assetReferences(db)).toEqual([
+            { concept: 'Garden', kind: 'page', names: ['bean-rows.a1b2c3d4.webp', 'seed-list.5e6f7a8b.pdf'] },
+            { concept: 'Watering', kind: 'page', names: ['seed-list.5e6f7a8b.pdf'] },
+        ])
+    })
+
+    it("reads a drawing's image, a synced graph's id in a name, and a percent-encoded name", () => {
+        const line = JSON.stringify({ id: 'i1', type: 'image', version: 1, versionNonce: 1, fileId: 'f1', customData: { asset: '../assets/garden-plan.11112222.png' } })
+        const db = dbWith(
+            page('Plans', ['```excalidraw.drawing', '{"type":"excalidraw.drawing","version":1,"id":"k1"}', line, '```'].join('\n')),
+            page('Pond', `![liner](../assets/liner.${UUID}.jpg)`),
+            page('Shed', '[plan](../assets/Shed%20plan%20(2).pdf)'),
+        )
+        expect(assetReferences(db)).toEqual([
+            { concept: 'Plans', kind: 'page', names: ['garden-plan.11112222.png'] },
+            { concept: 'Pond', kind: 'page', names: [`liner.${UUID}.jpg`] },
+            { concept: 'Shed', kind: 'page', names: ['Shed plan (2).pdf'] },
+        ])
+    })
+
+    it('answers nothing for a graph with no references, and leaves out a picture on the web', () => {
+        const db = dbWith(page('Alpha', 'Just some prose about assets and files.'), page('Beta', '![web](https://example.com/beans.png)'))
+        expect(assetReferences(db)).toEqual([])
     })
 })

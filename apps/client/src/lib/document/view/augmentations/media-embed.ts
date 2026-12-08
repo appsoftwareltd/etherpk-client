@@ -32,7 +32,11 @@
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type Transaction } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 
-import { type ResolvedAsset, displayNameForRef } from '#lib/storage/fs/asset-store.js'
+import { type ResolvedAsset, displayNameForRef, nameAsNamedForRef } from '#lib/storage/fs/asset-store.js'
+
+import { runAssetCommand } from '../../asset-affordances'
+import { ASSET_REMOVE_REFERENCE, ASSET_RESTORE_FILE } from '../../commands/asset-commands'
+import { assetTargetAt } from './asset-actions'
 
 import { type MediaKind, parseMediaLine } from '../../media-line'
 import { analysisFor } from '../analysis/editor-analysis'
@@ -46,6 +50,8 @@ import { attachResizeHandle, displayWidthChange, resizeHandleTheme } from './res
 export interface MediaEmbedOptions {
     /** Resolve an [[Asset Reference]] to its bytes, name and type. Null: the graph has no such file. */
     resolveAsset: (ref: string) => Promise<ResolvedAsset | null>
+    /** Why a file resolved to nothing: deleted and restorable, or not in the graph (ADR 0227). */
+    missingReason?: (ref: string) => Promise<'deleted' | 'missing'>
 }
 
 /** Space between the line's own text and the player under it. */
@@ -149,6 +155,7 @@ class MediaWidget extends WidgetType {
         readonly resolveAsset: MediaEmbedOptions['resolveAsset'],
         /** How many times the players were drawn again for a change of height (`playersResized`). */
         readonly redraw: number,
+        readonly missingReason?: MediaEmbedOptions['missingReason'],
     ) {
         super()
     }
@@ -180,6 +187,7 @@ class MediaWidget extends WidgetType {
             },
             // Escape on the player gives the keyboard back to the document.
             onLeave: () => view.focus(),
+            missing: () => this.missing(view, root),
         })
         players.set(root, player)
         root.appendChild(player.element)
@@ -188,6 +196,39 @@ class MediaWidget extends WidgetType {
         if (player.stage && !view.state.readOnly) this.addResizeHandle(view, root, player.element, player.stage)
         watchHeight(view, root, player)
         return root
+    }
+
+    /**
+     * What the player says for a recording whose file is not there (a [[Broken Reference]], ADR 0227):
+     * deleted, with Restore, which plays it once it is back, or not in the graph; and Remove this
+     * reference wherever the document can be written.
+     */
+    private async missing(view: EditorView, root: HTMLElement): Promise<{ text: string; actions: { label: string; testId: string; run: () => void }[] }> {
+        const name = nameAsNamedForRef(this.url)
+        const why = this.missingReason ? await this.missingReason(this.url).catch(() => 'missing' as const) : 'missing'
+        const target = () => assetTargetAt(view, root, this.url, 'start')
+        const actions: { label: string; testId: string; run: () => void }[] = []
+        if (why === 'deleted') {
+            actions.push({
+                label: 'Restore',
+                testId: 'media-missing-restore',
+                run: () => {
+                    const at = target()
+                    if (at) void runAssetCommand(ASSET_RESTORE_FILE, at).then((restored) => restored && void players.get(root)?.play())
+                },
+            })
+        }
+        if (!view.state.readOnly) {
+            actions.push({
+                label: 'Remove this reference',
+                testId: 'media-missing-remove',
+                run: () => {
+                    const at = target()
+                    if (at) void runAssetCommand(ASSET_REMOVE_REFERENCE, at)
+                },
+            })
+        }
+        return { text: why === 'deleted' ? `${name} was deleted.` : `${name} is not in this graph.`, actions }
     }
 
     /** Put `root`'s player where this widget's line starts, at this widget's width. */
@@ -303,7 +344,7 @@ function buildDecorations(state: EditorState, options: MediaEmbedOptions, redraw
         const maxWidth = media.media === 'video' ? (parseImageDisplaySizeHint(media.alt).maxWidth ?? null) : null
         decos.push(
             Decoration.widget({
-                widget: new MediaWidget(media.url, media.media, maxWidth, blockWidgetIndent(state, line.from), options.resolveAsset, redraw),
+                widget: new MediaWidget(media.url, media.media, maxWidth, blockWidgetIndent(state, line.from), options.resolveAsset, redraw, options.missingReason),
                 block: true,
                 side: 1,
             }).range(pos),

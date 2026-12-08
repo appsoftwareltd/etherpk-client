@@ -113,7 +113,7 @@ export function restoreRefusal(kind: 'read-only' | 'unconfirmed' | 'name-taken',
 /** What a restore that worked says, `lead` first, then any file it shows that has gone for good. */
 export function restoredMessage(lead: string, missingFiles: number): string {
     if (missingFiles === 0) return lead
-    return `${lead} ${missingFiles} ${missingFiles === 1 ? 'file it shows has' : 'files it shows have'} been removed for good and will show as missing.`
+    return `${lead} ${missingFiles} ${missingFiles === 1 ? 'file it shows has' : 'files it shows have'} been deleted permanently and will show as missing.`
 }
 
 function lines(n: number): string {

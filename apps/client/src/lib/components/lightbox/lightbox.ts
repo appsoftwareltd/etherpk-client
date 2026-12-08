@@ -13,9 +13,16 @@
 import { mount, unmount } from 'svelte'
 
 import Lightbox from './Lightbox.svelte'
-import type { LightboxImage } from './lightbox-image'
+import type { LightboxImage, LightboxNoun } from './lightbox-image'
 
-export type { LightboxImage } from './lightbox-image'
+export type { LightboxAction, LightboxImage, LightboxNoun } from './lightbox-image'
+
+export interface LightboxOptions {
+    /** What the things shown are called. An image, unless a list of files of any kind is shown. */
+    noun?: LightboxNoun
+    /** Told each time the Lightbox steps to another one, with its place in the list given. */
+    onstep?: (index: number) => void
+}
 
 /** Closes the Lightbox open now, or null when none is. */
 let closeOpen: (() => void) | null = null
@@ -38,7 +45,7 @@ function leaveTyping(): void {
  * button or its backdrop, by another one opening, or by {@link closeLightbox}. Nothing opens for no
  * images.
  */
-export function openLightbox(images: readonly LightboxImage[], start = 0): Promise<void> {
+export function openLightbox(images: readonly LightboxImage[], start = 0, options: LightboxOptions = {}): Promise<void> {
     closeOpen?.()
     if (images.length === 0) return Promise.resolve()
     leaveTyping()
@@ -52,7 +59,7 @@ export function openLightbox(images: readonly LightboxImage[], start = 0): Promi
             host.remove()
             resolve()
         }
-        const instance = mount(Lightbox, { target: host, props: { images: [...images], start, onclose: close } })
+        const instance = mount(Lightbox, { target: host, props: { images: [...images], start, noun: options.noun ?? 'image', onstep: options.onstep, onclose: close } })
         closeOpen = close
     })
 }

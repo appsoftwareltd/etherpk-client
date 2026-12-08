@@ -1,12 +1,14 @@
 /**
  * The sentence a delete confirmation ends with (ADR 0184): how long a synced graph keeps what is
  * deleted, or that the delete cannot be undone. `keptDays` is absent on a Folder graph, 0 where
- * the Sync Server keeps nothing, and `unknown` while the period is being read.
+ * the Sync Server keeps nothing, and `unknown` while the period is being read. `many` is for a
+ * delete of several things at once.
  */
-export function deleteOutcomeSentence(keptDays: number | 'unknown' | undefined): string {
+export function deleteOutcomeSentence(keptDays: number | 'unknown' | undefined, many = false): string {
     if (keptDays === undefined || keptDays === 0) return 'This cannot be undone.'
-    if (keptDays === 'unknown') return 'Any member can restore it from All Documents for a while.'
-    return `Any member can restore it from All Documents for ${keptDays} ${keptDays === 1 ? 'day' : 'days'}.`
+    const what = many ? 'them' : 'it'
+    if (keptDays === 'unknown') return `Any member can restore ${what} from the Library for a while.`
+    return `Any member can restore ${what} from the Library for ${keptDays} ${keptDays === 1 ? 'day' : 'days'}.`
 }
 
 /**

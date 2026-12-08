@@ -95,6 +95,16 @@
     overflow-wrap: anywhere;
 }
 .gk-media__notice[hidden],
+.gk-media__notice-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.gk-media__notice-actions:empty {
+    display: none;
+}
+
 .gk-media__retry[hidden],
 .gk-media__big-play[hidden] {
     display: none;

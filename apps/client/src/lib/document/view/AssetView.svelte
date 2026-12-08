@@ -19,7 +19,9 @@
     import { untrack } from "svelte";
 
     import { AssetIntegrityError, AssetUnavailableError, displayAssetName, isBareAssetId, type ResolvedAsset } from "#lib/storage/fs/asset-store.js";
-    import { assetViewerFor, tryGetActiveContributionRegistry } from "#lib/surface/index.js";
+    import { assetViewerFor, tryGetActiveCommandRegistry, tryGetActiveContributionRegistry } from "#lib/surface/index.js";
+    import { assetRefOfTab } from "#lib/library/library-file-actions.js";
+    import { ASSET_RESTORE_FILE } from "../commands/asset-commands";
     import { downloadUrl } from "#lib/native/save-file.js";
     import { viewKey, type ViewRef } from "#lib/layout/index.js";
     import { workspaceService } from "#lib/workspace/workspace-services.js";
@@ -38,6 +40,10 @@
 
     let resolved = $state<ResolvedAsset | null>(null);
     let failed = $state(false);
+    /** Why the file is not there: deleted, and so restorable here (ADR 0227), or not in the graph. */
+    let missing = $state<"deleted" | "missing">("missing");
+    let restoring = $state(false);
+    let restoreError = $state("");
     /** The bytes could not be fetched just now and are being asked for again (asset-load-retry.ts). */
     let unavailable = $state(false);
     /**
@@ -70,6 +76,8 @@
         void attempt;
         resolved = null;
         failed = false;
+        missing = "missing";
+        restoreError = "";
         unavailable = false;
         damaged = false;
         const store = tryGetActiveAssetStore();
@@ -92,7 +100,15 @@
                         workspaceService("retitleView")?.(panelId ?? viewKey(untrack(() => view)), asset.name);
                     }
                 },
-                missing: () => (failed = true),
+                missing: () => {
+                    failed = true;
+                    void store.missingReason?.(`../assets/${target}`).then(
+                        (why) => {
+                            if (wanted === target) missing = why;
+                        },
+                        () => {},
+                    );
+                },
                 unavailable: () => (unavailable = true),
                 failed: (error) => {
                     if (error instanceof AssetIntegrityError) damaged = true;
@@ -102,6 +118,21 @@
             { retryable: (error) => error instanceof AssetUnavailableError },
         );
     });
+
+    /** Bring the deleted file back, and show it: the same as Restore on a reference to it. */
+    async function restore() {
+        if (restoring) return;
+        restoring = true;
+        restoreError = "";
+        try {
+            const ref = assetRefOfTab(view.target, fallbackName);
+            const restored = await tryGetActiveCommandRegistry()?.execute(ASSET_RESTORE_FILE, { kind: "asset", ref });
+            if (restored === true) attempt += 1;
+            else restoreError = `${fallbackName} could not be restored. It may have been deleted permanently.`;
+        } finally {
+            restoring = false;
+        }
+    }
 
     function download() {
         if (!resolved) return;
@@ -125,10 +156,16 @@
         </div>
     {:else if failed}
         <div class="flex flex-1 items-center justify-center p-6 text-center">
-            <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="asset-view-missing">
-                <span class="font-medium text-neutral-900 dark:text-neutral-100">{fallbackName}</span> is no longer
-                in this graph.
-            </p>
+            <div class="flex flex-col items-center gap-3">
+                <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="asset-view-missing" data-reason={missing}>
+                    <span class="font-medium text-neutral-900 dark:text-neutral-100">{fallbackName}</span>
+                    {missing === "deleted" ? " was deleted." : " is no longer in this graph."}
+                </p>
+                {#if missing === "deleted"}
+                    <button type="button" class="gk-button" aria-disabled={restoring} onclick={() => void restore()} data-testid="asset-view-restore">{restoring ? "Restoring…" : "Restore"}</button>
+                {/if}
+                {#if restoreError}<p class="text-sm text-(--gk-text-danger)" role="alert">{restoreError}</p>{/if}
+            </div>
         </div>
     {:else if !resolved && unavailable}
         <div class="flex flex-1 items-center justify-center p-6 text-center">

@@ -38,8 +38,14 @@
         readClipboardImages,
     } from "#lib/document/view/clipboard-assets.js";
     import { startAssetUpload } from "#lib/document/view/upload-activity.js";
+    import { startLibraryUpload } from "#lib/library/library-upload.js";
+    import { isProtectedDocumentFacet } from "#lib/document/view/augmentations/protected-document.js";
+    import { assetsNote } from "#lib/document/protection/file-notes.js";
+    import { workspaceService } from "#lib/workspace/workspace-services.js";
 
     let picker = $state<AssetPickerState>(getAssetPickerState());
+    /** The files of the last drop on the Library that this dialog took, so no drop is added twice. */
+    let takenDrop: readonly File[] | undefined;
     let optimizeImages = $state(true);
     $effect(() =>
         subscribeAssetPicker((s) => {
@@ -50,7 +56,25 @@
             // depend on the state it writes - a re-run loop whenever the dialog is open at mount.
             if (!s.open) optimizeImages = true;
             picker = s;
+            // Files dropped on the Library come with the request to open: they are added at once,
+            // as files dropped on this dialog are, with Optimise images as it is on every open.
+            // Once for each drop, and after this listener returns: it runs inside the effect, which
+            // must not come to depend on what an upload reads.
+            const dropped = s.open ? s.library?.files : undefined;
+            if (dropped && dropped !== takenDrop) {
+                takenDrop = dropped;
+                queueMicrotask(() => void handleFiles(dropped));
+            }
         }),
+    );
+
+    // Opened from a Protected Document, the dialog says before a file is chosen that the file
+    // is not protected with it (ADR 0224): the padlock in front of the person covers the text
+    // alone. Read from the editor the dialog was opened over, which is what the file lands in.
+    const protectedNote = $derived(
+        picker.open && picker.view?.state.facet(isProtectedDocumentFacet)()
+            ? assetsNote(workspaceService("backend") ?? null)
+            : null,
     );
 
     let uploading = $state(false);
@@ -65,6 +89,26 @@
         typeof navigator !== "undefined" &&
         typeof navigator.clipboard?.read === "function";
 
+    /** Add `files` to the graph for the Library, which is told what was stored. The dialog stays open on a failure, with why. */
+    async function addToLibrary(library: NonNullable<AssetPickerState["library"]>, store: ReturnType<typeof tryGetActiveAssetStore>, files: readonly File[]) {
+        if (!store) {
+            error = "This graph cannot take files just now.";
+            return;
+        }
+        uploading = true;
+        error = "";
+        try {
+            const { activity, saved } = await startLibraryUpload(store, files, { optimizeImages });
+            // What was stored is in the graph whatever happened to the rest: the Library lists it.
+            library.uploaded(saved);
+            if (activity.state === "failed") error = activity.detail ?? "Upload failed.";
+            else closeAssetPicker();
+        } finally {
+            uploading = false;
+            if (fileInput) fileInput.value = "";
+        }
+    }
+
     async function handleFiles(files: readonly File[] | null) {
         if (uploading) return;
         // Resolved now, not when the dialog opened: a promoting [[Draft]] may have remounted
@@ -74,6 +118,11 @@
         if (!files || files.length === 0) {
             // The user cancelled the OS picker: nothing was asked for, nothing to report.
             closeAssetPicker();
+            return;
+        }
+        // Opened from the Library: the files are added to the graph and written into no document.
+        if (picker.library) {
+            await addToLibrary(picker.library, store, files);
             return;
         }
         if (!target || !store) {
@@ -95,7 +144,8 @@
                 store,
                 files,
                 target.pos,
-                { optimizeImages },
+                // Said above the drop zone already, so the outcome does not say it again.
+                { optimizeImages, notedAlready: protectedNote !== null },
             );
             if (activity.state === "failed") {
                 error = activity.detail ?? "Upload failed.";
@@ -159,6 +209,16 @@
     onclose={() => closeAssetPicker()}
 >
     {#snippet body()}
+        {#if protectedNote}
+            <!-- A neutral box, as a limit is said (Style Guide, Messages): a fact to know before
+                 choosing a file, not a warning that something went wrong. -->
+            <p
+                class="rounded-lg border border-(--gk-border-soft) bg-(--gk-surface-1) px-3 py-2 text-sm text-(--gk-text-default)"
+                data-testid="asset-upload-protected-note"
+            >
+                {protectedNote}
+            </p>
+        {/if}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
             class="flex min-h-40 flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors {dragOver

@@ -15,6 +15,7 @@
     import { ANNOTATION_COLOURS, STROKE_WIDTHS, STROKE_WIDTH_NAMES, colourName } from "#lib/document/pdf/annotation-palette.js";
     import { appendToJournal, insertAfterReference, type JournalWriter, journalWriter, pdfAnnotationSnapshot, pdfAnnotationWords, pdfLinkMarkdown, pdfSelectionSnapshot, quoteMarkdown } from "#lib/document/pdf/journal-write.js";
     import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
+    import { withAddedFileNote } from "#lib/document/protection/file-notes.js";
     import { addPdfFavourite, isPdfFavourite, pdfFavouriteTarget, removePdfFavourite, subscribePdfFavourites } from "#lib/document/pdf/pdf-favourites.js";
     import { requestedPdfPage, requestPdfPage, subscribePdfPageRequests, takePdfOpenedFrom } from "#lib/document/pdf/page-requests.js";
     import type { PdfAnnotation } from "#lib/document/pdf/pdf-state.js";
@@ -36,6 +37,7 @@
     import { getActiveDocumentStore } from "../../../active-store";
     import ReadingPlaceBar from "../ReadingPlaceBar.svelte";
     import ToolOptions from "../ToolOptions.svelte";
+    import { ASSET_DELETE_FILE } from "#lib/document/commands/asset-commands.js";
     import { assetRefOf } from "./pdf-asset-ref";
     import PdfFindBar from "./PdfFindBar.svelte";
     import PdfPasswordPrompt from "./PdfPasswordPrompt.svelte";
@@ -450,7 +452,11 @@
         const near = linkTo === reader.openedFrom?.concept ? reader.openedFrom.line : undefined;
         const placed = linkTo !== null && (await insertAfterReference(store, linkTo, needles, line, near));
         const concept = placed ? linkTo! : await appendToJournal(store, todayISO(), `- ${line}\n`);
-        showToast(placed ? `Added to the graph, after the link in ${concept}.` : "Added to the graph, with a link in today's journal.", { label: "Open", run: () => openConcept(concept) });
+        // A copy whose link went into a Protected Document is not protected with it (ADR 0224),
+        // and this route has no dialog to say so before the file is stored.
+        const intoProtected = placed && (store.open(concept) as { isProtected?: boolean }).isProtected === true;
+        const added = placed ? `Added to the graph, after the link in ${concept}.` : "Added to the graph, with a link in today's journal.";
+        showToast(intoProtected ? withAddedFileNote(added, workspaceService("backend") ?? null) : added, { label: "Open", run: () => openConcept(concept) });
     }
 
     async function onSave(request: SaveRequest) {
@@ -532,6 +538,14 @@
     function openDelete() {
         moreOpen = false;
         deleteMessage = "";
+        // In a graph, the one delete dialog asks, as the file's tab and the Library do (ADR 0227): it
+        // names the documents that link to the file, which may still be deleted. A Plain Folder has
+        // no links to name, and keeps the question in the bar below.
+        const commands = tryGetActiveCommandRegistry();
+        if (!service?.plain && commands?.has(ASSET_DELETE_FILE)) {
+            void commands.execute(ASSET_DELETE_FILE, { kind: "asset", ref: pdfRef, name: displayName });
+            return;
+        }
         const held = reader.annotations.length;
         deleteNotes = held > 0 ? `${held} annotation${held === 1 ? "" : "s"}` : null;
         // A Plain Folder is asked: a copy of the file keeps what was written on it.
@@ -551,7 +565,7 @@
                 reader.discardSignatures();
                 return;
             }
-            deleteMessage = answer.reason === "linked" ? `It cannot be deleted while it is linked. Remove the links in ${answer.documents.join(", ")} first.` : answer.message;
+            deleteMessage = answer.message;
         } catch (error) {
             deleteMessage = `It could not be deleted (${error instanceof Error ? error.message : String(error)}).`;
         } finally {

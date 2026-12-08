@@ -62,10 +62,10 @@ describe('deleting a PDF from its tab', () => {
         expect(assetGone).toHaveBeenCalledWith(FILE, null)
     })
 
-    it('refuses while a Document links to it, and names the Document', async () => {
+    it('deletes a PDF a Document links to: the link shows it as missing (ADR 0227)', async () => {
         const { service, remove } = setup({ references: 1, documents: [{ concept: 'Garden', kind: 'page', references: 1 }] })
-        expect(await service.deleteAsset(FILE, HASH)).toEqual({ deleted: false, reason: 'linked', documents: ['Garden'] })
-        expect(remove).not.toHaveBeenCalled()
+        expect(await service.deleteAsset(FILE, HASH)).toMatchObject({ deleted: true })
+        expect(remove).toHaveBeenCalled()
     })
 
     it('refuses while the graph is still being read', async () => {

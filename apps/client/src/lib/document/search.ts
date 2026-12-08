@@ -127,6 +127,11 @@ export interface SearchSources {
     /** Non-null while the index is still deriving: `{ done, total }`. */
     building(): { done: number; total: number } | null
     hasEncryptedContent?(): boolean
+    /**
+     * The graph's files whose names match `words`, best first: each a label, the file's reference
+     * as its target, and its kind as the detail. Absent where the graph has no files to list.
+     */
+    fileNames?(words: string): Promise<readonly Pick<SearchNameRow, 'label' | 'target' | 'detail'>[]>
 }
 
 export interface SearchController {
@@ -220,7 +225,7 @@ export function createSearchController(sources: SearchSources): SearchController
             runFilteredNames(query, words, filters)
             return
         }
-        nameToken++
+        const token = ++nameToken
         const all = words.trim() === '' ? [] : rankNames(sources.concepts(), words)
         set({
             nameRows: all,
@@ -230,6 +235,20 @@ export function createSearchController(sources: SearchSources): SearchController
             filterTerms: terms,
             namesPaged,
         })
+        // The graph's files follow the documents, and land after them: listing files is a round
+        // trip on a synced graph, and the names above must not wait for it. They go below every
+        // row already shown, the row that makes a new page included, so nothing on screen moves.
+        if (words.trim() === '' || !sources.fileNames) return
+        void sources
+            .fileNames(words)
+            .then((files) => {
+                if (token !== nameToken || files.length === 0) return
+                const rows = [...all, ...files.map((file): SearchNameRow => ({ ...file, kind: 'file' }))]
+                set({ nameRows: rows, nameTotal: rows.length })
+            })
+            .catch(() => {
+                // The documents stand without the files.
+            })
     }
 
     /**

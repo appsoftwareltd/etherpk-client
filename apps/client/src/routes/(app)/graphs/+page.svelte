@@ -61,11 +61,6 @@
         withCachedToolbarColor,
         writeGraphSettings,
     } from "#lib/storage/index.js";
-    import { closedFolderForgetting, forgettingAssetTools } from "#lib/workspace/asset-forgetting.js";
-    import {
-        type GraphAssetTools,
-        filesystemAssetTools,
-    } from "#lib/storage/fs/asset-orphans.js";
     import { graphUrl } from "#lib/navigation/document-url.js";
     import { graphAddressOf, graphsSharingAnAddress } from "#lib/navigation/graph-address.js";
     import { chosenGraphState } from "#lib/workspace/chosen-graph.js";
@@ -697,7 +692,6 @@
         record: GraphRecord;
         settings: GraphSettings;
         adapter: DirectoryAdapter;
-        assetTools: GraphAssetTools;
     } | null>(null);
     // Name-at-creation for New synced graph — no more piles of "Synced graph".
     let createDialog = $state(false);
@@ -3196,7 +3190,6 @@
                 record: graph,
                 settings,
                 adapter,
-                assetTools: forgettingAssetTools(filesystemAssetTools(adapter), closedFolderForgetting(adapter, graph.id)),
             };
         } catch (err) {
             setRowStatus(
@@ -6252,7 +6245,6 @@
         graphId={localSettings.record.id}
         name={localSettings.record.name}
         settings={localSettings.settings}
-        assetTools={localSettings.assetTools}
         nameHelp="Changes the display name only - the folder on disk keeps its name."
         onsave={(result) => void saveLocalSettings(result)}
         onclose={() => (localSettings = null)}

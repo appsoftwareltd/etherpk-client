@@ -12,6 +12,7 @@
  */
 
 import type {
+    AssetReferenceDocument,
     AssetUsage,
     ConceptCandidate,
     DbBacklinkGroup,
@@ -111,6 +112,12 @@ export interface RemoteGraphIndex {
      * comes from here rather than from a walk of every document.
      */
     assetUsage(needles: readonly string[]): Promise<AssetUsage>
+    /**
+     * Every document that holds a reference to a file, with the files it references: the
+     * [[Library]]'s Used in, for the whole graph in one round trip. Protected Documents are not
+     * among them, since the index holds none of their text.
+     */
+    assetReferences(): Promise<AssetReferenceDocument[]>
     /**
      * Every concept and every pair a wikilink joins, for the [[Graph View]] (index-link-graph.ts).
      * A round trip whose answer grows with the graph, so a caller asks while it is on screen and
@@ -1185,6 +1192,10 @@ export function createRemoteGraphIndex(
                 needles: [...needles],
             }))
             return response.usage
+        },
+        async assetReferences() {
+            const response = await request<Extract<IndexResponse, { type: 'asset-references' }>>((id) => ({ type: 'asset-references', id }))
+            return response.documents
         },
         async linkGraph() {
             const response = await request<Extract<IndexResponse, { type: 'link-graph' }>>((id) => ({ type: 'link-graph', id }))

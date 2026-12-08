@@ -18,7 +18,12 @@ import { formatBytes } from '@appsoftwareltd/etherpk-shared'
 import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 import type { EditorView } from '@codemirror/view'
 
+import type { Backend } from '#lib/document/frontmatter/proposal.js'
+import { withAddedFileNote } from '#lib/document/protection/file-notes.js'
+import { workspaceService } from '#lib/workspace/workspace-services.js'
+
 import { type UploadOutcome, uploadAndInsert } from './asset-upload'
+import { isProtectedDocumentFacet } from './augmentations/protected-document'
 import { LOCKED_BODY_MESSAGE, bodyWritable } from './body-writable'
 import { type ImageOptimizer, optimizeImage } from './image-optimize'
 
@@ -30,6 +35,25 @@ export interface AssetUploadOptions {
     optimizeImages?: boolean
     /** Test seam: the optimiser to apply when `optimizeImages` is on. Defaults to the browser's. */
     optimizer?: ImageOptimizer
+    /**
+     * Where the graph keeps its files, for the note a [[Protected Document]]'s upload ends with
+     * (`protection/file-notes.ts`). The open graph's by default; null outside a graph.
+     */
+    backend?: Backend | null
+    /**
+     * Leave that note out: the upload dialog has said it already, in full, before the person
+     * chose a file. A drop and a paste have no surface to say it on first, so they say it after.
+     */
+    notedAlready?: boolean
+}
+
+/**
+ * The outcome line of an upload into `view`'s document. A file added to a [[Protected Document]]
+ * is not protected with it (ADR 0224), which is said here unless the caller said it first.
+ */
+export function uploadOutcomeLine(view: EditorView, outcome: string, options: Pick<AssetUploadOptions, 'backend' | 'notedAlready'> = {}): string {
+    if (options.notedAlready || !view.state.facet(isProtectedDocumentFacet)()) return outcome
+    return withAddedFileNote(outcome, options.backend === undefined ? (workspaceService('backend') ?? null) : options.backend)
 }
 
 /**
@@ -74,7 +98,7 @@ export function startAssetUpload(
                     detail: `Cancelled after ${result.uploaded} of ${files.length}. What uploaded was kept.`,
                 }
             }
-            return { detail: uploadDetail(result) }
+            return { detail: uploadOutcomeLine(view, uploadDetail(result), options) }
         },
     })
 }

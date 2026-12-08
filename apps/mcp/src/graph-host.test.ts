@@ -363,16 +363,13 @@ describe('a graph host', () => {
 })
 
 describe('a session\'s view of the shared graph', () => {
-    it('keeps its own uploads, and refuses semantic search when its agent turned it off', async () => {
+    it('refuses semantic search when its agent turned it off, and shares the graph otherwise', async () => {
         const graph = await loopbackGraph()
         cleanup.push(() => graph.dispose())
-        const withAssets = { ...graph, assets: { store: undefined as never, identify: () => null, downloadsDir: '/tmp', uploaded: new Set<string>() } }
 
-        const one = sessionGraph(withAssets, { noSemantic: false })
-        const other = sessionGraph(withAssets, { noSemantic: true })
-        one.assets?.uploaded.add('asset-1')
+        const one = sessionGraph(graph, { noSemantic: false })
+        const other = sessionGraph(graph, { noSemantic: true })
 
-        expect(other.assets?.uploaded.has('asset-1')).toBe(false)
         await expect(other.semantic()).rejects.toThrow('--no-semantic')
         expect(one.graphId).toBe(graph.graphId)
     })

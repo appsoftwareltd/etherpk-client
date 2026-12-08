@@ -232,6 +232,8 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
     const profile = profileOptions(services, path)
     /** A picture or recording line's file: an [[Asset]] in a graph, a path from the file in a Plain Folder. */
     const resolveAsset = (ref: string) => (plain ? plain.resolveMedia(path(), ref) : (store()?.resolve(ref) ?? Promise.resolve(null)))
+    /** Why a file a reference names is not there: deleted and restorable, or not in the graph (ADR 0227). A Plain Folder's are missing. */
+    const missingReason = (ref: string): Promise<'deleted' | 'missing'> => (plain ? Promise.resolve('missing') : (store()?.missingReason?.(ref) ?? Promise.resolve('missing')))
 
     /**
      * The concept keys something actually resolves to, for the date calendar's bold days.
@@ -377,14 +379,14 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // markdown-link, which skips any target the asset augmentation owns.
         {
             name: 'image-embed',
-            extension: imageEmbedAugmentation({ resolveAsset, remote: profile.remote }),
+            extension: imageEmbedAugmentation({ resolveAsset, missingReason, remote: profile.remote }),
         },
         // A Plain Folder has no Assets: a link into an `assets` folder is a link to a file.
         { name: 'asset-link', extension: graphOnly(assetLinkAugmentation({ store })) },
         // A player under an audio or video line. The line itself stays the asset link above.
         {
             name: 'media-embed',
-            extension: mediaEmbedAugmentation({ resolveAsset }),
+            extension: mediaEmbedAugmentation({ resolveAsset, missingReason }),
         },
         // A link between two files of a Plain Folder opens the file in a tab.
         {

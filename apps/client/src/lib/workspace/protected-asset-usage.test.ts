@@ -8,7 +8,7 @@ import { protectedTextReader } from '#lib/document/protection/protected-text-rea
 import { createFilesystemDocumentStore } from '#lib/storage/fs/filesystem-store.js'
 import { createMemoryDirectoryAdapter } from '#lib/storage/fs/memory-adapter.js'
 
-import { filesystemStoredTexts, protectedUsageReader, serverStoredTexts } from './protected-asset-usage'
+import { filesystemStoredTexts, protectedUsageReader, serverStoredTexts, unreadProtectedTexts, unreadProtectedUsage } from './protected-asset-usage'
 
 /**
  * The workspace's wiring for the in-document delete's protected-document question: which
@@ -119,5 +119,20 @@ describe('serverStoredTexts', () => {
                 ['Gone', null],
             ]),
         )
+    })
+})
+
+describe('a question a person asks about a file never reads a Protected Document', () => {
+    const concepts = () => [candidate('Vault', 'page', true), candidate('Diary', 'journal', true), candidate('Garden', 'page', false), candidate('Shed', 'alias', true)]
+
+    it('counts every protected page and journal entry as not checked, and reads none', async () => {
+        expect(await unreadProtectedUsage(concepts)(['chart.11111111.svg'])).toEqual({ references: 0, documents: [], locked: 2, unread: 0 })
+        expect(await unreadProtectedTexts(concepts)()).toEqual({ documents: [], unchecked: 2 })
+    })
+
+    it('says nothing when the graph holds no Protected Document', async () => {
+        const none = () => [candidate('Garden', 'page', false)]
+        expect(await unreadProtectedUsage(none)([])).toEqual({ references: 0, documents: [], locked: 0, unread: 0 })
+        expect(await unreadProtectedTexts(none)()).toEqual({ documents: [], unchecked: 0 })
     })
 })
