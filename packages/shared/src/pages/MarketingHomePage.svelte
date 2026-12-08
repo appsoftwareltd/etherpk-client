@@ -131,9 +131,17 @@
     /** The synced choice beside a folder graph: Sync+, or a self-hosted Client's own server. */
     const syncOption = $derived(managed ? "Sync+" : "your Sync Server");
 
-    /** Where EtherPK runs and how it keeps notes, as short labels beneath the hero's tagline. */
+    /**
+     * What EtherPK does, where it runs and how it keeps notes, as short labels beneath the hero's
+     * tagline: the format first, then the ways of working in it, then the platform.
+     */
     const highlights = [
         "Markdown + [[Wikilinks]]",
+        "Journal",
+        "Kanban Boards",
+        "PDF and EBook Reader",
+        "Maps",
+        "Spaced Repetition Learning",
         "Mobile and Desktop",
         "Agent MCP Server",
         "Local + Sync",
@@ -469,14 +477,14 @@
             data-testid="marketing-hero-subline"
             class="mx-auto mt-5 max-w-3xl text-balance text-xl font-medium leading-8 text-neutral-800 sm:text-2xl sm:leading-9 dark:text-neutral-100"
         >
-            Fast, Private, Secure Knowledge Management
+            Fast, Secure Knowledge and Task Management
         </p>
         <p
             data-testid="marketing-hero-tagline"
             class="mx-auto mt-3 max-w-2xl text-pretty text-base leading-7 text-neutral-600 sm:text-lg sm:leading-8 dark:text-neutral-300"
         >
-            Write, think, link your ideas, manage tasks, hand work to AI agents,
-            publish to the web. Your data stays yours.
+            Write, read, think, link ideas, manage tasks and projects, hand off to AI
+            agents, publish your writing. Own your data.
         </p>
         <ul
             data-testid="marketing-hero-highlights"

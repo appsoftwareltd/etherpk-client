@@ -11,10 +11,10 @@ The source of the [EtherPK](https://etherpk.com) Client and Headless Client, ava
 
 ## One Markdown Notes App For Everything
 
-**Fast, Private, Secure Knowledge Management**
+**Fast, Secure Knowledge and Task Management**
 
-Write, think, link your ideas, manage tasks, hand work to AI agents, publish to the web. Your data
-stays yours.
+Write, read, think, link ideas, manage tasks and projects, hand off to AI agents, publish your
+writing. Own your data.
 
 EtherPK is a notes app and PKMS with a lot to offer.
 

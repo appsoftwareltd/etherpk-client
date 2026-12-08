@@ -27,6 +27,7 @@
         "Mobile",
         "Tasks",
         "Kanban Boards",
+        "Spaced Repetition",
     ];
 </script>
 
