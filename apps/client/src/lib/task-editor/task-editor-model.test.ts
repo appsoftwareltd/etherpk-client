@@ -42,20 +42,30 @@ describe('the priority chips', () => {
 
 describe('a new task left untouched', () => {
     const blank = { title: '', status: 'open' as const, priority: null, freeTags: [], due: null, scheduled: null }
+    const blankStart = { ...blank, description: '- ' }
 
     it('is untouched with nothing typed, so closing asks nothing', () => {
-        expect(isUntouched(blank, 'open', '- ')).toBe(true)
-        expect(isUntouched(blank, 'open', '')).toBe(true)
+        expect(isUntouched(blank, blankStart, '- ')).toBe(true)
+        expect(isUntouched(blank, blankStart, '')).toBe(true)
     })
 
     it('is touched once anything is typed or chosen', () => {
-        expect(isUntouched({ ...blank, title: 'Build' }, 'open', '- ')).toBe(false)
-        expect(isUntouched({ ...blank, status: 'doing' }, 'open', '- ')).toBe(false)
-        expect(isUntouched({ ...blank, priority: 2 }, 'open', '- ')).toBe(false)
-        expect(isUntouched({ ...blank, freeTags: ['bug'] }, 'open', '- ')).toBe(false)
-        expect(isUntouched({ ...blank, due: '2026-11-09' }, 'open', '- ')).toBe(false)
-        expect(isUntouched({ ...blank, scheduled: '2026-11-05' }, 'open', '- ')).toBe(false)
-        expect(isUntouched(blank, 'open', '- measure')).toBe(false)
+        expect(isUntouched({ ...blank, title: 'Build' }, blankStart, '- ')).toBe(false)
+        expect(isUntouched({ ...blank, status: 'doing' }, blankStart, '- ')).toBe(false)
+        expect(isUntouched({ ...blank, priority: 2 }, blankStart, '- ')).toBe(false)
+        expect(isUntouched({ ...blank, freeTags: ['bug'] }, blankStart, '- ')).toBe(false)
+        expect(isUntouched({ ...blank, due: '2026-11-09' }, blankStart, '- ')).toBe(false)
+        expect(isUntouched({ ...blank, scheduled: '2026-11-05' }, blankStart, '- ')).toBe(false)
+        expect(isUntouched(blank, blankStart, '- measure')).toBe(false)
+    })
+
+    it('is untouched as it started from a line of a page, with its words, tags and nested lines given', () => {
+        const fromLine = { ...blank, title: 'water the beans', freeTags: ['bug'], description: '- twice a day' }
+        const fields = { ...blank, title: 'water the beans', freeTags: ['bug'] }
+        expect(isUntouched(fields, fromLine, '- twice a day')).toBe(true)
+        expect(isUntouched({ ...fields, title: 'water the peas' }, fromLine, '- twice a day')).toBe(false)
+        expect(isUntouched({ ...fields, freeTags: [] }, fromLine, '- twice a day')).toBe(false)
+        expect(isUntouched(fields, fromLine, '- once a day')).toBe(false)
     })
 })
 

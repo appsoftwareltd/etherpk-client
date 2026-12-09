@@ -181,4 +181,6 @@
     }
 </script>
 
-<div class="px-1" aria-label="Journal calendar" {@attach grid}></div>
+<!-- As wide as its section's heading, and as far below it as the next section is below the calendar:
+     the heading's 4px margin and 4px here make the 8px between sections (Style Guide, Shape and spacing). -->
+<div class="pt-1" aria-label="Journal calendar" {@attach grid}></div>

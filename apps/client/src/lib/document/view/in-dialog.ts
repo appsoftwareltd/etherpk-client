@@ -1,6 +1,6 @@
 /**
  * What an editor inside a dialog draws differently (Editor Content Rules → Editors inside a dialog,
- * 2026-12-08): the [[Flashcard Editor]]'s Question and Answer, Make a Flashcard's fields and the
+ * 2026-12-08): the [[Flashcard Editor]]'s Question and Answer, Create a Flashcard's fields and the
  * [[Task Editor]]'s parts, each an [[Embedded Editor]] in a box that may be a line tall.
  *
  * - **Popups at full size.** A completion, the Command Menu, the Date Picker, the table size and the

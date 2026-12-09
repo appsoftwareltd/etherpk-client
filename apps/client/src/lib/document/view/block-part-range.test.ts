@@ -112,7 +112,7 @@ describe("a Block's own lines drawn as its text (the amendment of 2026-12-08)", 
         expect(shownRangeIn(editor.state)?.hidden?.filter((span) => span.link)).toHaveLength(1)
     })
 
-    it('hide the bullet alone where the field hides no link, as the draft of Make a Flashcard does', () => {
+    it('hide the bullet alone where the field hides no link, as the draft of Create a Flashcard does', () => {
         expect(firstLineShown(showing(garden('  - When to sow? [[Flashcard]]'), 'own', 2))).toBe('When to sow? [[Flashcard]]')
     })
 

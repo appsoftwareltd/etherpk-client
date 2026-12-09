@@ -107,7 +107,7 @@ const liveViews = new Set<EditorView>()
  * The editor a menu's rows act on: the one showing `concept` (in `panelId` when given), or null. While
  * a dialog is open the menu was raised in it, on the editor the person was working in, which is the
  * active one: a dialog's editor may show the same document as a tab behind it, or a draft held in
- * memory that no tab shows (Make a Flashcard).
+ * memory that no tab shows (Create a Flashcard).
  */
 export function bookmarkEditorFor(concept: string, panelId?: string): EditorView | null {
     const active = getActiveEditorView()

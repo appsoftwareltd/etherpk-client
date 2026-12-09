@@ -68,13 +68,13 @@ describe("a form's fields", () => {
 
 describe("a form's options", () => {
     it('are fine with one field or more, each with an id of its own', () => {
-        expect(() => checkFormOptions({ title: 'Make a Flashcard', fields })).not.toThrow()
+        expect(() => checkFormOptions({ title: 'Create a Flashcard', fields })).not.toThrow()
     })
 
     it('are refused with no field, with two fields of one id, or with an id that cannot name an element', () => {
-        expect(() => checkFormOptions({ title: 'Make a Flashcard', fields: [] })).toThrow('at least one field')
-        expect(() => checkFormOptions({ title: 'Make a Flashcard', fields: [bed, bed] })).toThrow('two fields with the id "bed"')
-        expect(() => checkFormOptions({ title: 'Make a Flashcard', fields: [{ id: 'north bed', label: 'Bed' }] })).toThrow('letters, digits, hyphens')
+        expect(() => checkFormOptions({ title: 'Create a Flashcard', fields: [] })).toThrow('at least one field')
+        expect(() => checkFormOptions({ title: 'Create a Flashcard', fields: [bed, bed] })).toThrow('two fields with the id "bed"')
+        expect(() => checkFormOptions({ title: 'Create a Flashcard', fields: [{ id: 'north bed', label: 'Bed' }] })).toThrow('letters, digits, hyphens')
     })
 })
 
@@ -134,6 +134,25 @@ describe('closing a form that keeps what was typed', () => {
         expect(formTouched(fieldsKept, start, { ...start })).toBe(false)
         expect(formTouched(fieldsKept, start, { ...start, question: '- \n' })).toBe(false)
         expect(formTouched(fieldsKept, start, { ...start, question: '- W' })).toBe(true)
+    })
+})
+
+describe('a concept field', () => {
+    const fields: FormField[] = [
+        { id: 'question', label: 'Question', kind: 'blocks', oneBlock: true, required: 'Write the question.' },
+        { id: 'concept', label: 'Concept', kind: 'concept', value: 'Garden' },
+    ]
+    const start = formValues(fields)
+
+    it('starts with the name it was given, and answers the name chosen, or nothing', () => {
+        expect(start.concept).toBe('Garden')
+        expect(formAnswer(fields, { ...start, question: '- When?' })).toEqual({ question: '- When?', concept: 'Garden' })
+        expect(formAnswer(fields, { ...start, question: '- When?', concept: '' })).toEqual({ question: '- When?', concept: '' })
+    })
+
+    it('is nothing typed: a form whose only change is its concept just closes', () => {
+        expect(formTouched(fields, start, { ...start, concept: 'Kitchen' })).toBe(false)
+        expect(closeOutcome(fields, start, { ...start, concept: '' }, 'cancel')).toBe('close')
     })
 })
 

@@ -138,8 +138,25 @@ describe('pressing an action', () => {
     it('writes its bullets and answers its own notice', async () => {
         const write = vi.fn(async () => {})
         const outcome = await runAnnotationAction(action(), highlight, write)
-        expect(write).toHaveBeenCalledWith(`- ${highlight.line} #card\n`)
+        expect(write).toHaveBeenCalledWith(`- ${highlight.line} #card\n`, null)
         expect(outcome).toEqual({ kind: 'written', notice: "Card added to today's journal." })
+    })
+
+    it('writes its bullets under the concept its answer names, and tells its notice the blocks', async () => {
+        const write = vi.fn(async () => {})
+        const done = vi.fn(() => 'Card added under Garden.')
+        const outcome = await runAnnotationAction(action({ lines: () => ({ blocks: ['when to water?', '  at dawn'], concept: 'Garden' }), done }), highlight, write)
+        expect(write).toHaveBeenCalledWith('- when to water?\n  - at dawn\n', 'Garden')
+        expect(done).toHaveBeenCalledWith(highlight, ['when to water?', '  at dawn'])
+        expect(outcome).toEqual({ kind: 'written', notice: 'Card added under Garden.' })
+    })
+
+    it('refuses an answer naming a concept that is not words, and writes nothing', async () => {
+        const write = vi.fn(async () => {})
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const outcome = await runAnnotationAction(action({ lines: () => ({ blocks: ['x'], concept: 3 }) as never }), highlight, write)
+        expect(write).not.toHaveBeenCalled()
+        expect(outcome.kind).toBe('failed')
     })
 
     it('writes nothing and says nothing when the action declines', async () => {
@@ -157,7 +174,7 @@ describe('pressing an action', () => {
         expect(write).not.toHaveBeenCalled()
         answer(['question', '  the answer typed'])
         expect(await pressed).toEqual({ kind: 'written', notice: "Card added to today's journal." })
-        expect(write).toHaveBeenCalledWith('- question\n  - the answer typed\n')
+        expect(write).toHaveBeenCalledWith('- question\n  - the answer typed\n', null)
     })
 
     it('writes nothing when the person cancels what the action asked', async () => {
@@ -251,7 +268,7 @@ describe("an action on a reader's toolbar, for the page in view", () => {
     it('writes what the action answers for the page, as for an annotation', async () => {
         const write = vi.fn(async () => {})
         const outcome = await runAnnotationAction(action({ forPage: true, lines: (one) => [`when to water? ${one.link} #card`] }), page, write)
-        expect(write).toHaveBeenCalledWith('- when to water? [Garden Guide p.3](../assets/garden-guide.pdf#page=3) #card\n')
+        expect(write).toHaveBeenCalledWith('- when to water? [Garden Guide p.3](../assets/garden-guide.pdf#page=3) #card\n', null)
         expect(outcome.kind).toBe('written')
     })
 })

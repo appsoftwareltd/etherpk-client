@@ -200,6 +200,13 @@ describe('a writer for today\'s journal, for words written after a question', ()
         expect(writer.day()).toBe('2026-03-05')
     })
 
+    it('writes under the Block linking a concept when the words name one, starting the Block when the entry has none', async () => {
+        const { store, entries } = graph()
+        const writer = journalWriter(() => store, () => '2026-03-04')
+        await writer.write('- when to water? [[Flashcard]]\n  - at dawn\n', 'Garden')
+        expect(entries.get('2026-03-04')).toBe('- [[Garden]]\n  - when to water? [[Flashcard]]\n    - at dawn\n')
+    })
+
     it('fails the write, not the question, when no graph was open to write to', async () => {
         const writer = journalWriter(() => {
             throw new Error('No active document store.')

@@ -46,6 +46,9 @@ function checkBlockEditorField(field: BlockEditorField): void {
 /** A `blocks` field: an outline written in the document editor, its text markdown. */
 export const isBlocksField = (field: FormField): boolean => field.kind === 'blocks'
 
+/** A `concept` field: a Name Filter that may also take a new name, its text the name chosen. */
+export const isConceptField = (field: FormField): boolean => field.kind === 'concept'
+
 /** A line that is a bullet: its marker, then a space or nothing. */
 const BULLET = /^\s*[-*+](?:\s|$)/
 
@@ -100,9 +103,12 @@ function counted(field: FormField, text: string): string {
     return isBlocksField(field) ? blocksAnswerOf(text) : promptAnswer(text)
 }
 
-/** Whether any field holds other words than it started with. */
+/**
+ * Whether any field holds other words than it started with. A concept chosen is not typed: closing
+ * the form loses nothing of it that is worth asking about.
+ */
 export function formTouched(fields: readonly FormField[], start: Readonly<Record<string, string>>, values: Readonly<Record<string, string>>): boolean {
-    return fields.some((field) => counted(field, values[field.id] ?? '') !== counted(field, start[field.id] ?? ''))
+    return fields.some((field) => !isConceptField(field) && counted(field, values[field.id] ?? '') !== counted(field, start[field.id] ?? ''))
 }
 
 /**

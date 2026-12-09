@@ -20,7 +20,7 @@
  * wrote so the Tasks View can offer to undo it.
  */
 
-import { findIndexedTask, type IndexedTask, type TaskWrite, writeFoundTask } from './task-write'
+import { type IndexedTask, type TaskWrite, withIndexedTask, writeFoundTask } from './task-write'
 import { parseTaskLine, toggleTaskLine } from './task-tags'
 import type { DocumentStore } from './types'
 
@@ -43,19 +43,19 @@ export type TaskToggleOutcome =
  * byte for byte, so this cannot reformat what someone wrote, and it is the smallest possible
  * operation to hand a CRDT.
  */
-export async function toggleIndexedTask(store: DocumentStore, task: IndexedTask, done: boolean): Promise<TaskToggleOutcome> {
-    const found = await findIndexedTask(store, task)
-    if ('reason' in found) return { ok: false, reason: found.reason }
-    const line = found.lines[found.index]
-    const next = toggleTaskLine(line, done)
-    if (next === null) return { ok: false, reason: 'stale' }
+export function toggleIndexedTask(store: DocumentStore, task: IndexedTask, done: boolean): Promise<TaskToggleOutcome> {
+    return withIndexedTask(store, task, (found): TaskToggleOutcome => {
+        const line = found.lines[found.index]
+        const next = toggleTaskLine(line, done)
+        if (next === null) return { ok: false, reason: 'stale' }
 
-    // Already in the requested state: report success without writing, so a double click or a
-    // second tab having got there first is not an error the user has to think about.
-    if (parseTaskLine(line)?.done === done) return { ok: true, done, write: null }
+        // Already in the requested state: report success without writing, so a double click or a
+        // second tab having got there first is not an error the user has to think about.
+        if (parseTaskLine(line)?.done === done) return { ok: true, done, write: null }
 
-    const outcome = writeFoundTask(found, next)
-    if (!outcome.ok) return outcome
-    const { line: at, before, after, nested } = outcome
-    return { ok: true, done, write: { line: at, before, after, nested } }
+        const outcome = writeFoundTask(found, next)
+        if (!outcome.ok) return outcome
+        const { line: at, before, after, nested } = outcome
+        return { ok: true, done, write: { line: at, before, after, nested } }
+    })
 }

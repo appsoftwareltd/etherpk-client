@@ -18,7 +18,7 @@
     import { createSubscriber } from "svelte/reactivity";
 
     import { nameFilterDetail } from "#lib/document/name-match.js";
-    import { nameFilterList, noNameMatch, type NameFilterIndex, type NameFilterList } from "#lib/extensions/name-filter-box.js";
+    import { nameFilterList, noNameMatch, type NameFilterIndex, type NameFilterList, useNewName } from "#lib/extensions/name-filter-box.js";
     import FilterInput from "./FilterInput.svelte";
 
     const {
@@ -28,6 +28,10 @@
         clearLabel,
         phone,
         index,
+        allowNew = false,
+        placeholder = "Concept (Page / Journal)",
+        id,
+        describedby,
     }: {
         /** The concept chosen, or null for none. */
         value: string | null;
@@ -41,6 +45,16 @@
         phone: boolean;
         /** The open graph's names, handed in by the owner, so the box reaches for no global. */
         index: NameFilterIndex;
+        /**
+         * A Concept field, which may name a concept nothing links to yet: words that are no name are
+         * offered as one ("Use …"), after the names that match.
+         */
+        allowNew?: boolean;
+        placeholder?: string;
+        /** The input's id, for a label outside the box. */
+        id?: string;
+        /** The id of help text that describes the box. */
+        describedby?: string;
     } = $props();
 
     const uid = $props.id();
@@ -62,9 +76,13 @@
     const list = $derived.by(() => {
         if (!listWanted) return CLOSED;
         watchIndex();
-        return nameFilterList(listWanted, typed, index.allConcepts());
+        return nameFilterList(listWanted, typed, index.allConcepts(), { allowNew });
     });
     const offers = $derived(list.kind === "names" ? list.names : []);
+    /** The typed words as a new name, offered as the list's last row, in a box that takes one. */
+    const newName = $derived(list.kind === "names" ? (list.newName ?? null) : null);
+    /** How many rows the arrows move over: the names, and the new name's row. */
+    const rows = $derived(offers.length + (newName === null ? 0 : 1));
     const listOpen = $derived(list.kind === "names");
     const noMatch = $derived(list.kind === "no-match");
 
@@ -101,7 +119,7 @@
         if (event.key === "ArrowDown") {
             event.preventDefault();
             if (listOpen) {
-                highlighted = Math.min(highlighted + 1, offers.length - 1);
+                highlighted = Math.min(highlighted + 1, rows - 1);
             } else {
                 listWanted = true;
                 highlighted = 0;
@@ -125,7 +143,9 @@
         if (list.kind === "closed") return;
         event.preventDefault();
         // The names can grow fewer under the highlight when the index updates: the last one then.
-        if (list.kind === "names") choose(list.names[Math.min(highlighted, list.names.length - 1)].display);
+        if (list.kind !== "names") return;
+        const at = Math.min(highlighted, rows - 1);
+        choose(at < list.names.length ? list.names[at].display : (newName ?? ""));
     }
 
     /**
@@ -165,7 +185,9 @@
     aria-expanded={listOpen}
     aria-controls={listOpen ? `${uid}-names` : undefined}
     aria-activedescendant={listOpen ? `${uid}-name-${highlighted}` : undefined}
-    placeholder="Concept (Page / Journal)"
+    {placeholder}
+    {id}
+    aria-describedby={describedby}
     aria-label={label}
     data-testid="name-filter-input"
     data-chosen={value ?? undefined}
@@ -201,6 +223,22 @@
                     <span class="shrink-0 text-sm text-(--gk-text-subtle) uppercase">{nameFilterDetail(candidate)}</span>
                 </li>
             {/each}
+            {#if newName !== null}
+                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                <li
+                    id="{uid}-name-{offers.length}"
+                    role="option"
+                    aria-selected={offers.length === highlighted}
+                    class={["flex cursor-pointer items-baseline gap-2 px-2 py-1.5 text-sm pointer-coarse:min-h-11", offers.length === highlighted && "bg-(--gk-surface-2)"]}
+                    data-testid="name-filter-new-name"
+                    onpointerdown={(event) => event.preventDefault()}
+                    onpointermove={() => (highlighted = offers.length)}
+                    onclick={() => choose(newName)}
+                >
+                    <span class="min-w-0 flex-1 truncate text-(--gk-text-strong)">{useNewName(newName)}</span>
+                    <span class="shrink-0 text-sm text-(--gk-text-subtle) uppercase">New</span>
+                </li>
+            {/if}
         </ul>
     {/if}
     <!-- That no name matches, where the names would be. It is no option of a list, so nothing can

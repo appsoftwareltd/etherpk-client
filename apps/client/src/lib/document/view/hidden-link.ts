@@ -11,7 +11,7 @@
  *   (`[[[[Flashcard]] Tips]]`) names another concept, so neither is hidden.
  * - **Where it goes** ({@link linksMovedToEnd}): the person cannot see where the link stands, so it
  *   is put at the end of the line when the dialog closes, as one write, in the form the person wrote
- *   it. Nothing in the format must stay after it: a link to a PDF page that Make a Flashcard writes
+ *   it. Nothing in the format must stay after it: a link to a PDF page that Create a Flashcard writes
  *   comes before the marker already, and a free tag may stand anywhere. Never while they type: a
  *   write in the middle of their own editing would tangle with their undo.
  *

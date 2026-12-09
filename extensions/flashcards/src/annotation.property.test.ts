@@ -1,5 +1,5 @@
 /**
- * Property tests for the blocks Make a Flashcard writes. Whatever outlines a person writes in the
+ * Property tests for the blocks Create a Flashcard writes. Whatever outlines a person writes in the
  * form's Question and Answer, the answer is null or the blocks the journal can take: the question's
  * first line with the link and the marker after it and its later lines under it, then each Block of
  * the answer nested one level under the question as the person nested it, never deeper than one
@@ -39,7 +39,7 @@ function markdown(blocks: { depth: number; first: string; more: string[] }[]): s
     return blocks.flatMap(({ depth, first, more }) => [`${'  '.repeat(depth)}- ${first}`, ...more.map((line) => `${'  '.repeat(depth + 1)}${line}`)]).join('\n')
 }
 
-describe('the blocks Make a Flashcard writes', () => {
+describe('the blocks Create a Flashcard writes', () => {
     it('are the question with the link and marker on its first line, then the answer nested under it as written', () => {
         fc.assert(
             fc.property(subject, block, fc.array(block, { maxLength: 5 }), (annotation, question, answer) => {
@@ -78,7 +78,7 @@ describe('the blocks Make a Flashcard writes', () => {
     })
 })
 
-describe('the Make a Flashcard form', () => {
+describe('the Create a Flashcard form', () => {
     it('offers the words whole in each button, quotes no more than a short run of them, and says where the Flashcard links', () => {
         fc.assert(
             fc.property(fc.oneof(fc.string({ unit: 'grapheme', minLength: 1, maxLength: 40 }), fc.string({ unit: 'grapheme', minLength: 150, maxLength: 400, size: 'max' })), (quote) => {

@@ -509,6 +509,14 @@ export interface GraphSync {
      * only once no batch walk holds it and nothing retains it.
      */
     retireDocs(docIds: readonly string[]): void
+    /**
+     * Keep ONE doc's engine, creating it if there is none, until the returned function is called,
+     * however the documents watched or walked change meanwhile: what a reader that will write holds
+     * from before its catch-up (`catchUpDoc`) until its write is made. Without it, an engine marked
+     * to retire is destroyed as its catch-up ends, and the reader opens a new engine whose cache
+     * seed has not landed. Letting go retires the engine only when something marked it to retire.
+     */
+    holdDoc(docId: string): () => void
     /** Resolves after ONE doc's first relay page is applied, for presentation readiness. */
     firstCatchupPageDoc(docId: string): Promise<void>
     /** Resolves at the terminal page of ONE doc's current catch-up cycle. */
@@ -987,10 +995,21 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
     const retained = new Map<string, number>([[deps.rootDocId, 1]])
     /** Documents watched for edits (`watchDocs`), by how many watches hold each. */
     const watched = new Map<string, number>()
-    const retiring = new Set<string>()
     /**
-     * Batch walks holding an engine: one count per `seedDocsFromCache` or `readyDocs` not yet
-     * matched by a `retireDocs`. Walks overlap - a publish's read, the Local Mirror's pass and
+     * Engines to destroy once idle (`retireEngineIfIdle`). The mark belongs to one engine, not to
+     * its document: a mark kept for a document with no engine would retire the next engine anything
+     * creates for it, the moment that engine's first catch-up ends, under a reader that had just
+     * waited for that catch-up and then found the document empty.
+     */
+    const retiring = new Set<DocSync>()
+    /** Mark the engine `docId` has now to go once idle. A document with no engine has nothing to retire. */
+    function markRetiring(docId: string): void {
+        const e = engines.get(docId)
+        if (e) retiring.add(e)
+    }
+    /**
+     * Batch walks and readers holding an engine: one count per `seedDocsFromCache`, `readyDocs` or
+     * `holdDoc` not yet let go of. Walks overlap - a publish's read, the Local Mirror's pass and
      * the index's catch-up can all be over the same document - so a count decides retirement.
      * With a plain flag, the first walk to finish would retire the engine while another still
      * waited on its catch-up; the catch-up's completion would destroy it, the waiter's
@@ -1013,8 +1032,11 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
     async function awaitHeld(docIds: readonly string[]): Promise<void> {
         await Promise.all(docIds.map((docId) => readied.get(docId) ?? Promise.resolve()))
     }
-    /** One hold per document back; an engine no walk holds or retains is retired once idle. */
-    function releaseBatch(docIds: readonly string[]): void {
+    /**
+     * One hold per document back. A walk's engine (`markToRetire`) is retired once idle when no walk
+     * holds it and nothing retains it; a reader's (`holdDoc`) only if something marked it meanwhile.
+     */
+    function releaseHolds(docIds: readonly string[], markToRetire: boolean): void {
         for (const docId of docIds) {
             if (docId === deps.rootDocId) continue
             const holds = (batchHolds.get(docId) ?? 0) - 1
@@ -1025,10 +1047,11 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
             }
             batchHolds.delete(docId)
             if (retained.has(docId)) continue
-            retiring.add(docId)
+            if (markToRetire) markRetiring(docId)
             retireEngineIfIdle(docId)
         }
     }
+    const releaseBatch = (docIds: readonly string[]) => releaseHolds(docIds, true)
     const presenceSession: PresenceSession | undefined = deps.presence
         ? createPresenceSession({
               name: deps.presence.name,
@@ -1444,7 +1467,9 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
     }
 
     function retireEngineIfIdle(docId: string): void {
-        if (docId === deps.rootDocId || retained.has(docId) || batchHolds.has(docId) || !retiring.has(docId)) return
+        const candidate = engines.get(docId)
+        if (!candidate || !retiring.has(candidate)) return
+        if (docId === deps.rootDocId || retained.has(docId) || batchHolds.has(docId)) return
         if (
             catchupInFlight?.docId === docId ||
             foregroundCatchups.some((request) => request.docId === docId) ||
@@ -1452,9 +1477,8 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
         ) {
             return
         }
-        const candidate = engines.get(docId)
-        if (!candidate || !candidate.isIdle()) return
-        retiring.delete(docId)
+        if (!candidate.isIdle()) return
+        retiring.delete(candidate)
         detachPresence(docId)
         candidate.destroy()
         engines.delete(docId)
@@ -1882,8 +1906,10 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
      * subscription brings the next edit.
      */
     function engineForPushed(docId: string): DocSync {
-        if (!engines.has(docId) && watched.has(docId) && !retained.has(docId)) retiring.add(docId)
-        return engine(docId)
+        const created = !engines.has(docId)
+        const e = engine(docId)
+        if (created && watched.has(docId) && !retained.has(docId)) retiring.add(e)
+        return e
     }
 
     /**
@@ -2088,12 +2114,12 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
         retainDoc(docId) {
             const count = retained.get(docId) ?? 0
             retained.set(docId, count + 1)
-            retiring.delete(docId)
             performanceRecorder.mark('sync.subscription.count', {
                 subscriptions: retained.size,
                 active: engines.size,
             })
             const retainedEngine = engine(docId)
+            retiring.delete(retainedEngine)
             // The engine may predate retention (background index walk) or have been
             // released and re-retained — both must (re)apply the session identity here.
             attachPresence(docId, retainedEngine)
@@ -2115,7 +2141,7 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
                     return
                 }
                 retained.delete(docId)
-                retiring.add(docId)
+                markRetiring(docId)
                 performanceRecorder.mark('sync.subscription.count', {
                     subscriptions: retained.size,
                     active: engines.size,
@@ -2166,7 +2192,7 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
                     if (retained.has(docId)) continue
                     ended.push(docId)
                     // An engine an edit created while watched goes once idle, unless a walk holds it.
-                    retiring.add(docId)
+                    markRetiring(docId)
                     retireEngineIfIdle(docId)
                 }
                 sendSubscription('unsubscribe', ended)
@@ -2602,6 +2628,16 @@ export function createGraphSync(deps: GraphSyncDeps): GraphSync {
             await awaitHeld(docIds)
         },
         retireDocs: releaseBatch,
+        holdDoc(docId) {
+            holdForBatch([docId])
+            engine(docId)
+            let released = false
+            return () => {
+                if (released) return
+                released = true
+                releaseHolds([docId], false)
+            }
+        },
         firstCatchupPageDoc: (docId) => engine(docId).firstCatchupPage(),
         caughtUpDoc: (docId) => engine(docId).caughtUp(),
         async catchUpDoc(docId) {

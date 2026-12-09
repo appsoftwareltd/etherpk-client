@@ -42,12 +42,10 @@ export const CLIENT_IMPORT_EXCEPTIONS = {
         '#lib/components/part-box/separator.js',
         '#lib/document/active-editor.js',
         '#lib/document/backlinks/index.js',
-        '#lib/document/calendar/month-grid-core.js',
         '#lib/document/caret-concepts.js',
         '#lib/document/commands/agent-instruction-commands.js',
         // The board and the Tasks View watch the documents their tasks come from (2026-11-17).
         '#lib/document/document-watch.js',
-        '#lib/document/in-memory-store.js',
         '#lib/document/index-db-sqlite.js',
         '#lib/document/index-db.js',
         '#lib/document/index-derive.js',
@@ -59,9 +57,7 @@ export const CLIENT_IMPORT_EXCEPTIONS = {
         '#lib/document/settle-scheduler.js',
         '#lib/document/task-due-window.js',
         '#lib/document/task-filter-labels.js',
-        '#lib/document/task-placement.js',
         '#lib/document/task-priority-colour.js',
-        '#lib/document/task-structure.js',
         '#lib/document/task-tags.js',
         '#lib/document/task-write.js',
         '#lib/document/types.js',
@@ -198,6 +194,18 @@ function htmlSinkRules(message) {
 }
 
 /**
+ * Work passed to an optional call: `callback?.(await write())` skips the write itself when nobody
+ * listens, since an optional call that stops evaluates none of its arguments (a new task from
+ * `/Create a Task` was never written, 2026-12-09). Do the work first, then hand its result on.
+ */
+const WORK_IN_OPTIONAL_CALL = [
+    {
+        selector: 'CallExpression[optional=true] > AwaitExpression.arguments',
+        message: 'An optional call skips its arguments when the callee is missing: await the work first, then pass its result (const done = await work(); callback?.(done)).',
+    },
+]
+
+/**
  * "Today" read once and kept (AGENTS.md, Time-dependent state): a tab stays open for days, so a
  * component or module that holds `todayISO()` from when it loaded shows yesterday's date after
  * midnight. Reading it inside a function, an effect or a `$derived.by` body is the fix.
@@ -332,6 +340,7 @@ export default tseslint.config(
                         })[sink] ?? 'Write markup through $lib/security/trusted-types (Trusted Types, ADR 0130).',
                 ),
                 ...CACHED_TODAY,
+                ...WORK_IN_OPTIONAL_CALL,
             ],
         },
     },
@@ -354,6 +363,7 @@ export default tseslint.config(
                     message: 'An extension creates no Trusted Types policy (ADR 0130).',
                 },
                 ...CACHED_TODAY,
+                ...WORK_IN_OPTIONAL_CALL,
             ],
         },
     },

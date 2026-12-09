@@ -41,7 +41,7 @@ export type {
     NoticeAction,
     NoticeOptions,
 } from './context'
-export type { AnnotationAction, AnnotationSnapshot, ExtensionAnnotations } from './annotations'
+export type { AnnotationAction, AnnotationLines, AnnotationSnapshot, ExtensionAnnotations } from './annotations'
 export type { AssetDescription, ExtensionAssets, StoredImage, ViewImagesOptions } from './assets'
 export type { AuthorizeOptions, ExtensionAuth } from './auth'
 export type {
@@ -62,6 +62,7 @@ export type {
 export type { EmbeddedEditorOptions, EmbeddedEditorSource, EmbeddedTaskPart, ExtensionEmbeddedEditors, MountedEmbeddedEditor } from './embedded-editors'
 export type { DocumentBacklink, DocumentSearchResult, DocumentSummary, DocumentTask, DocumentText, ExtensionDocuments } from './documents'
 export type {
+    CaretBlock,
     ExtensionEditor,
     FenceContext,
     FenceEdit,
@@ -81,12 +82,13 @@ export type {
     MountedFence,
     PublishedFence,
     PublishFenceRequest,
+    ReplacedBlock,
     QuoteFenceRequest,
 } from './editor'
 export type { ExtensionEmbeds, FrameOptions } from './embeds'
 export type { ExtensionEventName, ExtensionEventPayloads, ExtensionEvents } from './events'
 export type { ConceptCandidate, ConceptKind, ExtensionIndex, IndexUpdate, LinkGraph, LinkGraphConcept, LinkGraphLink } from './graph-index'
-export type { ExtensionJournalPanels, JournalPanel, JournalPanelProps, MountedJournalPanel } from './journal'
+export type { ExtensionJournal, ExtensionJournalPanels, JournalAdded, JournalAddOptions, JournalPanel, JournalPanelProps, MountedJournalPanel } from './journal'
 export type { ExtensionNameFilters, MountedNameFilter, NameFilterOptions } from './name-filters'
 export type {
     ExtensionIsolation,

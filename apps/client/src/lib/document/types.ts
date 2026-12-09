@@ -42,6 +42,18 @@ export class DocumentUnconfirmedError extends Error {
     }
 }
 
+/**
+ * A change made through a handle from `open` after the synced document's copy behind it was let go
+ * of from memory: no copy would ever hear it, so it is refused rather than dropped. A writer that
+ * awaits between reading and writing holds the document current (`DocumentStore.holdCurrent`).
+ */
+export class DocumentReleasedError extends Error {
+    constructor(readonly target: string) {
+        super(`"${target}" was closed before this change reached it. Nothing was changed - try again.`)
+        this.name = 'DocumentReleasedError'
+    }
+}
+
 /** A {@link ViewRef} narrowed to documents — `kind` is always `'document'`. */
 export interface DocumentRef extends ViewRef {
     kind: 'document'
@@ -139,12 +151,15 @@ export interface DocumentStore {
     readAgain?(target: string): Promise<void>
     /**
      * Resolves once the document holds every change the other copies of it have made, as far as
-     * can be learned now: what a write from outside an editor (a Kanban move, a tick in the Tasks
-     * View, an agent) waits for before it reads the line it rewrites. A synced store catches the
-     * document up from the Sync Server, within a bound, and at once while offline. Absent where the
-     * store's own copy is the only one.
+     * can be learned now, and keeps that copy in memory until the returned function is called: what
+     * a write from outside an editor (a Kanban move, a tick in the Tasks View, an agent) reads
+     * through. Open the document after it resolves, read, write, then call the function once. A
+     * synced store catches the document up from the Sync Server, within a bound, and at once while
+     * offline; a copy it was about to let go of stays until then, so the handle reads the caught-up
+     * text and its write is kept. Absent where the store's own copy is the only one, which
+     * `whenReady` brings to its text (`withCurrentDocument` in `task-write.ts` does either).
      */
-    whenCurrent?(target: string): Promise<void>
+    holdCurrent?(target: string): Promise<() => void>
     /**
      * Hear other copies' edits to these documents while the returned function is not called, as the
      * store's change events, without showing them: what a view of tasks across documents asks for the

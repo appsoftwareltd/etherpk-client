@@ -29,22 +29,27 @@
     import type { EmbeddedEditorOptions, MountedDialogFrame, MountedEmbeddedEditor, ViewVisibility } from "@appsoftwareltd/etherpk-extension-api";
     import { onDestroy, onMount, tick, untrack } from "svelte";
 
+    import NameFilterBox from "#lib/components/NameFilterBox.svelte";
     import { getActiveGraphIndex } from "#lib/document/backlinks/index.js";
+    import { prefersMobileLayout } from "#lib/layout/breakpoint.js";
+    import type { NameFilterIndex } from "#lib/extensions/name-filter-box.js";
     import { todayISO } from "#lib/document/calendar/month-grid-core.js";
     import { TASK_COPY_REFERENCE } from "#lib/document/commands/agent-instruction-commands.js";
     import { bulletLabel } from "#lib/document/index-derive.js";
     import { openConceptAtLine } from "#lib/document/open-concept.js";
-    import { addTaskToJournal } from "#lib/document/task-placement.js";
+    import { sameConcept } from "#lib/document/concept-rules.js";
+    import { addToJournal, writeInPlaceOrJournal } from "#lib/document/journal-placement.js";
+    import type { DocumentStore } from "#lib/document/types.js";
     import { assetReferencesIn, newTaskLines, taskLineWithFreeTag, taskLineWithTitle, titleWords } from "#lib/document/task-structure.js";
     import { type TaskPriority, type TaskStatus } from "#lib/document/task-tags.js";
     import { rewriteTaskLine, taskLineWith } from "#lib/document/task-write.js";
     import { iconSvg } from "#lib/surface/icons.js";
     import { workspaceService } from "#lib/workspace/workspace-services.js";
 
-    import { sameConcept } from "./board-actions";
-    import { BOARD_LANES } from "./board-model";
     import {
         type ArchivedTask,
+        type CreatedTask,
+        type NewTaskStart,
         DATE_FIELDS,
         type DateField,
         EMPTY_DESCRIPTION,
@@ -54,8 +59,12 @@
         PRIORITY_CHOICES,
         readFreeTag,
         type TaskEditorStart,
+        LINE_CHANGED,
+        PROTECTED_TASK,
+        TASK_STATUS_CHOICES,
         taskLoadError,
     } from "./task-editor-model";
+    import { taskEditorHost } from "./task-editor-host";
     import { assetShown, viewTaskImages } from "./task-editor-assets";
     import { taskEditorClient } from "./task-editor-client";
     import { pickTaskDate } from "./task-editor-dates";
@@ -71,6 +80,7 @@
         onclose,
         onarchived,
         ondeleted,
+        oncreated,
     }: {
         /** The board's concept, or null on the Graph Kanban (or outside a board). */
         concept: string | null;
@@ -85,11 +95,35 @@
         onclose: () => void;
         onarchived: (archived: ArchivedTask) => void;
         ondeleted: (removed: RemovedTask, label: string) => void;
+        /** A new task was written: where, and under which concept in today's journal (null in place, or for none). */
+        oncreated?: (created: CreatedTask) => void;
     } = $props();
 
     const uid = $props.id();
     // svelte-ignore state_referenced_locally
     const startedIn: TaskStatus = start.kind === "new" ? start.status : "open";
+    /** What a new task's form starts with: a board's lane, or the words, tags and nested lines of the line `/Create a Task` was typed on. */
+    // svelte-ignore state_referenced_locally
+    const startedWith: NewTaskStart = {
+        title: start.kind === "new" ? (start.title ?? "") : "",
+        status: startedIn,
+        priority: null,
+        freeTags: start.kind === "new" ? [...(start.freeTags ?? [])] : [],
+        due: null,
+        scheduled: null,
+        description: start.kind === "new" && start.description ? start.description : EMPTY_DESCRIPTION,
+    };
+    /** The Block a new task is made from (`/Create a Task`), written over on Create; null for one that goes to today's journal. */
+    // svelte-ignore state_referenced_locally
+    const madeFrom = start.kind === "new" ? (start.at ?? null) : null;
+    /**
+     * The concept a new task goes under in today's journal, which the form's Concept field changes:
+     * what it was opened with, or the board's. Null for none.
+     */
+    // svelte-ignore state_referenced_locally
+    let chosenConcept = $state<string | null>(start.kind === "new" && start.concept !== undefined ? start.concept : concept);
+    /** On a concept's board, a new task given another concept will not show there: the field says so. */
+    const leavesBoard = $derived(onBoard && concept !== null && (chosenConcept === null || !sameConcept(concept)(chosenConcept)));
 
     /** The task as last read or written, which every write starts from; null while it is new. */
     let task = $state.raw<ReadTask | null>(null);
@@ -99,10 +133,10 @@
     let loading = $state(editing);
     let loadError = $state<string | null>(null);
 
-    let title = $state("");
+    let title = $state(startedWith.title);
     let status = $state<TaskStatus>(startedIn);
     let priority = $state<TaskPriority | null>(null);
-    let freeTags = $state<string[]>([]);
+    let freeTags = $state<string[]>([...startedWith.freeTags]);
     /** The due and scheduled dates, `YYYY-MM-DD`, as the fields show them. */
     let dates = $state<Record<DateField, string | null>>({ due: null, scheduled: null });
     /** The date field whose calendar is open, for its button's `aria-expanded`. */
@@ -143,7 +177,7 @@
     let titleUnsaved = false;
 
     /** The description of a new task, held by its editor until the task is created, read as it changes. */
-    let heldText = $state(EMPTY_DESCRIPTION);
+    let heldText = $state(startedWith.description);
 
     /** The Client's dialog around the body and the foot below, once they are in it. */
     let frame = $state.raw<MountedDialogFrame | null>(null);
@@ -168,9 +202,15 @@
     const taskDocument = $derived(task?.concept ?? null);
     /** The dialog's title: the board it was opened from, or, outside one, the task's document. */
     const heading = $derived(
-        !onBoard ? `Task in ${task?.concept ?? (start.kind === "edit" ? start.document : "today's journal")}` : concept === null ? "Graph Kanban" : `Board: ${concept}`,
+        !onBoard ? `Task in ${task?.concept ?? (start.kind === "edit" ? start.document : (madeFrom?.document ?? "today's journal"))}` : concept === null ? "Graph Kanban" : `Board: ${concept}`,
     );
     const assets = $derived(editing ? parts.assets : [...new Set(assetReferencesIn(heldText))]);
+
+    /** The open graph's names, which the Concept field offers. */
+    const graphNames: NameFilterIndex = {
+        allConcepts: () => getActiveGraphIndex()?.allConcepts() ?? [],
+        onUpdated: (listener) => getActiveGraphIndex()?.onUpdated(listener) ?? (() => {}),
+    };
 
     function store() {
         return workspaceService("store");
@@ -453,7 +493,7 @@
                 ? { ...taskPart("description", "Description", 14, "task-editor-description"), hidden: !parts.hasDescription }
                 : {
                       ...partOptions(),
-                      source: { kind: "draft", text: EMPTY_DESCRIPTION },
+                      source: { kind: "draft", text: startedWith.description },
                       label: "Description",
                       heightKey: "description",
                       minRem: 14,
@@ -578,6 +618,23 @@
     // ── Creating, archiving, deleting, closing ────────────────────────────
 
     /**
+     * Write a new task's lines where it goes: in place of the Block it was made from, or into today's
+     * journal under the concept chosen. A Block changed while the form was open is left as it is, and
+     * the task goes to today's journal under the Block's document instead, which the notice says.
+     */
+    async function writeNewTask(at: DocumentStore, lines: string[]): Promise<CreatedTask> {
+        const day = todayISO();
+        if (madeFrom) {
+            const written = await writeInPlaceOrJournal(at, madeFrom, lines, { day, concept: madeFrom.document, sameConcept: sameConcept(madeFrom.document) });
+            if (written.where === "journal") taskEditorHost().notify(LINE_CHANGED);
+            else if (taskEditorHost().isProtected(madeFrom.document)) taskEditorHost().notify(PROTECTED_TASK);
+            return { ...written, text: lines[0], concept: written.where === "journal" ? madeFrom.document : null };
+        }
+        const added = await addToJournal(at, { day, concept: chosenConcept, sameConcept: chosenConcept === null ? () => false : sameConcept(chosenConcept), lines });
+        return { where: "journal", document: added.document, line: added.line, text: lines[0], concept: chosenConcept };
+    }
+
+    /**
      * Write the new task into today's journal entry, then close the editor: the task is done with,
      * and the board behind shows its card. A task that could not be written keeps the editor open
      * with everything typed and says why. True when the task was created.
@@ -598,7 +655,9 @@
         try {
             const lines = newTaskLines({ status, priority, title, freeTags, due: dates.due, scheduled: dates.scheduled }, heldText);
             // Today is read now, not when the board opened: a board is left open for days.
-            await addTaskToJournal(at, { day: todayISO(), concept, sameConcept: concept === null ? () => false : sameConcept(concept), lines });
+            // Written first: `oncreated?.(…)` would skip its argument, the write, when nobody listens.
+            const created = await writeNewTask(at, lines);
+            oncreated?.(created);
         } catch (error) {
             // Everything typed stays in the form for another try.
             createError = `The task was not created: ${error instanceof Error ? error.message : "the journal entry could not be written"}. Try again.`;
@@ -669,7 +728,7 @@
                 discardAsked = false;
                 return false;
             }
-            if (isUntouched({ title, status, priority, freeTags, due: dates.due, scheduled: dates.scheduled }, startedIn, heldText)) {
+            if (isUntouched({ title, status, priority, freeTags, due: dates.due, scheduled: dates.scheduled }, startedWith, heldText)) {
                 onclose();
                 return true;
             }
@@ -765,7 +824,7 @@
                 ? "That change could not be saved. Try again."
                 : "",
     );
-    const laneLabel = (value: TaskStatus) => BOARD_LANES.find((lane) => lane.status === value)?.label ?? value;
+    const laneLabel = (value: TaskStatus) => TASK_STATUS_CHOICES.find((choice) => choice.status === value)?.label ?? value;
 </script>
 
 {#snippet actionIcon(name: string)}
@@ -784,10 +843,10 @@
         {:else}
             <div class="flex flex-wrap items-end gap-2">
                 <div class="flex min-w-40 flex-col gap-1">
-                    <label for="{uid}-lane" class="gk-label">Lane</label>
-                    <select id="{uid}-lane" class="gk-select" bind:value={status} onchange={onStatusChange} disabled={loading} data-testid="task-editor-lane">
-                        {#each BOARD_LANES as lane (lane.status)}
-                            <option value={lane.status}>{lane.label}</option>
+                    <label for="{uid}-status" class="gk-label">Status</label>
+                    <select id="{uid}-status" class="gk-select" bind:value={status} onchange={onStatusChange} disabled={loading} data-testid="task-editor-status">
+                        {#each TASK_STATUS_CHOICES as choice (choice.status)}
+                            <option value={choice.status}>{choice.label}</option>
                         {/each}
                     </select>
                 </div>
@@ -874,6 +933,31 @@
                     <p id="{uid}-title-error" class="gk-error m-0" data-testid="task-editor-title-error">{titleError}</p>
                 {/if}
             </div>
+
+            {#if !editing && !madeFrom}
+                <!-- Where in today's journal the task goes: under the Block linking this concept. A
+                     task made from a line has its place already, and takes its concept from it. -->
+                <div class="flex flex-col gap-1" data-testid="task-editor-concept">
+                    <label for="{uid}-concept" class="gk-label">Concept</label>
+                    <div class="relative">
+                        <NameFilterBox
+                            id="{uid}-concept"
+                            describedby="{uid}-concept-hint"
+                            value={chosenConcept}
+                            onchoose={(name) => (chosenConcept = name)}
+                            label="Concept"
+                            clearLabel="Clear the concept"
+                            placeholder="No concept"
+                            phone={prefersMobileLayout()}
+                            index={graphNames}
+                            allowNew
+                        />
+                    </div>
+                    <p id="{uid}-concept-hint" class="gk-hint m-0" data-testid="task-editor-concept-hint">
+                        {leavesBoard ? "This task won't show on this board." : "The task goes in today's journal, under a block linking this concept."}
+                    </p>
+                </div>
+            {/if}
 
             <fieldset class="m-0 flex flex-col gap-1 border-0 p-0">
                 <legend class="gk-label mb-1">Priority</legend>

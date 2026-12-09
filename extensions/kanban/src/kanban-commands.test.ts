@@ -4,7 +4,6 @@ import type { GraphSidebarButton } from '@appsoftwareltd/etherpk-extension-api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setActiveEditorView } from '#lib/document/active-editor.js'
-import { menuTargetTask, registerAgentInstructionCommands } from '#lib/document/commands/agent-instruction-commands.js'
 import { conceptPicker } from '#lib/document/view/augmentations/concept-picker.js'
 import { editorDocument } from '#lib/document/view/editor-document.js'
 import { commandMenuDetail, commandMenuGroup, commandMenuItemsInOrder, listCommandMenuItems } from '#lib/surface/command-menu.js'
@@ -15,13 +14,11 @@ import {
     KANBAN_OPEN_AT_CARET,
     KANBAN_OPEN_BOARD,
     KANBAN_OPEN_BOARD_FOR,
-    KANBAN_OPEN_IN_TASK_EDITOR,
     KANBAN_OPEN_WHOLE,
     type KanbanCardTarget,
     type KanbanLaneTarget,
     registerKanbanCommands,
 } from './kanban-commands'
-import type { TaskEditorEdit } from './task-editor-model'
 import { kanbanContext } from './testing'
 
 // The rows a [[Kanban Board]] card's context menu offers, and how they reach the board that raised
@@ -30,16 +27,13 @@ import { kanbanContext } from './testing'
 /** The Commands registered through the context the Client builds, and where they asked to open things. */
 function setup(isDesktop = true) {
     const { context, services, client } = kanbanContext({ desktop: isDesktop })
-    const editorsOpened: TaskEditorEdit[] = []
-    registerKanbanCommands(context, { openTaskEditor: (start) => void editorsOpened.push(start) })
+    registerKanbanCommands(context)
     const { commands, contributions } = services
     const opened = (mock: unknown) => (mock as { mock: { calls: [string | { target: string }, { inPaneOf?: string } | undefined][] } }).mock.calls
     return {
         commands,
         contributions,
         services,
-        /** Each task the Task Editor was opened on from outside a board. */
-        editorsOpened,
         /** Each board opened: its concept and the panel whose Pane it was asked into. */
         boardsOpened: () => opened(services.layout.openView).map(([view, options]) => [(view as { target: string }).target, options?.inPaneOf]),
         /** Each page opened: its concept and the panel whose Pane it was asked into. */
@@ -145,51 +139,6 @@ describe("a card's context menu", () => {
         expect(listContextMenuItems(contributions, card('open', 1)).map((r) => r.label)).toEqual(onDesktop.filter((label) => label !== 'Open in pane below'))
         expect(onDesktop).toContain('Open in pane below')
         expect(listContextMenuItems(contributions, { kind: 'document-tab', concept: 'Acme' }).map((r) => r.label)).toContain('Open Kanban Board')
-    })
-})
-
-describe('Open in task editor on a task outside a board', () => {
-    /** A Tasks View row's task, as the Tasks View raises its menu. */
-    const row = { kind: 'task', document: 'Garden', line: 2, label: '#P1 water the beans', done: false } as const
-
-    /** The Client's own task rows beside the Kanban Board's, and the task each target stands on as the Client finds it. */
-    function withClientRows(isDesktop = true) {
-        const found = setup(isDesktop)
-        found.services.menuTask = (target) => menuTargetTask(target as never)
-        registerAgentInstructionCommands(found.commands, found.contributions, { graph: () => ({ where: 'sync', name: 'g1' }), reach: async () => ({ kind: 'synced', graphName: null, agentsUrl: 'https://app.example.com/graph/sync/g1?settings=agents' }), writeClipboard: async () => {}, notify: () => {} })
-        return found
-    }
-
-    it("is the first row of a Tasks View row's menu, ahead of the Client's own task rows", () => {
-        const { contributions } = withClientRows()
-        const rows = listContextMenuItems(contributions, row as never)
-        expect(rows[0]).toMatchObject({ label: 'Open in task editor', command: KANBAN_OPEN_IN_TASK_EDITOR, separatorBefore: false })
-        expect(rows.map((r) => r.label)).toContain('Copy agent instruction')
-    })
-
-    it('opens the task the menu was raised on in the Task Editor', async () => {
-        const { commands, editorsOpened } = withClientRows()
-        await commands.execute(KANBAN_OPEN_IN_TASK_EDITOR, row)
-        expect(editorsOpened).toEqual([{ kind: 'edit', document: 'Garden', line: 2, text: '#P1 water the beans' }])
-    })
-
-    it("is the first row of a task line's menu in the editor, as the Client finds the task on it", () => {
-        const { contributions, services } = withClientRows()
-        services.menuTask = (target) => ((target as { kind: string }).kind === 'line' ? { document: 'Garden', line: 0, label: 'water the beans' } : null)
-        const rows = listContextMenuItems(contributions, { kind: 'line', concept: 'Garden', line: 1, text: '- [ ] water the beans' })
-        expect(rows[0]?.label).toBe('Open in task editor')
-    })
-
-    it('is offered under the phone layout too, where the Task Editor fills the screen', () => {
-        const { contributions } = withClientRows(false)
-        expect(listContextMenuItems(contributions, row as never)[0]?.label).toBe('Open in task editor')
-    })
-
-    it('is offered on nothing that is no task, and opens nothing for it', async () => {
-        const { commands, contributions, editorsOpened } = withClientRows()
-        expect(listContextMenuItems(contributions, { kind: 'document-tab', concept: 'Garden' }).map((r) => r.label)).not.toContain('Open in task editor')
-        await commands.execute(KANBAN_OPEN_IN_TASK_EDITOR, { kind: 'document-tab', concept: 'Garden' })
-        expect(editorsOpened).toEqual([])
     })
 })
 

@@ -17,6 +17,7 @@ import type { DocumentEntry } from '#lib/storage/fs/scan.js'
 import {
     type ChangeOrigin,
     DocumentNotFoundError,
+    DocumentReleasedError,
     DocumentSyncDegradedError,
     DocumentUnconfirmedError,
     type EditorDocument,
@@ -142,10 +143,11 @@ export interface ServerDocumentStore {
      */
     whenReady(target: string): Promise<void>
     /**
-     * Resolves once the document has caught up with the relay, within the ready bound: what a
-     * write from outside an editor waits for (`DocumentStore.whenCurrent`).
+     * Resolves once the document has caught up with the relay, within the ready bound, and keeps
+     * its engine until the returned function is called: what a write from outside an editor reads
+     * through (`DocumentStore.holdCurrent`).
      */
-    whenCurrent(target: string): Promise<void>
+    holdCurrent(target: string): Promise<() => void>
     /** The collab buffer for a target — DocumentView mounts y-codemirror over it. */
     getYText(target: string): Y.Text | undefined
     /** The per-doc presence handle for a target — remote cursors (ADR 0024). */
@@ -837,6 +839,9 @@ export function createServerDocumentStore(
                 id: target,
                 getText: () => ytext.toString(),
                 applyChange(change: TextChange, origin: ChangeOrigin = 'editor') {
+                    // The engine this handle was opened on has been retired: its document is no
+                    // longer sent anywhere or saved, so the change would be lost without a word.
+                    if (ytext.doc!.isDestroyed) throw new DocumentReleasedError(target)
                     // An edit outranks a delete (ADR 0039 §4): if the entry has gone while
                     // this document was open, typing in it asserts that it should exist.
                     if (openedAs && !registry.has(docId)) {
@@ -921,15 +926,26 @@ export function createServerDocumentStore(
                 throw new DocumentSyncDegradedError(target, health)
             }
         },
-        async whenCurrent(target: string): Promise<void> {
+        async holdCurrent(target: string): Promise<() => void> {
             const docId = docIdFor(target)
-            if (!docId) return
-            await this.whenReady(target)
-            // A retained document is subscribed and hears every edit as it is made. Any other
-            // engine heard the relay only up to its last catch-up, so it is asked again; a write
-            // made on a copy that old would rewrite the line as it was then. Bounded, so a slow or
-            // silent relay delays the write rather than refusing it.
-            await reachedWithin(graph.catchUpDoc(docId), Math.max(0, options.readyTimeoutMs ?? 2000))
+            if (!docId) return () => {}
+            // Held from before the catch-up until the caller's write is made. Unheld, an engine
+            // marked to retire (a watch let go, a walk over the cache) is destroyed the moment its
+            // catch-up ends, and the reader opens a new engine whose cache seed has not landed: it
+            // reads an empty document and refuses the write.
+            const release = graph.holdDoc(docId)
+            try {
+                await this.whenReady(target)
+                // A retained document is subscribed and hears every edit as it is made. Any other
+                // engine heard the relay only up to its last catch-up, so it is asked again; a write
+                // made on a copy that old would rewrite the line as it was then. Bounded, so a slow
+                // or silent relay delays the write rather than refusing it.
+                await reachedWithin(graph.catchUpDoc(docId), Math.max(0, options.readyTimeoutMs ?? 2000))
+            } catch (error) {
+                release()
+                throw error
+            }
+            return release
         },
         getAwareness(target: string): Awareness | undefined {
             const docId = docIdFor(target)

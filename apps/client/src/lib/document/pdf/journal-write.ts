@@ -6,7 +6,9 @@
  */
 import type { AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
 
+import { sameConcept } from '../concept-rules'
 import { canCreateDocuments, whenDocumentText } from '../draft'
+import { addToJournal } from '../journal-placement'
 import { type FencedBlockRange, fencedBlocks } from '../fenced-code'
 import { markdownLinks } from '../markdown-link-target'
 import { firstChildSpot, opaqueLineFlags, ownerBulletIndex } from '../outliner'
@@ -157,7 +159,8 @@ export function pdfPageSnapshot(page: number, file: string, ref: string): Annota
 
 /** Writes to today's [[Journal Entry]], and names the day it wrote to. */
 export interface JournalWriter {
-    write(text: string): Promise<void>
+    /** Write the bullets at the end of today's entry, or under the Block linking `concept` (`journal-placement.ts`). */
+    write(text: string, concept?: string | null): Promise<void>
     /** The entry written to, or null while nothing has been written. */
     day(): string | null
 }
@@ -180,10 +183,11 @@ export function journalWriter(openStore: () => DocumentStore, today: () => strin
     }
     let written: string | null = null
     return {
-        async write(text) {
+        async write(text, concept = null) {
             if (!store) throw fault
             const day = today()
-            await appendToJournal(store, day, text)
+            if (concept === null) await appendToJournal(store, day, text)
+            else await addToJournal(store, { day, concept, sameConcept: sameConcept(concept), lines: text.replace(/\n+$/, '').split('\n') })
             written = day
         },
         day: () => written,

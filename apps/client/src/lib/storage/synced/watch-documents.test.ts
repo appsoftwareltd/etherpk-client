@@ -41,7 +41,7 @@ describe('a watched document', () => {
     it("hears another device's edit as it is made, and says which document changed", async () => {
         const { a, b } = await twoDevices()
         // A has read Garden once, as a board's first move does, and then shows nothing of it.
-        await a.store.whenCurrent('Garden')
+        await a.store.holdCurrent('Garden').then((release) => release())
         const release = a.store.watchDocuments(['Garden'])
         const heard = changes(a.store)
 
@@ -63,7 +63,7 @@ describe('a watched document', () => {
         const { a, b } = await twoDevices()
         const index = createRemoteGraphIndex(a.store, inlineTransport(), { graphId: 'watch-documents', debounceMs: 5 })
         await index.refresh()
-        await a.store.whenCurrent('Garden')
+        await a.store.holdCurrent('Garden').then((release) => release())
         const release = watching ? a.store.watchDocuments(['Garden']) : () => {}
         const query = { concept: 'Garden', statuses: ['open', 'doing'] as const, priorities: TASK_PRIORITY_FILTERS, due: 'any' as const, groupBy: 'document' as const, today: '2026-11-17' }
         const texts = async () => (await index.tasks({ ...query, statuses: [...query.statuses] }, 0, 10)).hits.map((hit) => hit.text)
@@ -79,7 +79,7 @@ describe('a watched document', () => {
 
     it('is not heard once the watch is released', async () => {
         const { a, b } = await twoDevices()
-        await a.store.whenCurrent('Kitchen')
+        await a.store.holdCurrent('Kitchen').then((release) => release())
         a.store.watchDocuments(['Kitchen'])()
         const heard = changes(a.store)
 
@@ -99,7 +99,7 @@ describe('a watched document', () => {
 
     it('is watched again after the connection drops and comes back', async () => {
         const { a, b } = await twoDevices()
-        await a.store.whenCurrent('Garden')
+        await a.store.holdCurrent('Garden').then((release) => release())
         const release = a.store.watchDocuments(['Garden'])
         a.net.goOffline()
         await new Promise((resolve) => setTimeout(resolve, 50))

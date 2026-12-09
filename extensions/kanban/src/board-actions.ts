@@ -7,7 +7,6 @@
  * [[Task Detail]] showing a renamed document follows it, and a board re-keyed because its own
  * concept was renamed starts where the board it replaces left off.
  */
-import type { ExtensionConcepts } from '@appsoftwareltd/etherpk-extension-api'
 
 import { conceptKey } from '#lib/document/backlinks/index.js'
 import type { TaskStatus } from '#lib/document/index-db.js'
@@ -102,23 +101,4 @@ export function takeBoardHandover(concept: string): BoardState | undefined {
     const state = handovers.get(key)
     handovers.delete(key)
     return state
-}
-
-/** How the open graph names concepts, which the Task Editor matches a journal bullet's link by. */
-let conceptRules: ExtensionConcepts | null = null
-
-/** Set as the extension starts in a graph (register.ts), and read as a task is written. */
-export function setConceptRules(rules: ExtensionConcepts): void {
-    conceptRules = rules
-}
-
-/**
- * Whether `name` is `concept` by any of its names, in any case: an alias resolves to its page, as
- * [[Backlink]]s pool them (ADR 0170).
- */
-export function sameConcept(concept: string): (name: string) => boolean {
-    const rules = conceptRules
-    const key = (name: string) => (rules ? rules.key(rules.canonicalName(name)) : conceptKey(name))
-    const wanted = key(concept)
-    return (name) => key(name) === wanted
 }

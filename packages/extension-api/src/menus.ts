@@ -135,6 +135,14 @@ export interface CommandMenuContext {
      * reads it. Absent reads as none.
      */
     readonly conceptsAtCaret?: readonly string[]
+    /**
+     * What the Block at the caret is: `empty` (no words yet), `words`, a `task`, a `heading`, or a
+     * line of fenced code (`fence`). A row that makes something of the Block's words, such as Create
+     * a Flashcard, reads it. Worked out only when a row reads it. Absent reads as unknown.
+     *
+     * @beta
+     */
+    readonly blockAtCaret?: 'empty' | 'words' | 'task' | 'heading' | 'fence'
 }
 
 /**

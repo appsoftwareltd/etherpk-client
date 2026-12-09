@@ -1,5 +1,5 @@
 /**
- * Make a Flashcard from a PDF annotation or an EBook highlight, from selected words, or from the page
+ * Create a Flashcard from a PDF annotation or an EBook highlight, from selected words, or from the page
  * in view with nothing selected (the button on a reader's toolbar). The selected words are where the
  * Flashcard links to, and not always its question, so the Client's form asks for both: a Question
  * and an Answer, each an outline in the Client's document editor on a draft held in the dialog
@@ -61,8 +61,24 @@ function linkSentence(annotation: AnnotationSnapshot): string {
     return chapter ? `The Flashcard links to the passage in ${chapter} of ${annotation.file}.` : `The Flashcard links to the passage in ${annotation.file}.`
 }
 
-/** What the form asks: a question and an answer, each an outline with a button for the words on offer, and where the Flashcard will link. */
-export function flashcardForm(annotation: AnnotationSnapshot): FormOptions {
+/** The form's Concept field: the concept the Flashcard goes under in today's journal, which the person may change or clear. */
+export function conceptField(concept: string | null): FormField {
+    return {
+        id: 'concept',
+        label: 'Concept',
+        kind: 'concept',
+        value: concept ?? '',
+        placeholder: 'No concept',
+        hint: "The Flashcard goes in today's journal, under a block linking this concept.",
+    }
+}
+
+/**
+ * What the form asks: a question and an answer, each an outline with a button for the words on
+ * offer, and where the Flashcard will link. With `concept` given (a name or null), a Concept field
+ * after them, starting with it.
+ */
+export function flashcardForm(annotation: AnnotationSnapshot, concept?: string | null): FormOptions {
     const words = offeredWords(annotation)
     const shown = words.length > WORDS_SHOWN ? `${words.slice(0, WORDS_SHOWN).trimEnd()}…` : words
     const typedNote = isTypedNote(annotation)
@@ -86,11 +102,11 @@ export function flashcardForm(annotation: AnnotationSnapshot): FormOptions {
         ...fill,
     }
     return {
-        title: 'Make a Flashcard',
+        title: 'Create a Flashcard',
         ...(words === '' ? {} : { intro: `${typedNote ? 'Note' : 'Selected'}: “${shown}”` }),
-        fields: [question, answer],
+        fields: concept === undefined ? [question, answer] : [question, answer, conceptField(concept)],
         note: linkSentence(annotation),
-        submitLabel: 'Make a Flashcard',
+        submitLabel: 'Create a Flashcard',
         keepOnClose: true,
         discardQuestion: 'Discard this new Flashcard? Nothing of it has been saved.',
     }
@@ -166,22 +182,87 @@ function outlineBlocks(markdown: string): OutlineBlock[] {
  * lines under it as its Continuation Lines, then each Block of the answer nested under the question
  * as the person nested it. Null with no question, or for an annotation a Flashcard cannot be made of.
  */
-export function flashcardFromAnnotation(annotation: AnnotationSnapshot, { question, answer }: FlashcardWords): string[] | null {
+export function flashcardFromAnnotation(annotation: AnnotationSnapshot, words: FlashcardWords): string[] | null {
     const link = annotation.link.trim()
     if (link === '' || !annotationHasWords(annotation)) return null
+    return flashcardFromWords(words, link)
+}
+
+/**
+ * The blocks of a Flashcard from the form's words: the question's first line with `link` (if any)
+ * and the marker after it, its later lines under it as its Continuation Lines, then each Block of
+ * the answer nested under the question as the person nested it. Null with no question.
+ */
+export function flashcardFromWords({ question, answer }: FlashcardWords, link: string | null = null): string[] | null {
     // The question is one Block: every line after the first is one of its later lines.
     const [asked, ...more] = outlineBlocks(question).flatMap((block, index) => (index === 0 ? block.lines : block.lines.map((one) => one.trim())))
     if (asked === undefined || asked.trim() === '') return null
-    const marked = [`${asked.trim()} ${link} [[${FLASHCARD_MARKER}]]`, ...more].join('\n')
+    const marked = [[asked.trim(), link, `[[${FLASHCARD_MARKER}]]`].filter((part) => part !== null && part !== '').join(' '), ...more].join('\n')
     const answered = outlineBlocks(answer).map((block) => `${'  '.repeat(block.depth + 1)}${block.lines.join('\n')}`)
     return [marked, ...answered]
 }
 
-/** Ask for the question and the answer, then answer the blocks to write, or null when the person cancelled. */
-export async function askForFlashcard(annotation: AnnotationSnapshot, form: (options: FormOptions) => Promise<Record<string, string> | undefined>): Promise<string[] | null> {
+/** What the person asked to create: the Flashcard's blocks, and the concept chosen for it, or null for none. */
+export interface AskedFlashcard {
+    blocks: string[]
+    concept: string | null
+}
+
+/** The concept the form answered: its name, or null when the field was left empty. */
+const answeredConcept = (given: Record<string, string>): string | null => (given.concept?.trim() ? given.concept.trim() : null)
+
+/**
+ * Ask for the question, the answer and the concept (starting with `concept`), then answer the blocks
+ * to write and the concept to write them under, or null when the person cancelled.
+ */
+export async function askForFlashcard(annotation: AnnotationSnapshot, form: (options: FormOptions) => Promise<Record<string, string> | undefined>, concept: string | null = null): Promise<AskedFlashcard | null> {
     if (!annotationHasWords(annotation)) return null
-    const given = await form(flashcardForm(annotation))
-    return given === undefined ? null : flashcardFromAnnotation(annotation, { question: given.question ?? '', answer: given.answer ?? '' })
+    const given = await form(flashcardForm(annotation, concept))
+    if (given === undefined) return null
+    const blocks = flashcardFromAnnotation(annotation, { question: given.question ?? '', answer: given.answer ?? '' })
+    return blocks === null ? null : { blocks, concept: answeredConcept(given) }
+}
+
+/**
+ * The form for a Flashcard made outside a reader: from the side bar, for today's journal under a
+ * concept (`concept` given, a name or null), or from `/Create a Flashcard`, in place of the line it
+ * was typed on (`concept` left out), starting with that line's words and the Blocks under it.
+ */
+export function newFlashcardForm(start: { concept?: string | null; question?: string; answer?: string }): FormOptions {
+    const question: FormField = {
+        id: 'question',
+        label: 'Question',
+        kind: 'blocks',
+        oneBlock: true,
+        required: 'Write the question.',
+        hint: 'Highlight words with == to hide them. An answer, if you write one, shows with them.',
+        ...(start.question ? { value: start.question } : {}),
+    }
+    const answer: FormField = {
+        id: 'answer',
+        label: 'Answer',
+        kind: 'blocks',
+        addFile: true,
+        hint: "The answer's blocks go under the question. Leave it empty to finish the Flashcard later.",
+        ...(start.answer ? { value: start.answer } : {}),
+    }
+    const inJournal = start.concept !== undefined
+    return {
+        title: 'Create a Flashcard',
+        fields: inJournal ? [question, answer, conceptField(start.concept ?? null)] : [question, answer],
+        note: inJournal ? "The Flashcard goes in today's journal." : 'The Flashcard takes the place of the line you typed on.',
+        submitLabel: 'Create a Flashcard',
+        keepOnClose: true,
+        discardQuestion: 'Discard this new Flashcard? Nothing of it has been saved.',
+    }
+}
+
+/** Ask for a Flashcard made outside a reader, then answer its blocks and its concept, or null when the person cancelled. */
+export async function askForNewFlashcard(start: Parameters<typeof newFlashcardForm>[0], form: (options: FormOptions) => Promise<Record<string, string> | undefined>): Promise<AskedFlashcard | null> {
+    const given = await form(newFlashcardForm(start))
+    if (given === undefined) return null
+    const blocks = flashcardFromWords({ question: given.question ?? '', answer: given.answer ?? '' })
+    return blocks === null ? null : { blocks, concept: start.concept === undefined ? null : answeredConcept(given) }
 }
 
 /** A Highlight in markdown: `==words==`. */
@@ -191,9 +272,15 @@ const HIGHLIGHT = /==[^=\s](?:[^=]*[^=\s])?==/
  * The notice once written: what the Flashcard still needs, if anything. A question with highlighted
  * words is a Cloze, ready to review, answer or not, and needs nothing more.
  */
-export function flashcardAddedWords(_annotation: AnnotationSnapshot, lines: readonly string[]): string {
+export function flashcardAddedWords(_annotation: AnnotationSnapshot, lines: readonly string[], concept: string | null = null): string {
+    return flashcardAdded(lines, concept)
+}
+
+/** The notice once a Flashcard is written into `where`, under `concept` in today's journal when it names one. */
+export function flashcardAdded(lines: readonly string[], concept: string | null = null, where = "today's journal"): string {
+    const added = `Flashcard added to ${where}${concept === null ? '' : ` under ${concept}`}`
     // Highlighted words are always hidden (ADR 0226); an answer under them is shown with them.
-    if (HIGHLIGHT.test(lines[0] ?? '')) return lines.length > 1 ? "Flashcard added to today's journal, with its highlighted words to hide and its answer." : "Flashcard added to today's journal, with its highlighted words to hide."
-    if (lines.length > 1) return "Flashcard added to today's journal, with its answer."
-    return "Flashcard added to today's journal. Highlight the words to hide, or add the answer under the Flashcard."
+    if (HIGHLIGHT.test(lines[0] ?? '')) return lines.length > 1 ? `${added}, with its highlighted words to hide and its answer.` : `${added}, with its highlighted words to hide.`
+    if (lines.length > 1) return `${added}, with its answer.`
+    return `${added}. Highlight the words to hide, or add the answer under the Flashcard.`
 }

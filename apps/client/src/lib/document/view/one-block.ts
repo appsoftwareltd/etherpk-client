@@ -1,6 +1,6 @@
 /**
  * An editor that holds one [[Block]] (ADR 0224): a field of a Block Editor showing a Block's own
- * lines, such as the Question of Make a Flashcard and of the Flashcard Editor. Enter there never
+ * lines, such as the Question of Create a Flashcard and of the Flashcard Editor. Enter there never
  * starts a second Block: the outliner's Enter (`outliner-keymap.ts`) hands the keyboard to the
  * host's next field instead, and writes nothing, as Enter in the Task Editor's title saves rather
  * than splitting the task.

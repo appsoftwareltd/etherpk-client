@@ -363,7 +363,7 @@ describe("an extension's editor, dialogs and frames", () => {
         const { context, client } = setUp()
         vi.mocked(client.dialogs.form).mockResolvedValue({ question: '- When to sow?', answer: '- in May\n  - after the frost' })
         const form = {
-            title: 'Make a Flashcard',
+            title: 'Create a Flashcard',
             keepOnClose: true,
             discardQuestion: 'A Flashcard needs a question to be saved. Discard this one?',
             fields: [

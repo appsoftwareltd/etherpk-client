@@ -84,7 +84,7 @@ export interface Device {
     retained: Set<string>
 }
 
-export async function device(relay: Relay, keyring: GraphKeyring, options: { online?: boolean; cacheName?: string } = {}): Promise<Device> {
+export async function device(relay: Relay, keyring: GraphKeyring, options: { online?: boolean; cacheName?: string; readyTimeoutMs?: number } = {}): Promise<Device> {
     const net = network(relay, options.online ?? true)
     const cacheName = options.cacheName ?? `create-race-${++cacheSeq}`
     const cache = await openGraphCache(cacheName)
@@ -99,7 +99,7 @@ export async function device(relay: Relay, keyring: GraphKeyring, options: { onl
         debounceMs: 5,
         retryDelayMs: () => 10,
     })
-    const store = createServerDocumentStore(graph, { readyTimeoutMs: 50 })
+    const store = createServerDocumentStore(graph, { readyTimeoutMs: options.readyTimeoutMs ?? 50 })
     await store.scan()
     return { store, graph, net, cacheName, retained: new Set() }
 }

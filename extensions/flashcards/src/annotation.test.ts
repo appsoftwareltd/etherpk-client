@@ -1,7 +1,7 @@
 import type { AnnotationSnapshot, FormOptions } from '@appsoftwareltd/etherpk-extension-api'
 import { describe, expect, it, vi } from 'vitest'
 
-import { annotationHasWords, askForFlashcard, flashcardAddedWords, flashcardForm, flashcardFromAnnotation } from './annotation'
+import { annotationHasWords, askForFlashcard, askForNewFlashcard, flashcardAddedWords, flashcardForm, flashcardFromAnnotation, newFlashcardForm } from './annotation'
 
 const link = '[Garden Guide p.3](../assets/garden-guide.pdf#page=3)'
 const highlight: AnnotationSnapshot = {
@@ -22,11 +22,11 @@ const page: AnnotationSnapshot = { ...highlight, subject: 'page', quote: '', lin
 const answering = (fields: Record<string, string> | undefined) => vi.fn(async (_options: FormOptions) => fields)
 const field = (form: FormOptions, id: string) => form.fields.find((one) => one.id === id)!
 
-describe('the Make a Flashcard form', () => {
+describe('the Create a Flashcard form', () => {
     it('quotes the selected words, and offers them for the question or for the answer, each an outline in the editor', () => {
         const form = flashcardForm(highlight)
-        expect(form.title).toBe('Make a Flashcard')
-        expect(form.submitLabel).toBe('Make a Flashcard')
+        expect(form.title).toBe('Create a Flashcard')
+        expect(form.submitLabel).toBe('Create a Flashcard')
         expect(form.intro).toBe('Selected: “water the beans at dawn”')
         expect(form.fields.map((one) => one.id)).toEqual(['question', 'answer'])
         for (const one of form.fields) {
@@ -99,7 +99,7 @@ describe('the Make a Flashcard form', () => {
     })
 })
 
-describe('Make a Flashcard from an annotation', () => {
+describe('Create a Flashcard from an annotation', () => {
     it('with the selected words as the question, writes the line Copy to journal writes, with the marker', () => {
         expect(flashcardFromAnnotation(highlight, { question: '- water the beans at dawn', answer: '' })).toEqual([`${highlight.line} [[Flashcard]]`])
     })
@@ -158,12 +158,12 @@ describe('Make a Flashcard from an annotation', () => {
 
     it('asks in the form, and writes what the person gave', async () => {
         const form = answering({ question: '- When are the beans watered?', answer: '- at dawn' })
-        expect(await askForFlashcard(highlight, form)).toEqual([`When are the beans watered? ${link} [[Flashcard]]`, '  at dawn'])
-        expect(form.mock.calls[0][0]).toEqual(flashcardForm(highlight))
+        expect(await askForFlashcard(highlight, form)).toEqual({ blocks: [`When are the beans watered? ${link} [[Flashcard]]`, '  at dawn'], concept: null })
+        expect(form.mock.calls[0][0]).toEqual(flashcardForm(highlight, null))
     })
 
     it('writes an Unfinished Flashcard when the answer is left empty, and says what it still needs', async () => {
-        const lines = await askForFlashcard(highlight, answering({ question: '- water the beans at dawn', answer: '' }))
+        const lines = (await askForFlashcard(highlight, answering({ question: '- water the beans at dawn', answer: '' })))?.blocks
         expect(lines).toEqual([`${highlight.line} [[Flashcard]]`])
         expect(flashcardAddedWords(highlight, lines!)).toMatch(/Highlight the words to hide, or add the answer under the Flashcard/)
         expect(flashcardAddedWords(highlight, [...lines!, '  an answer'])).toBe("Flashcard added to today's journal, with its answer.")
@@ -191,5 +191,48 @@ describe('Make a Flashcard from an annotation', () => {
         const form = answering({ question: 'anything', answer: '' })
         expect(await askForFlashcard(drawing, form)).toBeNull()
         expect(form).not.toHaveBeenCalled()
+    })
+})
+
+describe('the concept a Flashcard goes under', () => {
+    it("asks for it after the question and the answer, starting with the concept given, and answers it", async () => {
+        const form = flashcardForm(highlight, 'Garden')
+        expect(form.fields.map((one) => one.id)).toEqual(['question', 'answer', 'concept'])
+        expect(field(form, 'concept')).toMatchObject({ label: 'Concept', kind: 'concept', value: 'Garden' })
+        const asked = await askForFlashcard(highlight, answering({ question: '- When?', answer: '', concept: 'Kitchen' }), 'Garden')
+        expect(asked?.concept).toBe('Kitchen')
+    })
+
+    it('answers no concept when the field is left empty', async () => {
+        expect((await askForFlashcard(highlight, answering({ question: '- When?', answer: '', concept: '  ' }), 'Garden'))?.concept).toBeNull()
+        expect(field(flashcardForm(highlight, null), 'concept').value).toBe('')
+    })
+
+    it('says the concept in the notice', () => {
+        expect(flashcardAddedWords(highlight, ['When? [[Flashcard]]', '  at dawn'], 'Garden')).toBe("Flashcard added to today's journal under Garden, with its answer.")
+    })
+})
+
+describe('a Flashcard created outside a reader', () => {
+    it("asks for a question, an answer and a concept from the side bar, with no link, for today's journal", async () => {
+        const form = newFlashcardForm({ concept: 'Garden' })
+        expect(form.fields.map((one) => one.id)).toEqual(['question', 'answer', 'concept'])
+        expect(form.note).toBe("The Flashcard goes in today's journal.")
+        const asked = await askForNewFlashcard({ concept: 'Garden' }, answering({ question: '- When are the beans watered?', answer: '- at dawn', concept: 'Garden' }))
+        expect(asked).toEqual({ blocks: ['When are the beans watered? [[Flashcard]]', '  at dawn'], concept: 'Garden' })
+    })
+
+    it("starts from the line `/Create a Flashcard` was typed on, with no concept field, since the Flashcard takes the line's place", async () => {
+        const form = newFlashcardForm({ question: 'When are the beans watered?', answer: '- at dawn' })
+        expect(form.fields.map((one) => one.id)).toEqual(['question', 'answer'])
+        expect(field(form, 'question').value).toBe('When are the beans watered?')
+        expect(field(form, 'answer').value).toBe('- at dawn')
+        const asked = await askForNewFlashcard({ question: 'x' }, answering({ question: '- When?', answer: '' }))
+        expect(asked).toEqual({ blocks: ['When? [[Flashcard]]'], concept: null })
+    })
+
+    it('writes nothing without a question, or when cancelled', async () => {
+        expect(await askForNewFlashcard({ concept: null }, answering({ question: '- ', answer: '- at dawn', concept: '' }))).toBeNull()
+        expect(await askForNewFlashcard({ concept: null }, answering(undefined))).toBeNull()
     })
 })

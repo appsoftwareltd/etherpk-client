@@ -4,7 +4,7 @@
  * the [[Answer]]; one with no Answer turns each Highlight into a [[Cloze]]. Each person's
  * [[Review History]] is kept in their [[Personal Records]], never in a Document (ADR 0221, 0222).
  *
- * In the interface it is one Activity Bar icon (the side bar), the Review tab, **Make a Flashcard**
+ * In the interface it is one Activity Bar icon (the side bar), the Review tab, **Create a Flashcard**
  * beside Copy to journal in the PDF and EBook readers, and four settings. Compiled into the Client as
  * a Built-in Extension, and reaches the Client only through the Extension API.
  */

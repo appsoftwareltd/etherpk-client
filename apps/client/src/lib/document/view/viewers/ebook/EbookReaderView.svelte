@@ -723,7 +723,7 @@
     <button type="button" class={[button, bookmarked && "etherpk-ebook-bookmarked"]} aria-label={bookmarkLabel} data-tooltip={bookmarkLabel} aria-pressed={bookmarked} onclick={toggleBookmark} data-testid="ebook-bookmark">{@render icon("bookmark")}</button>
     <button type="button" class={button} aria-label="Read aloud" data-tooltip="Read aloud" aria-pressed={reader.readAloud.state !== "off"} onclick={toggleReadAloud} data-testid="ebook-read-aloud">{@render icon("ebook-read-aloud")}</button>
     <button type="button" class={button} aria-label="Highlight text" data-tooltip="Highlight text as you select it" aria-description="Highlight text as you select it" aria-pressed={reader.highlightToolOn} onclick={() => reader.toggleHighlightTool()} data-testid="ebook-tool-highlight">{@render icon("highlight")}</button>
-    <!-- An extension's action for the page in view, such as Make a Flashcard. On a phone it is a row of the More menu. -->
+    <!-- An extension's action for the page in view, such as Create a Flashcard. On a phone it is a row of the More menu. -->
     {#each pageActions as action (action.id)}
         <button type="button" class={`${button} max-sm:hidden`} aria-label={action.title} data-tooltip={action.title} onclick={() => runOnPage(action)} data-testid="ebook-page-action" data-action={action.id}>{@render icon(action.icon)}</button>
     {/each}
@@ -1148,7 +1148,7 @@
     }
     /* A highlight's three buttons (Note, To journal, Delete) keep their equal columns, and each
        extension's action (annotation-actions.ts) takes a row of its own under them: a title such as
-       "Make a Flashcard" in a fourth column would widen all four past a phone's width. */
+       "Create a Flashcard" in a fourth column would widen all four past a phone's width. */
     .etherpk-ebook-actions--rows {
         grid-auto-flow: row;
         grid-template-columns: repeat(var(--ebook-action-columns, 3), 1fr);

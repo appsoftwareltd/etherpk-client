@@ -18,9 +18,15 @@ export interface AnnotationAction {
     forPage?: boolean;
     icon?: string;
     id: string;
-    lines(annotation: AnnotationSnapshot): string[] | null | Promise<string[] | null>;
+    lines(annotation: AnnotationSnapshot): AnnotationLines | null | Promise<AnnotationLines | null>;
     title: string;
 }
+
+// @beta
+export type AnnotationLines = string[] | {
+    blocks: string[];
+    concept: string | null;
+};
 
 // @beta
 export interface AnnotationSnapshot {
@@ -74,6 +80,13 @@ export interface BlockEditorOptions {
     title: string;
 }
 
+// @beta
+export interface CaretBlock {
+    readonly document: string;
+    readonly nested: string;
+    readonly words: string;
+}
+
 // @public
 export interface ChooseChoice {
     label: string;
@@ -109,6 +122,8 @@ export type CommandHandler = (arg?: unknown) => unknown;
 
 // @public
 export interface CommandMenuContext {
+    // @beta
+    readonly blockAtCaret?: 'empty' | 'words' | 'task' | 'heading' | 'fence';
     bodyWritable: boolean;
     readonly conceptsAtCaret?: readonly string[];
     inTable: boolean;
@@ -336,6 +351,8 @@ export interface ExtensionContext {
     readonly graphSidebar: ExtensionGraphSidebar;
     readonly icons: ExtensionIcons;
     readonly index: ExtensionIndex;
+    // @beta
+    readonly journal: ExtensionJournal;
     readonly journalPanels: ExtensionJournalPanels;
     readonly keybindings: ExtensionKeybindings;
     readonly layout: ExtensionLayout;
@@ -422,6 +439,8 @@ export interface ExtensionDocuments {
 
 // @public
 export interface ExtensionEditor {
+    // @beta
+    blockAtCaret(): CaretBlock | null;
     insertBlock(text: string, options?: {
         focus?: boolean;
     }): boolean;
@@ -431,6 +450,8 @@ export interface ExtensionEditor {
     registerFence(info: string, widget: FenceWidget, options?: FenceOptions): () => void;
     // @beta
     registerLinkActions(actions: LinkActions): () => void;
+    // @beta
+    replaceBlock(block: CaretBlock, blocks: string[]): Promise<ReplacedBlock>;
 }
 
 // @beta
@@ -507,6 +528,11 @@ export interface ExtensionIndex {
 
 // @public
 export type ExtensionIsolation = 'shadow' | 'page';
+
+// @beta
+export interface ExtensionJournal {
+    add(options: JournalAddOptions): Promise<JournalAdded>;
+}
 
 // @public
 export interface ExtensionJournalPanels {
@@ -738,7 +764,7 @@ export interface FormField {
     };
     hint?: string;
     id: string;
-    kind?: 'text' | 'blocks';
+    kind?: 'text' | 'blocks' | 'concept';
     label: string;
     multiline?: boolean;
     oneBlock?: boolean;
@@ -812,6 +838,17 @@ export interface InlinePanelOptions {
         destroy(): void;
     };
     onClose?(reason: InlinePanelCloseReason): void;
+}
+
+// @beta
+export interface JournalAdded {
+    day: string;
+}
+
+// @beta
+export interface JournalAddOptions {
+    blocks: string[];
+    concept?: string | null;
 }
 
 // @public
@@ -1077,6 +1114,13 @@ export type ReadExtensionPackageResult = {
     ok: false;
     errors: string[];
 };
+
+// @beta
+export interface ReplacedBlock {
+    document: string;
+    // (undocumented)
+    where: 'in-place' | 'journal';
+}
 
 // @public
 export interface SettingDeclaration {

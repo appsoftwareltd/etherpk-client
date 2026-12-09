@@ -69,3 +69,44 @@ export interface ExtensionJournalPanels {
      */
     register(panel: JournalPanel): () => void
 }
+
+/**
+ * What to add to today's Journal Entry.
+ *
+ * @beta
+ */
+export interface JournalAddOptions {
+    /**
+     * The blocks, each without its "- ", in the shape an annotation action's `lines` answers: two
+     * spaces before a block for each level it is nested, and a block's lines after its first, after
+     * a line feed, its Continuation Lines.
+     */
+    blocks: string[]
+    /**
+     * The concept the blocks go under: the first top-level block of the entry that links that
+     * concept and holds nothing else takes them as its last children, or a new `- [[concept]]` block
+     * is started at the end of the entry for them, so they answer to the concept as a Task made from
+     * a Kanban Board does. Null, left out, or today's entry itself: at the end of the entry.
+     */
+    concept?: string | null
+}
+
+/**
+ * Where blocks were added.
+ *
+ * @beta
+ */
+export interface JournalAdded {
+    /** The entry written to, `YYYY-MM-DD`: today's when the blocks were written. */
+    day: string
+}
+
+/**
+ * Writing to today's Journal Entry, which is created when the day has none.
+ *
+ * @beta
+ */
+export interface ExtensionJournal {
+    /** Add blocks to today's entry, under a concept or at its end. Rejects when the blocks are not in the shape asked for, or cannot be written. */
+    add(options: JournalAddOptions): Promise<JournalAdded>
+}

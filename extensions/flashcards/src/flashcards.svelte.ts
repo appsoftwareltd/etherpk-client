@@ -1,18 +1,19 @@
 /**
  * Flashcards' wiring in one graph: the live model, its two Views, its Commands, Show Flashcards in
- * the Context Menus, the buttons after each marker in the editor, Make a Flashcard in the readers,
+ * the Context Menus, the buttons after each marker in the editor, Create a Flashcard in the readers,
  * and the count on the Activity Bar's icon. A `.svelte.ts` module, for the runes that keep the
  * active document, the side bar's concept, the Review's scope and the count current.
  */
 import type { ExtensionContext, MenuTarget } from '@appsoftwareltd/etherpk-extension-api'
 
-import { annotationHasWords, askForFlashcard, flashcardAddedWords } from './annotation'
+import { annotationHasWords } from './annotation'
 import { devModel } from './model/dev-hooks'
 import type { ReviewSession } from './model/model'
 import { readScope, WHOLE_GRAPH, type ReviewAsk, type ReviewScope } from './model/scope'
 import ReviewTab from './views/ReviewTab.svelte'
 import Sidebar from './views/Sidebar.svelte'
 import { editFlashcard as openFlashcardEditor, showFlashcard as openFlashcardPage, type FlashcardLine, type FlashcardPlace } from './views/edit-flashcard'
+import { createFlashcardAtCaret, createFlashcardDeps, createFlashcardInJournal, readerConcepts } from './views/create-flashcard'
 import { createReviewKeeper } from './views/kept-review'
 import { isBulletLine, markerActions, markerLinkActions } from './views/marker-actions'
 import { reactive } from './views/reactive.svelte'
@@ -23,6 +24,8 @@ export const SIDEBAR = 'flashcards.sidebar'
 export const REVIEW = 'flashcards.review'
 /** The Command that shows a concept's Flashcards in the side bar: Show Flashcards. */
 export const SHOW = 'flashcards.show'
+/** `/Create a Flashcard`, from the line at the caret. */
+export const CREATE_AT_CARET = 'flashcards.createAtCaret'
 /** Where the scope last reviewed is kept on the device, so a reload returns to it. */
 const SCOPE_KEY = 'review-scope'
 /** Where the side bar's concept is kept on the device, so a reload returns to it. */
@@ -54,6 +57,8 @@ export function startFlashcards(context: ExtensionContext): () => void {
     // A place the Review gives is the last scan's: each is found again in its page as it is now
     // (`placeNow`), since a line typed above the Flashcard moves it before the scan follows.
     const openDeps = { openAt: (document: string, line: number) => openAt(document, line), notify: (message: string) => context.notify(message), placeNow: (ids: readonly string[]) => live.placeNow(ids) }
+    // Creating a Flashcard from the side bar or from `/Create a Flashcard`, through the context.
+    const creating = createFlashcardDeps(context)
     const editFlashcard = (place: FlashcardPlace) => void openFlashcardEditor({ ...openDeps, editBlock: (options) => context.dialogs.editBlock(options) }, place)
     const showFlashcard = (place: FlashcardLine) => void openFlashcardPage(openDeps, place)
     // What the side bar asked the Review to go on with, until the Review tab takes it. The tab's own
@@ -108,7 +113,18 @@ export function startFlashcards(context: ExtensionContext): () => void {
 
     context.views.register(
         SIDEBAR,
-        svelteView(Sidebar, { model, activeDocument: () => active, filter: () => filter.current, showConcept, nameFilters: context.nameFilters, openReview, openAt: (document: string, line: number) => openAt(document, line), deleteHistory }),
+        svelteView(Sidebar, {
+            model,
+            activeDocument: () => active,
+            filter: () => filter.current,
+            showConcept,
+            nameFilters: context.nameFilters,
+            openReview,
+            openAt: (document: string, line: number) => openAt(document, line),
+            deleteHistory,
+            // Create a Flashcard, under the concept the side bar shows (ADR 0229).
+            createFlashcard: () => void createFlashcardInJournal(creating, filter.current.kind === 'concept' ? filter.current.name : null),
+        }),
     )
     /** Suspend or resume Flashcards from the marker's menu, saying so: nothing on the line shows it. */
     const setSuspended = async (ids: string[], suspended: boolean) => {
@@ -195,18 +211,36 @@ export function startFlashcards(context: ExtensionContext): () => void {
         ),
     )
 
-    // Make a Flashcard from a PDF annotation, an EBook highlight, selected words, or the page in view
+    // Create a Flashcard from a PDF annotation, an EBook highlight, selected words, or the page in view
     // (the button on a reader's toolbar): it asks for the question and the answer in a form of two
     // editors on a draft (ADR 0224), then writes the question, the link and the marker to today's
     // journal, with the answer's blocks under it. Nothing is written until then.
+    // The concept each file's Flashcards were last put under, for the next one made from it.
+    const readers = readerConcepts()
     context.annotations.registerAction({
         id: 'flashcards.from-annotation',
-        title: 'Make a Flashcard',
+        title: 'Create a Flashcard',
         icon: 'flashcards',
         forPage: true,
         appliesTo: annotationHasWords,
-        lines: (annotation) => askForFlashcard(annotation, (options) => context.dialogs.form(options)),
-        done: flashcardAddedWords,
+        lines: (annotation) => readers.ask(annotation, (options) => context.dialogs.form(options)),
+        done: (annotation, lines) => readers.notice(annotation, lines),
+    })
+
+    // `/Create a Flashcard`: the line at the caret made into a Flashcard, in its place (ADR 0229). Not
+    // in a Protected Document, whose words the Client never hands an extension, nor on a heading,
+    // a task or fenced code.
+    context.commands.register(CREATE_AT_CARET, () => void createFlashcardAtCaret(creating))
+    context.commandMenu.register({
+        id: CREATE_AT_CARET,
+        title: 'Create a Flashcard',
+        detail: 'From this line, with a question and an answer',
+        icon: 'flashcards',
+        group: 'Insert',
+        order: 141,
+        keywords: ['flashcard', 'card', 'create', 'new', 'question', 'review'],
+        when: (ctx) => ctx.bodyWritable && ctx.protectedDocument !== true && (ctx.blockAtCaret === 'words' || ctx.blockAtCaret === 'empty'),
+        command: CREATE_AT_CARET,
     })
 
     // The count on the Activity Bar's icon: how many Flashcards wait now in the whole graph.

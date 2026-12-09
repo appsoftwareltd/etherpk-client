@@ -1,6 +1,6 @@
 /**
  * The **annotation action** Contribution Point: a button an extension adds beside Copy to journal
- * wherever a reader offers it for one annotation, such as Flashcards' "Make a Flashcard". The PDF
+ * wherever a reader offers it for one annotation, such as Flashcards' "Create a Flashcard". The PDF
  * reader draws it on each row of its Annotations list (`PdfSidePanel.svelte`), the EBook reader on a
  * highlight's buttons over the page and on its row in the Highlights list (`EbookReaderView.svelte`,
  * `EbookSidePanel.svelte`). An action that asks (`forPage`) is also on each reader's toolbar, for
@@ -14,7 +14,7 @@
  * Extensions add actions through their context (`annotations.registerAction`, Proposed), which puts
  * the id under the extension's own and takes the action back when the extension stops.
  */
-import type { AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
+import type { AnnotationLines, AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
 
 import { fencedBlocks } from '#lib/document/fenced-code.js'
 
@@ -42,7 +42,7 @@ export interface ClientAnnotationAction {
      * later lines (after a line feed) its Continuation Lines, or null for none. A promise when the
      * action asks the person something first.
      */
-    lines(annotation: AnnotationSnapshot): string[] | null | Promise<string[] | null>
+    lines(annotation: AnnotationSnapshot): AnnotationLines | null | Promise<AnnotationLines | null>
     /** The notice once the bullets are written, given the lines `lines` answered. */
     done(annotation: AnnotationSnapshot, lines: readonly string[]): string
 }
@@ -87,6 +87,19 @@ export function annotationActionText(action: Pick<ClientAnnotationAction, 'id'>,
     return bullets.length === 0 ? null : bullets.join('')
 }
 
+/**
+ * An action's answer as its blocks and the concept to write them under: a list of blocks is written at
+ * the end of the entry (no concept). Throws on a concept that is not words or null.
+ */
+export function annotationAnswer(action: Pick<ClientAnnotationAction, 'id'>, answer: unknown): { blocks: unknown; concept: string | null } {
+    if (answer === null || Array.isArray(answer) || typeof answer !== 'object') return { blocks: answer, concept: null }
+    const { blocks, concept } = answer as { blocks?: unknown; concept?: unknown }
+    if (concept !== null && concept !== undefined && (typeof concept !== 'string' || concept.trim() === '')) {
+        throw new Error(`Annotation action "${action.id}" answered a concept that is not a name.`)
+    }
+    return { blocks, concept: typeof concept === 'string' ? concept.trim() : null }
+}
+
 /** A line that starts a list item, which as a Continuation Line would start a block of its own instead. */
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/
 
@@ -127,21 +140,23 @@ export type AnnotationActionOutcome =
 export async function runAnnotationAction(
     action: ClientAnnotationAction,
     annotation: AnnotationSnapshot,
-    write: (text: string) => Promise<unknown>,
+    write: (text: string, concept: string | null) => Promise<unknown>,
 ): Promise<AnnotationActionOutcome> {
     let text: string | null
     let lines: string[] = []
+    let concept: string | null = null
     try {
-        const answer: unknown = await action.lines(annotation)
-        text = annotationActionText(action, answer)
-        if (text !== null) lines = answer as string[]
+        const answer = annotationAnswer(action, await action.lines(annotation))
+        text = annotationActionText(action, answer.blocks)
+        if (text !== null) lines = answer.blocks as string[]
+        concept = answer.concept
     } catch (error) {
         console.error(`[annotation-actions] ${action.extensionName}: "${action.id}" failed`, error)
         return { kind: 'failed', notice: `${action.extensionName} could not finish “${action.title}”. Nothing was added to today's journal.` }
     }
     if (text === null) return { kind: 'nothing' }
     try {
-        await write(text)
+        await write(text, concept)
     } catch (error) {
         console.error(`[annotation-actions] ${action.extensionName}: "${action.id}" could not write to today's journal`, error)
         return { kind: 'failed', notice: `“${action.title}” could not write to today's journal. Try again.` }

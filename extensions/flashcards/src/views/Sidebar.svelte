@@ -36,6 +36,7 @@
         openReview,
         openAt,
         deleteHistory,
+        createFlashcard,
     }: ViewMountProps & {
         model: FlashcardsModel;
         /** The document the person is working in, or null. */
@@ -50,6 +51,8 @@
         openAt: (document: string, line: number) => void;
         /** Ask, then delete the person's Review History in this graph. */
         deleteHistory: () => Promise<void>;
+        /** Create a Flashcard for today's journal, under the concept the View shows. */
+        createFlashcard: () => void;
     } = $props();
 
     /** Ids being resumed, so a second press does nothing while the first is saved. */
@@ -242,6 +245,18 @@
 {/snippet}
 
 <!-- The View scrolls itself: the Sidebar gives it its height and no scroll of its own. -->
+{#snippet createRegion(dividerBelow: boolean)}
+    <!-- Create a Flashcard (ADR 0229): shown whatever the scan is doing, since writing one needs none of
+         it. Not part of what the side bar lists, so a region of its own between two dividers, each
+         with the side bar's gap on both sides (Style Guide, Shape and spacing). Its divider below is
+         its own above Needs you, and the footer's where the footer follows it. -->
+    <div class={["border-t border-(--gk-border-soft) pt-5", dividerBelow && "border-b pb-5"]} data-testid="flashcards-create-region">
+        <button type="button" class="gk-button gk-button--primary w-full" onclick={createFlashcard} data-testid="flashcards-create">
+            <span class="min-w-0 truncate">{conceptName === null ? "Create a Flashcard" : `Create a Flashcard for ${conceptName}`}</span>
+        </button>
+    </div>
+{/snippet}
+
 <div class="flashcards-sidebar flex h-full min-h-0 flex-col gap-5 overflow-y-auto p-3 *:shrink-0 text-sm text-(--gk-text-default)" data-testid="flashcards-sidebar" data-status={model.status} data-concept={conceptName ?? ""} tabindex="-1" bind:this={root}>
     {#if model.status === "loading"}
         <p class="loading m-0 text-(--gk-text-muted)" aria-busy="true">Finding your Flashcards…</p>
@@ -257,8 +272,8 @@
                      see it and clear it: kept out of sight, it would narrow the first Flashcard they make. -->
                 <div class="min-w-0" data-testid="flashcards-filter" {@attach mountFilter}></div>
             {/if}
-            <p class="m-0 text-base font-semibold text-(--gk-text-strong)">Make your first Flashcard</p>
-            <p class="m-0 text-(--gk-text-muted)">Add [[Flashcard]] to the end of a block. The block is the question, and the blocks nested under it are the answer.</p>
+            <p class="m-0 text-base font-semibold text-(--gk-text-strong)">Create your first Flashcard</p>
+            <p class="m-0 text-(--gk-text-muted)">Press Create a Flashcard below, or add [[Flashcard]] to the end of a block. The block is the question, and the blocks nested under it are the answer.</p>
             <!-- The examples are drawn as the editor draws the Blocks, with the link's brackets and the
                  highlight's == showing, as they do on the line being typed: what to type, and how it looks. -->
             <ul class="example m-0 rounded-lg px-3 py-2 text-(--gk-text-default)" data-testid="flashcards-example-answer">
@@ -381,6 +396,9 @@
             {/if}
         </section>
 
+        <!-- Above what needs the person, under the day's card. -->
+        {@render createRegion(attention > 0)}
+
         {#if attention > 0}
             <section class="flex flex-col gap-1" data-testid="flashcards-attention">
                 {@render heading("Needs you")}
@@ -399,9 +417,13 @@
             </section>
         {/if}
     {/if}
+    <!-- Loading, failed or with no Flashcards yet: there is no day's card, so after what shows. -->
+    {#if model.status === "loading" || model.status === "error" || graphEmpty}
+        {@render createRegion(false)}
+    {/if}
 
     {#if model.notes.length > 0 || (model.hasProtected && model.status === "ready") || model.status === "ready"}
-        <footer class="flex flex-col items-start gap-2 border-t border-(--gk-border-soft) pt-3">
+        <footer class="flex flex-col items-start gap-2 border-t border-(--gk-border-soft) pt-5">
             {#each model.notes as note (note)}
                 <p class="m-0 text-(--gk-text-muted)" data-testid="flashcards-note">{note}</p>
             {/each}

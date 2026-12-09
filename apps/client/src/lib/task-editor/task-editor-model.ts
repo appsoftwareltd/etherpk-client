@@ -5,6 +5,7 @@
  */
 import { priorityColour } from '#lib/document/task-priority-colour.js'
 import { isFreeTagWord, type TaskPriority, type TaskStatus } from '#lib/document/task-tags.js'
+import type { BlockPlace } from '#lib/document/journal-placement.js'
 import type { TaskWriteOutcome } from '#lib/document/task-write.js'
 
 /** The priority chips, None first and then the most pressing, each priority in its colour. */
@@ -77,19 +78,27 @@ export interface NewTaskFields {
 /** The text a new task's description starts with: one empty bullet to type in. */
 export const EMPTY_DESCRIPTION = '- '
 
+/** What a new task's form started with: its fields, and its description as markdown. */
+export interface NewTaskStart extends NewTaskFields {
+    description: string
+}
+
 /**
- * Whether a new task has nothing in it to lose: nothing typed, nothing chosen but the lane it was
- * started in. Closing an untouched one asks nothing.
+ * Whether a new task has nothing in it to lose: nothing typed or chosen beyond what it started with
+ * (the lane it was started in, and the words, tags and nested lines of the line `/Create a Task` was
+ * typed on). Closing an untouched one asks nothing.
  */
-export function isUntouched(fields: NewTaskFields, startedIn: TaskStatus, description: string): boolean {
+export function isUntouched(fields: NewTaskFields, started: NewTaskStart, description: string): boolean {
+    const blank = (text: string) => (text.trim() === EMPTY_DESCRIPTION.trim() ? '' : text.trim())
+    const tags = (list: readonly string[]) => list.map((tag) => tag.toLowerCase()).join(' ')
     return (
-        fields.title.trim() === '' &&
-        fields.status === startedIn &&
-        fields.priority === null &&
-        fields.freeTags.length === 0 &&
-        fields.due === null &&
-        fields.scheduled === null &&
-        (description.trim() === '' || description.trim() === EMPTY_DESCRIPTION.trim())
+        fields.title.trim() === started.title.trim() &&
+        fields.status === started.status &&
+        fields.priority === started.priority &&
+        tags(fields.freeTags) === tags(started.freeTags) &&
+        fields.due === started.due &&
+        fields.scheduled === started.scheduled &&
+        blank(description) === blank(started.description)
     )
 }
 
@@ -99,8 +108,63 @@ export function isUntouched(fields: NewTaskFields, startedIn: TaskStatus, descri
  */
 export type TaskEditorEdit = { kind: 'edit'; document: string; line: number; text: string }
 
+/** A [[Task Status]] the Task Editor's Status field offers, with the word it shows. */
+export interface TaskStatusChoice {
+    status: TaskStatus
+    label: string
+}
+
+/**
+ * The statuses a task can be given in the Task Editor, in the order a task moves through them: a
+ * Kanban Board's Lanes are these, in this order. Archived is not offered: it is how a finished task
+ * leaves the board and the lists (ADR 0167), done with the editor's Archive.
+ */
+export const TASK_STATUS_CHOICES: readonly TaskStatusChoice[] = [
+    { status: 'open', label: 'Open' },
+    { status: 'doing', label: 'Doing' },
+    { status: 'waiting', label: 'Waiting' },
+    { status: 'test', label: 'Test' },
+    { status: 'done', label: 'Done' },
+    { status: 'cancelled', label: 'Cancelled' },
+]
+
 /** What the Task Editor opens on: a new task in a lane, or an existing task. */
-export type TaskEditorStart = { kind: 'new'; status: TaskStatus } | TaskEditorEdit
+/**
+ * A new task the Task Editor opens on. Where it is written: today's journal, under the Block linking
+ * `concept` (a board's "+", the Tasks View's Create a Task); or in place of the Block it was made
+ * from (`/Create a Task`, `at`), whose words, Free Tags and nested Blocks the form starts with.
+ */
+export interface TaskEditorNew {
+    kind: 'new'
+    status: TaskStatus
+    /** The concept the form starts with, which the person may change. Null for none. */
+    concept?: string | null
+    title?: string
+    freeTags?: readonly string[]
+    /** The description the form starts with, as markdown at the left margin. */
+    description?: string
+    /** The Block the task is made from, written over on Create. */
+    at?: BlockPlace
+}
+
+export type TaskEditorStart = TaskEditorNew | TaskEditorEdit
+
+/** Where a new task was written, and the concept it was put under in today's journal (null in place, or for none). */
+export interface CreatedTask {
+    where: 'in-place' | 'journal'
+    document: string
+    /** The task's line in the body (0-based). */
+    line: number
+    /** The task's line as written, at the left margin. */
+    text: string
+    concept: string | null
+}
+
+/** Said when `/Create a Task` found its line changed on Create, and wrote the task to today's journal. */
+export const LINE_CHANGED = "The line changed while you were writing, so the task is in today's journal."
+
+/** Said when a task is created in a Protected Document, whose tasks no list shows. */
+export const PROTECTED_TASK = "Task created. Tasks in Protected Documents aren't listed in the Tasks View."
 
 /** A task archived from the Task Editor, which the board offers to undo as it does its own moves. */
 export interface ArchivedTask {

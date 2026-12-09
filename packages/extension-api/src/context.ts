@@ -18,7 +18,7 @@ import type { ExtensionEmbeddedEditors } from './embedded-editors'
 import type { ExtensionEmbeds } from './embeds'
 import type { ExtensionEvents } from './events'
 import type { ExtensionIndex } from './graph-index'
-import type { ExtensionJournalPanels } from './journal'
+import type { ExtensionJournal, ExtensionJournalPanels } from './journal'
 import type { CommandBarButton, CommandMenuItem, ContextMenuItem, GraphSidebarButton, MenuTarget, MenuTask } from './menus'
 import type { ExtensionNameFilters } from './name-filters'
 import type { ExtensionPersonalRecords } from './personal-records'
@@ -455,6 +455,12 @@ export interface ExtensionContext {
     readonly commandBar: ExtensionCommandBar
     /** Adding panels beneath each Journal Entry. */
     readonly journalPanels: ExtensionJournalPanels
+    /**
+     * Writing blocks to today's Journal Entry, under a concept or at its end.
+     *
+     * @beta
+     */
+    readonly journal: ExtensionJournal
     /**
      * Adding key chords.
      */

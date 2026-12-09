@@ -436,7 +436,7 @@
      * Move the bar to the page's body for as long as it is mounted, above a dialog's stacking, and
      * tell a dialog that fills the phone's screen how much of its foot the bar covers
      * (`--gk-dialog-bar-inset`, read by the shared Dialog): its buttons then sit above the bar, so
-     * Make a Flashcard or Create task can be pressed while an editor in it has the keyboard. The
+     * Create a Flashcard or Create task can be pressed while an editor in it has the keyboard. The
      * room is kept until the dialog closes.
      */
     function onBody(node: HTMLElement): () => void {

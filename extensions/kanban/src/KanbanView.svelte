@@ -30,7 +30,7 @@
     import ChoiceDropdown from "#lib/components/ChoiceDropdown.svelte";
     import FilterInput from "#lib/components/FilterInput.svelte";
     import { PRIORITY_LABEL_CLASSES, priorityColour } from "#lib/document/task-priority-colour.js";
-    import { findIndexedTask, isTaskLine, type TaskChanges, type TaskWrite, type TaskWriteOutcome, undoTaskWrite, writeTaskChanges } from "#lib/document/task-write.js";
+    import { isTaskLine, type TaskChanges, type TaskWrite, type TaskWriteOutcome, undoTaskWrite, withIndexedTask, writeTaskChanges } from "#lib/document/task-write.js";
     import type { DocumentStore } from "#lib/document/types.js";
     import { TASK_COPY_LANE_REFERENCE, TASK_COPY_REFERENCE } from "#lib/document/commands/agent-instruction-commands.js";
     import DocumentView from "#lib/document/view/DocumentView.svelte";
@@ -77,10 +77,8 @@
     import { laneTasks, readBoard, SECTION_PAGE_SIZE } from "./board-queries";
     import KanbanCardText from "./KanbanCardText.svelte";
     import KanbanConceptFilter from "./KanbanConceptFilter.svelte";
-    import TaskEditor from "./TaskEditor.svelte";
-    import type { ArchivedTask, TaskEditorStart } from "./task-editor-model";
-    import { type RemovedTask, restoreTask } from "./task-editor-writes";
     import type { KanbanCardTarget, KanbanLaneTarget } from "./kanban-commands";
+    import { TASK_OPEN_FOR_BOARD, TASK_RESTORE_DELETED } from "./task-editor-commands";
     import { type MovedTask, moveTasks, revertMoves } from "./lane-move";
     import { centreWithin, movedOutOfViewText } from "./move-follow";
     import { createStatusDismiss } from "./status-dismiss";
@@ -136,9 +134,9 @@
     // `busy` while what it says is still under way, so it does not go away by itself (`status-dismiss.ts`).
     let cascade = $state.raw<{ text: string; entry: BoardHistory | null; busy?: boolean } | null>(null);
     /** What the [[Task Editor]] is open on (ADR 0170), or null while it is closed. */
-    let taskEditor = $state.raw<TaskEditorStart | null>(null);
     /** A task the Task Editor deleted, which the board offers to put back. */
-    let deleted = $state.raw<{ text: string; removed: RemovedTask | null; busy?: boolean } | null>(null);
+    /** A task the Task Editor deleted, which Undo puts back: what the Client told the board, handed back to it. */
+    let deleted = $state.raw<{ text: string; removed: unknown; busy?: boolean } | null>(null);
     /** The status line on screen: a move's, which wins, or a deleted task's. */
     const statusShown = $derived(cascade ?? deleted);
     /** The status line goes away by itself a few seconds after it appears, unless the pointer or the keyboard is on it. */
@@ -512,14 +510,14 @@
     async function restoreDetail(remembered: TaskDetailState): Promise<void> {
         const store = workspaceService("store");
         if (!store) return;
-        const found = await findIndexedTask(store, { concept: remembered.document, line: remembered.line, text: remembered.label });
+        const found = await withIndexedTask(store, { concept: remembered.document, line: remembered.line, text: remembered.label }, (at) => at.index - at.bodyStart);
         // Something else was opened while this was being found.
         if (detail !== null) return;
-        if ("reason" in found && found.reason === "missing") {
+        if (typeof found !== "number" && found.reason === "missing") {
             rememberDetail(null);
             return;
         }
-        detail = { ...remembered, line: "reason" in found ? rememberedTaskLine(store, remembered) : found.index - found.bodyStart };
+        detail = { ...remembered, line: typeof found === "number" ? found : rememberedTaskLine(store, remembered) };
     }
 
     /** The remembered line, when the document still has a task there, or the top of the document. */
@@ -1061,35 +1059,39 @@
 
     // ── The Task Editor (ADR 0170) ──────────────────────────────────────────
 
-    /**
-     * Move an element to the page's body for as long as it is mounted. Moving an element drops the
-     * focus from inside it, and the dialog has put the focus in its title by now, so it is put back.
-     */
-    function onBody(node: HTMLElement): () => void {
-        const focused = document.activeElement;
-        document.body.appendChild(node);
-        if (focused instanceof HTMLElement && node.contains(focused)) focused.focus();
-        return () => node.remove();
-    }
-
     /** Open the card's task in the Task Editor: what clicking a card, or Enter on it, does. */
     function editCard(card: BoardCard): void {
-        taskEditor = { kind: "edit", document: card.document, line: card.line, text: card.text };
+        openTaskEditor({ kind: "edit", document: card.document, line: card.line, text: card.text });
     }
 
     /** Open the Task Editor on a new task in `status`, written into today's journal entry. */
     function newTask(status: TaskStatus): void {
-        taskEditor = { kind: "new", status };
+        openTaskEditor({ kind: "new", status });
+    }
+
+    /**
+     * The Client's Task Editor (ADR 0229), opened for this board: the board's concept, its panel,
+     * and Archive and Delete told back to the board, for its Undo.
+     */
+    function openTaskEditor(start: { kind: "edit"; document: string; line: number; text: string } | { kind: "new"; status: TaskStatus }): void {
+        void workspaceService("commands")?.execute(TASK_OPEN_FOR_BOARD, {
+            start,
+            concept: addsUnder,
+            panelId,
+            visibility,
+            onclose: taskEditorClosed,
+            onarchived: taskArchived,
+            ondeleted: taskDeleted,
+        });
     }
 
     /** The Task Editor closed: the board reads again, for whatever it wrote. */
     function taskEditorClosed(): void {
-        taskEditor = null;
         retry();
     }
 
     /** A task archived from the Task Editor, kept as a board move so Undo and Mod+Z take it back. */
-    function taskArchived(archived: ArchivedTask): void {
+    function taskArchived(archived: { document: string; label: string; status: TaskStatus; priority: 1 | 2 | 3 | null; outcome: Extract<TaskWriteOutcome, { ok: true }> }): void {
         const from: BoardCell = { status: archived.status, priority: archived.priority };
         const entry: HistoryEntry = {
             document: archived.document,
@@ -1107,7 +1109,7 @@
     }
 
     /** A task deleted from the Task Editor, with everything nested under it: said, with Undo. */
-    function taskDeleted(removed: RemovedTask, label: string): void {
+    function taskDeleted(removed: unknown, label: string): void {
         cascade = null;
         deleted = { text: `Deleted "${label}" and everything nested under that task.`, removed };
         announcement = deleted.text;
@@ -1115,11 +1117,10 @@
 
     /** Put back the task the Task Editor deleted, unless the text around it changed since. */
     async function undoDelete(): Promise<void> {
-        const removed = deleted?.removed;
-        const store = workspaceService("store");
-        if (!removed || !store) return;
+        const removed = deleted?.removed as { concept: string } | null | undefined;
+        if (!removed) return;
         deleted = { text: "Putting the task back…", removed: null, busy: true };
-        const outcome = await restoreTask(store, removed);
+        const outcome = ((await workspaceService("commands")?.execute(TASK_RESTORE_DELETED, removed)) ?? { ok: false, reason: "missing" }) as { ok: true } | { ok: false; reason: string };
         deleted = outcome.ok ? { text: "Undone: the task is back where it was.", removed: null } : null;
         if (!outcome.ok) {
             notice =
@@ -2078,21 +2079,6 @@
                 {/key}
             </div>
         </section>
-    {/if}
-    {#if taskEditor}
-        <!-- On the page's body, not in the board: the board sits in a transformed pane, and a
-             fixed dialog inside one is placed, and clipped, by the pane. -->
-        <div {@attach onBody}>
-            <TaskEditor
-                concept={addsUnder}
-                start={taskEditor}
-                {panelId}
-                {visibility}
-                onclose={taskEditorClosed}
-                onarchived={taskArchived}
-                ondeleted={taskDeleted}
-            />
-        </div>
     {/if}
     {#if drag?.started && boardEl}
         <!-- The carried copy, placed inside the board rather than fixed to the window, since a

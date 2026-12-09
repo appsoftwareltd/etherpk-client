@@ -2,7 +2,7 @@
     /**
      * The dialog behind `context.dialogs.form` and `context.dialogs.editBlock`: fields answered at
      * once, drawn like the Client's own dialogs (the shared Dialog) with a line naming the extension
-     * that asks, as `PromptDialog.svelte` is. Flashcards' Make a Flashcard asks for a question and an
+     * that asks, as `PromptDialog.svelte` is. Flashcards' Create a Flashcard asks for a question and an
      * answer with a form, and its Flashcard Editor edits one with a Block Editor: one dialog for both,
      * so the two look and behave alike (ADR 0224).
      *
@@ -39,13 +39,17 @@
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";
     import { onMount, tick, untrack } from "svelte";
 
+    import NameFilterBox from "#lib/components/NameFilterBox.svelte";
+    import { getActiveGraphIndex } from "#lib/document/backlinks/index.js";
     import { createHeldDocument } from "#lib/document/held-document.js";
+    import { prefersMobileLayout } from "#lib/layout/breakpoint.js";
     import type { EditorDocument } from "#lib/document/types.js";
     import { blockPartNames } from "#lib/document/view/block-part-range.js";
     import { hasKeyboard, helpForKey } from "#lib/surface/control-help.js";
     import BlocksField from "./BlocksField.svelte";
     import { EDITORS_FRAME } from "./editors-frame";
-    import { closeOutcome, firstFieldInError, formAnswer, formDescribedBy, type FormDialogRequest, formErrors, formFilled, formKeySubmits, formValues, isBlocksField } from "./form-dialog";
+    import { closeOutcome, firstFieldInError, formAnswer, formDescribedBy, type FormDialogRequest, formErrors, formFilled, formKeySubmits, formValues, isBlocksField, isConceptField } from "./form-dialog";
+    import type { NameFilterIndex } from "./name-filter-box";
 
     const { options: request, from, onanswer }: { options: FormDialogRequest; from: string; onanswer: (value: Record<string, string> | BlockEditorClosed | undefined) => void } = $props();
 
@@ -92,6 +96,12 @@
     const hasArea = formFields.some((field) => field.multiline || isBlocksField(field));
 
     const fieldId = (id: string) => `${uid}-${id}`;
+
+    /** The open graph's names, which a concept field offers: read through the index as it is now. */
+    const graphNames: NameFilterIndex = {
+        allConcepts: () => getActiveGraphIndex()?.allConcepts() ?? [],
+        onUpdated: (listener) => getActiveGraphIndex()?.onUpdated(listener) ?? (() => {}),
+    };
     /** A label as a sentence reads it, for a refused edit's notice in a field of several Blocks. */
     const inSentence = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
 
@@ -355,6 +365,22 @@
                                 oneBlock={field.oneBlock === true}
                                 onenter={() => moveOn(field.id)}
                             />
+                        {:else if isConceptField(field)}
+                            <label id="{uid}-{field.id}-label" for={fieldId(field.id)} class="gk-label mb-1.5 block">{field.label}</label>
+                            <div class="relative" data-testid={`extension-form-field-${field.id}`}>
+                                <NameFilterBox
+                                    id={fieldId(field.id)}
+                                    describedby={describedBy}
+                                    value={values[field.id] === "" ? null : values[field.id]}
+                                    onchoose={(concept) => (values[field.id] = concept ?? "")}
+                                    label={field.label}
+                                    clearLabel={`Clear the ${inSentence(field.label)}`}
+                                    placeholder={field.placeholder ?? "No concept"}
+                                    phone={prefersMobileLayout()}
+                                    index={graphNames}
+                                    allowNew
+                                />
+                            </div>
                         {:else}
                             <label id="{uid}-{field.id}-label" for={fieldId(field.id)} class="gk-label mb-1.5 block">{field.label}</label>
                             {#if field.multiline}

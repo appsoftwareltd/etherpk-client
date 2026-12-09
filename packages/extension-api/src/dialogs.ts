@@ -114,8 +114,11 @@ export interface FormField {
      * pictures, and files pasted or dropped into it, which are uploaded to the graph's files
      * straight away (and stay there if the form is cancelled). Its text is markdown: `- ` bullets
      * nested two spaces a level. Nothing is written to a document: the form answers the markdown.
+     * Or `concept`, a [[Concept]] chosen as a Name Filter chooses one: typing offers the graph's
+     * names (pages, journal entries, aliases and concepts with no page), and words that are no name
+     * yet are offered as one of their own. Its answer is the name chosen, or empty for none.
      */
-    kind?: 'text' | 'blocks'
+    kind?: 'text' | 'blocks' | 'concept'
     /**
      * The field's text when the dialog opens. Empty when left out. For a `blocks` field, markdown:
      * a line that is not a bullet becomes one.

@@ -413,7 +413,11 @@
                     return view ? insertBlock(view, text, options) : false
                 },
                 openPanel: (options) => openExtensionPanel(getActiveEditorView(), options),
+                // The harness has no graph to write a Block or a journal entry into.
+                blockAtCaret: () => null,
+                replaceBlock: () => Promise.reject(new Error('The editor harness has no graph to write to.')),
             },
+            journal: { add: () => Promise.reject(new Error('The editor harness has no journal to write to.')) },
         })
 
         void (async () => {

@@ -475,6 +475,13 @@
     import { createInstalledSync } from "#lib/extensions/installed-sync.js";
     import { lookupInteractiveFence } from "#lib/document/view/augmentations/interactive-fence-contract.js";
     import { insertBlock } from "#lib/document/view/block-insert.js";
+    import { blockAtEditorCaret } from "#lib/document/view/caret-block-at.js";
+    import { sameConcept } from "#lib/document/concept-rules.js";
+    import { writeInPlaceOrJournal } from "#lib/document/journal-placement.js";
+    import { journalWriter } from "#lib/document/pdf/journal-write.js";
+    import { taskEditorDialog } from "#lib/task-editor/open-task-editor.js";
+    import { registerTaskEditorCommands } from "#lib/task-editor/task-editor-commands.js";
+    import { setTaskEditorHost } from "#lib/task-editor/task-editor-host.js";
     import FenceView from "#lib/document/view/FenceView.svelte";
     import BlockView from "#lib/document/view/BlockView.svelte";
     import { BLOCK_VIEW_KIND, BLOCK_VIEW_TITLE_PREFIX, blockSeen, blockViewAt, blockViewDocument, liveBlockView, openBlockView, parseBlockViewTarget } from "#lib/document/block-view.js";
@@ -3825,6 +3832,8 @@
         RELEASE_VERSION,
     );
     if (extensionCatalogue.broken.length > builtInCatalogue.broken.length) console.error("[extensions] some installed extensions cannot run here", extensionCatalogue.broken);
+    /** The Client's dialogs: an extension's, and the Task Editor's frame and Date Picker. */
+    const clientDialogs = createDialogs();
     const extensionHost = createExtensionHost({
         catalogue: extensionCatalogue,
         switches: createExtensionSwitches(),
@@ -3835,7 +3844,7 @@
             iconSvg,
             storage: typeof localStorage === "undefined" ? undefined : localStorage,
             settings: personSettings(),
-            dialogs: createDialogs(),
+            dialogs: clientDialogs,
             signIn: browserSignIn(),
         },
     });
@@ -5726,6 +5735,12 @@
             if (graph) return { key: `synced:${memberKey ?? ""}`, make: () => syncedPersonalRecords({ graph, memberKey }) };
             return { key: "none", make: () => refusingPersonalRecords("This graph cannot keep your own records.") };
         });
+        /** The store edits go through, the protection projection's: refused when no graph is open. */
+        const storeForWrites = () => {
+            const open = workspaceService("store");
+            if (!open) throw new Error("No graph is open to write to.");
+            return open;
+        };
         const extensionGraph: GraphServices = {
             graphId,
             commands: extensionCommands,
@@ -5794,8 +5809,33 @@
                     return view ? insertBlock(view, text, options) : false;
                 },
                 openPanel: (options) => openExtensionPanel(getActiveEditorView(), options),
+                // Never a Protected Document's Block: its words would reach an extension.
+                blockAtCaret() {
+                    const view = getActiveEditorView();
+                    return view ? blockAtEditorCaret(view, { inProtected: false }) : null;
+                },
+                replaceBlock: (place, lines) =>
+                    writeInPlaceOrJournal(storeForWrites(), place, lines, { day: todayISO(), concept: place.document, sameConcept: sameConcept(place.document) }),
+            },
+            journal: {
+                async add(text, concept) {
+                    const writer = journalWriter(() => storeForWrites(), () => todayISO());
+                    await writer.write(text, concept);
+                    return writer.day() ?? todayISO();
+                },
             },
         };
+        // The Task Editor (ADR 0229) draws with the same parts an extension's dialogs do.
+        setTaskEditorHost({
+            frame: (options) => clientDialogs.frame(options),
+            pickDate: (options) => clientDialogs.pickDate(options),
+            editors: extensionGraph.embeddedEditors,
+            assets: extensionGraph.assets,
+            isDraft: extensionGraph.layout.isDraft,
+            concepts: extensionGraph.concepts,
+            notify: (text, options) => notify(text, options?.action),
+            isProtected: (concept) => protectionKindOf(concept) !== "none",
+        });
         // Where a fence's widget can be drawn outside its document: a tab, or over the window.
         const openFenceTab = (fence: FenceRef) => controller?.openView({ kind: "fence", target: fenceViewTarget(fence) });
         setFenceHosting({
@@ -5823,9 +5863,14 @@
         const detachTaskStatuses = registerTaskStatusCommands(commandRegistry, contributions, {
             store: () => workspaceService("store") ?? null,
         });
+        // Open in task editor, the Tasks View's Create a Task and `/Create a Task` (ADR 0229).
+        const detachTaskEditor = registerTaskEditorCommands(commandRegistry, contributions, taskEditorDialog);
         detachTaskCommands = () => {
             detachAgentInstructions();
             detachTaskStatuses();
+            detachTaskEditor();
+            taskEditorDialog.close();
+            setTaskEditorHost(null);
         };
         // The Quick Notes move and its Command Menu row (ADR 0078). The raw store, not the
         // protection decorator: a journal cannot be protected, and a bare open through the

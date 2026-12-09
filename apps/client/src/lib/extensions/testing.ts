@@ -87,7 +87,13 @@ export function fakeGraphServices(graphId = 'g1') {
             imageUrl: vi.fn(async () => null),
             viewImages: vi.fn(async () => {}),
         },
-        editor: { insertBlock: vi.fn(() => true), openPanel: vi.fn(() => null) },
+        editor: {
+            insertBlock: vi.fn(() => true),
+            openPanel: vi.fn(() => null),
+            blockAtCaret: vi.fn(() => null),
+            replaceBlock: vi.fn(async (place: { document: string }) => ({ where: 'in-place' as const, document: place.document, line: 0 })),
+        },
+        journal: { add: vi.fn(async () => '2026-11-03') },
     }
     return { services, bindings, indexListeners }
 }
@@ -116,4 +122,34 @@ export function fakeClientServices(storage: Storage = memoryStorage(), settings:
             authorize: vi.fn(async (url: string) => ({ code: 'c1', state: new URL(url).searchParams.get('state') ?? '' })),
         },
     }
+}
+
+/**
+ * A synced graph holding `pages`, written on one device and read on another over the loopback relay:
+ * what an extension's test of its writes on a synced graph starts from. `here` is the device the
+ * extension runs on, which has not read any page yet. The test imports `fake-indexeddb/auto` first,
+ * for each device's Local Cache. Loaded on first use, so other tests do not load the sync engine.
+ */
+export async function syncedGraphOnTwoDevices(pages: Record<string, string>) {
+    const [{ createGraphKeyring }, { createLoopbackRelay }, fixture] = await Promise.all([
+        import('#lib/crypto/index.js'),
+        import('#lib/sync/loopback-relay.js'),
+        import('#lib/storage/synced/sync-device-fixture.js'),
+    ])
+    const relay = createLoopbackRelay()
+    const keyring = createGraphKeyring(`extension-${crypto.randomUUID()}`)
+    const elsewhere = await fixture.device(relay, keyring)
+    for (const [name, text] of Object.entries(pages)) await elsewhere.store.createPage(name, text)
+    await elsewhere.graph.flushAll()
+    const here = await fixture.device(relay, keyring)
+    const names = Object.keys(pages).sort()
+    await fixture.eventually(() => {
+        if (here.store.listIdentities().map((identity) => identity.concept).sort().join('\n') !== names.join('\n')) throw new Error('the pages have not reached this device yet')
+    })
+    /** `name`'s text as the other device holds it, once this device's writes have reached it. */
+    async function textElsewhere(name: string): Promise<string> {
+        await here.graph.flushAll()
+        return fixture.textOf(elsewhere, name)
+    }
+    return { here: here.store, elsewhere: elsewhere.store, textElsewhere, eventually: fixture.eventually }
 }

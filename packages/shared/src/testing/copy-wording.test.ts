@@ -17,6 +17,8 @@ describe('findCopyViolations', () => {
         expect(rules('<p>Making a synced graph afterwards gives you a new code.</p>')).toEqual(['make:1'])
         expect(rules('<p>You made another access token.</p>')).toEqual(['make:1'])
         expect(rules('busyReason="Making the copy…"')).toEqual(['make:1'])
+        expect(rules("title: 'Make a Flashcard',")).toEqual(['make:1'])
+        expect(rules('<p>Make a Flashcard from the words you selected.</p>')).toEqual(['make:1'])
     })
 
     it('lets make stand where nothing is created', () => {

@@ -26,10 +26,11 @@ import {
     tryGetActiveCommandRegistry,
     tryGetActiveContributionRegistry,
 } from '../../../surface'
+import { caretBlock, type CaretBlockKind } from '../../caret-block'
 import { caretConcepts } from '../../caret-concepts'
 import { isInCode } from '../../wikilink/code-ranges'
 import { fileLinkForCaret } from '../file-link-context'
-import { analysisFor } from '../analysis/editor-analysis'
+import { analysisFor, bodyStartsAfter } from '../analysis/editor-analysis'
 import { bodyWritable } from '../body-writable'
 import { caretTask } from '../caret-task'
 import { editorDocument } from '../editor-document'
@@ -136,6 +137,7 @@ export function slashCompletion(): Extension {
         // The concepts at the caret walk the document's outline, so they are read only when a row's
         // help text asks for them (`/kanban`'s "For Garden"), once per opening.
         let concepts: readonly string[] | undefined
+        let block: CaretBlockKind | undefined
         // In a table's cell the menu is drawn by the cell's editor, and what it offers is read from
         // the document, where the caret is on the table's row (table-cell.ts).
         const document = documentStateOf(state)
@@ -150,6 +152,16 @@ export function slashCompletion(): Extension {
             partOfDocument: showsPartOfDocument(state) || showsPartOfDocument(document),
             // The Question field: only rows that write words (Editor Content Rules → The Question field).
             wordsOnly: oneBlockEnter(state) !== null,
+            // Read without the `/` and what was typed after it, which the chosen row takes out first.
+            get blockAtCaret() {
+                if (block === undefined) {
+                    const text = state.doc.toString()
+                    const without = document === state ? text.slice(0, anchor) + text.slice(cursor) : document.doc.toString()
+                    const caretLine = document.doc.lineAt(document.selection.main.head).number
+                    block = caretBlock(without, caretLine - 1 - bodyStartsAfter(document))?.kind ?? 'fence'
+                }
+                return block
+            },
             get conceptsAtCaret() {
                 const caretLine = document.doc.lineAt(document.selection.main.head).number
                 concepts ??= caretConcepts(document.doc.toString(), caretLine - 1, document.facet(editorDocument)?.concept ?? null).map((found) => found.concept)

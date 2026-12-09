@@ -122,31 +122,59 @@ export interface FoundTask {
     offset: number
 }
 
+/** Why a task was not written: see {@link TaskWriteOutcome}. */
+export type TaskRefusal = Extract<TaskWriteOutcome, { ok: false }>
+
 /**
- * Open the task's document, brought up to date with its other copies (`whenCurrent`), and find the
- * task in it, or say why not. A document that cannot be
- * opened (renamed or deleted since the index read it, or not synced into a readable state) is
- * `missing`; it is reported, never thrown, so a caller can say so instead of failing silently.
+ * Open `concept`'s document, brought up to date with its other copies, and hand it to `use`, which
+ * reads it and makes its write. The copy is held from before the catch-up until `use` has finished
+ * (`DocumentStore.holdCurrent`), so the handle reads the caught-up text and every write through it
+ * reaches the other copies. A document that cannot be opened (renamed or deleted since the index
+ * read it, or not synced into a readable state) is `missing`; it is reported, never thrown, so a
+ * caller can say so instead of failing silently.
  */
-export async function findIndexedTask(store: DocumentStore, task: IndexedTask): Promise<FoundTask | { reason: 'stale' | 'missing' }> {
+export async function withCurrentDocument<T>(store: DocumentStore, concept: string, use: (document: EditorDocument) => T | Promise<T>): Promise<T | TaskRefusal> {
+    let release: (() => void) | undefined
     let document: EditorDocument
     try {
         // Current, not only loaded: another device, tab or agent may have changed the line since
         // this copy last heard from them, and the write must start from what they left.
-        await (store.whenCurrent ? store.whenCurrent(task.concept) : store.whenReady?.(task.concept))
-        document = store.open(task.concept)
+        if (store.holdCurrent) release = await store.holdCurrent(concept)
+        else await store.whenReady?.(concept)
+        document = store.open(concept)
     } catch {
         // A `DocumentNotFoundError` (renamed or deleted since the index read it), or a synced
         // document that cannot be read now: either way there is no task here to write to.
-        return { reason: 'missing' }
+        release?.()
+        return { ok: false, reason: 'missing' }
     }
+    try {
+        return await use(document)
+    } finally {
+        release?.()
+    }
+}
+
+/**
+ * Find the task in its document, held current as {@link withCurrentDocument} holds it, and hand it
+ * to `use`, which makes the write. `stale` when the task is not found as the index described it.
+ */
+export function withIndexedTask<T>(store: DocumentStore, task: IndexedTask, use: (found: FoundTask) => T | Promise<T>): Promise<T | TaskRefusal> {
+    return withCurrentDocument(store, task.concept, (document) => {
+        const found = findTask(document, task)
+        return found ? use(found) : ({ ok: false, reason: 'stale' } as const)
+    })
+}
+
+/** The task in the document's text as it reads now, found as `locateTask` finds it, or null. */
+function findTask(document: EditorDocument, task: IndexedTask): FoundTask | null {
     const text = document.getText()
     const lines = text.split('\n')
     // The index derives over the body, frontmatter stripped, so its lines are body-relative
     // while the store hands back the whole file.
     const bodyStart = frontmatterLineOffset(text)
     const index = locateTask(lines, task.line + bodyStart, task.text, bodyStart)
-    if (index === null) return { reason: 'stale' }
+    if (index === null) return null
     let offset = 0
     for (let i = 0; i < index; i++) offset += lines[i].length + 1
     return { document, lines, index, bodyStart, offset }
@@ -159,12 +187,11 @@ export async function findIndexedTask(store: DocumentStore, task: IndexedTask): 
  * it is the minimal replacement over the line, not the whole line, so on a synced graph it
  * merges with anyone typing elsewhere in the same line.
  */
-export async function writeTaskChanges(store: DocumentStore, task: IndexedTask, changes: TaskChanges): Promise<TaskWriteOutcome> {
-    const found = await findIndexedTask(store, task)
-    if ('reason' in found) return { ok: false, reason: found.reason }
-    const next = taskLineWith(found.lines[found.index], changes)
-    if (next === null) return { ok: false, reason: 'stale' }
-    return writeFoundTask(found, next)
+export function writeTaskChanges(store: DocumentStore, task: IndexedTask, changes: TaskChanges): Promise<TaskWriteOutcome> {
+    return withIndexedTask(store, task, (found): TaskWriteOutcome => {
+        const next = taskLineWith(found.lines[found.index], changes)
+        return next === null ? { ok: false, reason: 'stale' } : writeFoundTask(found, next)
+    })
 }
 
 /**
@@ -177,19 +204,19 @@ export async function writeTaskChanges(store: DocumentStore, task: IndexedTask, 
  * task's move puts it (lines added above the task move them all alike) and put back only while it
  * still reads what the write left; any other is left as it is and counted in `skipped`.
  */
-export async function undoTaskWrite(store: DocumentStore, concept: string, write: TaskWrite): Promise<TaskWriteOutcome> {
-    const found = await findIndexedTask(store, { concept, line: write.line, text: bulletLabel(write.after) })
-    if ('reason' in found) return { ok: false, reason: found.reason }
-    if (found.lines[found.index] !== write.after) return { ok: false, reason: 'stale' }
-    const shift = found.index - found.bodyStart - write.line
-    const nested: LineWrite[] = []
-    let skipped = 0
-    for (const line of write.nested) {
-        const index = found.bodyStart + line.line + shift
-        if (found.lines[index] === line.after) nested.push({ index, before: line.after, after: line.before })
-        else skipped++
-    }
-    return { ...applyWrites(found, write.before, nested), skipped }
+export function undoTaskWrite(store: DocumentStore, concept: string, write: TaskWrite): Promise<TaskWriteOutcome> {
+    return withIndexedTask(store, { concept, line: write.line, text: bulletLabel(write.after) }, (found): TaskWriteOutcome => {
+        if (found.lines[found.index] !== write.after) return { ok: false, reason: 'stale' }
+        const shift = found.index - found.bodyStart - write.line
+        const nested: LineWrite[] = []
+        let skipped = 0
+        for (const line of write.nested) {
+            const index = found.bodyStart + line.line + shift
+            if (found.lines[index] === line.after) nested.push({ index, before: line.after, after: line.before })
+            else skipped++
+        }
+        return { ...applyWrites(found, write.before, nested), skipped }
+    })
 }
 
 /**
@@ -234,15 +261,14 @@ export interface ReadTask {
 /**
  * Rewrite the task's line with `rewrite`, but only while it still reads `expected`: a peer, an agent
  * or the board may have changed it since the Task Editor read it, and a write over that change would
- * lose it. The task is found as any write finds it (`findIndexedTask`), so lines added above it are
+ * lose it. The task is found as any write finds it (`withIndexedTask`), so lines added above it are
  * no reason to refuse. A rewrite that makes the task Done, Archived or unticked brings its nested
  * tasks along (`writeFoundTask`). `stale` when the line reads otherwise now, or `rewrite` refuses it.
  */
-export async function rewriteTaskLine(store: DocumentStore, task: ReadTask, rewrite: (line: string) => string | null): Promise<TaskWriteOutcome> {
-    const found = await findIndexedTask(store, { concept: task.concept, line: task.line, text: bulletLabel(task.expected) })
-    if ('reason' in found) return { ok: false, reason: found.reason }
-    if (found.lines[found.index] !== task.expected) return { ok: false, reason: 'stale' }
-    const next = rewrite(task.expected)
-    if (next === null) return { ok: false, reason: 'stale' }
-    return writeFoundTask(found, next)
+export function rewriteTaskLine(store: DocumentStore, task: ReadTask, rewrite: (line: string) => string | null): Promise<TaskWriteOutcome> {
+    return withIndexedTask(store, { concept: task.concept, line: task.line, text: bulletLabel(task.expected) }, (found): TaskWriteOutcome => {
+        if (found.lines[found.index] !== task.expected) return { ok: false, reason: 'stale' }
+        const next = rewrite(task.expected)
+        return next === null ? { ok: false, reason: 'stale' } : writeFoundTask(found, next)
+    })
 }

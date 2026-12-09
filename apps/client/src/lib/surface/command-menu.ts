@@ -11,6 +11,8 @@
  * first) — see docs/adr/0017-contribution-registry-generalised-early-for-the-command-menu.md.
  */
 
+import type { CaretBlockKind } from '#lib/document/caret-block.js'
+
 import type { ContributionRegistry } from './contribution-registry'
 
 /** The point kind under which Command Menu items are registered. */
@@ -40,6 +42,12 @@ export interface CommandMenuContext {
      * Worked out only when a row reads it. Absent reads as none.
      */
     readonly conceptsAtCaret?: readonly string[]
+    /**
+     * What the Block at the caret is (`caret-block.ts`): what `/Create a Task` and `/Create a
+     * Flashcard` read to be offered on words or an empty Block only. Worked out only when a row
+     * reads it. Absent reads as unknown.
+     */
+    readonly blockAtCaret?: CaretBlockKind
     /**
      * The editor shows one part of a document rather than the whole: the [[Task Editor]]'s
      * description and comments (ADR 0170). Only rows that act on the text are offered there

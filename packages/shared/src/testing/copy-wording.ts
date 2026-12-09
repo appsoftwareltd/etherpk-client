@@ -6,7 +6,8 @@
  *
  *   - `computer`: the place EtherPK runs is a device, and a phone is one. Where a phone is ruled
  *     out the word is desktop.
- *   - `make`: a token, key, code, graph, page, document, folder, account, copy or task is created.
+ *   - `make`: a token, key, code, graph, page, document, folder, account, copy, task or Flashcard is
+ *     created.
  *   - `retired-term`: a name the interface no longer uses, with the name that replaced it.
  *   - `bullet`: a line of the outline is a Block. Code uses the word for names (`isBullet`, a
  *     `'bullet'` kind, a `bullet` variable), so in code the rule reads it only inside a sentence.
@@ -80,7 +81,7 @@ export const RETIRED_TERMS: readonly { pattern: RegExp; now: string }[] = [
     { pattern: /\bremov(?:e|ed|es|ing|al)\b[^.?!\n]{0,60}?\bfor good\b/gi, now: 'Delete permanently' },
 ]
 
-const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accounts?|cop(?:y|ies)|tasks?'
+const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accounts?|cop(?:y|ies)|tasks?|flashcards?'
 
 /** What follows a resource that was created: the clause ends, or goes on to say where, how or why. */
 const CREATED = '(?=[ \\t]*(?:[.,;:)<…|"\']|\\n\\s*\\n|$|\\s*(?:on|in|for|with|from|by|at|and|or|to|there|here|afterwards|first|when|that|which|so|since|because)\\b))'
@@ -114,7 +115,7 @@ const RULES: readonly { rule: CopyRule; pattern: RegExp; codePattern?: RegExp; f
         // words after the resource tell creating from changing: "makes a page, and" creates one,
         // "makes the page public" and "makes a task Done" do not.
         pattern: new RegExp(`\\b(?:mak(?:e|es|ing)|made)\\s+(?:(?:a|an|the|new|another|your)\\s+)+(?:[\\w-]+\\s+)?(?:${RESOURCES})\\b${CREATED}`, 'gi'),
-        fix: 'say "create" for a token, key, code, graph, page, document, folder, account, copy or task',
+        fix: 'say "create" for a token, key, code, graph, page, document, folder, account, copy, task or Flashcard',
     },
     ...RETIRED_TERMS.map(({ pattern, now }) => ({ rule: 'retired-term' as const, pattern, fix: `say "${now}"` })),
     {

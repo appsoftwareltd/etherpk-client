@@ -839,7 +839,7 @@
     {#if !inBar}<span class="etherpk-pdf-divider"></span>{/if}
     <button type="button" class={[button, reader.bookmarkHere && "etherpk-pdf-bookmarked"]} aria-label={reader.bookmarkHere ? "Remove the PDF Bookmark on this page" : "Add a PDF Bookmark"} data-tooltip={reader.bookmarkHere ? "Remove the PDF Bookmark on this page" : "Add a PDF Bookmark"} aria-pressed={!!reader.bookmarkHere} onclick={() => reader.toggleBookmark()} data-testid="pdf-bookmark">{@render icon("bookmark")}</button>
     <button type="button" class={button} aria-label="Annotations and PDF Bookmarks" data-tooltip="Annotations and PDF Bookmarks" aria-pressed={panelOpen} onclick={togglePanel} data-testid="pdf-panel-toggle">{@render icon("list")}</button>
-    <!-- An extension's action for the page in view, such as Make a Flashcard. On a phone it is a row of the More menu. -->
+    <!-- An extension's action for the page in view, such as Create a Flashcard. On a phone it is a row of the More menu. -->
     {#each pageActions as action (action.id)}
         <button type="button" class={`${button} max-sm:hidden`} aria-label={action.title} data-tooltip={action.title} onclick={() => runOnPage(action)} data-testid="pdf-page-action" data-action={action.id}>{@render icon(action.icon)}</button>
     {/each}
@@ -1223,7 +1223,7 @@
         box-shadow: var(--gk-control-shadow);
     }
     /* Highlight and Copy keep their equal columns, and each extension's action (annotation-actions.ts)
-       takes a row of its own under them: a title such as "Make a Flashcard" in a third column would
+       takes a row of its own under them: a title such as "Create a Flashcard" in a third column would
        widen all three past a phone's width. */
     .etherpk-pdf-selection-actions--rows {
         grid-auto-flow: row;

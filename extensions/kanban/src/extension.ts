@@ -7,24 +7,17 @@
  * from the index, writes task lines and mounts the document editor for its Task Detail. Those
  * imports from the Client are the recorded exceptions ADR 0121 allows a compiled-in extension.
  *
- * The [[Task Editor]] (ADR 0170) is drawn through the API: the Client's dialog frame and its
- * embedded editors (ADR 0225, `task-editor-client.ts`). It still imports what the API has no word for
- * yet: the task structure and where a new task goes in today's journal entry (`task-structure`,
- * `task-placement`, with `calendar/month-grid-core` for today), the priorities' colours
- * (`task-priority-colour`), and the in-memory store its tests write through.
+ * The [[Task Editor]] a card or a lane's "+" opens is the Client's own (ADR 0229), which the board asks
+ * for through the Client's Commands (`task-editor-commands.ts`); Open in task editor on any other task
+ * is the Client's too.
  */
 import type { ExtensionContext } from '@appsoftwareltd/etherpk-extension-api'
 
 import { svelteView } from '#lib/extensions/svelte-view.svelte.js'
 
 import KanbanView from './KanbanView.svelte'
-import { createTaskEditorOpener } from './open-task-editor'
 import { registerKanban } from './register'
 
-export function activate(context: ExtensionContext): () => void {
-    // "Open in task editor" on a task's line or a Tasks View row draws the Task Editor over the page.
-    const taskEditor = createTaskEditorOpener(context)
-    registerKanban(context, svelteView(KanbanView), { openTaskEditor: taskEditor.open })
-    // A Task Editor open outside a board closes with the graph, or as the extension is switched off.
-    return () => taskEditor.close()
+export function activate(context: ExtensionContext): void {
+    registerKanban(context, svelteView(KanbanView))
 }

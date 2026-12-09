@@ -544,7 +544,7 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
 
 /**
  * The features of the Question field, an editor of one Block's words (`oneBlock`, the Flashcard
- * Editor's Question and Make a Flashcard's): the words and what writes them, drawn, and nothing that
+ * Editor's Question and Create a Flashcard's): the words and what writes them, drawn, and nothing that
  * acts on a line or a Block (Editor Content Rules → The Question field, 2026-12-08). An allow-list, so
  * a feature added to the stack later stays out of the Question until it is named here, with why.
  */

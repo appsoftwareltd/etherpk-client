@@ -60,7 +60,7 @@ describe('moving hidden links to the end of the line', () => {
         expect(linksMovedToEnd('- When do [[fc]] tomatoes go out?', 2, isMarker)).toBe('- When do tomatoes go out? [[fc]]')
     })
 
-    it('puts the link after a link to a PDF page, which Make a Flashcard writes before it', () => {
+    it('puts the link after a link to a PDF page, which Create a Flashcard writes before it', () => {
         expect(linksMovedToEnd('- Which row? [[Flashcard]] [Guide p.3](../assets/guide.pdf#page=3)', 2, isMarker)).toBe('- Which row? [Guide p.3](../assets/guide.pdf#page=3) [[Flashcard]]')
     })
 

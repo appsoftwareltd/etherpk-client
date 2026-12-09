@@ -32,7 +32,7 @@ import type { IndexResponse } from '#lib/document/index-worker/protocol.js'
 import { activeIndexGeneration, createSchema, ingest, type SqlDb, TASK_PRIORITY_FILTERS, type TaskStatus } from '#lib/document/index-db.js'
 import { openInMemorySqlDb } from '#lib/document/index-db-sqlite.js'
 import { EMBEDDING_SCHEMA } from '#lib/document/semantic/embedding-db.js'
-import { writeTaskChanges } from '#lib/document/task-write.js'
+import { withCurrentDocument, writeTaskChanges } from '#lib/document/task-write.js'
 import { createGraphSync, type GraphSync } from '#lib/sync/graph-sync.js'
 import { openGraphCache } from '#lib/sync/local-cache.js'
 import { createLoopbackRelay } from '#lib/sync/loopback-relay.js'
@@ -286,8 +286,8 @@ async function expectIndexMatchesDocuments(tabs: readonly Tab[], fresh: () => Pr
             )
             const readerTexts = await Promise.all(
                 PAGES.map(async (name) => {
-                    await reader.store.whenCurrent(name)
-                    return `  the documents, ${name}: ${JSON.stringify(reader.store.open(name).getText())}`
+                    const text = await withCurrentDocument(reader.store, name, (document) => document.getText())
+                    return `  the documents, ${name}: ${JSON.stringify(text)}`
                 }),
             )
             last += `\n${[...texts, ...readerTexts].join('\n')}`

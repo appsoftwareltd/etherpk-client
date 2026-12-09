@@ -3,6 +3,7 @@
  * registries and questions, and what holds for the Client's whole run. The workspace supplies
  * them; the host never reaches into the workspace itself.
  */
+import type { BlockPlace, InPlaceOrJournal } from '#lib/document/journal-placement.js'
 import type {
     ExtensionAssets,
     ExtensionAuth,
@@ -70,6 +71,14 @@ export interface GraphServices {
         insertBlock(text: string, options?: { focus?: boolean }): boolean
         /** Draw a panel beneath the caret's line or the last line (`inline-panels.ts`). Null where none can go. */
         openPanel(options: InlinePanelOptions & { at?: 'caret' | 'end' | 'caret-or-end' }): InlinePanel | null
+        /** The Block at the caret, where an extension may make something of it (`caret-block-at.ts`), a Protected Document's never. */
+        blockAtCaret(): BlockPlace | null
+        /** Write lines (at the left margin) in place of a Block read, or to today's journal when it changed (`journal-placement.ts`). */
+        replaceBlock(place: BlockPlace, lines: string[]): Promise<InPlaceOrJournal>
+    }
+    /** Today's Journal Entry: bullets written at its end, or under the Block linking `concept`. Answers the day. */
+    journal: {
+        add(text: string, concept: string | null): Promise<string>
     }
 }
 

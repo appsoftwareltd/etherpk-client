@@ -529,6 +529,33 @@ export interface LinkActions {
 }
 
 /**
+ * The Block at the caret, as `blockAtCaret` reads it for a Command Menu row that makes something of
+ * it, such as Create a Flashcard. Hand it back to `replaceBlock` to write what was made in its place.
+ *
+ * @beta
+ */
+export interface CaretBlock {
+    /** The document the Block is in. */
+    readonly document: string
+    /** The Block's own words: its first line without the "- ", then its Continuation Lines. */
+    readonly words: string
+    /** The Blocks nested under it, as markdown at the left margin (`- ` bullets, two spaces a level), or empty. */
+    readonly nested: string
+}
+
+/**
+ * Where `replaceBlock` wrote: in place of the Block, or, when the Block had changed since it was
+ * read, at the end of today's Journal Entry, under the Block's document.
+ *
+ * @beta
+ */
+export interface ReplacedBlock {
+    where: 'in-place' | 'journal'
+    /** The document written to: the Block's, or today's entry, `YYYY-MM-DD`. */
+    document: string
+}
+
+/**
  * The document editor, as far as an extension may reach it.
  *
  * @public
@@ -574,4 +601,22 @@ export interface ExtensionEditor {
      * @beta
      */
     registerLinkActions(actions: LinkActions): () => void
+    /**
+     * The Block at the caret of the editor the person is working in, or null: no editor, a body that
+     * cannot be written, a Protected Document (whose words never reach an extension), a heading, a
+     * task, a line of fenced code or the frontmatter. The words of the line a Command Menu row was
+     * chosen on are read without the `/` and what was typed after it.
+     *
+     * @beta
+     */
+    blockAtCaret(): CaretBlock | null
+    /**
+     * Write `blocks` (in the shape `context.journal.add` takes) in place of a Block `blockAtCaret`
+     * read, and of everything nested under it, at its indentation. When the Block is no longer as it
+     * was read (edited, deleted, or found twice), the page is left alone and the blocks go to today's
+     * Journal Entry under the Block's document. Rejects for a Block this extension did not read.
+     *
+     * @beta
+     */
+    replaceBlock(block: CaretBlock, blocks: string[]): Promise<ReplacedBlock>
 }

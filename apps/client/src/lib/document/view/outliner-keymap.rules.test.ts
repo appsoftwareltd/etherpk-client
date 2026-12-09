@@ -5958,7 +5958,7 @@ describe('the buttons an extension draws after a link, and the bullet one puts u
     }
 })
 
-// A field that holds one Block (ADR 0224, `one-block.ts`): the Question of Make a Flashcard and of
+// A field that holds one Block (ADR 0224, `one-block.ts`): the Question of Create a Flashcard and of
 // the Flashcard Editor. Enter never starts a second Block there: it hands the keyboard to the next
 // field, as Enter in the Task Editor's title does not split the task. The field is one line (the
 // amendment of 2026-12-08): Shift+Enter moves on too, as in a text field, and a line break typed or
@@ -6070,7 +6070,7 @@ describe('the Question field: the marker kept and hidden, the bullet hidden', ()
     // The Question draws only the words (Editor Content Rules → The Question field, 2026-12-08): a key
     // that acts on a line or a Block has nothing to act on there, so it does nothing and says nothing,
     // as such a key does in a text field. It is consumed, so it reaches neither the dialog nor the page
-    // behind (Ctrl+Shift+Enter once submitted Make a Flashcard).
+    // behind (Ctrl+Shift+Enter once submitted Create a Flashcard).
     const blockKeys: { key: string; what: string }[] = [
         { key: 'Mod-Shift-Enter', what: 'makes no task' },
         { key: 'Mod-.', what: 'folds nothing' },
@@ -6137,7 +6137,7 @@ describe('the Question field: the marker kept and hidden, the bullet hidden', ()
         expect(refusals).toEqual([])
     })
 
-    it('Mod-a in a Question with no hidden marker selects from after the hidden bullet to the end (EtherPK; Make a Flashcard)', () => {
+    it('Mod-a in a Question with no hidden marker selects from after the hidden bullet to the end (EtherPK; Create a Flashcard)', () => {
         const editor = editorFixture('- What do| beans climb?', { extensions: [oneBlock(() => {}), lineAnchor(), shownRange(blockPartRange('own', blockPartNames({ own: 'Question' }).own))] })
         editor.dispatch(editor.state.update({ effects: anchorLine.of(0) }))
         editor.key('Mod-a')

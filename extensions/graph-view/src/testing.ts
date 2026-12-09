@@ -53,6 +53,11 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
         graphSidebar: { register: () => () => {} },
         commandBar: { register: () => () => {} },
         journalPanels: { register: () => () => {} },
+        journal: {
+            add: async () => {
+                throw new Error('No journal is written in these tests.')
+            },
+        },
         keybindings: {
             register(binding) {
                 keybindings.push(binding)
@@ -106,7 +111,16 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
         icons: { svg: (name) => `<svg data-icon="${name}"/>` as unknown as IconMarkup },
         notify: vi.fn(),
         // The Graph View draws no fences or panels, asks nothing and shows no frames.
-        editor: { registerFence: () => () => {}, insertBlock: () => false, openPanel: () => null, registerLinkActions: () => () => {} },
+        editor: {
+            registerFence: () => () => {},
+            insertBlock: () => false,
+            openPanel: () => null,
+            registerLinkActions: () => () => {},
+            blockAtCaret: () => null,
+            replaceBlock: async () => {
+                throw new Error('No Blocks are written in these tests.')
+            },
+        },
         dialogs: {
             prompt: async () => undefined,
             choose: async () => undefined,

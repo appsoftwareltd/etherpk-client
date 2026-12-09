@@ -9,7 +9,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
 
 import { createGraphKeyring } from '#lib/crypto/index.js'
-import { findIndexedTask, writeTaskChanges } from '#lib/document/task-write.js'
+import { withCurrentDocument, withIndexedTask, writeTaskChanges } from '#lib/document/task-write.js'
 import { createLoopbackRelay } from '#lib/sync/loopback-relay.js'
 import { device, eventually } from './sync-device-fixture'
 
@@ -35,22 +35,20 @@ describe('a write from outside an editor reads the document as every copy has it
         // B moves the other card, once it has A's move.
         await b.store.whenReady('Garden')
         await eventually(async () => {
-            await b.store.whenCurrent?.('Garden')
-            expect(b.store.open('Garden').getText()).toContain('#D weed the path')
+            expect(await withCurrentDocument(b.store, 'Garden', (document) => document.getText())).toContain('#D weed the path')
         })
         expect((await writeTaskChanges(b.store, { concept: 'Garden', line: 0, text: 'water the beans' }, { status: 'done' })).ok).toBe(true)
         await b.graph.flushAll()
         await pause(100)
 
         // A's next write finds the task as B left it, and moves it back from there.
-        const found = await findIndexedTask(a.store, { concept: 'Garden', line: 0, text: 'water the beans' })
-        expect('reason' in found ? found.reason : found.lines[found.index]).toBe('- [x] water the beans')
+        const found = await withIndexedTask(a.store, { concept: 'Garden', line: 0, text: 'water the beans' }, (at) => at.lines[at.index])
+        expect(found).toBe('- [x] water the beans')
         const outcome = await writeTaskChanges(a.store, { concept: 'Garden', line: 0, text: 'water the beans' }, { status: 'test' })
         expect(outcome).toMatchObject({ ok: true, changed: true, after: '- [ ] #T water the beans' })
         await a.graph.flushAll()
         await eventually(async () => {
-            await b.store.whenCurrent?.('Garden')
-            expect(b.store.open('Garden').getText()).toBe('- [ ] #T water the beans\n- [ ] #D weed the path')
+            expect(await withCurrentDocument(b.store, 'Garden', (document) => document.getText())).toBe('- [ ] #T water the beans\n- [ ] #D weed the path')
         })
     })
 })

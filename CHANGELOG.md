@@ -5,6 +5,30 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **Create a Task and Create a Flashcard from anywhere.** The Tasks view has **Create a Task** under
+  its filters, and the Flashcards side bar has **Create a Flashcard**. Each starts with the concept
+  the view is filtered to (and the Tasks view with any tags typed in its text filter), and puts the
+  new task or flashcard in today's journal under a block linking that concept, the same block for
+  both. The Task Editor and the flashcard form have a **Concept** field to change it, and a reader
+  remembers the concept last chosen for each file while the graph is open.
+- **`/Create a Task` and `/Create a Flashcard`.** Typed on a line, they turn the line into a task or
+  a flashcard in place: its words become the title or the question, and the blocks under it the
+  description or the answer. If the line changes while the dialog is open, the new item goes to
+  today's journal instead, and a notice says so. `/Create a Flashcard` is not offered in a protected
+  document.
+- **The Task Editor works without the Kanban Board.** Open in task editor on a task's line or a
+  Tasks view row no longer needs the Kanban Board extension, and the editor's Lane field is now
+  **Status**.
+- **Extensions.** The Proposed API gains `context.journal.add`, `context.editor.blockAtCaret` and
+  `replaceBlock`, a `concept` form field, and annotation actions that name a concept.
+- **Fixes.**
+  - Opening a task in the Task Editor, or moving a card, no longer fails with "This task is not
+    where it was read" just after the Tasks View or a board changes its filters.
+
 ## 1.13.0 - 2026-12-09
 
 ### Client

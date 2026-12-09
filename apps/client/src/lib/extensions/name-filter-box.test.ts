@@ -16,6 +16,34 @@ const CONCEPTS: ConceptCandidate[] = [
     { display: '2026-12-07', key: '2026-12-07', kind: 'journal' },
 ]
 
+describe('a Name Filter that takes a new name (a Concept field)', () => {
+    it('offers the typed words as a new name after the names that match, when no name is those words', () => {
+        const list = nameFilterList(true, 'gar', CONCEPTS, { allowNew: true })
+        expect(list.kind === 'names' && list.names.map((name) => name.display)).toEqual(['Garden', 'Garden Beds'])
+        expect(list.kind === 'names' && list.newName).toBe('gar')
+    })
+
+    it('offers the new name alone, in place of saying none matches', () => {
+        expect(nameFilterList(true, ' Orchard ', CONCEPTS, { allowNew: true })).toEqual({ kind: 'names', names: [], newName: 'Orchard' })
+    })
+
+    it('offers no new name for words that are a name already, by any case or by an alias', () => {
+        for (const typed of ['garden', 'GARDEN', 'Plot', 'greenhouse', '2026-12-07']) {
+            const list = nameFilterList(true, typed, CONCEPTS, { allowNew: true })
+            expect(list.kind === 'names' && list.newName, typed).toBeUndefined()
+        }
+    })
+
+    it('offers no new name for words with nothing to name, nor without being asked', () => {
+        expect(nameFilterList(true, ' [[ ]] ', CONCEPTS, { allowNew: true })).toEqual({ kind: 'closed' })
+        expect(nameFilterList(true, 'Orchard', CONCEPTS)).toEqual({ kind: 'no-match' })
+    })
+
+    it('takes the brackets off a new name typed as a link', () => {
+        expect(nameFilterList(true, '[[Orchard]]', CONCEPTS, { allowNew: true })).toEqual({ kind: 'names', names: [], newName: 'Orchard' })
+    })
+})
+
 describe("what a Name Filter shows under its input", () => {
     it('shows nothing until a list is asked for, by typing or the down arrow', () => {
         expect(nameFilterList(false, 'Gar', CONCEPTS)).toEqual({ kind: 'closed' })

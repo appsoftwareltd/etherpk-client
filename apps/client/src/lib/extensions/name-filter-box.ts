@@ -17,17 +17,36 @@ export interface NameFilterIndex {
 }
 
 /** What a Name Filter shows under its input: nothing, the names to choose from, or that none matches. */
-export type NameFilterList = { kind: 'closed' } | { kind: 'names'; names: ConceptCandidate[] } | { kind: 'no-match' }
+export type NameFilterList =
+    | { kind: 'closed' }
+    /** `newName`, in a box that takes one, is the typed words as a name of their own, offered after the names. */
+    | { kind: 'names'; names: ConceptCandidate[]; newName?: string }
+    | { kind: 'no-match' }
+
+/** How a box chooses: `allowNew` for a Concept field, which may name a concept nothing links to yet. */
+export interface NameFilterRules {
+    allowNew?: boolean
+}
 
 /**
  * What the box shows under its input for the text `typed`. Nothing until a list is `wanted` (the
  * person typed, or pressed the down arrow), and nothing for text with no letters to match (an
  * empty box, spaces, brackets). Otherwise the names that match, best first, or that none does.
  */
-export function nameFilterList(wanted: boolean, typed: string, concepts: readonly ConceptCandidate[]): NameFilterList {
-    if (!wanted || nameMatchKey(typed) === '') return { kind: 'closed' }
+export function nameFilterList(wanted: boolean, typed: string, concepts: readonly ConceptCandidate[], rules: NameFilterRules = {}): NameFilterList {
+    const key = nameMatchKey(typed)
+    if (!wanted || key === '') return { kind: 'closed' }
     const names = rankNameFilter(concepts, typed)
+    // A box that takes a new name offers the words typed, unless some name already is those words.
+    if (rules.allowNew && !concepts.some((concept) => nameMatchKey(concept.display) === key)) {
+        return { kind: 'names', names, newName: typed.replace(/\[\[|\]\]/g, ' ').trim() }
+    }
     return names.length > 0 ? { kind: 'names', names } : { kind: 'no-match' }
+}
+
+/** The row that chooses the words typed as a new name. */
+export function useNewName(name: string): string {
+    return `Use "${name}"`
 }
 
 /** The row shown in place of the names when none matches, worded as the other filters word theirs. */

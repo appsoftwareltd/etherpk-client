@@ -433,7 +433,7 @@ describe('editor feature stack', () => {
 const contributes = (feature: { extension: unknown }) => !(Array.isArray(feature.extension) && feature.extension.length === 0)
 
 // An editor inside a dialog (Editor Content Rules → Editors inside a dialog, 2026-12-08): the Flashcard
-// Editor's Question and Answer, Make a Flashcard's fields and the Task Editor's parts.
+// Editor's Question and Answer, Create a Flashcard's fields and the Task Editor's parts.
 const inDialog: EditorExtensionServices = { ...services, document: { concept: 'Garden' }, bookmarks: { lineMenu: () => {}, draft: false, reveal: () => {} }, inDialog: true }
 
 describe('an editor inside a dialog (2026-12-08)', () => {

@@ -27,6 +27,8 @@
     import FilterInput from "#lib/components/FilterInput.svelte";
     import type { ViewRef } from "#lib/layout/index.js";
     import { attachContextMenu, openContextMenu, type TaskContextMenuTarget, tryGetActiveEventBus } from "#lib/surface/index.js";
+    import { taskEditorDialog } from "#lib/task-editor/open-task-editor.js";
+    import { taskEditorHost } from "#lib/task-editor/task-editor-host.js";
     import { workspaceService } from "#lib/workspace/workspace-services.js";
     import { createDocumentWatch } from "../document-watch";
 
@@ -47,7 +49,8 @@
     } from "../task-filter-labels";
     import { defaultTaskFilter, type TaskFilterState } from "../task-filter-store";
     import { PRIORITY_LABEL_CLASSES, priorityColour } from "../task-priority-colour";
-    import { parseTaskTags, taskDisplay } from "../task-tags";
+    import { filterHidingTask, hiddenTaskNotice } from "../task-filter-hides";
+    import { freeTagsIn, parseTaskTags, taskDisplay } from "../task-tags";
     import { toggleIndexedTask } from "../task-toggle";
     import { showCascadeNotice } from "../task-cascade-notice";
     import { undoTaskWrite } from "../task-write";
@@ -164,6 +167,25 @@
         indexRefresh.cancel();
         textFilterSettled.cancel();
         void recompute();
+    }
+
+    /**
+     * Create a Task (ADR 0229): a new task for today's journal, under the concept the View is
+     * filtered to, with the Free Tags typed in its text filter, so it shows in the list the person
+     * is looking at. When another filter hides it, the notice says which, so it is not taken for lost.
+     */
+    function createTask(): void {
+        const shown = $state.snapshot(filter);
+        taskEditorDialog.open(
+            { kind: "new", status: "open", concept: shown.concept, freeTags: freeTagsIn(shown.textFilter) },
+            {
+                oncreated: (created) => {
+                    refresh();
+                    const hiding = filterHidingTask(shown, created.text, taskDateKey(new Date()));
+                    if (hiding !== null) taskEditorHost().notify(hiddenTaskNotice(hiding));
+                },
+            },
+        );
     }
 
     let refreshIcon = $state<SVGSVGElement>();
@@ -766,6 +788,15 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- A new task for the list being looked at: under its concept, with the tags typed above. Not
+         a filter, so a region of its own between two dividers, with the header's padding on every
+         side (Style Guide, Shape and spacing: a divider has the same space on both sides). -->
+    <div class="border-b border-(--gk-border-soft) p-3">
+        <button type="button" class="gk-button gk-button--primary w-full" onclick={createTask} data-testid="tasks-create">
+            <span class="min-w-0 truncate">{filter.concept === null ? "Create a Task" : `Create a Task for ${filter.concept}`}</span>
+        </button>
     </div>
 
     {#if staleNotice}

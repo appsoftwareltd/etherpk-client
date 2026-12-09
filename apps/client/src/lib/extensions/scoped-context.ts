@@ -45,7 +45,8 @@ import { registerCommandMenuItem, type CommandMenuItem as ClientCommandMenuItem 
 import { registerContextMenuItem, type ContextMenuItem as ClientContextMenuItem } from '#lib/surface/context-menu.js'
 import { registerGraphSidebarButton } from '#lib/surface/graph-sidebar-buttons.js'
 import { registerJournalPanel } from '#lib/surface/journal-panels.js'
-import { registerAnnotationAction } from '#lib/surface/annotation-actions.js'
+import { annotationActionText, registerAnnotationAction } from '#lib/surface/annotation-actions.js'
+import type { BlockPlace } from '#lib/document/journal-placement.js'
 import { registerLinkActions } from '#lib/surface/link-actions.js'
 import { setViewBadge } from '#lib/surface/view-badges.svelte.js'
 import type { EventName } from '#lib/surface/index.js'
@@ -86,6 +87,8 @@ export function createScopedContext(
     const declaredKinds = new Set((manifest.views ?? []).map((view) => view.kind))
     /** The View kinds the extension has shown a count on, each taken back when it stops. */
     const badged = new Set<string>()
+    /** The Blocks `editor.blockAtCaret` read for this extension, and where each is: all `replaceBlock` will write over. */
+    const readBlocks = new WeakMap<object, BlockPlace>()
     /**
      * An extension that comes with EtherPK, which may use the Proposed part and run any Command: one
      * compiled in, or a loaded one the Client names, or a dev folder standing in for one of those.
@@ -277,6 +280,18 @@ export function createScopedContext(
                 )
             },
         },
+        // Blocks written to today's journal, under a concept or at the end (Proposed), in the shape an
+        // annotation action answers and checked the same way (`annotationActionText`).
+        journal: {
+            async add(options) {
+                if (disposed) throw new Error(`${manifest.displayName} was switched off before it could write to today's journal.`)
+                const text = annotationActionText({ id: `${id}.journal` }, options?.blocks)
+                if (text === null) throw new Error('context.journal.add needs at least one block.')
+                const concept = options.concept
+                if (concept !== null && concept !== undefined && (typeof concept !== 'string' || concept.trim() === '')) throw new Error('context.journal.add was given a concept that is not a name.')
+                return { day: await graph.journal.add(text, typeof concept === 'string' ? concept.trim() : null) }
+            },
+        },
         // Buttons beside Copy to journal in the PDF and EBook readers (Proposed): the readers draw and
         // run them (`surface/annotation-actions.ts`), and an icon of the extension's own is drawn by
         // the name it is registered under.
@@ -422,6 +437,25 @@ export function createScopedContext(
                 return keep(graph.contributions.register(INTERACTIVE_FENCE_KIND, info, fence))
             },
             insertBlock: (text, options) => (disposed ? false : graph.editor.insertBlock(text, options)),
+            // The Block at the caret (Proposed): its words and nested Blocks, never a Protected
+            // Document's, and where it was kept by the Client, so `replaceBlock` writes only a Block
+            // this extension read.
+            blockAtCaret() {
+                const place = disposed ? null : graph.editor.blockAtCaret()
+                if (!place) return null
+                const snapshot = Object.freeze({ document: place.document, words: place.block.words, nested: place.block.nested })
+                readBlocks.set(snapshot, place)
+                return snapshot
+            },
+            async replaceBlock(block, blocks) {
+                const place = readBlocks.get(block)
+                if (!place) throw new Error('context.editor.replaceBlock was given a Block that context.editor.blockAtCaret did not read.')
+                if (disposed) throw new Error(`${manifest.displayName} was switched off before it could write the Block.`)
+                const text = annotationActionText({ id: `${id}.replaceBlock` }, blocks)
+                if (text === null) throw new Error('context.editor.replaceBlock needs at least one block.')
+                const written = await graph.editor.replaceBlock(place, text.replace(/\n+$/, '').split('\n'))
+                return { where: written.where, document: written.document }
+            },
             openPanel(options) {
                 if (disposed) return null
                 const panel = graph.editor.openPanel(options)
@@ -554,6 +588,8 @@ function stableOnly(context: ExtensionContext): ExtensionContext {
                 return panel ? stablePanel(panel, panels) : null
             },
             registerLinkActions: refuse('editor.registerLinkActions'),
+            blockAtCaret: refuse('editor.blockAtCaret'),
+            replaceBlock: refuse('editor.replaceBlock'),
         },
         views: { ...context.views, setBadge: refuse('views.setBadge') },
         layout: { ...context.layout, closeView: refuse('layout.closeView'), isDraft: refuse('layout.isDraft') },
@@ -567,6 +603,7 @@ function stableOnly(context: ExtensionContext): ExtensionContext {
         nameFilters: { mount: refuse('nameFilters.mount') },
         embeddedEditors: { mount: refuse('embeddedEditors.mount') },
         annotations: { registerAction: refuse('annotations.registerAction') },
+        journal: { add: refuse('journal.add') },
         dialogs: { ...context.dialogs, form: refuse('dialogs.form'), editBlock: refuse('dialogs.editBlock'), frame: refuse('dialogs.frame') },
         contributions: {
             register: refuse('contributions.register'),

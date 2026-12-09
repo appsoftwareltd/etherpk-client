@@ -48,6 +48,14 @@ export interface AnnotationSnapshot {
 }
 
 /**
+ * What an annotation action answers to write: its blocks, written at the end of today's entry; or
+ * its blocks and a concept to write them under, as `context.journal.add` writes them.
+ *
+ * @beta
+ */
+export type AnnotationLines = string[] | { blocks: string[]; concept: string | null }
+
+/**
  * A button beside Copy to journal.
  *
  * @beta
@@ -55,7 +63,7 @@ export interface AnnotationSnapshot {
 export interface AnnotationAction {
     /** Under the extension's id, as a Command's is. */
     id: string
-    /** The button's words, such as "Make a Flashcard". */
+    /** The button's words, such as "Create a Flashcard". */
     title: string
     /** An icon name from the extension's icons or the Client's. Left out, the button draws a small dot. */
     icon?: string
@@ -73,7 +81,7 @@ export interface AnnotationAction {
     appliesTo?(annotation: AnnotationSnapshot): boolean
     /**
      * The blocks to write to today's journal for the annotation, each without its "- ", written in
-     * order at the end of the entry. A block starting with two spaces for each level is nested under
+     * order at the end of the entry, or under a concept when the answer names one (`AnnotationLines`). A block starting with two spaces for each level is nested under
      * the block before it, one level at most deeper than it. A block's lines after its first,
      * separated by a line feed, are its Continuation Lines, written at its content column: a code
      * block's lines keep their own indentation after that. Null, or no blocks, writes nothing and
@@ -85,7 +93,7 @@ export interface AnnotationAction {
      * `context.dialogs`. Null then means they cancelled: for a selection, nothing is highlighted
      * and the words stay selected.
      */
-    lines(annotation: AnnotationSnapshot): string[] | null | Promise<string[] | null>
+    lines(annotation: AnnotationSnapshot): AnnotationLines | null | Promise<AnnotationLines | null>
     /**
      * What the notice says once written, such as "Flashcard added to today's journal", or the
      * notice for the annotation written and the blocks `lines` gave, as they were written.
