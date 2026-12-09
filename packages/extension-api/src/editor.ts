@@ -279,7 +279,7 @@ export interface FenceOptions {
      */
     title?: string
     /**
-     * What text pasted as plain text on an empty line or bullet becomes: the body lines of a fence of
+     * What text pasted as plain text on an empty line or an empty outline block becomes: the body lines of a fence of
      * this kind, or null to leave the paste as it is. A link to a video, say, gives the link as the
      * one line. The text is the clipboard's own, untrimmed. The Client asks each registration in
      * turn, and the first that answers takes the paste. Mod+Z straight after it gives back the
@@ -361,10 +361,10 @@ export interface InlinePanel {
     readonly isOpen: boolean
     /**
      * Put a block at the panel's line, by the rule {@link ExtensionEditor.insertBlock} follows at the
-     * caret: an empty line is replaced, an empty bullet takes an outline's place at its own
+     * caret: an empty line is replaced, an empty outline block takes an outline's place at its own
      * indentation (or any other block as its content), and after any other line the block goes on new
-     * lines beneath at the line's content column. Beneath a bullet with text it goes in as the
-     * bullet's first child, after the bullet's own lines and at its children's indentation. The panel
+     * lines beneath at the line's content column. Beneath an outline block with text it goes in as the
+     * outline block's first child, after that block's own lines and at its children's indentation. The panel
      * then sits beneath the block, and the next block goes after it at the indentation of its first
      * line. It adds no line under the block for the caret, as `insertBlock` at the caret does, except
      * an empty line after a fence that takes the only line the document has. One undoable change.
@@ -384,13 +384,13 @@ export interface InlinePanel {
      * The outline around the panel's line, as the document writes it: the line's ancestors, each its
      * own lines without its other children, and its siblings with their branches, the line's own
      * branch among them while the line has text. A block the panel put in is left out. Null when
-     * the line is not a bullet, or the panel is closed or under the document's last line.
+     * the line is not an outline block, or the panel is closed or under the document's last line.
      */
     outline(): string | null
     /**
-     * The text of the bullet the panel opened on, as it was when the panel opened: without its
-     * bullet marker or a task's box, its continuation lines joined with line breaks. Null when the
-     * panel opened on an empty bullet, on a line that is not a bullet, or under the document's last
+     * The text of the outline block the panel opened on, as it was when the panel opened: without its
+     * "- " or a task's box, its continuation lines joined with line breaks. Null when the
+     * panel opened on an empty outline block, on a line that is not an outline block, or under the document's last
      * line. An Agent Chat opened with `/Agent` on a line with text starts with this as its prompt.
      *
      * @beta
@@ -452,7 +452,7 @@ export interface LinkActionTarget {
     /** The concept the link names, as it is written: `flashcard` for `[[flashcard]]`. */
     concept: string
     /**
-     * The link's line as the editor holds it now, its bullet marker included. What the extension
+     * The link's line as the editor holds it now, its "- " included. What the extension
      * knows of the line may be a moment behind an edit: it can check against this.
      */
     text: string
@@ -467,10 +467,10 @@ export interface LinkActionTarget {
  */
 export interface LinkActionEditor {
     /**
-     * Put an empty bullet under the link's bullet, as its first child (at its children's indentation
+     * Put an empty block under the link's block, as its first child (at its children's indentation
      * where it has children), and the caret in it, ready to type. One undoable change. False where
      * nothing was put in. The Client tells the person why when the body cannot be written, the line is
-     * no longer there, or the bullet would rearrange the outline. For a line that is not a bullet it
+     * no longer there, or the new block would rearrange the outline. For a line that is not a block it
      * says nothing: offer the action only where the line is one, or say what to do instead.
      */
     addChildBullet(): boolean
@@ -490,6 +490,12 @@ export interface LinkAction {
     label: string
     /** Called when the button is pressed, with where the link is now. */
     run(target: LinkActionTarget, editor: LinkActionEditor): void
+    /**
+     * True for an action offered only as a row of the link's Context Menu, with no button drawn
+     * after the link: one used now and then, such as Edit Flashcard, which a button after every
+     * link would crowd the line with.
+     */
+    menuOnly?: boolean
 }
 
 /**
@@ -501,6 +507,13 @@ export interface LinkAction {
 export interface LinkActions {
     /** The concept whose links get the buttons. A link to one of its aliases gets them too. */
     concept: string
+    /**
+     * True when the buttons are about the whole line the link is on rather than the link alone, as
+     * Flashcards' are about the Flashcard its marker makes: a right-click anywhere on the line's
+     * words, or on another link in it, offers them as rows of that menu too, as a task's rows are
+     * offered anywhere on its line. The link's own menu offers them either way.
+     */
+    forLine?: boolean
     /**
      * The buttons for one link, in order, or none. Asked as the link's line is drawn and again after
      * `subscribe`'s listener is called, so answer at once from what the extension already holds.
@@ -533,11 +546,11 @@ export interface ExtensionEditor {
     registerFence(info: string, widget: FenceWidget, options?: FenceOptions): () => void
     /**
      * Put a block at the caret of the editor the person is working in, as a code block or a table
-     * goes in: an empty bullet takes it as its content, an empty line is replaced, and after any other
+     * goes in: an empty outline block takes it as its content, an empty line is replaced, and after any other
      * line it goes on new lines beneath at the line's content column. `text` is the block's lines
      * without indentation. A blank line inside the block takes the indentation of the line after it,
      * so the block stays one branch. A block that is a fence leaves the caret outside it: on a line
-     * added under it when it took an empty line or bullet, still in that bullet, and at the end of
+     * added under it when it took an empty line or outline block, still in that outline block, and at the end of
      * the line it went beneath otherwise. With `focus` its widget is told to `takeFocus`. False where nothing was put in: no editor, a body
      * that cannot be written, a caret in the frontmatter, a fence or a table, or a block that would
      * rearrange the outline around it.
@@ -545,7 +558,7 @@ export interface ExtensionEditor {
     insertBlock(text: string, options?: { focus?: boolean }): boolean
     /**
      * Draw a panel beneath the caret's line in the editor the person is working in, from where the
-     * line's text starts, or beside the dot of an empty bullet, as a code block opened there is. With
+     * line's text starts, or beside the dot of an empty outline block, as a code block opened there is. With
      * `at` `end`, it is drawn beneath the document's last line, at the editor's left edge, a line's
      * height clear of it. With `caret-or-end`, at the caret while the person is typing in the
      * document (the editor has the keyboard, as a Command Bar button leaves it), else at the end: for

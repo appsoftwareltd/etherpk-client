@@ -257,8 +257,8 @@
     <h3 id="{uid}-heading" class="text-sm font-medium text-neutral-500 dark:text-neutral-400">Formatting</h3>
     <p class="text-sm text-neutral-600 dark:text-neutral-300">
         The scan finds text that EtherPK reads differently from the way it writes it, e.g., tabs and uneven
-        indentation, bullets written with * or +, empty bullets with no space after the -, no-break spaces in
-        indentation, Windows line endings and unclosed code blocks. Fixing indentation can change how a page's bullets nest in the editor, so that they nest the way
+        indentation, list items written with * or +, empty blocks with no space after the -, no-break spaces in
+        indentation, Windows line endings and unclosed code blocks. Fixing indentation can change how a page's blocks nest in the editor, so that they nest the way
         the author meant. Nothing changes until you approve a fix.
     </p>
     <div

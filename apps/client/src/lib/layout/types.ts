@@ -390,6 +390,14 @@ export interface LayoutRenderer {
      */
     setTitleForKind?(kind: string, title: string): void
     /**
+     * Retitle every open View of `kind` with the title the registry gives it now, each by its own
+     * target. A restored Layout brings back the title each tab was saved with, which for a View
+     * whose title is fixed (an extension's, from its manifest) may be an old one: a title from
+     * before a rename, or the View's target, which a tab drawn before its kind was known was given.
+     * Optional for the same reason as `setTitleForKind`.
+     */
+    retitleFromRegistry?(kind: string): void
+    /**
      * Retitle ONE panel. For a View whose name is only known once it has loaded: an [[Asset]]
      * tab on a synced graph opens keyed by a random asset id, and the real filename arrives
      * with the decrypted bytes. `setTitleForKind` cannot serve that - with two asset tabs open

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DocumentStore } from '../types'
-import { journalWriter, pdfAnnotationSnapshot, pdfLinkMarkdown, pdfSelectionSnapshot, placeAfterLink, quoteMarkdown } from './journal-write'
+import { journalWriter, pdfAnnotationSnapshot, pdfLinkMarkdown, pdfPageSnapshot, pdfSelectionSnapshot, placeAfterLink, quoteMarkdown } from './journal-write'
 import type { PdfAnnotation } from './pdf-state'
 
 const NEEDLE = 'garden-guide.a1b2c3d4.pdf'
@@ -131,10 +131,15 @@ describe('a PDF annotation as an extension is told of it', () => {
         const highlight: PdfAnnotation = { ...base, kind: 'highlight', quads: [], text: 'water  the\nbeans' }
         expect(pdfAnnotationSnapshot(highlight, 'Garden Guide', REF)).toEqual({
             kind: 'pdf',
+            subject: 'annotation',
             quote: 'water the beans',
             note: null,
             file: 'Garden Guide',
             line: `water the beans [Garden Guide p.3](${REF}#page=3)`,
+            // The link alone, for an action that writes words of its own before it, and where it leads.
+            link: `[Garden Guide p.3](${REF}#page=3)`,
+            page: 3,
+            chapter: null,
         })
         expect(pdfAnnotationSnapshot(highlight, 'Garden Guide', REF).line).toBe(copied(highlight, 'water  the\nbeans'))
     })
@@ -201,5 +206,29 @@ describe('a writer for today\'s journal, for words written after a question', ()
         }, () => '2026-03-04')
         await expect(writer.write('- water the beans\n')).rejects.toThrow('No active document store.')
         expect(writer.day()).toBeNull()
+    })
+})
+
+describe('the page in view as an extension is told of it', () => {
+    const REF = '../assets/garden-guide.a1b2c3d4.pdf'
+
+    it('has no words and no note, and the link to the page as its line', () => {
+        expect(pdfPageSnapshot(14, 'Garden Guide', REF)).toEqual({
+            kind: 'pdf',
+            subject: 'page',
+            quote: '',
+            note: null,
+            file: 'Garden Guide',
+            line: `[Garden Guide p.14](${REF}#page=14)`,
+            link: `[Garden Guide p.14](${REF}#page=14)`,
+            page: 14,
+            chapter: null,
+        })
+    })
+
+    it('links as Copy to journal links a highlight on that page', () => {
+        const highlight: PdfAnnotation = { id: 'a1', page: 14, colour: '#fde047', createdAt: 1, updatedAt: 1, kind: 'highlight', quads: [], text: 'water the beans' }
+        expect(pdfPageSnapshot(14, 'Garden Guide', REF).link).toBe(pdfAnnotationSnapshot(highlight, 'Garden Guide', REF).link)
+        expect(pdfSelectionSnapshot('water the beans', 14, 'Garden Guide', REF)).toMatchObject({ subject: 'annotation', page: 14, link: `[Garden Guide p.14](${REF}#page=14)` })
     })
 })

@@ -1,12 +1,11 @@
 /**
  * The [[Task Editor]]'s choices and checks (ADR 0170), framework-free so they are tested in Node: the
- * priority chips and their colours, what a typed [[Free Tag]] must be, when a new task counts as
- * untouched, and the document a new task's description is written in before the task exists.
+ * priority chips and their colours, what a typed [[Free Tag]] must be, and when a new task counts
+ * as untouched.
  */
 import { priorityColour } from '#lib/document/task-priority-colour.js'
 import { isFreeTagWord, type TaskPriority, type TaskStatus } from '#lib/document/task-tags.js'
 import type { TaskWriteOutcome } from '#lib/document/task-write.js'
-import type { ChangeOrigin, DocumentListener, EditorDocument, TextChange } from '#lib/document/types.js'
 
 /** The priority chips, None first and then the most pressing, each priority in its colour. */
 export const PRIORITY_CHOICES: ReadonlyArray<{ priority: TaskPriority | null; label: string; colour: string | null }> = [
@@ -95,29 +94,6 @@ export function isUntouched(fields: NewTaskFields, startedIn: TaskStatus, descri
 }
 
 /**
- * A document held in memory: where a new task's description is written before the task exists. The
- * editor on it works as on any document, assets uploaded into it included, and creating the task
- * writes its text into today's journal entry. Like a store's document, it tells its listeners of each
- * change but the one the editor that made it names.
- */
-export function createHeldDocument(text: string): EditorDocument {
-    let buffer = text
-    const listeners = new Set<DocumentListener>()
-    return {
-        id: 'task-editor-description',
-        getText: () => buffer,
-        applyChange(change: TextChange, _origin?: ChangeOrigin, editor?: DocumentListener) {
-            buffer = buffer.slice(0, change.from) + change.insert + buffer.slice(change.to)
-            for (const listener of [...listeners]) if (listener !== editor) listener(buffer)
-        },
-        subscribe(listener: DocumentListener) {
-            listeners.add(listener)
-            return () => void listeners.delete(listener)
-        },
-    }
-}
-
-/**
  * An existing task the Task Editor opens on: a card's, or the one a task's line in an editor or a
  * Tasks View row names. `line` is body-relative and `text` the line's label, as the index has them.
  */
@@ -133,4 +109,22 @@ export interface ArchivedTask {
     status: TaskStatus
     priority: TaskPriority | null
     outcome: Extract<TaskWriteOutcome, { ok: true }>
+}
+
+/**
+ * What the Task Editor says in place of the task's fields when it cannot read the task: its document
+ * is missing (renamed or deleted, or a [[Draft]] an editor shows, which `draft` says, from
+ * `context.layout.isDraft`), or the task is no longer on the line it was read from. The missing
+ * document's words are the Client's for every part of a document that cannot be opened
+ * (`part-unopenable.ts`), which an extension cannot import, so both tests pin the same words.
+ */
+export function taskLoadError(reason: 'missing' | 'stale', document: string, where: { onBoard: boolean; draft: boolean }): string {
+    if (reason === 'missing') {
+        return where.draft
+            ? `"${document}" is a draft that has not been created yet, so the task cannot be opened here. Type in "${document}" to create the document, then try again.`
+            : `"${document}" was renamed, deleted or only exists as a draft, so the task cannot be opened here.`
+    }
+    return where.onBoard
+        ? 'This task is not where the board read it: its words were edited or it was deleted. Close this and open it again from the board.'
+        : 'This task is not where it was read: its words were edited or it was deleted. Close this and open it again.'
 }

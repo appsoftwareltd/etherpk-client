@@ -111,9 +111,18 @@ describe('a shown range', () => {
         expect(editor.state.sliceDoc(range.from, range.to)).toBe('    - measure')
     })
 
+    // Select All selects the whole part, its markers included, so Backspace then empties it (below).
     it('keeps the selection inside when the person selects everything', () => {
         const editor = showing('description', SHED, lineStart(SHED, 'measure'))
         editor.dispatch(editor.state.update({ selection: EditorSelection.single(0, SHED.length), userEvent: 'select' }))
+        const range = shownRangeIn(editor.state)!
+        expect(editor.state.selection.main).toMatchObject({ from: range.from, to: range.to })
+    })
+
+    it('keeps the selection inside when the person selects everything: whole Blocks of a part of several', () => {
+        const text = ['- [[Garden]]', '  - [ ] Build the shed', '    - measure', '    - cut', '- Kitchen'].join('\n')
+        const editor = showing('description', text, lineStart(text, 'measure'))
+        editor.dispatch(editor.state.update({ selection: EditorSelection.single(0, text.length), userEvent: 'select' }))
         const range = shownRangeIn(editor.state)!
         expect(editor.state.selection.main).toMatchObject({ from: range.from, to: range.to })
     })

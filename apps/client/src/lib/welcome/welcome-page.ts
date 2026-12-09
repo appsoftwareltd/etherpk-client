@@ -27,8 +27,8 @@ export const WELCOME_PAGE_TITLE = 'Welcome to EtherPK'
  * following it shows a Draft. The Demo Graph's Welcome page carries these lines word for word.
  */
 export const WELCOME_TRY_LINES: readonly string[] = [
-    '- Press Enter at the end of a bullet to start the next one.',
-    '  - Press Tab to nest a bullet under the one above, and Shift+Tab to bring it back out.',
+    '- Press Enter at the end of a block to start the next one.',
+    '  - Press Tab to nest a block under the one above, and Shift+Tab to bring it back out.',
     '- Click [[Reading List]]. There is no page for it yet, so you get a draft. It becomes a page when you type in it.',
     '- [ ] Tick this task. The **Tasks** view lists every task in the graph.',
     '- Type `/` on an empty line for the command menu: tables, dates, images and more.',

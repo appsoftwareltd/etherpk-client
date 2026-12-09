@@ -12,9 +12,15 @@
  * - Undo is offered for exactly the changes of the Review not yet undone.
  *
  * And for a bullet chosen with the button after its marker: its Flashcards come in order, each once
- * unless an Undo brings it back; one new or due when it is first shown is reviewed, one not due or
- * suspended then is a Preview, and stays one whatever the clock does; and nothing done to a Preview
- * (an answer, Done, Skip, Suspend, Reset) is ever saved.
+ * unless an Undo brings it back or it is answered Again; one answered Again stays in the Review,
+ * coming back when its step comes or at once when asked for (Review it now), and is answered then,
+ * so the Review ends only once each is answered Hard, Good or Easy; one new or due when it is first
+ * shown is reviewed, one not due or suspended then is a Preview, and stays one whatever the clock
+ * does, until a Resume or Suspend changes its record; and nothing done to a Preview (an answer, Done,
+ * Skip, Suspend, Reset) is ever saved.
+ *
+ * Wherever a Review ends, it offers a next step: the Review of what waits elsewhere, with its count,
+ * or Close when nothing waits anywhere.
  *
  * Fixed seed; `FLASHCARDS_FUZZ_RUNS` and `FLASHCARDS_FUZZ_SEED` hunt further or replay a failure.
  */
@@ -23,6 +29,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { localDay, MS_PER_DAY } from '../scheduler/days'
 import { formatInterval, isDue, type FlashcardState } from '../scheduler/fsrs'
+import { endOffers } from '../views/end-offers'
 import { LiveFlashcardsModel } from './flashcards-model'
 import type { ReviewSession } from './model'
 import { WHOLE_GRAPH, type ReviewScope } from './scope'
@@ -81,8 +88,31 @@ function savedRecord(records: Map<string, unknown> | undefined, id: string): { s
     return newest
 }
 
+/** Whether a record says its Flashcard is to be reviewed now: never reviewed, new, or due, and not suspended. */
+function readyNow(record: { state: FlashcardState; suspended?: boolean } | null, now: number): boolean {
+    if (record?.suspended === true) return false
+    const state = record?.state ?? null
+    return state === null || state.phase === 'new' || (state.phase === 'review' ? isDue(state, now) : state.due <= now)
+}
+
 function savedState(records: Map<string, unknown> | undefined, id: string): FlashcardState | null {
     return savedRecord(records, id)?.state ?? null
+}
+
+/** A Review that has ended offers a next step: the Review of what waits elsewhere, with its count, or Close. */
+function expectANextStep(model: LiveFlashcardsModel, session: ReviewSession, now: number, after: string): void {
+    const next = model.nextReview(session.scope)
+    const last = endOffers(session, next, now).at(-1)!
+    if (next === null) {
+        expect(last.kind, `${after}: Close when nothing waits`).toBe('close')
+        const elsewhere = session.scope.kind === 'graph' ? [] : [WHOLE_GRAPH]
+        for (const scope of elsewhere) expect(model.queue(scope).entries.length, `${after}: Close while some wait`).toBe(0)
+    } else {
+        expect(last.kind, `${after}: the Review of what waits elsewhere`).toBe('review')
+        expect(next.scope.kind, `${after}: never the scope just reviewed`).not.toBe(session.scope.kind === 'graph' ? 'graph' : 'chosen')
+        expect(next.count, `${after}: the count waiting there`).toBe(model.queue(next.scope).entries.length)
+        expect(next.count, `${after}: a Review of something`).toBeGreaterThan(0)
+    }
 }
 
 describe('a Review, step by step', () => {
@@ -100,13 +130,16 @@ describe('a Review, step by step', () => {
                 let early = new Set<string>()
                 let undoable = 0
                 const skipped = new Map<string, number>()
+                /** The Flashcard on screen after the last step: it stays while its own record says it is due. */
+                let onScreen: string | null = null
 
                 const check = (after: string) => {
                     const queue = model.queue(scope)
                     const due = new Set(queue.entries.map((entry) => entry.flashcard.id))
                     const current = session.current
                     if (current) {
-                        const allowed = due.has(current.id) || current.id === pinned || (early.has(current.id) && queue.waiting.some((entry) => entry.flashcard.id === current.id))
+                        const held = current.id === onScreen && readyNow(savedRecord(records.collections.get('flashcards'), current.id), now) && (skipped.get(current.id) ?? 0) <= now
+                        const allowed = due.has(current.id) || held || current.id === pinned || (early.has(current.id) && queue.waiting.some((entry) => entry.flashcard.id === current.id))
                         expect(allowed, `${after}: showed ${current.id}, which is not due, asked for early or undone`).toBe(true)
                         // Checked against the saved schedule itself, not the queue's word for it.
                         const state = savedState(records.collections.get('flashcards'), current.id)
@@ -118,6 +151,7 @@ describe('a Review, step by step', () => {
                         }
                     } else {
                         expect(due.size, `${after}: nothing shown while ${due.size} are due`).toBe(0)
+                        expectANextStep(model, session, now, after)
                     }
                     const whole = model.queue(WHOLE_GRAPH).entries.length
                     expect(model.waiting, `${after}: the badge`).toBe(whole)
@@ -127,6 +161,7 @@ describe('a Review, step by step', () => {
                     expect(session.undoable, `${after}: Undo`).toBe(undoable)
                     // The one message a run without refused writes can give: an Undo of a change made again since (a Resume).
                     if (session.failure !== null) expect(session.failure, `${after}: a failure`).toMatch(/^Nothing was undone, because you changed this Flashcard again after that\.$/)
+                    onScreen = current?.id ?? null
                 }
 
                 check('the start')
@@ -193,17 +228,24 @@ describe('a Review, step by step', () => {
     })
 })
 
-type ChosenStep = { kind: 'answer'; rating: 1 | 2 | 3 | 4 } | { kind: 'done' | 'undo' | 'skip' | 'suspend' | 'reset' } | { kind: 'wait'; ms: number }
+/**
+ * A step of a chosen bullet's Review. `resume` is the Resume on a suspended Preview's banner (the
+ * Flashcard on screen); `suspendAll` and `resumeAll` are the marker's menu rows, over the bullet.
+ */
+type ChosenStep = { kind: 'answer'; rating: 1 | 2 | 3 | 4 } | { kind: 'done' | 'undo' | 'skip' | 'suspend' | 'reset' | 'early' | 'resume' | 'suspendAll' | 'resumeAll' } | { kind: 'wait'; ms: number }
 
 const chosenStepArb: fc.Arbitrary<ChosenStep> = fc.oneof(
-    { weight: 5, arbitrary: fc.record({ kind: fc.constant('answer' as const), rating: fc.constantFrom(1 as const, 2 as const, 3 as const, 4 as const) }) },
+    { weight: 5, arbitrary: fc.record({ kind: fc.constant('answer' as const), rating: fc.constantFrom(1 as const, 1 as const, 2 as const, 3 as const, 4 as const) }) },
     { weight: 4, arbitrary: fc.record({ kind: fc.constantFrom('done' as const, 'undo' as const) }) },
-    { weight: 2, arbitrary: fc.record({ kind: fc.constantFrom('skip' as const, 'suspend' as const, 'reset' as const) }) },
-    { weight: 2, arbitrary: fc.record({ kind: fc.constant('wait' as const), ms: fc.constantFrom(MINUTE, 11 * MINUTE, 24 * 60 * MINUTE, 5 * 24 * 60 * MINUTE) }) },
+    { weight: 2, arbitrary: fc.record({ kind: fc.constantFrom('skip' as const, 'suspend' as const, 'reset' as const, 'early' as const) }) },
+    { weight: 3, arbitrary: fc.record({ kind: fc.constantFrom('resume' as const, 'resume' as const, 'suspendAll' as const, 'resumeAll' as const) }) },
+    { weight: 3, arbitrary: fc.record({ kind: fc.constant('wait' as const), ms: fc.constantFrom(MINUTE, MINUTE, 11 * MINUTE, 24 * 60 * MINUTE, 5 * 24 * 60 * MINUTE) }) },
 )
 
 describe("a chosen bullet's Review, step by step", () => {
-    it('reviews what is new or due, previews the rest, and never saves anything for a Preview', async () => {
+    it('reviews what is new or due, previews the rest, keeps what is answered Again until answered otherwise, and never saves anything for a Preview', async () => {
+        let cameBack = 0
+        let resumed = 0
         await fc.assert(
             fc.asyncProperty(fc.array(stepArb, { maxLength: 20 }), fc.constantFrom(1, 3, 5), fc.array(chosenStepArb, { minLength: 1, maxLength: 25 }), async (before, line, steps) => {
                 let now = new Date(2026, 11, 4, 9).getTime()
@@ -233,6 +275,14 @@ describe("a chosen bullet's Review, step by step", () => {
                 const passed = new Set<string>()
                 let pinned: string | null = null
                 let undoable = 0
+                /** Those answered Again and not answered otherwise since, and those of them asked for now (Review it now). */
+                const again = new Set<string>()
+                let early = new Set<string>()
+                /** The Flashcard on screen after the last step: it stays until the person acts on it. */
+                let onScreen: string | null = null
+                /** The Flashcard whose Suspend the tab confirms, until the next action. */
+                let notice: string | null = null
+                let undid = false
                 const saved = () => JSON.stringify([...(records.collections.get('flashcards')?.entries() ?? [])])
 
                 /** Why the Flashcard should be a Preview, from its saved record alone, or null when it is reviewed. */
@@ -248,20 +298,32 @@ describe("a chosen bullet's Review, step by step", () => {
                 /** What each Flashcard on screen was decided to be when first shown, for the record it then had. */
                 const decided = new Map<string, { preview: string | null; record: string }>()
                 const check = (after: string) => {
-                    const left = here.ids.filter((id) => !passed.has(id))
-                    const expected = pinned ?? left[0] ?? null
+                    // One answered Again comes only once its step has come, or the person asked for it now.
+                    const left = here.ids.filter((id) => !passed.has(id) && (!again.has(id) || early.has(id) || expectedPreview(id) === null))
+                    const waiting = here.ids.filter((id) => again.has(id) && !passed.has(id) && !early.has(id) && expectedPreview(id) === 'not-due')
+                    const expected = pinned ?? (onScreen !== null && left.includes(onScreen) ? onScreen : (left[0] ?? null))
                     const current = session.current
                     expect(current?.id ?? null, `${after}: the Flashcard shown`).toBe(expected)
                     if (current) {
+                        if (again.has(current.id) && onScreen !== current.id && !early.has(current.id)) cameBack += 1
                         const record = JSON.stringify(savedRecord(records.collections.get('flashcards'), current.id))
                         const held = decided.get(current.id)
+                        // One answered in this Review (Again, or brought back by an Undo) is answered again unless it is suspended.
+                        const answered = again.has(current.id) || current.id === pinned
                         // Decided once: only a new record, never the clock, decides it again.
-                        const preview = held && held.record === record ? held.preview : expectedPreview(current.id)
-                        decided.set(current.id, { preview, record })
+                        const preview = answered ? (expectedPreview(current.id) === 'suspended' ? 'suspended' : null) : held && held.record === record ? held.preview : expectedPreview(current.id)
+                        if (!answered) decided.set(current.id, { preview, record })
                         expect(current.preview?.kind ?? null, `${after}: Preview or Review of ${current.id}`).toBe(preview)
+                    } else {
+                        // The Review says when those answered Again come back, and offers them now.
+                        expect(session.early, `${after}: those answered Again that wait`).toBe(waiting.length)
+                        const dues = waiting.map((id) => savedState(records.collections.get('flashcards'), id)!.due)
+                        expect(session.nextAt, `${after}: when the first comes back`).toBe(dues.length === 0 ? null : Math.min(...dues))
+                        expectANextStep(model, session, now, after)
                     }
-                    expect(session.remaining, `${after}: N left`).toBe(new Set([...left, ...(pinned ? [pinned] : [])]).size)
+                    expect(session.remaining, `${after}: N left`).toBe(new Set([...left, ...(current ? [current.id] : [])]).size)
                     expect(session.undoable, `${after}: Undo`).toBe(undoable)
+                    onScreen = current?.id ?? null
                 }
 
                 check('the start')
@@ -277,9 +339,16 @@ describe("a chosen bullet's Review, step by step", () => {
                                 break
                             }
                             undoable += 1
-                            passed.add(card.id)
+                            // Again keeps it in the Review; Hard, Good or Easy is done with it.
+                            if (step.rating === 1) again.add(card.id)
+                            else {
+                                again.delete(card.id)
+                                passed.add(card.id)
+                            }
+                            early.delete(card.id)
                             decided.delete(card.id)
                             pinned = null
+                            onScreen = null
                             break
                         case 'done':
                             session.finishPreview()
@@ -288,6 +357,7 @@ describe("a chosen bullet's Review, step by step", () => {
                                 passed.add(card.id)
                                 decided.delete(card.id)
                                 pinned = null
+                                onScreen = null
                             }
                             break
                         case 'skip':
@@ -303,20 +373,43 @@ describe("a chosen bullet's Review, step by step", () => {
                             }
                             if (step.kind !== 'skip') undoable += 1
                             passed.add(card.id)
+                            again.delete(card.id)
+                            early.delete(card.id)
                             decided.delete(card.id)
                             pinned = null
+                            onScreen = null
                             break
                         case 'undo': {
                             const had = session.undoable
                             await session.undo()
+                            undid = had > 0
                             if (had > 0) {
                                 undoable -= 1
                                 pinned = session.current?.id ?? null
                                 if (pinned) {
                                     passed.delete(pinned)
+                                    again.delete(pinned)
                                     decided.delete(pinned)
                                 }
                             }
+                            break
+                        }
+                        case 'early':
+                            session.reviewEarly()
+                            early = new Set(here.ids.filter((id) => again.has(id) && !passed.has(id) && expectedPreview(id) === 'not-due'))
+                            break
+                        case 'resume':
+                            // The Resume on a suspended Preview's banner: its record changes, so it is decided again.
+                            if (card?.preview?.kind === 'suspended') {
+                                await model.resume(card.id)
+                                resumed += 1
+                            }
+                            break
+                        case 'suspendAll':
+                        case 'resumeAll': {
+                            const now = model.flashcardsAt('Garden', line)!
+                            if (step.kind === 'suspendAll') await model.suspend(now.ids.filter((id) => !now.suspendedIds.includes(id)))
+                            else if (now.suspendedIds.length > 0) await model.resume(now.suspendedIds[0])
                             break
                         }
                         case 'wait':
@@ -324,6 +417,13 @@ describe("a chosen bullet's Review, step by step", () => {
                             model.touch()
                             break
                     }
+                    // A Suspend is confirmed until the next action that does something; a wait, a Resume or a menu row is none.
+                    const acted = card !== null && (step.kind === 'done' ? card.preview !== null : ['answer', 'skip', 'reset', 'suspend'].includes(step.kind) && card.preview === null)
+                    if (step.kind === 'suspend' && acted) notice = card.id
+                    else if (acted || step.kind === 'early' || (step.kind === 'undo' && undid)) notice = null
+                    // Only while that Flashcard is still suspended: resumed from a menu, there is nothing to confirm.
+                    const stillSuspended = notice !== null && savedRecord(records.collections.get('flashcards'), notice)?.suspended === true
+                    expect(session.notice, `after ${step.kind}: the Suspend confirmed`).toBe(stillSuspended ? 'suspended' : null)
                     check(`after ${step.kind}${'rating' in step ? ` ${step.rating}` : ''}`)
                 }
                 session.close()
@@ -331,6 +431,9 @@ describe("a chosen bullet's Review, step by step", () => {
             }),
             fuzz(),
         )
+        // The runs reached what the rules are about.
+        expect(cameBack, 'Flashcards answered Again that came back').toBeGreaterThan(0)
+        expect(resumed, 'Resumes from a Preview’s banner').toBeGreaterThan(0)
     })
 })
 
@@ -417,7 +520,9 @@ describe('Review Ahead and Preview all, step by step', () => {
                         allCurrent = current!.id
                     } else if (current) {
                         expect(current.preview ?? null, `${after}: outside a Preview all every Flashcard is reviewed`).toBeNull()
-                        const today = due.has(current.id) || earlyLeft.includes(current.id)
+                        // The one on screen stays while its own record says it is due, though the queue has let it go.
+                        const held = current.id === onScreen && readyNow(savedRecord(records.collections.get('flashcards'), current.id), now)
+                        const today = due.has(current.id) || earlyLeft.includes(current.id) || held
                         expect(today || aheadLeft.includes(current.id), `${after}: showed ${current.id}, which is not due, asked for early or asked for ahead`).toBe(true)
                         if (!today && onScreen !== current.id) {
                             expect(due.size + earlyLeft.length, `${after}: one asked for ahead came before what waits today`).toBe(0)

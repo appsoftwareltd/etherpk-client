@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ScopeCounts } from '../model/model'
-import { aheadButtonWords, aheadDayWords, comesBackIn, comesBackWords, doneWords, dueWords, earlyButtonWords, limitWords, restWords, untilWords } from './words'
+import { aheadButtonWords, aheadDayWords, chosenDoneWords, suspendedWords, comesBackIn, comesBackWords, doneWords, dueWords, earlyButtonWords, limitWords, restWords, untilWords } from './words'
 
 const time = (date: Date) => date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
@@ -89,7 +89,7 @@ describe('why nothing waits now', () => {
         expect(doneWords(counts({ later: 2, nextAt: now + 8 * 60_000 }), week, null, now)).toBe('Nothing else is due now. 2 Flashcards come back today, the first in 8 minutes.')
         expect(doneWords(counts(), [0, 3, 0, 0, 0, 0, 0], null, now)).toBe('Nothing else is due here today. 3 Flashcards come tomorrow.')
         expect(doneWords(counts({ suspended: 5 }), week, null, now)).toBe('Every Flashcard here is suspended. Resume one from the side bar to review it.')
-        expect(doneWords(counts({ total: 0 }), week, null, now)).toBe('There are no Flashcards here yet. To make one, add [[Flashcard]] to the end of a bullet.')
+        expect(doneWords(counts({ total: 0 }), week, null, now)).toBe('There are no Flashcards here yet. To make one, add [[Flashcard]] to the end of a block.')
         expect(doneWords(counts({ total: 0, unfinished: 1 }), week, null, now)).toBe('Nothing here can be reviewed yet.')
     })
 
@@ -97,5 +97,29 @@ describe('why nothing waits now', () => {
         expect(limitWords(0)).toBeNull()
         expect(limitWords(1)).toBe('1 more waits for the daily limits.')
         expect(limitWords(60)).toBe('60 more wait for the daily limits.')
+    })
+})
+
+describe('the end of a Review of chosen Flashcards', () => {
+    const now = new Date(2026, 11, 7, 12, 0).getTime()
+
+    it('says it is done when none waits', () => {
+        expect(chosenDoneWords(1, 0, null, now)).toBe('Done with this Flashcard.')
+        expect(chosenDoneWords(3, 0, null, now)).toBe('Done with these 3 Flashcards.')
+    })
+
+    it('says when one answered Again comes back', () => {
+        expect(chosenDoneWords(1, 1, now + 60_000, now)).toBe('This Flashcard comes back in 1 minute.')
+        expect(chosenDoneWords(3, 1, now + 10 * 60_000, now)).toBe('1 Flashcard comes back in 10 minutes.')
+        expect(chosenDoneWords(3, 2, now + 60_000, now)).toBe('2 Flashcards come back today, the first in 1 minute.')
+    })
+})
+
+describe('what Suspend and Resume say they did', () => {
+    it('confirms them, one or several', () => {
+        expect(suspendedWords(1, true)).toBe('Suspended. It will not come up until you resume it.')
+        expect(suspendedWords(3, true)).toBe('Suspended 3 Flashcards. They will not come up until you resume them.')
+        expect(suspendedWords(1, false)).toBe('Resumed. It comes up for review again.')
+        expect(suspendedWords(2, false)).toBe('Resumed 2 Flashcards. They come up for review again.')
     })
 })

@@ -21,7 +21,7 @@ function rig(over: Partial<PrintCommandDeps> = {}, printable: Printable = 'yes')
     })
     const deps: PrintCommandDeps = { printable: () => printable, nameOf: (subject) => subject.target, active: () => GARDEN, print, ...over }
     const stop = registerPrintCommands(commands, contributions, deps)
-    const rows = (target: ContextMenuTarget) => contributions.list(CONTEXT_MENU_KIND).map((entry) => entry.value as ContextMenuItem).filter((item) => item.when?.(target) ?? true).map((item) => item.label)
+    const rows = (target: ContextMenuTarget) => contributions.list(CONTEXT_MENU_KIND).map((entry) => entry.value as ContextMenuItem).filter((item) => item.when?.(target, { inDialog: false }) ?? true).map((item) => item.label)
     return { run: (arg?: unknown) => commands.execute(DOCUMENT_PRINT, arg), print, rows, stop }
 }
 

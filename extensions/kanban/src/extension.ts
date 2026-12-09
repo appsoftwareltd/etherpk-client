@@ -7,12 +7,11 @@
  * from the index, writes task lines and mounts the document editor for its Task Detail. Those
  * imports from the Client are the recorded exceptions ADR 0121 allows a compiled-in extension.
  *
- * The [[Task Editor]] (ADR 0170) added ten, for what the API has no word for yet: the Client's dialog
- * shell (`components/dialog`); the document editor showing part of a document (`view/shown-range`,
- * `view/task-part-range`) and the asset upload dialog it adds to (`view/asset-picker`); the task
- * structure and where a new task goes in today's journal entry (`task-structure`, `task-placement`,
- * with `calendar/month-grid-core` for today); the priorities' colours and their ink for the priority
- * chips (`task-priority-colour`, `contrast-ink`); and the in-memory store its tests write through.
+ * The [[Task Editor]] (ADR 0170) is drawn through the API: the Client's dialog frame and its
+ * embedded editors (ADR 0225, `task-editor-client.ts`). It still imports what the API has no word for
+ * yet: the task structure and where a new task goes in today's journal entry (`task-structure`,
+ * `task-placement`, with `calendar/month-grid-core` for today), the priorities' colours
+ * (`task-priority-colour`), and the in-memory store its tests write through.
  */
 import type { ExtensionContext } from '@appsoftwareltd/etherpk-extension-api'
 

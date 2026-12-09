@@ -148,9 +148,9 @@ export const APP_KEYBINDINGS: AppKeybinding[] = [
 export const EDITOR_SHORTCUTS: ShortcutGroup[] = [
     {
         title: 'Outliner blocks',
-        note: 'On a bullet or task line. A block moves with its children.',
+        note: 'On a block or a task. A block moves with its children.',
         shortcuts: [
-            { key: 'Tab', label: 'Indent the block (a prose line becomes a bullet)' },
+            { key: 'Tab', label: 'Indent the block (a paragraph becomes a block)' },
             { key: 'Shift+Tab', label: 'Outdent the block (past the root it becomes prose)' },
             { key: 'Enter', label: 'New sibling block' },
             { key: 'Shift+Enter', label: 'Line break within the block' },

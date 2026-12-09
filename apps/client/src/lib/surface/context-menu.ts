@@ -138,6 +138,12 @@ export interface LineContextMenuTarget extends EditorLine {
      * Priority and Status buttons open. Absent, every row that applies.
      */
     rows?: string
+    /**
+     * The buttons extensions draw after the line's links that are about the whole line
+     * (`editor.registerLinkActions` with `forLine`, Flashcards'), as the menu's rows, as a link's own
+     * menu carries its buttons. Read when the menu opened; absent where the line has none.
+     */
+    actions?: readonly WikilinkMenuAction[]
 }
 
 /**
@@ -215,7 +221,7 @@ export interface WikilinkContextMenuTarget {
     actions?: readonly WikilinkMenuAction[]
 }
 
-/** One button after a [[Wikilink]], as a row of the link's Context Menu. */
+/** One button after a [[Wikilink]], as a row of the link's Context Menu, or of its line's. */
 export interface WikilinkMenuAction {
     /** The button's id, under its extension's. */
     id: string
@@ -448,9 +454,31 @@ interface ContextMenuRow {
     separatorBefore?: boolean | ((target: ContextMenuTarget) => boolean)
     /** The row deletes or removes something for good: drawn in the danger colour (`gk-menu-item--danger`). */
     danger?: boolean
-    /** Applicability; absent ⇒ shown for every target. */
-    when?: (target: ContextMenuTarget) => boolean
+    /**
+     * Applicability; absent ⇒ shown for every target. `context` says where the menu was raised, for a
+     * row that applies to a target there and not elsewhere.
+     */
+    when?: (target: ContextMenuTarget, context: ContextMenuContext) => boolean
+    /**
+     * The row works in an editor inside a dialog (Editor Content Rules → Editors inside a dialog): it
+     * acts on the words, the selection, or the file or link under the pointer where it is, and opens
+     * nothing behind the dialog. Only such rows are listed there, so a row is left out of a dialog's
+     * menu until it says otherwise. Absent reads as false.
+     */
+    inDialog?: boolean
 }
+
+/** Where a Context Menu was raised. */
+export interface ContextMenuContext {
+    /**
+     * In an editor inside a dialog: a modal dialog was open, and everything behind it is out of reach,
+     * so only the rows marked {@link ContextMenuRow.inDialog} are listed.
+     */
+    inDialog: boolean
+}
+
+/** A menu raised outside any dialog. */
+const ON_THE_PAGE: ContextMenuContext = { inDialog: false }
 
 /** A row that does something, with the picture of what it does. */
 interface IconRow extends ContextMenuRow {
@@ -505,15 +533,17 @@ function rowIcon(item: ContextMenuItem, target: ContextMenuTarget): { icon?: str
     return checked ? { icon: 'check', checked } : { checked }
 }
 
-/** The applicable rows for `target`, ordered by `order` then registration order. */
+/** The applicable rows for `target`, ordered by `order` then registration order; in a dialog, only those that work there. */
 export function listContextMenuItems(
     registry: ContributionRegistry,
     target: ContextMenuTarget,
+    context: ContextMenuContext = ON_THE_PAGE,
 ): { id: string; label: string; command: string; icon?: string; checked?: boolean; separatorBefore: boolean; danger: boolean }[] {
     return registry
         .list(CONTEXT_MENU_KIND)
         .map((e) => e.value as ContextMenuItem)
-        .filter((item) => !item.when || item.when(target))
+        .filter((item) => !context.inDialog || item.inDialog === true)
+        .filter((item) => !item.when || item.when(target, context))
         .filter((item) => !(isLineTarget(target) && target.rows) || item.id.startsWith(target.rows))
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         .map((item) => ({

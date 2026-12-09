@@ -115,6 +115,7 @@
     } from "#lib/document/index.js";
     import { todayISO } from "#lib/document/calendar/month-grid-core.js";
     import { canonicalConceptName, openConcept, openConceptAtDocumentLine, openConceptAtLine, openConceptBeside, openViewInPaneOf } from "#lib/document/open-concept.js";
+    import { isOpenDraft } from "#lib/document/open-drafts.js";
     import LibraryView from "#lib/library/LibraryView.svelte";
     import { LIBRARY_OPEN, withLibraryButton } from "#lib/library/library-button.js";
     import { registerAssetTabRows, registerLibraryFileRows } from "#lib/library/library-file-actions.js";
@@ -493,6 +494,7 @@
     import { readOwnPersonalRecordsFiles } from "#lib/extensions/personal-records-files.js";
     import { extensionQuotes } from "#lib/extensions/quotes.svelte.js";
     import { extensionNameFilters } from "#lib/extensions/name-filters.svelte.js";
+    import { extensionEmbeddedEditors } from "#lib/extensions/embedded-editors.svelte.js";
     import { openExtensionPanel } from "#lib/extensions/inline-panel.js";
     import type { GraphServices } from "#lib/extensions/services.js";
     import { createExtensionSwitches } from "#lib/extensions/switches.js";
@@ -3899,12 +3901,25 @@
         },
         subscribe: (listener) => extensionHost.subscribe(listener),
     });
+    /**
+     * Give the open tabs of extension View kinds the title their manifest gives them. A restored
+     * Layout brings back the title each tab was saved with, which must not outlast the manifest's: a
+     * tab saved under an old title, or under its target before its kind was known, read "review" for
+     * the Flashcard Review (2026-12-09).
+     */
+    function retitleExtensionTabs(views: ReturnType<typeof extensionHost.views>): void {
+        const retitle = renderer?.retitleFromRegistry;
+        if (!retitle) return;
+        for (const declared of views) retitle(declared.declaration.kind);
+    }
     registerExtensionViews(extensionHost.views());
     // An extension installed from the Extension Directory while the Client runs declares its View
     // kinds and icons then, and they are registered as the first ones were.
     extensionHost.onDeclared((views, icons) => {
         registerIcons(icons);
         registerExtensionViews(views);
+        // A tab of one of these kinds already open was drawn under its target: it takes its title now.
+        retitleExtensionTabs(views);
     });
     const extensionDirectory = createExtensionDirectory({
         host: extensionHost,
@@ -5730,6 +5745,7 @@
                 reveal(kind) {
                     if (extensionHost.residents().some((candidate) => candidate.kind === kind)) sidebars.reveal(kind);
                 },
+                closeView: (view) => controller?.closeView(view),
                 openDocument(concept, options = {}) {
                     const target = canonicalConceptName(concept);
                     if (options.beside !== undefined && controller) {
@@ -5744,6 +5760,7 @@
                 activeDocument: () => getActiveDocument(),
                 activeFile,
                 isDesktop: () => !useMobile,
+                isDraft: (concept) => isOpenDraft(canonicalConceptName(concept)),
                 openWindow: (options) => openExtensionWindow(options),
             },
             concepts: { key: conceptKey, canonicalName: canonicalConceptName },
@@ -5765,6 +5782,7 @@
             personalRecords: (extensionId) => extensionPersonalRecords(personalRecordsBackend, extensionId),
             quotes: extensionQuotes(),
             // The index is read through `graphIndex` at call time, as `index` above is.
+            embeddedEditors: extensionEmbeddedEditors(),
             nameFilters: extensionNameFilters(
                 { isDesktop: () => !useMobile },
                 { allConcepts: () => graphIndex?.allConcepts() ?? [], onUpdated: (listener) => graphIndex?.onUpdated(listener) ?? (() => {}) },
@@ -6510,6 +6528,7 @@
         // A restored Layout brings the title its tab was saved with, and one saved before the
         // toolbar named the graph says "Explorer: " and the graph's name. The View's name is the truth.
         renderer?.setTitleForKind?.("document-tree", EXPLORER_NAME);
+        retitleExtensionTabs(extensionHost.views());
         followRenamesObserved();
         // The Sidebars' Views are the person's arrangement of them (ADR 0199), not what the Layout
         // was saved with: each is opened, moved, reordered or closed to match, here and from now
@@ -7950,11 +7969,6 @@
     }
 
     /**
-     * Save from the Graph Settings dialog. Synced: name + settings go to the encrypted
-     * meta map (ADR 0031). Filesystem: settings go to etherpk/settings.json and the name
-     * is the local registry display name only (the folder on disk keeps its name).
-     */
-    /**
      * The [[Journal Template]] setting after the page it names was renamed: carried to the new
      * name, as a favourite is (ADR 0145). A rename of any other page writes nothing.
      */
@@ -7990,12 +8004,18 @@
         }
     }
 
-    function saveGraphSettings(result: {
+    /**
+     * Save the General tab of Settings, after each change; the dialog stays open and says how the
+     * write went. Synced: name + settings go to the encrypted meta map (ADR 0031). Filesystem:
+     * settings go to etherpk/settings.json and the name is the local registry display name only
+     * (the folder on disk keeps its name). Rejects when the write fails, for the dialog to say so,
+     * and says so in a notice too when the dialog has been closed meanwhile.
+     */
+    async function saveGraphSettings(result: {
         name: string;
         settings: GraphSettings;
         folderPath?: string;
-    }) {
-        closeGraphSettings();
+    }): Promise<void> {
         // Per device, so written here rather than with the shared settings below; blank forgets it.
         if (result.folderPath !== undefined)
             writeGraphFolderPath(graphId, result.folderPath);
@@ -8009,42 +8029,46 @@
             // favourite back for every Member who follows the shared list (ADR 0159).
             sg.setMetaSettings(settingsKeepingSharedFavourites(result.settings, sg.getMeta().settings));
             // onMetaChange's apply() refreshes the registry cache, display name, and active settings.
-            // A deliberate save must not sit in the append debounce window — the user may navigate
-            // away immediately, and the write would be lost with the socket. The sync engine
-            // reports a failed save itself, so the rejection here is only logged.
+            // The change is in this device's copy of the graph now, as an edit to a document is, and
+            // is sent at once rather than after the append debounce: the person may close the tab
+            // straight after. The sync engine reports a failed send itself, so it is only logged here.
             sg.flushAll().catch((error: unknown) => console.warn("[settings] could not send the graph settings", error));
             return;
         }
         const adapter = fsAdapter;
         if (!adapter) return;
-        void (async () => {
-            try {
-                await writeGraphSettings(adapter, result.settings);
-                currentFsSettings = sanitizeGraphSettings(result.settings);
-                setGraphAccent(graphId, currentFsSettings.toolbarColor);
-                contentWidth = maxContentWidthOf(currentFsSettings);
-                if (workspaceGeneration !== undefined) {
-                    updateWorkspaceServices(workspaceGeneration, {
-                        settings: currentFsSettings,
-                    });
-                }
-                const name = result.name.trim();
-                const registryStore = createIdbGraphRegistry();
-                const record = await registryStore.getGraph(graphId);
-                if (record) {
-                    // One write refreshes both caches the record holds: the display name, and
-                    // the toolbar colour the header's Graphs menu paints the row with.
-                    const renamed = name && name !== record.name ? { ...record, name } : record;
-                    const next = withCachedToolbarColor(renamed, currentFsSettings.toolbarColor) ?? renamed;
-                    if (next !== record) await registryStore.insertGraph(next);
-                    if (renamed !== record) graphDisplayName = name;
-                }
-            } catch (err) {
-                notify(
-                    `Could not save the graph settings: ${(err as Error).message}`,
-                );
-            }
-        })();
+        try {
+            await saveFolderGraphSettings(adapter, result);
+        } catch (err) {
+            console.warn("[settings] could not save the graph settings", err);
+            // The dialog says so while it is open; closed, nothing else would.
+            if (!graphSettingsDialog) notify("A change to the graph settings could not be saved. Open Settings to try again.");
+            throw err;
+        }
+    }
+
+    /** A folder graph's settings to `etherpk/settings.json`, and its name and colour to the registry's record. */
+    async function saveFolderGraphSettings(adapter: NonNullable<typeof fsAdapter>, result: { name: string; settings: GraphSettings }): Promise<void> {
+        await writeGraphSettings(adapter, result.settings);
+        currentFsSettings = sanitizeGraphSettings(result.settings);
+        setGraphAccent(graphId, currentFsSettings.toolbarColor);
+        contentWidth = maxContentWidthOf(currentFsSettings);
+        if (workspaceGeneration !== undefined) {
+            updateWorkspaceServices(workspaceGeneration, {
+                settings: currentFsSettings,
+            });
+        }
+        const name = result.name.trim();
+        const registryStore = createIdbGraphRegistry();
+        const record = await registryStore.getGraph(graphId);
+        if (record) {
+            // One write refreshes both caches the record holds: the display name, and
+            // the toolbar colour the header's Graphs menu paints the row with.
+            const renamed = name && name !== record.name ? { ...record, name } : record;
+            const next = withCachedToolbarColor(renamed, currentFsSettings.toolbarColor) ?? renamed;
+            if (next !== record) await registryStore.insertGraph(next);
+            if (renamed !== record) graphDisplayName = name;
+        }
     }
 
     /**

@@ -21,7 +21,7 @@
      */
     import type { ExtensionNameFilters, MountedNameFilter, ViewMountProps } from "@appsoftwareltd/etherpk-extension-api";
 
-    import { untrack } from "svelte";
+    import { untrack, type Snippet } from "svelte";
 
     import type { FlashcardsModel, ListedFlashcard, ScopeCounts } from "../model/model";
     import { WHOLE_GRAPH, type ReviewAsk, type ReviewScope } from "../model/scope";
@@ -88,6 +88,8 @@
     const doneShare = $derived(reviewedToday + waiting === 0 ? 0 : reviewedToday / (reviewedToday + waiting));
     const unfinished = $derived(model.unfinished(scope));
     const suspended = $derived(model.suspended(scope));
+    /** Suspended Flashcards the concept chosen leaves out: said under the list, so none is lost from sight. */
+    const suspendedOutside = $derived(scope.kind === "concept" ? model.suspended(WHOLE_GRAPH).length - suspended.length : 0);
     const leeches = $derived(model.leeches(scope));
     /** The graph has no Flashcard at all: the View says how to make the first. */
     const graphEmpty = $derived(model.counts(WHOLE_GRAPH).total === 0 && model.unfinished(WHOLE_GRAPH).length === 0);
@@ -165,7 +167,7 @@
     /** Where the Flashcards counted are: the graph, or under the concept chosen. */
     const whereWords = $derived(conceptName === null ? "in this graph" : `under ${conceptName}`);
 
-    const attention = $derived(unfinished.length + suspended.length + leeches.length);
+    const attention = $derived(unfinished.length + suspended.length + suspendedOutside + leeches.length);
 
     let root = $state<HTMLElement | undefined>();
     /** The Flashcards to finish: one opens where it is written; more open their list below. */
@@ -205,7 +207,7 @@
     {/if}
 {/snippet}
 
-{#snippet group(title: string, help: string, list: ListedFlashcard[], testid: string, resumable: boolean)}
+{#snippet group(title: string, help: string, list: ListedFlashcard[], testid: string, resumable: boolean, after?: Snippet)}
     <!-- Open by itself while it is short, once: after that it is the person's to open and close, so a
          list they are reading never shuts as it grows. -->
     <details
@@ -223,8 +225,16 @@
         <div class="flex flex-col gap-1.5 pt-1.5 pb-1 pl-8">
             <p class="m-0 text-sm text-(--gk-text-muted)">{help}</p>
             {@render rows(list, resumable, testid)}
+            {@render after?.()}
         </div>
     </details>
+{/snippet}
+
+{#snippet outsideConcept()}
+    {#if suspendedOutside > 0 && conceptName !== null}
+        <!-- The concept chosen hides these: one press clears it, and the list shows every one. -->
+        <button type="button" class="gk-link self-start py-1 text-left text-sm pointer-coarse:min-h-11" data-testid="flashcards-suspended-outside" aria-description="Clear the concept to see every suspended Flashcard" onclick={() => showConcept(null)}>{suspendedOutside} more outside {conceptName}</button>
+    {/if}
 {/snippet}
 
 {#snippet heading(title: string)}
@@ -248,11 +258,25 @@
                 <div class="min-w-0" data-testid="flashcards-filter" {@attach mountFilter}></div>
             {/if}
             <p class="m-0 text-base font-semibold text-(--gk-text-strong)">Make your first Flashcard</p>
-            <p class="m-0 text-(--gk-text-muted)">Add [[Flashcard]] to the end of a bullet. The bullet is the question, and the bullets under it are the answer.</p>
-            <pre class="example m-0 rounded-lg px-3 py-2 font-mono text-sm whitespace-pre-wrap text-(--gk-text-default)">- What do beans need? [[Flashcard]]
-  - Water and sun</pre>
-            <p class="m-0 text-(--gk-text-muted)">Or highlight the words to hide, with nothing under the bullet.</p>
-            <pre class="example m-0 rounded-lg px-3 py-2 font-mono text-sm whitespace-pre-wrap text-(--gk-text-default)">- Beans need ==water== [[Flashcard]]</pre>
+            <p class="m-0 text-(--gk-text-muted)">Add [[Flashcard]] to the end of a block. The block is the question, and the blocks nested under it are the answer.</p>
+            <!-- The examples are drawn as the editor draws the Blocks, with the link's brackets and the
+                 highlight's == showing, as they do on the line being typed: what to type, and how it looks. -->
+            <ul class="example m-0 rounded-lg px-3 py-2 text-(--gk-text-default)" data-testid="flashcards-example-answer">
+                <li>
+                    <span class="dot" aria-hidden="true"></span>
+                    <span>What do beans need? <span class="link">[[Flashcard]]</span></span>
+                    <ul class="nested">
+                        <li><span class="dot" aria-hidden="true"></span><span>Water and sun</span></li>
+                    </ul>
+                </li>
+            </ul>
+            <p class="m-0 text-(--gk-text-muted)">Or put == on each side of the words to hide.</p>
+            <ul class="example m-0 rounded-lg px-3 py-2 text-(--gk-text-default)" data-testid="flashcards-example-cloze">
+                <li>
+                    <span class="dot" aria-hidden="true"></span>
+                    <span>Beans need <span class="mark">==water==</span> <span class="link">[[Flashcard]]</span></span>
+                </li>
+            </ul>
         </section>
     {:else}
         <!-- Today: the concept the View shows, what waits now, and the button that starts the Review. -->
@@ -271,7 +295,7 @@
             {#if conceptEmpty}
                 <div class="flex flex-col gap-2" data-testid="flashcards-concept-empty">
                     <p class="m-0 text-base font-semibold text-(--gk-text-strong)">No Flashcards under {conceptName} yet</p>
-                    <p class="m-0 text-(--gk-text-muted)">To make one, add [[Flashcard]] to a bullet in {conceptName}, or to a bullet that links to {conceptName}.</p>
+                    <p class="m-0 text-(--gk-text-muted)">To make one, add [[Flashcard]] to a block in {conceptName}, or to a block that links to {conceptName}.</p>
                 </div>
             {:else}
                 <div class="flex items-center gap-4">
@@ -361,10 +385,10 @@
             <section class="flex flex-col gap-1" data-testid="flashcards-attention">
                 {@render heading("Needs you")}
                 {#if unfinished.length > 0}
-                    {@render group("To finish", "These have no answer and nothing highlighted, so they are not reviewed. Add bullets under one, or highlight the words to hide.", unfinished, "flashcards-unfinished", false)}
+                    {@render group("To finish", "These have no answer and nothing highlighted, so they are not reviewed. Nest the answer under one, or highlight the words to hide.", unfinished, "flashcards-unfinished", false)}
                 {/if}
-                {#if suspended.length > 0}
-                    {@render group("Suspended", "These are not reviewed until you resume them.", suspended, "flashcards-suspended", true)}
+                {#if suspended.length > 0 || suspendedOutside > 0}
+                    {@render group("Suspended", "These are not reviewed until you resume them.", suspended, "flashcards-suspended", true, outsideConcept)}
                     {#if resumeFailed}
                         <p class="m-0 text-sm text-(--gk-text-danger)" role="alert">That Flashcard could not be resumed. Try again in a moment.</p>
                     {/if}
@@ -397,8 +421,49 @@
         background: var(--gk-surface-0);
         border: 1px solid var(--gk-border-soft);
     }
+    /* An example outline, drawn as the editor draws its Blocks: a dot in front of each, a guide down
+       beside the nested ones, the link in the link colour and the highlight on its own background. */
     .example {
-        background: var(--gk-surface-2);
+        list-style: none;
+        border: 1px solid var(--gk-border-soft);
+        line-height: 1.6;
+    }
+    .example ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+    .example li {
+        display: grid;
+        grid-template-columns: 1.1em minmax(0, 1fr);
+        align-items: baseline;
+        column-gap: 0.35em;
+    }
+    .dot {
+        align-self: start;
+        justify-self: center;
+        width: 0.36em;
+        height: 0.36em;
+        margin-top: 0.62em;
+        border-radius: 50%;
+        background: var(--gk-text-subtle);
+    }
+    /* The guide runs down from under the parent's dot, as the editor's does. */
+    .example .nested {
+        grid-column: 2;
+        margin-left: calc(0.55em - 1.45em);
+        padding-left: calc(1.45em - 0.55em - 1px);
+        border-left: 1px solid var(--gk-border-strong);
+    }
+    .link {
+        color: var(--gk-accent);
+        text-decoration: underline;
+        overflow-wrap: anywhere;
+    }
+    .mark {
+        background: var(--gk-highlight-bg);
+        border-radius: 2px;
+        padding: 0 1px;
     }
     .ring-track {
         stroke: var(--gk-surface-2);

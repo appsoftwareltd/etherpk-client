@@ -17,6 +17,8 @@
      *   document, where it may still be.
      * - **Protected** while its document is a locked Protected Document: with a way to open it, where
      *   it is unlocked.
+     * - **Draft** when its document is a [[Draft]] an editor shows, not created yet (`open-drafts.ts`):
+     *   typing in the Draft creates it, and the Block can be opened then.
      */
     import { onDestroy, untrack } from "svelte";
 
@@ -30,6 +32,8 @@
     import { blockReadText, blockTitleText } from "../block-title";
     import { BLOCK_VIEW_TITLE_PREFIX, blockSeen, noteBlockSeen, parseBlockViewTarget, registerLiveBlockView } from "../block-view";
     import { canonicalConceptName, openConceptAtLine } from "../open-concept";
+    import { isOpenDraft } from "../open-drafts";
+    import { partUnopenable } from "../part-unopenable";
     import { documentProtection } from "../protection/cipher-fence";
     import { frontmatterSpan } from "#lib/storage/fs/frontmatter-span.js";
     import { requestFind } from "../find/find-events";
@@ -47,7 +51,7 @@
     const panel = untrack(() => panelId ?? viewKey(view));
     const opened = parseBlockViewTarget(target);
 
-    type Status = "waiting" | "ready" | "gone" | "ambiguous" | "protected";
+    type Status = "waiting" | "ready" | "gone" | "ambiguous" | "protected" | "draft";
     let status = $state<Status>("waiting");
     /** Where the Block was found when the View opened: the document and the line the editor anchors. */
     let found = $state.raw<{ document: string; line: number } | null>(null);
@@ -129,6 +133,13 @@
         const link: BlockLink | null = blockSeen(target) ?? opened;
         if (!link) {
             status = "gone";
+            return;
+        }
+        // A Draft's Block is in the Draft alone, which no store holds until it is typed in. Searched
+        // for across the graph instead, it was found in the Journal Template the Draft was made from,
+        // and this tab showed and edited the Template (2026-12-09).
+        if (isOpenDraft(canonicalConceptName(link.document))) {
+            status = "draft";
             return;
         }
         const index = currentWorkspaceServices()?.index;
@@ -259,6 +270,8 @@
                 <p class="m-0 max-w-md text-sm text-(--gk-text-muted)">
                     {#if status === "protected"}
                         {documentName} is a protected document. Unlock protected documents to see this block.
+                    {:else if status === "draft"}
+                        {partUnopenable(documentName, "the block", true)}
                     {:else if status === "ambiguous"}
                         This block is in more than one place in the graph, so this tab cannot tell which one to show. Open {documentName} to find it.
                     {:else}

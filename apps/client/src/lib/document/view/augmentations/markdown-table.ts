@@ -35,6 +35,7 @@ import { editTableAtCaret } from '../table-edit'
 import { blockWidgetField } from './base-renderer'
 import { BLOCK_WIDGET_SPACING, BULLET_BLOCK_DROP, blockWidgetIndent } from './content-clamp'
 import { LINK_SELECTORS } from './link-cursor'
+import { INLINE_HTML_CLASS } from './inline-html'
 import { INLINE_MARK_CLASS } from './markdown-format'
 import { revealCellFocus } from './reveal-policy'
 import { gridHeightAt, tableGridHeights } from './table-grid-heights'
@@ -104,6 +105,8 @@ function partNode(part: InlinePart, looks: LinkLooks): Node {
             return span('cm-md-link cm-md-link--file', { 'data-augmentation': 'md-link', 'data-file-path': part.path }, part.text)
         case 'image':
             return document.createTextNode(part.alt || displayNameForRef(part.url))
+        case 'break':
+            return document.createElement('br')
         default:
             return document.createTextNode(part.text)
     }
@@ -114,17 +117,33 @@ function cellParts(source: string): InlinePart[] {
     return inlineParts(cellDisplaySource(source))
 }
 
+/**
+ * `node` inside the spans of the part's marks, and those inside its Inline HTML elements, innermost
+ * first: each element itself (one of inline-html.ts's set) with its kept style, as the editor draws
+ * it on a line.
+ */
+function wrapped(part: InlinePart, node: Node): Node {
+    let out = node
+    for (const mark of [...(part.marks ?? [])].reverse()) {
+        const wrap = document.createElement('span')
+        wrap.className = INLINE_MARK_CLASS[mark]
+        wrap.appendChild(out)
+        out = wrap
+    }
+    for (const layer of [...(part.html ?? [])].reverse()) {
+        const wrap = document.createElement(layer.tag)
+        wrap.className = `${INLINE_HTML_CLASS} ${INLINE_HTML_CLASS}-${layer.tag}${layer.tag === 'mark' ? ' cm-md-highlight' : ''}`
+        if (layer.style) wrap.setAttribute('style', layer.style)
+        wrap.appendChild(out)
+        out = wrap
+    }
+    return out
+}
+
 /** Fill a cell with its source's parts, each inside the spans of the marks over it. */
 function fillCell(cell: HTMLElement, source: string, looks: LinkLooks): void {
     for (const part of cellParts(source)) {
-        let node = partNode(part, looks)
-        for (const mark of [...(part.marks ?? [])].reverse()) {
-            const wrap = document.createElement('span')
-            wrap.className = INLINE_MARK_CLASS[mark]
-            wrap.appendChild(node)
-            node = wrap
-        }
-        cell.appendChild(node)
+        cell.appendChild(wrapped(part, partNode(part, looks)))
         // A favourite's star and a Protected Document's padlock, after the link's closing brackets.
         if (part.kind !== 'wikilink' || !closesWikilink(part.text)) continue
         const linkIndicators = looks.indicators.get(part.concept)

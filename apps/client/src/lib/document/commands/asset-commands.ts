@@ -451,6 +451,8 @@ export function registerAssetCommands(
             // Just before Open in a new tab, the other way of seeing a picture bigger, so the two
             // ways of looking at it sit together, in the same order as the button clusters.
             order: 15,
+            // The Lightbox opens over a dialog too.
+            inDialog: true,
             when: (target) => isAssetTarget(target) && isImageAssetRef(target.ref),
         }),
         registerContextMenuItem(contributions, {
@@ -460,6 +462,7 @@ export function registerAssetCommands(
             icon: 'copy',
             // Ahead of download: the lighter of the two ways to take a picture out of a note.
             order: 5,
+            inDialog: true,
             // Only for a picture, and only where the clipboard takes one - the same rule the
             // button clusters apply, so the menu offers exactly what they do.
             when: (target) => isAssetTarget(target) && deps.canCopyImage(target.ref),
@@ -470,6 +473,7 @@ export function registerAssetCommands(
             command: ASSET_DOWNLOAD,
             icon: 'download',
             order: 10,
+            inDialog: true,
             when: isAssetTarget,
         }),
         registerContextMenuItem(contributions, {

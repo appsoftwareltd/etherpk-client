@@ -56,14 +56,14 @@ describe('indentation off the two-space grid', () => {
     it('flags bullets indented under a heading with no bullet above them, and puts them at the heading\'s indent', () => {
         const text = ['## [[Shed]]', '  - **Tools**', '    - spade', '    - ', '  - Paint', '    - green', '- ## Garden', '  - beans', '  - '].join('\n')
         expect(find(text)).toMatchObject({
-            reason: 'bullets indented under a heading, with no bullet above them',
+            reason: 'blocks indented under a heading, with no block above them',
             lines: [1, 2, 3, 4, 5],
             fixed: ['## [[Shed]]', '- **Tools**', '  - spade', '  - ', '- Paint', '  - green', '- ## Garden', '  - beans', '  - '].join('\n'),
         })
     })
 
     it('names the heading for a section that moves only once the walk has evened it out', () => {
-        expect(find('## Shed\n    - a\n  - b')).toMatchObject({ fixed: '## Shed\n- a\n- b', reason: 'bullets indented under a heading, with no bullet above them' })
+        expect(find('## Shed\n    - a\n  - b')).toMatchObject({ fixed: '## Shed\n- a\n- b', reason: 'blocks indented under a heading, with no block above them' })
     })
 
     it('names the grid, not a heading, for a code comment after a four-space list, or a heading inside a bullet', () => {

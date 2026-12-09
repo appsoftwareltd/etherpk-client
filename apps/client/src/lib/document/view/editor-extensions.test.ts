@@ -17,10 +17,13 @@ import { revealFocus, revealedLines } from './augmentations/reveal-policy'
 import { editorDocument } from './editor-document'
 import { editorIsOnScreen, setEditorOnScreen } from './editor-on-screen'
 import { localHistoryExtension } from './editor-history'
-import { CELL_FEATURES, cellEditorExtensions, editorExtensions, editorFeatures, type EditorExtensionServices } from './editor-extensions'
+import { CELL_FEATURES, cellEditorExtensions, editorExtensions, editorFeatures, type EditorExtensionServices, QUESTION_FEATURES } from './editor-extensions'
+import { tooltipsOverWindow } from './augmentations/popover-menu'
+import { editorInDialog } from './in-dialog'
 import { startAtEnd } from './end-of-document'
 import { anchorLine } from './line-anchor'
 import { shownRangeIn } from './shown-range'
+import { waitingForText } from './text-arriving'
 import { taskPartRange } from './task-part-range'
 
 const services: EditorExtensionServices = {
@@ -49,6 +52,7 @@ describe('editor feature stack', () => {
         expect(new Set(order).size).toBe(order.length)
         expect(order).toEqual([
             'shown-range',
+            'text-arriving',
             'follow-keyboard',
             'block-selection',
             'caret-clamp',
@@ -60,6 +64,7 @@ describe('editor feature stack', () => {
             'spell-check',
             'find-matches',
             'markdown-format',
+            'inline-html',
             'template-variables',
             'bullet-marker',
             'task-checkbox',
@@ -103,9 +108,11 @@ describe('editor feature stack', () => {
             'placeholder',
             'edit-refusal',
             'editor-document',
+            'in-dialog',
             'on-screen',
             'line-anchor',
             'fold-persistence',
+            'line-menu',
             'bookmarks',
             'line-numbers',
             'keep-caret-visible',
@@ -126,6 +133,8 @@ describe('editor feature stack', () => {
         const shown = (extra: Partial<typeof services>) => editorFeatures({ ...services, ...extra }).find((f) => f.name === 'shown-range')!.extension
         expect(shown({})).toEqual([])
         expect(shown({ shownRange: () => null })).not.toEqual([])
+        // A field of one Block (ADR 0224) loads its Enter with the part it shows.
+        expect(shown({ oneBlock: () => {} })).not.toEqual([])
         // First, so its Prec.highest filter runs after the Extension Fence's and its hidden lines are
         // drawn over every widget a later feature puts on a hidden line.
         before('shown-range', 'interactive-fence')
@@ -134,7 +143,20 @@ describe('editor feature stack', () => {
         before('shown-range', 'fence-render')
     })
 
-    it('draws the buttons after links in an editor holding a whole document, and not in one holding part of it as its own text', () => {
+    it('waits for the document’s text only when the host says it is still arriving, and drops edits before a part judges them', () => {
+        const waits = (extra: Partial<typeof services>) => {
+            const state = EditorState.create({ extensions: [editorAnalysis(), ...editorExtensions({ ...services, ...extra })] })
+            return waitingForText(state)
+        }
+        expect(waits({})).toBe(false)
+        expect(waits({ textArriving: false })).toBe(false)
+        expect(waits({ textArriving: true })).toBe(true)
+        // Filters run last-registered first: after `shown-range`, so an edit made in the wait is gone
+        // before an editor showing part of a document refuses it against a part with no lines yet.
+        before('shown-range', 'text-arriving')
+    })
+
+    it('draws the buttons after links in an editor holding a whole document, and not in one holding part of it as its own text, or in a dialog', () => {
         // Editor Content Rules → Buttons after a link: a new task's description is the editor's own
         // text, whose lines are not the document's, so a button there would name the wrong line. The
         // Task Editor and a Block View show the document's own lines (`shownRange`) and draw them.
@@ -142,6 +164,9 @@ describe('editor feature stack', () => {
         expect(linkActions({})).not.toEqual([])
         expect(linkActions({ shownRange: () => null })).not.toEqual([])
         expect(linkActions({ partOfDocument: true })).toEqual([])
+        // An editor in a dialog (the Flashcard Editor, the Task Editor): what a button opens would be
+        // behind the dialog, and the dialog is already the place the Block is edited.
+        expect(linkActions({ shownRange: () => null, inDialog: true })).toEqual([])
         // After the wikilinks, whose indicators the buttons follow.
         before('wikilink', 'link-actions')
     })
@@ -265,6 +290,15 @@ describe('editor feature stack', () => {
         before('code-carets', 'fence-pad')
     })
 
+    it('draws Inline HTML after the inline formatting, so an element sits inside a mark around it', () => {
+        // CodeMirror nests a later extension's mark outside an earlier one's and splits the inner one
+        // at its edges. After the formatting, an element inside a highlight or bold run splits that
+        // run's wash, and before it the element would be split by every mark inside it instead.
+        // Elements and marks nest both ways, so one of the two is split in some line; this order
+        // keeps an element whole around plain emphasis, the common case (augmentations/inline-html.ts).
+        before('markdown-format', 'inline-html')
+    })
+
     it('nests spell check marks inside every other decoration, so none is split at their edges', () => {
         // CodeMirror nests a later extension's mark outside an earlier one's and splits the inner
         // one (ADR 0094). Split, the clamp's absolute prefix drew the bullet at the line's edge.
@@ -279,7 +313,7 @@ describe('editor feature stack', () => {
     })
 
     it('opens the line menu only where no link, asset or misspelling menu claimed the right-click', () => {
-        for (const claimant of ['wikilink', 'asset-link', 'spell-check']) before(claimant, 'bookmarks')
+        for (const claimant of ['wikilink', 'asset-link', 'spell-check']) before(claimant, 'line-menu')
     })
 
     it('gives an image line its asset menu from the keyboard, and a misspelt word in its markdown its spelling menu first', () => {
@@ -287,7 +321,7 @@ describe('editor feature stack', () => {
         // Prec.low (asserted below); the order here keeps the two in the same order as the right-click
         // claimants above. A misspelt word in the alt text is the one place the spelling menu and the
         // image's meet, and there the stack order decides.
-        before('image-embed', 'bookmarks')
+        before('image-embed', 'line-menu')
         before('spell-check', 'image-embed')
         const bookmarks = readFileSync(new URL('./augmentations/bookmarks.ts', import.meta.url), 'utf8')
         expect(bookmarks).toMatch(/Prec\.low\(\s*keymap\.of\(\[\s*\{ key: 'Shift-F10'/)
@@ -395,6 +429,65 @@ describe('editor feature stack', () => {
     })
 })
 
+/** Whether a feature puts anything into the editor: a feature left out contributes an empty list. */
+const contributes = (feature: { extension: unknown }) => !(Array.isArray(feature.extension) && feature.extension.length === 0)
+
+// An editor inside a dialog (Editor Content Rules → Editors inside a dialog, 2026-12-08): the Flashcard
+// Editor's Question and Answer, Make a Flashcard's fields and the Task Editor's parts.
+const inDialog: EditorExtensionServices = { ...services, document: { concept: 'Garden' }, bookmarks: { lineMenu: () => {}, draft: false, reveal: () => {} }, inDialog: true }
+
+describe('an editor inside a dialog (2026-12-08)', () => {
+    it('keeps the line menu, with its rows about the words, and draws no bookmarks: no ghost, no click, no mark', () => {
+        const on = editorFeatures(inDialog).filter(contributes).map((feature) => feature.name)
+        expect(on).toContain('line-menu')
+        expect(on).not.toContain('bookmarks')
+        const tab = editorFeatures({ ...inDialog, inDialog: false }).filter(contributes).map((feature) => feature.name)
+        expect(tab).toContain('line-menu')
+        expect(tab).toContain('bookmarks')
+    })
+
+    it('says it is in a dialog, and bounds its popups by the window rather than its field, which may be a line tall', () => {
+        const stateOf = (extra: Partial<EditorExtensionServices>) => EditorState.create({ extensions: [editorAnalysis(), ...editorExtensions({ ...inDialog, ...extra })] })
+        expect(stateOf({}).facet(editorInDialog)).toBe(true)
+        expect(stateOf({}).facet(tooltipsOverWindow)).toBe(true)
+        expect(stateOf({ inDialog: false }).facet(editorInDialog)).toBe(false)
+        expect(stateOf({ inDialog: false }).facet(tooltipsOverWindow)).toBe(false)
+    })
+})
+
+// The Question field (Editor Content Rules → The Question field, 2026-12-08): an editor of one Block's
+// words draws only the words, and nothing that acts on a line or a Block. Its features are an
+// allow-list, so a feature added to the stack later stays out of the Question until it is named there.
+describe('the Question field: an allow-list of features', () => {
+    const question: EditorExtensionServices = { ...inDialog, shownRange: () => null, oneBlock: () => {} }
+    const kept = () => editorFeatures(question).filter(contributes).map((feature) => feature.name)
+
+    it('names only features the document editor has, so a renamed one is not left behind', () => {
+        for (const name of QUESTION_FEATURES) expect(names(), name).toContain(name)
+    })
+
+    it('loads no feature outside the list, whatever the stack holds', () => {
+        expect(kept().filter((name) => !QUESTION_FEATURES.has(name))).toEqual([])
+    })
+
+    it('draws nothing that acts on a line or a Block: no fold, bookmark, guide, bullet, checkbox, link buttons, table, fence or frontmatter', () => {
+        for (const name of ['fold-controls', 'fold-persistence', 'bookmarks', 'outline-guides', 'bullet-marker', 'task-checkbox', 'link-actions', 'block-selection', 'markdown-table', 'table-size-picker', 'fence-render', 'interactive-fence', 'protected-fence', 'code-scroll', 'code-copy', 'code-carets', 'inline-panels', 'end-of-document', 'frontmatter', 'frontmatter-keys', 'concept-picker', 'paste-to-fence', 'placeholder', 'find-matches']) {
+            expect(QUESTION_FEATURES.has(name), name).toBe(false)
+        }
+    })
+
+    it('draws the words: their links, highlights, formatting, tags and pictures, with spelling, and the Date Picker and the Command Menu at the caret', () => {
+        for (const name of ['shown-range', 'markdown-format', 'wikilink', 'wikilink-completion', 'markdown-link', 'asset-link', 'image-embed', 'task-tag-completion', 'spell-check', 'slash-completion', 'date-calendar', 'line-menu', 'in-dialog']) {
+            expect(kept(), name).toContain(name)
+        }
+    })
+
+    it('leaves the Answer, an editor of several Blocks in the same dialog, its outline', () => {
+        const answer = editorFeatures({ ...inDialog, shownRange: () => null }).filter(contributes).map((feature) => feature.name)
+        for (const name of ['bullet-marker', 'outline-guides', 'task-checkbox', 'fold-controls', 'block-selection', 'markdown-table']) expect(answer, name).toContain(name)
+    })
+})
+
 describe("the editor of a table's cell (ADR 0205)", () => {
     const names = editorFeatures(services).map((feature) => feature.name)
 
@@ -433,7 +526,6 @@ describe('the plain profile, for a file of a Plain Folder', () => {
             remoteImages: { allowed: () => false, allow: () => {}, onChange: () => () => {} },
         },
     }
-    const contributes = (feature: { extension: unknown }) => !(Array.isArray(feature.extension) && feature.extension.length === 0)
     const offIn = (list: ReturnType<typeof editorFeatures>) => list.filter((feature) => !contributes(feature)).map((feature) => feature.name)
 
     it('is the same list of features in the same order, so one order test covers both profiles', () => {
@@ -479,7 +571,7 @@ describe('the plain profile, for a file of a Plain Folder', () => {
         const text = editorFeatures({ ...plainServices, document: { concept: 'notes/list.txt' } })
         expect(text.map((feature) => feature.name)).toEqual(names())
         const kept = text.filter(contributes).map((feature) => feature.name)
-        const allowed = ['find-matches', 'selection-layer', 'placeholder', 'edit-refusal', 'editor-document', 'on-screen', 'line-anchor', 'line-numbers', 'keep-caret-visible', 'column-shift', 'selection-order', 'view-hooks']
+        const allowed = ['find-matches', 'selection-layer', 'placeholder', 'edit-refusal', 'editor-document', 'on-screen', 'line-anchor', 'line-menu', 'line-numbers', 'keep-caret-visible', 'column-shift', 'selection-order', 'view-hooks']
         expect(kept.filter((name) => !allowed.includes(name))).toEqual([])
         // What reads markdown is gone, and what any text needs is there.
         for (const name of ['markdown-format', 'bullet-marker', 'task-checkbox', 'outline-guides', 'wrap-selection', 'markdown-link', 'image-embed', 'caret-clamp']) expect(kept).not.toContain(name)

@@ -33,7 +33,7 @@ EtherPK is a notes app and PKMS with a lot to offer.
 
 **Document Editor (Prose and Outliner Blocks)**
 
-![The EtherPK Client in the dark theme: a page in the editor, with prose, headings and an outline of bullets full of wikilinks, and the page's Backlinks beside it](.github/assets/etherpk-page.webp)
+![The EtherPK Client in the dark theme: a page in the editor, with prose, headings and an outline of blocks full of wikilinks, and the page's Backlinks beside it](.github/assets/etherpk-page.webp)
 
 **Task Kanban View**
 

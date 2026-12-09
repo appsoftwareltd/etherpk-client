@@ -12,8 +12,10 @@
  *   is not one, and a marker on a parent makes none of its children Flashcards.
  * - Its Question is its first line without the marker, and its Continuation Lines (a picture under
  *   the question stays in the Question). Its Answer is every Block nested under it, as an outline.
- * - With no Answer, each `==highlight==` of the Question is a Cloze; with no Highlight either, it is
- *   an [[Unfinished Flashcard]]: listed, never reviewed. A Cloze shows the bullet's other Highlights
+ * - Each `==highlight==` of the Question is a Cloze, and the Blocks nested under it are extra
+ *   information shown with the hidden words (ADR 0226, Anki's Back Extra). With no Highlight, the
+ *   Blocks nested under it are its Answer; with neither, it is an [[Unfinished Flashcard]]: listed,
+ *   never reviewed. A Cloze shows the bullet's other Highlights
  *   as plain words, before and after its answer, so only its own blank stands out (Anki's way, chosen
  *   by the owner); burying keeps the others for another day.
  * - A heading written inside a bullet (`- ## Topic`) or as a setext heading (a line of `=` or `-`
@@ -63,7 +65,8 @@ export const CLOZE_BLANK = '==[…]=='
 
 /**
  * How a Flashcard is reviewed: `answer` shows the Question, then its Answer; `cloze` hides one
- * Highlight of the Question; `unfinished` has neither yet, and is listed but never reviewed.
+ * Highlight of the Question, and shows the Blocks under it with the hidden words; `unfinished` has
+ * neither yet, and is listed but never reviewed.
  */
 export type FlashcardKind = 'answer' | 'cloze' | 'unfinished'
 
@@ -83,6 +86,8 @@ export interface Flashcard {
     documentKind: 'page' | 'journal'
     /** The 0-based body line of its Block. */
     line: number
+    /** Its Block is a bullet, which Blocks can be nested under; false for a paragraph. */
+    bullet: boolean
     kind: FlashcardKind
     /** For a Cloze, which of its Block's Clozes it is, from 0 in order; null otherwise. */
     cloze: number | null
@@ -95,7 +100,7 @@ export interface Flashcard {
     revealed: string
     /** The markdown a Cloze hides (its Highlight's text); null for any other kind. */
     hidden: string | null
-    /** The Answer's Blocks as an outline; empty for a Cloze and for an Unfinished Flashcard. */
+    /** The Answer's Blocks as an outline: a Cloze's extra information; empty for an Unfinished Flashcard. */
     answer: AnswerBlock[]
     /** The labels above it to show as context, outermost first, leaving out any that would give the answer away. */
     context: string[]
@@ -144,21 +149,23 @@ function readSource(source: FlashcardSource, isMarker: (concept: string) => bool
         document: source.document,
         documentKind: source.documentKind,
         line: source.line,
+        bullet: source.shape === 'bullet',
         revealed: question,
         concepts: blockConcept(source, links, isMarker, aliasKey),
         words: normaliseWords(question),
         parentWords: normaliseWords(labels.at(-1) ?? ''),
     }
 
-    if (answer.some((block) => block.text.trim() !== '')) {
+    const hasAnswer = answer.some((block) => block.text.trim() !== '')
+    const clozes = clozeGroups(question)
+    if (clozes.length === 0) {
+        if (!hasAnswer) return [{ ...base, key: flashcardKey(source.document, source.line, null), kind: 'unfinished', cloze: null, question, hidden: null, answer: [], context: contextFor(labels, '') }]
         const answerWords = normaliseWords(answer.map((block) => block.text).join('\n'))
         return [{ ...base, key: flashcardKey(source.document, source.line, null), kind: 'answer', cloze: null, question, hidden: null, answer, context: contextFor(labels, answerWords) }]
     }
-
-    const clozes = clozeGroups(question)
-    if (clozes.length === 0) {
-        return [{ ...base, key: flashcardKey(source.document, source.line, null), kind: 'unfinished', cloze: null, question, hidden: null, answer: [], context: contextFor(labels, '') }]
-    }
+    // Highlights are always Clozes (ADR 0226). The Blocks nested under them are extra information,
+    // shown with the hidden words, so a label they hold gives no blank away and stays in the context.
+    const extra = hasAnswer ? answer : []
     return clozes.map((group, index) => {
         // Its own Highlights, by where they start: blanked in the Question, kept in the answer.
         const own = new Set(group.highlights.map((highlight) => highlight.from))
@@ -170,7 +177,7 @@ function readSource(source: FlashcardSource, isMarker: (concept: string) => bool
             question: rewriteHighlights(question, (highlight) => (own.has(highlight.from) ? CLOZE_BLANK : null)),
             revealed: rewriteHighlights(question, (highlight) => (own.has(highlight.from) ? undefined : null)),
             hidden: question.slice(group.highlights[0].innerFrom, group.highlights[0].innerTo),
-            answer: [],
+            answer: extra,
             context: contextFor(labels, group.words),
         }
     })

@@ -412,6 +412,9 @@
     let editingInDialog = $state(false)
     function readFocus(): void {
         editingInDialog = document.activeElement?.closest('[role="dialog"] .cm-content') != null
+        // The room kept for the bar at a dialog's foot (`onBody`) stays while the dialog is open, so
+        // nothing moves under a finger pressing its buttons as the editor lets the keyboard go.
+        if (!editingInDialog && !document.querySelector('[role="dialog"][aria-modal="true"]')) document.documentElement.style.removeProperty('--gk-dialog-bar-inset')
     }
     // Read once the focus change has settled, never inside the event. Svelte removing a focused
     // element (closing the last tab tears its editor down) fires `focusout` synchronously inside
@@ -429,10 +432,28 @@
             document.removeEventListener('focusout', readFocusSoon)
         }
     })
-    /** Move an element to the page's body for as long as it is mounted, above a dialog's stacking. */
+    /**
+     * Move the bar to the page's body for as long as it is mounted, above a dialog's stacking, and
+     * tell a dialog that fills the phone's screen how much of its foot the bar covers
+     * (`--gk-dialog-bar-inset`, read by the shared Dialog): its buttons then sit above the bar, so
+     * Make a Flashcard or Create task can be pressed while an editor in it has the keyboard. The
+     * room is kept until the dialog closes.
+     */
     function onBody(node: HTMLElement): () => void {
         document.body.appendChild(node)
-        return () => node.remove()
+        const root = document.documentElement
+        const measure = () => root.style.setProperty('--gk-dialog-bar-inset', `${Math.max(0, Math.round(window.innerHeight - node.getBoundingClientRect().top))}px`)
+        const resized = new ResizeObserver(measure)
+        resized.observe(node)
+        window.visualViewport?.addEventListener('resize', measure)
+        measure()
+        return () => {
+            resized.disconnect()
+            window.visualViewport?.removeEventListener('resize', measure)
+            // The room stays until the dialog closes (`readFocus`): a button pressed as the bar
+            // goes must not move from under the finger.
+            node.remove()
+        }
     }
 </script>
 
@@ -741,13 +762,15 @@
 
     <!-- The Command Bar: always shown on mobile, fixed at the bottom. Its buttons act on
          the active editor (no-op when none is focused), or on the tab that put its tools there.
-         That is never what an open drawer shows, so a drawer turns them all off. -->
-    <div class="command-bar-slot" onpointerdowncapture={pressedBar}>
+         That is never what an open drawer shows, so a drawer turns them all off. While an editor in a
+         dialog has the keyboard, the dialog's bar below stands in for it: one bar, never two stacked
+         (2026-12-08). Its row keeps its height, so nothing behind the dialog moves. -->
+    <div class={["command-bar-slot", editingInDialog && "command-bar-slot--covered"]} inert={editingInDialog} onpointerdowncapture={pressedBar}>
         <CommandBar off={leftOpen || rightOpen} />
     </div>
     {#if editingInDialog}
         <div class="dialog-command-bar" style:bottom="{keyboardInset}px" data-testid="dialog-command-bar" {@attach onBody}>
-            <CommandBar />
+            <CommandBar forDialog />
         </div>
     {/if}
 </div>
@@ -871,6 +894,9 @@
 
     .command-bar-slot {
         grid-row: 3;
+    }
+    .command-bar-slot--covered {
+        visibility: hidden;
     }
     /* The list drops from the top of the content region, directly beneath the top bar.
        Scrolls vertically; never taller than the content area. */

@@ -5,6 +5,123 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+### Client
+
+- **HTML styles in a line.** A text-level HTML element written inside a line, such as
+  `<span style="color: red">text</span>`, is drawn in its style, as Logseq draws it, with its tags
+  hidden off the cursor's line. It works for `span`, `strong`, `b`, `em`, `i`, `u`, `s`, `del`,
+  `mark`, `kbd`, `sub`, `sup`, `small` and `<br>`. Only the parts of `style` that change how the
+  words look are used. The Backlinks panel and a print draw the same, and search reads the words
+  without the tags. Any other HTML still shows as typed.
+- **Settings apply as you change them.** The General tab of Settings has no Save button: a text
+  field saves when you leave it or press Enter, and anything else as you choose it. A line beside
+  **Done** says the change is saved, or that it was not, with **Try again**. A value that is not
+  valid is refused at its field.
+- **Full size in the Lightbox.** A picture too big for the window opens fitted, and a click on it,
+  `+` or the **Full size** button shows it at its own size to scroll around. A pinch zooms on a
+  phone, and Ctrl with the mouse wheel or a trackpad pinch zooms on a desktop.
+- **A flashcard's highlights are always hidden.** Each `==highlight==` in a flashcard's question is
+  hidden in turn, whatever is nested under it, and the nested blocks show with the hidden words as
+  extra information. A flashcard that had both highlights and an answer keeps its review history on
+  its first highlight, and its other highlights start as new. This is version 2 of the EtherPK
+  Format. Logseq cloze cards with blocks under them come across as they were.
+- **Make a Flashcard opens a form.** **Make a Flashcard** in the PDF and EBook readers opens a form
+  whose question and answer are written in the document editor, with formatting, links, pictures
+  and files, and an answer of as many nested blocks as it needs. Nothing is written until the
+  flashcard is made. From selected words or a highlight, a button puts the words in either field,
+  the flashcard links to them, and the words are highlighted once it is written. The same button on
+  a reader's toolbar creates a flashcard that links to the page in view. The Review tab is now
+  named **Flashcard Review**.
+- **The Flashcard Editor.** **Edit** in the Review tab, or **E**, and **Edit Flashcard** in the menu
+  of a `[[Flashcard]]` link open a flashcard's question and answer in the document editor, over the
+  page. Each change is saved as you type, and the review shows it, with the answer still shown and
+  **Undo** kept. **Open in document** goes to the flashcard in its page, in the tab where the page is
+  already open, or else in a new tab in the pane you were working in. An answer started and left
+  empty is taken out again when the editor closes. The question shows as plain
+  text on one line, with no dot before the words and no `[[Flashcard]]`, which stays in the page and moves to the
+  end of the line when the editor closes. **Edit Flashcard** is in the menu of anywhere on the
+  question line, not only the link's.
+- **Show in document.** **Show in document** in the Review tab, or **O**, opens the flashcard's page
+  at its question line, as **Open in document** does. The review stays on the same flashcard, and on
+  a phone, Back or the list of open documents returns to the review as it was. A review of one
+  block offers it on its last screen too.
+- **Again in a one-flashcard review.** A flashcard opened from the button after its `[[Flashcard]]`
+  link and answered **Again** stays in the review: the tab says when it comes back, offers **Review
+  it now**, and shows it again at its time. The review ends on **Hard**, **Good** or **Easy**.
+- **What next, at the end of a review.** Every end of a review offers a next step: **Review the 4
+  due under Garden** or **Review the 12 due in this graph** while flashcards wait elsewhere, and
+  **Close** when none do.
+- **Suspend and resume.** After **Suspend**, the Review tab says "Suspended. It will not come up
+  until you resume it." with **Undo**. **Suspend Flashcard** and **Resume Flashcard** are in the
+  menu of a flashcard's question line, and the preview of a suspended flashcard has **Resume**. With
+  a concept chosen, the side bar's **Suspended** list says how many more are suspended outside it,
+  as a link that shows them all.
+- **Review history kept for deleted flashcards.** A flashcard deleted from your notes keeps its
+  review history for as long as it is gone, where it was kept for 30 days, so writing it back with
+  the same words brings its schedule back. **Delete my Review History** in one tab or on one device
+  ends a review open in another, whose Review tab says so and offers **Start a new Review**.
+- **Editors inside a dialog.** The question of a flashcard is a text box: it shows only the words,
+  with their links, highlights, formatting and pictures, and grows as they wrap. Keys and buttons that
+  act on a Block (create a task, fold, move, indent) do nothing there, and its `/` menu offers only what
+  writes words. In the Flashcard Editor, Make a Flashcard and the Task Editor, link suggestions and
+  the `/` menu open at full size over the dialog, a file has no Open or Delete button, no bookmarks are
+  drawn, and the menu of a right-click offers only what works in the dialog, such as Paste and copying
+  a link's name. On a phone one Command Bar shows over the dialog.
+- **Open in document in the Task Editor.** The Task Editor's **Open in tab** is now **Open in
+  document**, as in the Flashcard Editor. It goes to the task in the tab where its page is already
+  open, in whichever pane, or else opens a new tab in the pane you were working in.
+- **Icons in the More menu.** Each action in the **More** menu of a PDF or an EBook has an icon, in
+  line with the checkboxes of the settings above it.
+- **Block, not bullet.** The Client, the docs and the Headless Client's instructions call a line of
+  the outline a block. The phone toolbar's **Bullet** button is now **Block**, and the formatting
+  checks in Graph Settings are now **List items written with * or +** and **Empty blocks without a
+  space**.
+- **Extensions.** `context.layout.closeView` (beta) closes one of the extension's own views.
+- **Extension API (Proposed)**, for the extensions that come with EtherPK.
+  `context.annotations.registerAction` with `forPage` adds a button on each reader's toolbar for the
+  page in view. `context.dialogs.form` asks for several fields in one dialog: text, or blocks
+  written in the document editor (`kind: 'blocks'`, with `oneBlock` and `addFile`), and with
+  `keepOnClose` it keeps what was typed when closed, as the Task Editor does.
+  `context.dialogs.editBlock` edits one block of a document in place, its own lines and the blocks
+  nested under it each in an editor. `context.editor.registerLinkActions` with `menuOnly` adds only
+  a row of the link's menu. `context.dialogs.frame` draws the Client's dialog around an extension's
+  own elements, and `context.embeddedEditors.mount` draws the document editor on a draft or on a
+  task's description, comments or additional context: the Task Editor is now drawn with these. An
+  annotation action's blocks may have continuation lines.
+- **Fixes.**
+  - An upload the Sync Server refuses says so in plain words, with what to do next, instead of
+    the request that failed and its status code. The same goes for a file added to a quick note
+    and a PDF copy added to the graph.
+  - A task in a journal entry that is still a draft says so when opened in the Task Editor, and that
+    typing in the entry creates it. **Open Block in tab** on a draft says the same, where it showed a
+    block of the same words from the journal template.
+  - On a phone, the buttons at the foot of the Task Editor stay above the editing bar while its
+    description has the keyboard, and that bar shows the editing buttons over a PDF or an EBook.
+  - Pressing Tab into the Task Editor's description, comments or additional context puts the caret at
+    the end of that part, and after **Add asset** the keyboard is back in the description.
+  - In the Task Editor, **Add asset** on a task with no description shows the description with the
+    file in it. Deleting the whole description or the last comment brings back **Add a description**
+    or **Add a comment**, with the keyboard on it, on a synced graph too.
+  - A page of a folder graph opened for the first time takes typing once its text has loaded, and
+    says "Loading document…" if that takes a moment. After ten seconds it says the page is taking a
+    long time to load, with **Try again**, which reads the file once more. The Flashcard Editor and
+    the Task Editor wait the same way, then put the caret at the end of what they show.
+  - A review given on a device whose clock is behind, after **Delete my Review History** on another
+    device, is no longer lost when a review open there ends, and **Undo** there no longer brings
+    back an answer the deletion removed.
+  - The flashcard on screen stays when a highlight of the same block comes back from **Skip** an
+    hour later. **Undo** of an answer to a flashcard since deleted from your notes says so, and the
+    flashcard, written back, waits its turn instead of taking the place of the one on screen.
+  - A tab of an extension's view, such as **Flashcard Review**, shows the view's own name when the
+    workspace opens again, where it could show the name it was saved with.
+
+### Headless Client
+
+- The instructions describe version 2 of the EtherPK Format, in which a flashcard's highlights are
+  always hidden in turn.
+
 ## 1.12.0 - 2026-12-08
 
 ### Client

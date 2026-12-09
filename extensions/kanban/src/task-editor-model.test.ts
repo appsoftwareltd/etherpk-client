@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createHeldDocument, DATE_FIELDS, freeTagProblem, isUntouched, PRIORITY_CHOICES, readFreeTag, tagSuggestions } from './task-editor-model'
+import { DATE_FIELDS, freeTagProblem, isUntouched, PRIORITY_CHOICES, readFreeTag, tagSuggestions, taskLoadError } from './task-editor-model'
 
 describe('a Free Tag typed into the Task Editor', () => {
     it('is read without its #, trimmed', () => {
@@ -59,20 +59,6 @@ describe('a new task left untouched', () => {
     })
 })
 
-describe('the document a new task is described in', () => {
-    it('holds its text, and tells its listeners of every change but their own', () => {
-        const held = createHeldDocument('- ')
-        const heard: string[] = []
-        const editor = (text: string) => heard.push(`editor: ${text}`)
-        held.subscribe(editor)
-        held.subscribe((text) => heard.push(`other: ${text}`))
-        held.applyChange({ from: 2, to: 2, insert: 'a' }, 'editor', editor)
-        held.applyChange({ from: 3, to: 3, insert: '\n- ' }, 'external')
-        expect(held.getText()).toBe('- a\n- ')
-        expect(heard).toEqual(['other: - a', 'editor: - a\n- ', 'other: - a\n- '])
-    })
-})
-
 describe('tagSuggestions', () => {
     const graph = ['garden', 'bug', 'needs-review', 'Building', 'kitchen', 'bugfix']
 
@@ -88,5 +74,24 @@ describe('tagSuggestions', () => {
     it('stops at the limit, and offers nothing for what is already a whole tag the task has', () => {
         expect(tagSuggestions(graph, '', [], 2)).toEqual(['bug', 'bugfix'])
         expect(tagSuggestions(['bug'], 'bug', ['bug'])).toEqual([])
+    })
+})
+
+describe('what the Task Editor says when it cannot read its task', () => {
+    it('says the document is a draft not created yet, and how to create it, when an editor shows it as one', () => {
+        expect(taskLoadError('missing', '2026-12-11', { onBoard: false, draft: true })).toBe(
+            '"2026-12-11" is a draft that has not been created yet, so the task cannot be opened here. Type in "2026-12-11" to create the document, then try again.',
+        )
+    })
+
+    it("names every reason a document may be missing otherwise, in the owner's words", () => {
+        expect(taskLoadError('missing', 'Garden', { onBoard: true, draft: false })).toBe('"Garden" was renamed, deleted or only exists as a draft, so the task cannot be opened here.')
+    })
+
+    it('says a task no longer on its line is to be opened again, from the board when there is one', () => {
+        expect(taskLoadError('stale', 'Garden', { onBoard: true, draft: false })).toBe(
+            'This task is not where the board read it: its words were edited or it was deleted. Close this and open it again from the board.',
+        )
+        expect(taskLoadError('stale', 'Garden', { onBoard: false, draft: false })).toBe('This task is not where it was read: its words were edited or it was deleted. Close this and open it again.')
     })
 })

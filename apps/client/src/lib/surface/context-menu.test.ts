@@ -48,6 +48,22 @@ describe('context-menu contribution point', () => {
         expect(listContextMenuItems(registry, tab('Recipes')).map((r) => r.label)).toEqual(['Add to favourites'])
     })
 
+    // A menu raised in an editor inside a dialog (Editor Content Rules → Editors inside a dialog,
+    // 2026-12-08): only the rows that work there, which say so. A row that opens a View, a tab or
+    // another dialog, or changes the graph, would act behind the dialog; a row added later stays out
+    // until it says it works there.
+    it('in a dialog, lists only the rows that say they work there, and asks each row with the dialog in mind', () => {
+        const registry = createContributionRegistry()
+        registerContextMenuItem(registry, { id: 'backlinks.show', label: 'Show Backlinks', icon: 'page', command: 'a', order: 1 })
+        registerContextMenuItem(registry, { id: 'copy', label: 'Copy wikilink', icon: 'copy', command: 'b', order: 2, inDialog: true, when: (t, context) => t.kind === 'document-tab' || (context.inDialog && t.kind === 'wikilink') })
+        registerContextMenuItem(registry, { id: 'favourites.add', label: 'Add to favourites', icon: 'page', command: 'c', order: 3 })
+        const link: ContextMenuTarget = { kind: 'wikilink', concept: 'Compost' }
+
+        expect(listContextMenuItems(registry, link).map((r) => r.label)).toEqual(['Show Backlinks', 'Add to favourites'])
+        expect(listContextMenuItems(registry, link, { inDialog: true }).map((r) => r.label)).toEqual(['Copy wikilink'])
+        expect(listContextMenuItems(registry, tab('Physics'), { inDialog: false }).map((r) => r.label)).toEqual(['Show Backlinks', 'Copy wikilink', 'Add to favourites'])
+    })
+
     it('lists only the rows a line target names, as the Command Bar’s Priority and Status buttons ask', () => {
         const registry = createContributionRegistry()
         registerContextMenuItem(registry, { id: 'task.setStatus.doing', label: 'Mark as Doing', icon: 'page', command: 'a', order: 1 })

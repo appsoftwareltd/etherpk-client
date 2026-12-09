@@ -13,9 +13,10 @@
     import { assetUsageNeedles } from "#lib/document/asset-delete.js";
     import { writeClipboardText } from "#lib/document/commands/clipboard-text.js";
     import { ANNOTATION_COLOURS, STROKE_WIDTHS, STROKE_WIDTH_NAMES, colourName } from "#lib/document/pdf/annotation-palette.js";
-    import { appendToJournal, insertAfterReference, type JournalWriter, journalWriter, pdfAnnotationSnapshot, pdfAnnotationWords, pdfLinkMarkdown, pdfSelectionSnapshot, quoteMarkdown } from "#lib/document/pdf/journal-write.js";
-    import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
+    import { appendToJournal, insertAfterReference, type JournalWriter, journalWriter, pdfAnnotationSnapshot, pdfAnnotationWords, pdfLinkMarkdown, pdfPageSnapshot, pdfSelectionSnapshot, quoteMarkdown } from "#lib/document/pdf/journal-write.js";
+    import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, annotationActionsForPage, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
     import { withAddedFileNote } from "#lib/document/protection/file-notes.js";
+    import { explainUploadFailure } from "#lib/storage/upload-failure.js";
     import { addPdfFavourite, isPdfFavourite, pdfFavouriteTarget, removePdfFavourite, subscribePdfFavourites } from "#lib/document/pdf/pdf-favourites.js";
     import { requestedPdfPage, requestPdfPage, subscribePdfPageRequests, takePdfOpenedFrom } from "#lib/document/pdf/page-requests.js";
     import type { PdfAnnotation } from "#lib/document/pdf/pdf-state.js";
@@ -447,7 +448,9 @@
         const assets = tryGetActiveAssetStore();
         const store = getActiveDocumentStore();
         if (!assets) throw new Error("This graph cannot hold a copy just now.");
-        const saved = await assets.save({ name: fileName, bytes, type: "application/pdf" });
+        const saved = await assets.save({ name: fileName, bytes, type: "application/pdf" }).catch((error: unknown) => {
+            throw explainUploadFailure(error, [fileName]);
+        });
         const line = pdfLinkMarkdown(fileName.replace(/\.pdf$/i, ""), saved.ref);
         const near = linkTo === reader.openedFrom?.concept ? reader.openedFrom.line : undefined;
         const placed = linkTo !== null && (await insertAfterReference(store, linkTo, needles, line, near));
@@ -668,6 +671,19 @@
         sayOutcome(outcome, journal);
     }
 
+    /** The actions with a button on the toolbar, for the page in view with nothing selected (`AnnotationAction.forPage`). */
+    const pageActions = $derived(annotationActionsForPage(annotationActions, pdfPageSnapshot(reader.page, pdfLabel(), pdfRef)));
+
+    /**
+     * An extension's action on the page in view, from its button on the toolbar. The action is told
+     * of the page alone, with the link Copy to journal writes to it. Nothing is selected, so nothing
+     * is highlighted.
+     */
+    async function runOnPage(action: ClientAnnotationAction) {
+        const journal = journalNow();
+        sayOutcome(await runAnnotationAction(action, pdfPageSnapshot(reader.page, pdfLabel(), pdfRef), journal.write), journal);
+    }
+
     /** An extension's action on an annotation: its bullets to today's journal by Copy to journal's writer, and its notice. */
     async function runAnnotationActionOn(action: ClientAnnotationAction, annotation: PdfAnnotation) {
         const journal = journalNow();
@@ -764,6 +780,13 @@
     </button>
 {/snippet}
 
+{#snippet menuIcon(iconName: string)}
+    <!-- A row's icon in the More menu, in the column the checkbox rows have their checkboxes in, as the
+         Context Menu draws a row's icon. -->
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- trusted markup from the icon table; an extension's own icon is sanitized there -->
+    <span class="grid size-4 shrink-0 place-items-center text-neutral-500 dark:text-neutral-400" aria-hidden="true" data-icon={iconName}>{@html iconSvg(iconName)}</span>
+{/snippet}
+
 {#snippet toggleRow(label: string, checked: boolean, testId: string, onchange: (next: boolean) => void)}
     <label class="gk-menu-item">
         <input class="gk-checkbox" type="checkbox" {checked} onchange={(event) => onchange(event.currentTarget.checked)} data-testid={testId} />
@@ -816,6 +839,10 @@
     {#if !inBar}<span class="etherpk-pdf-divider"></span>{/if}
     <button type="button" class={[button, reader.bookmarkHere && "etherpk-pdf-bookmarked"]} aria-label={reader.bookmarkHere ? "Remove the PDF Bookmark on this page" : "Add a PDF Bookmark"} data-tooltip={reader.bookmarkHere ? "Remove the PDF Bookmark on this page" : "Add a PDF Bookmark"} aria-pressed={!!reader.bookmarkHere} onclick={() => reader.toggleBookmark()} data-testid="pdf-bookmark">{@render icon("bookmark")}</button>
     <button type="button" class={button} aria-label="Annotations and PDF Bookmarks" data-tooltip="Annotations and PDF Bookmarks" aria-pressed={panelOpen} onclick={togglePanel} data-testid="pdf-panel-toggle">{@render icon("list")}</button>
+    <!-- An extension's action for the page in view, such as Make a Flashcard. On a phone it is a row of the More menu. -->
+    {#each pageActions as action (action.id)}
+        <button type="button" class={`${button} max-sm:hidden`} aria-label={action.title} data-tooltip={action.title} onclick={() => runOnPage(action)} data-testid="pdf-page-action" data-action={action.id}>{@render icon(action.icon)}</button>
+    {/each}
     <button type="button" class={`${button} max-sm:hidden`} aria-label="Add your signature" data-tooltip="Add your signature" onclick={() => (signatureOpen = true)} data-testid="pdf-sign">{@render icon("pdf-signature")}</button>
     <button type="button" class={button} aria-label="Save a copy" data-tooltip="Save a copy" onclick={openSave} data-testid="pdf-save">{@render icon("pdf-save")}</button>
     <button type="button" class={`${button} max-sm:hidden`} aria-label="Print" {...helpForKey("Print", "Mod+P")} onclick={() => (printOptionsOpen = true)} data-testid="pdf-print">{@render icon("pdf-print")}</button>
@@ -871,19 +898,22 @@
             {/if}
             <hr class="gk-menu-separator" />
             <!-- On a phone these leave the toolbar, so the page keeps the room. -->
-            <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; signatureOpen = true; }} data-testid="pdf-more-sign">Add your signature</button>
-            <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; openSave(); }} data-testid="pdf-more-save">Save a copy</button>
-            <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; printOptionsOpen = true; }} data-testid="pdf-more-print">Print</button>
+            {#each pageActions as action (action.id)}
+                <button type="button" class="gk-menu-item sm:hidden" onclick={() => { closeMoreMenu(); void runOnPage(action); }} data-testid="pdf-more-page-action" data-action={action.id}>{@render menuIcon(action.icon)}{action.title}</button>
+            {/each}
+            <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; signatureOpen = true; }} data-testid="pdf-more-sign">{@render menuIcon("pdf-signature")}Add your signature</button>
+            <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; openSave(); }} data-testid="pdf-more-save">{@render menuIcon("pdf-save")}Save a copy</button>
+            <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; printOptionsOpen = true; }} data-testid="pdf-more-print">{@render menuIcon("pdf-print")}Print</button>
             {#if inGraph}
-                <button type="button" class="gk-menu-item" onclick={toggleFavourite} data-testid="pdf-favourite">{favourite ? "Remove from favourites" : "Add to favourites"}</button>
+                <button type="button" class="gk-menu-item" onclick={toggleFavourite} data-testid="pdf-favourite">{@render menuIcon("star")}{favourite ? "Remove from favourites" : "Add to favourites"}</button>
             {/if}
             <!-- Shown without a place too, with the reason under it: a row that came and went would be hard to find. -->
-            <button type="button" class="gk-menu-item disabled:cursor-default disabled:text-(--gk-text-muted) disabled:hover:bg-transparent" disabled={!reader.hasPlace} aria-describedby={reader.hasPlace ? undefined : "pdf-forget-place-why"} onclick={forgetPlace} data-testid="pdf-forget-place">Forget my place</button>
+            <button type="button" class="gk-menu-item disabled:cursor-default disabled:text-(--gk-text-muted) disabled:hover:bg-transparent" disabled={!reader.hasPlace} aria-describedby={reader.hasPlace ? undefined : "pdf-forget-place-why"} onclick={forgetPlace} data-testid="pdf-forget-place">{@render menuIcon("reset")}Forget my place</button>
             {#if !reader.hasPlace}<p id="pdf-forget-place-why" class="px-3 pb-1 text-sm text-(--gk-text-muted)" data-testid="pdf-forget-place-why">This PDF has no place to forget. It opens at its start.</p>{/if}
-            <button type="button" class="gk-menu-item" onclick={downloadOriginal} data-testid="pdf-download">Download the original</button>
+            <button type="button" class="gk-menu-item" onclick={downloadOriginal} data-testid="pdf-download">{@render menuIcon("download")}Download the original</button>
             {#if service}
-                <button type="button" class="gk-menu-item" onclick={openRename} data-testid="pdf-rename">Rename…</button>
-                <button type="button" class="gk-menu-item" onclick={openDelete} data-testid="pdf-delete">Delete…</button>
+                <button type="button" class="gk-menu-item" onclick={openRename} data-testid="pdf-rename">{@render menuIcon("rename")}Rename…</button>
+                <button type="button" class="gk-menu-item" onclick={openDelete} data-testid="pdf-delete">{@render menuIcon("trash")}Delete…</button>
             {/if}
         </div>
         </div>

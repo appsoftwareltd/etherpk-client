@@ -32,7 +32,11 @@ export interface TaskFields {
     scheduled: string | null
     /** Whether anything is nested under the task above its Comments bullet. */
     hasDescription: boolean
-    /** Whether the task has a Comments bullet. */
+    /**
+     * Whether a Comments bullet nested under the task has any line under it. A Comments bullet left
+     * with nothing under it (its last comment deleted) reads as no comments: the editor offers Add a
+     * comment, which writes under that bullet rather than starting another.
+     */
     hasComments: boolean
     /** Whether lines are nested under the task below its Comments block: its additional context. */
     hasAdditionalContext: boolean
@@ -49,7 +53,7 @@ function fieldsOf(structure: TaskStructure): TaskFields {
         due: structure.due,
         scheduled: structure.scheduled,
         hasDescription: structure.description.to > structure.description.from,
-        hasComments: structure.commentsLine !== null,
+        hasComments: structure.comments !== null && structure.comments.to > structure.comments.from,
         hasAdditionalContext: structure.additionalContext !== null,
         assets: structure.assets,
     }

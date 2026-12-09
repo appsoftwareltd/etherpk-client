@@ -45,7 +45,7 @@ export function fakeGraphServices(graphId = 'g1') {
                 return () => indexListeners.delete(listener as () => void)
             },
         },
-        layout: { openView: vi.fn(), reveal: vi.fn(), openDocument: vi.fn(), activeFile: () => null, activeDocument: () => null, isDesktop: () => true, openWindow: vi.fn(() => ({ close: vi.fn() })) },
+        layout: { openView: vi.fn(), closeView: vi.fn(), reveal: vi.fn(), openDocument: vi.fn(), activeFile: () => null, activeDocument: () => null, isDesktop: () => true, isDraft: () => false, openWindow: vi.fn(() => ({ close: vi.fn() })) },
         concepts: { key: (name) => name.toLowerCase(), canonicalName: (name) => name },
         keybindings: {
             add(binding) {
@@ -78,6 +78,7 @@ export function fakeGraphServices(graphId = 'g1') {
         personalRecords: (extensionId) => extensionPersonalRecords(personalRecordsBackend, extensionId),
         quotes: { mount: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })) },
         nameFilters: { mount: vi.fn(() => ({ set: vi.fn(), destroy: vi.fn() })) },
+        embeddedEditors: { mount: vi.fn(() => ({ set: vi.fn(), focus: vi.fn(() => true), text: vi.fn(() => ''), shownLine: vi.fn(() => null), addFile: vi.fn(async () => {}), destroy: vi.fn() })) },
         assets: {
             prepareImage: vi.fn(async (image: Blob) => image),
             saveImage: vi.fn(async () => '![image](assets/image.webp)'),
@@ -101,7 +102,14 @@ export function fakeClientServices(storage: Storage = memoryStorage(), settings:
         iconSvg: (name) => `<svg data-icon="${name}"/>` as unknown as TrustedMarkup,
         storage,
         settings,
-        dialogs: { prompt: vi.fn(async () => undefined), choose: vi.fn(async () => undefined), pickDate: vi.fn(async () => undefined) },
+        dialogs: {
+            prompt: vi.fn(async () => undefined),
+            choose: vi.fn(async () => undefined),
+            pickDate: vi.fn(async () => undefined),
+            form: vi.fn(async () => undefined),
+            editBlock: vi.fn(async () => undefined),
+            frame: vi.fn(() => ({ set: vi.fn(), destroy: vi.fn() })),
+        },
         // A sign-in that the service answers at once, with a code and the state it was given.
         signIn: {
             redirectUri: 'https://client.example/extension-sign-in',

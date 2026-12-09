@@ -105,14 +105,18 @@ function measureMarker(view: EditorView, line: { from: number; text: string }): 
  * the Task Editor's description and comments), a thread hangs only from a line the part shows. The
  * task's thread, and the Comments bullet's, would otherwise run down beside every line shown, left of
  * the part's first level, which is drawn at the left edge. A shown parent's branch never reaches past
- * the part, so nothing else is cut.
+ * the part, so nothing else is cut. A Block's own lines drawn as its text alone hang none at all.
  */
 export function guideThreadsFor(state: EditorState, within?: { from: number; to: number }): GuideThread[] {
     const analysis = analysisFor(state)
     const tree = syntaxTree(state)
     const media = new Set(analysis.mediaLines)
     const threads = guideThreads(analysis.lines, analysis.branchEnds, analysis.outline, (line) => quoteEndsAt(tree, state.doc, line), (line) => media.has(line + 1), within)
-    const shown = outlineBaseIn(state)?.shown
+    const base = outlineBaseIn(state)
+    // A Block's own lines drawn as its text hang no guide: the threads to its nested Blocks lead to
+    // lines this editor hides.
+    if (base?.plain) return []
+    const shown = base?.shown
     const inPart = shown ? threads.filter((thread) => thread.parent >= shown.first && thread.parent <= shown.last) : threads
     // A folded bullet hangs no thread, and a bullet its fold hides draws nothing (outline-folds.ts).
     const folds = allFolds(state)

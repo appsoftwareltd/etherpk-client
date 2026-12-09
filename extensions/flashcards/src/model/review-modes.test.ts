@@ -346,3 +346,209 @@ describe('the editor’s buttons', () => {
         expect(heard).toBe(after)
     })
 })
+
+describe('Again in a Review of one Flashcard (the button after its marker)', () => {
+    it('keeps the Flashcard in the Review: it says when it comes back, shows it then by itself, and ends on Good', async () => {
+        const { model, clock } = await start()
+        const { ids, words } = model.flashcardsAt('Kitchen', 0)!
+        const session = model.session({ kind: 'chosen', ids, name: words })
+        expect(session.current?.preview).toBeNull()
+        await session.answer(1)
+        // Its one-minute step waits: nothing shown, and the tab can say when it comes back and offer it now.
+        expect(session.current).toBeNull()
+        expect(session.lost).toBe(false)
+        expect(session.nextAt).toBe(clock.now + MINUTE)
+        expect(session.early).toBe(1)
+        clock.now += MINUTE
+        model.touch()
+        expect(session.current?.id).toBe(ids[0])
+        expect(session.current?.preview).toBeNull()
+        await session.answer(3)
+        expect(session.current).toBeNull()
+        expect(session.nextAt).toBeNull()
+        expect(session.early).toBe(0)
+        session.close()
+    })
+
+    it('shows it at once, to be answered, when the person asks for it now', async () => {
+        const { model } = await start()
+        const { ids, words } = model.flashcardsAt('Kitchen', 0)!
+        const session = model.session({ kind: 'chosen', ids, name: words })
+        await session.answer(1)
+        session.reviewEarly()
+        expect(session.current?.id).toBe(ids[0])
+        expect(session.current?.preview).toBeNull()
+        // Again once more: the new step waits like any other.
+        await session.answer(1)
+        expect(session.current).toBeNull()
+        expect(session.early).toBe(1)
+        session.reviewEarly()
+        await session.answer(2)
+        expect(session.current).toBeNull()
+        expect(session.early).toBe(0)
+        session.close()
+    })
+
+    it('keeps the Flashcard on screen when Review it now is asked for twice (found by the session property)', async () => {
+        const { model } = await start()
+        const { ids, words } = model.flashcardsAt('Kitchen', 0)!
+        const session = model.session({ kind: 'chosen', ids, name: words })
+        await session.answer(1)
+        session.reviewEarly()
+        session.reviewEarly()
+        expect(session.current?.id).toBe(ids[0])
+        session.close()
+    })
+
+    it('keeps Undo: an Again taken back shows the Flashcard again, and so does a Good after it, to be answered', async () => {
+        const { model, clock } = await start()
+        const { ids, words } = model.flashcardsAt('Kitchen', 0)!
+        const session = model.session({ kind: 'chosen', ids, name: words })
+        await session.answer(1)
+        await session.undo()
+        expect(session.current?.id).toBe(ids[0])
+        expect(session.current?.preview).toBeNull()
+        await session.answer(1)
+        clock.now += MINUTE
+        model.touch()
+        await session.answer(3)
+        expect(session.current).toBeNull()
+        await session.undo()
+        expect(session.current?.id).toBe(ids[0])
+        expect(session.current?.preview).toBeNull()
+        // The second Again, then the Good taken back: one left to undo.
+        expect(session.undoable).toBe(1)
+        session.close()
+    })
+
+    it('goes on with the bullet’s other Flashcards while one waits', async () => {
+        const { model, clock } = await start()
+        const { ids, words } = model.flashcardsAt('Garden', 5)!
+        expect(ids).toHaveLength(2)
+        const session = model.session({ kind: 'chosen', ids, name: words })
+        await session.answer(1)
+        expect(session.current?.id).toBe(ids[1])
+        await session.answer(3)
+        expect(session.current).toBeNull()
+        expect(session.early).toBe(1)
+        clock.now += MINUTE
+        model.touch()
+        expect(session.current?.id).toBe(ids[0])
+        await session.answer(4)
+        expect(session.current).toBeNull()
+        expect(session.nextAt).toBeNull()
+        session.close()
+    })
+})
+
+describe('the next Review offered where one ends', () => {
+    it('is the due Flashcards of the chosen Flashcard’s document, then of the graph, then none', async () => {
+        const { model } = await start({ settings: { 'bury-related': 'false' } })
+        const { ids, words } = model.flashcardsAt('Kitchen', 0)!
+        const chosen = { kind: 'chosen' as const, ids, name: words }
+        // Kitchen holds one Flashcard, new: it is what waits under Kitchen.
+        expect(model.nextReview(chosen)).toEqual({ scope: model.conceptScope('Kitchen'), count: 1 })
+        const session = model.session(chosen)
+        await session.answer(4)
+        session.close()
+        // Kitchen has none left, so the graph's: Garden's three answers and two blanks.
+        expect(model.nextReview(chosen)).toEqual({ scope: WHOLE_GRAPH, count: 4 })
+        expect(model.nextReview(model.conceptScope('Kitchen'))).toEqual({ scope: WHOLE_GRAPH, count: 4 })
+        await learnAll(model)
+        expect(model.nextReview(chosen)).toBeNull()
+        expect(model.nextReview(WHOLE_GRAPH)).toBeNull()
+    })
+
+    it('is never the whole graph’s from a Review of the whole graph', async () => {
+        const { model } = await start({ settings: { 'bury-related': 'false' } })
+        expect(model.nextReview(WHOLE_GRAPH)).toBeNull()
+    })
+})
+
+describe('a Cloze with an answer', () => {
+    it('hides its words and shows the answer’s blocks with them', async () => {
+        const backlinks: DocumentBacklink[] = [{ name: 'Garden', kind: 'page', references: [bullet(0, [['Beans need ==water== [[Flashcard]]'], ['at the roots', '1'], ['in the morning', '2']])] }]
+        const { model } = await start({ backlinks })
+        const card = model.card(model.flashcardsAt('Garden', 0)!.ids[0])!
+        expect(card.cloze).toBe(true)
+        expect(card.question).toEqual([{ text: 'Beans need ==[…]==', depth: 0 }])
+        expect(card.revealed).toEqual([{ text: 'Beans need ==water==', depth: 0 }])
+        expect(card.answer).toEqual([
+            { text: 'at the roots', depth: 0 },
+            { text: 'in the morning', depth: 1 },
+        ])
+    })
+
+    it('keeps the schedule of the question and answer it was, on its first blank', async () => {
+        const records = memoryRecords()
+        const clock = { now: new Date(2026, 11, 4, 9).getTime() }
+        const plain: DocumentBacklink[] = [{ name: 'Garden', kind: 'page', references: [bullet(2, [['Beans need water and sun [[Flashcard]]'], ['daily', '1']])] }]
+        const before = await start({ backlinks: plain, records, clock })
+        const old = before.model.flashcardsAt('Garden', 2)!.ids[0]
+        const session = before.model.session(WHOLE_GRAPH)
+        await session.answer(4)
+        session.close()
+        const due = before.model.card(old)!.due
+        before.model.stop()
+        const highlighted: DocumentBacklink[] = [{ name: 'Garden', kind: 'page', references: [bullet(2, [['Beans need ==water== and ==sun== [[Flashcard]]'], ['daily', '1']])] }]
+        const after = await start({ backlinks: highlighted, records, clock, prefix: 'later' })
+        const [first, second] = after.model.flashcardsAt('Garden', 2)!.ids
+        expect(first).toBe(old)
+        expect(after.model.card(first)!.due).toBe(due)
+        expect(after.model.card(second)!.due).toBeNull()
+    })
+})
+
+describe('Suspend and Resume', () => {
+    it('confirms a Suspend in the Review until the next action, which Undo takes back', async () => {
+        const { model } = await start({ settings: { 'bury-related': 'false' } })
+        const session = model.session(WHOLE_GRAPH)
+        const first = session.current!.id
+        expect(session.notice).toBeNull()
+        await session.suspend()
+        expect(session.notice).toBe('suspended')
+        expect(session.current?.id).not.toBe(first)
+        await session.undo()
+        expect(session.notice).toBeNull()
+        expect(session.current?.id).toBe(first)
+        await session.suspend()
+        expect(session.notice).toBe('suspended')
+        await session.answer(3)
+        expect(session.notice).toBeNull()
+        session.close()
+    })
+
+    it('stops confirming a Suspend once the Flashcard is resumed from the side bar', async () => {
+        const { model } = await start({ settings: { 'bury-related': 'false' } })
+        const session = model.session(WHOLE_GRAPH)
+        const first = session.current!.id
+        await session.suspend()
+        expect(session.notice).toBe('suspended')
+        await model.resume(first)
+        expect(session.notice).toBeNull()
+        session.close()
+    })
+
+    it('suspends and resumes a bullet’s Flashcards from its marker, and says which are suspended', async () => {
+        const { model } = await start()
+        const { ids } = model.flashcardsAt('Garden', 5)!
+        expect(model.flashcardsAt('Garden', 5)!.suspendedIds).toEqual([])
+        await model.suspend(ids)
+        expect(model.flashcardsAt('Garden', 5)).toMatchObject({ suspended: true, suspendedIds: ids })
+        expect(model.suspended(WHOLE_GRAPH).map((row) => row.id).sort()).toEqual([...ids].sort())
+        await model.resume(ids[0])
+        expect(model.flashcardsAt('Garden', 5)).toMatchObject({ suspended: false, suspendedIds: [ids[1]] })
+    })
+
+    it('turns a suspended Flashcard previewed from its marker into a Review once it is resumed', async () => {
+        const { model } = await start()
+        const { ids, words } = model.flashcardsAt('Kitchen', 0)!
+        await model.suspend(ids)
+        const session = model.session({ kind: 'chosen', ids, name: words })
+        expect(session.current?.preview).toEqual({ kind: 'suspended' })
+        await model.resume(ids[0])
+        expect(session.current?.id).toBe(ids[0])
+        expect(session.current?.preview).toBeNull()
+        session.close()
+    })
+})

@@ -127,6 +127,12 @@ describe('outlineBaseShift', () => {
         expect(outlineBaseShift({ depth: 2, indent: 4, shown: { first: 2, last: 3 } })).toBe(`calc(-1 * (2 * ${INDENT_STEP} + 4 * var(--gk-prose-space, 1ch)))`)
     })
 
+    it("is the bullet's text column too for a Block's own lines drawn as its text, at column 0 as well", () => {
+        expect(outlineBaseShift({ depth: 0, indent: 0, shown: { first: 0, last: 0 }, plain: true })).toBe(
+            `calc(-1 * (0 * ${INDENT_STEP} + 0 * var(--gk-prose-space, 1ch) + var(--gk-prose-dash, 1ch) + var(--gk-prose-space, 1ch) + ${CONTENT_GUTTER}))`,
+        )
+    })
+
     it('is nothing at column 0', () => {
         expect(outlineBaseShift(null)).toBeNull()
         expect(outlineBaseShift({ depth: 0, indent: 0, shown: { first: 0, last: 0 } })).toBeNull()

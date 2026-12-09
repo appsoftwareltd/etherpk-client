@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { type BoardActions, registerBoard, takeBoardHandover } from './board-actions'
 import { defaultBoardState } from './board-state'
 import { registerKanban } from './register'
+import { setTaskEditorClient, taskEditorClient } from './task-editor-client'
 import { kanbanContext } from './testing'
 
 const board: ViewContribution = { mount: () => ({ destroy: () => {} }) }
@@ -20,6 +21,19 @@ describe('the Kanban Board extension', () => {
         expect([...views.keys()]).toEqual(['kanban.board', 'kanban.whole'])
         expect(views.get('kanban.board')).toBe(board)
         expect(views.get('kanban.whole')).toBe(board)
+    })
+
+    it("hands the Task Editor the graph's dialog frame and embedded editors, through the Extension API", () => {
+        const { context, client, services } = kanbanContext()
+        setTaskEditorClient(null)
+        expect(() => taskEditorClient()).toThrow('The Task Editor was opened before the Kanban extension started in this graph.')
+        registerKanban(context, board, { openTaskEditor: () => {} })
+        const body = {} as HTMLElement
+        taskEditorClient().frame({ title: 'Board: Garden', body, onClose: () => {} })
+        expect(client.dialogs.frame).toHaveBeenCalledWith({ title: 'Board: Garden', body, onClose: expect.any(Function) })
+        const element = {} as HTMLElement
+        taskEditorClient().editors.mount(element, { source: { kind: 'draft', text: '- ' }, label: 'Description', heightKey: 'description' })
+        expect(services.embeddedEditors.mount).toHaveBeenCalledWith(element, { source: { kind: 'draft', text: '- ' }, label: 'Description', heightKey: 'description' })
     })
 
     it('hands nothing to or from the Graph Kanban when a concept is renamed', () => {

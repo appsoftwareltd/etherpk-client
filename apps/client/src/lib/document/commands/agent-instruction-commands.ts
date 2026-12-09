@@ -167,6 +167,8 @@ export function registerAgentInstructionCommands(commands: CommandRegistry, cont
             // rows when the right-click was on a link in the task's words.
             order: 85,
             separatorBefore: true,
+            // A copy: it works in an editor inside a dialog too.
+            inDialog: true,
             when: (target) => isTaskTarget(target) || lineTask(target) !== null,
         }),
     ]

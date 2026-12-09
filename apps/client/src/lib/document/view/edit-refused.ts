@@ -26,8 +26,9 @@ export type FrontmatterRefusal = 'frontmatter-seam' | 'frontmatter-join' | 'fron
  *   Alt+Down past the Comments block, Tab into the comments).
  * - `outside`: any other edit reaching a hidden line.
  * - `nothing-shown`: the part has no lines left, so there is nothing to edit.
+ * - `delete-block`: it would delete a Block's own lines, the Block with them (`block-part-range.ts`).
  */
-export type ShownRangeEdge = 'join-above' | 'join-below' | 'move-out' | 'outside' | 'nothing-shown'
+export type ShownRangeEdge = 'join-above' | 'join-below' | 'move-out' | 'outside' | 'nothing-shown' | 'delete-block'
 
 /** How the notice names the part an editor shows, in the words of the heading above it. */
 export interface ShownPartNames {
@@ -37,6 +38,11 @@ export interface ShownPartNames {
     line: string
     /** The hidden line above its first: `the task`, `the Comments line`. */
     above: string
+    /**
+     * What the part is a part of, which a notice names once the part has no lines left: `task` (the
+     * Task Editor's parts, when left out) or `block` (a Block Editor's, `block-part-range.ts`).
+     */
+    owner?: string
 }
 
 /** An edit the shown part's guard refused: the edge it would have crossed, and the part's names. */
@@ -115,17 +121,18 @@ const IN_A_TAB = 'open the page in a tab.'
  */
 export function refusalNotice(reason: EditRefusal): RefusalNotice {
     if (typeof reason === 'string') return { title: EDIT_REFUSAL_TITLE[reason], message: EDIT_REFUSAL_MESSAGE[reason], opensDocument: false }
-    const { field, line, above } = reason.names
+    const { field, line, above, owner = 'task' } = reason.names
     const title = reason.edge === 'nothing-shown' ? 'Nothing to edit' : `Kept in the ${field}`
-    return { title, message: SHOWN_RANGE_MESSAGE[reason.edge](field, line, above), opensDocument: true }
+    return { title, message: SHOWN_RANGE_MESSAGE[reason.edge](field, line, above, owner), opensDocument: true }
 }
 
-const SHOWN_RANGE_MESSAGE: Record<ShownRangeEdge, (field: string, line: string, above: string) => string> = {
+const SHOWN_RANGE_MESSAGE: Record<ShownRangeEdge, (field: string, line: string, above: string, owner: string) => string> = {
     'join-above': (_field, line, above) => `That would join this ${line} onto ${above}. To join them, ${IN_A_TAB}`,
     'join-below': (field) => `That would join the line after the ${field} onto this one. To join them, ${IN_A_TAB}`,
     'move-out': (field, line) => `That would move this ${line} out of the ${field}. To move it, ${IN_A_TAB}`,
     outside: (field) => `That would change lines outside the ${field}. To change them, ${IN_A_TAB}`,
-    'nothing-shown': (field) => `The task has no ${field} left here. To edit the task, ${IN_A_TAB}`,
+    'delete-block': (_field, _line, _above, owner) => `That would delete the whole ${owner}. To delete it, ${IN_A_TAB}`,
+    'nothing-shown': (field, _line, _above, owner) => `The ${owner} has no ${field} left here. To edit the ${owner}, ${IN_A_TAB}`,
 }
 
 /** Reports each refusal in an update to `onRefused`, once per refused transaction. */

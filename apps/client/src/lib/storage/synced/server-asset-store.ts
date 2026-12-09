@@ -95,8 +95,14 @@ function refusalMessage(code: QuotaErrorCode): string {
     }
 }
 
-/** An HTTP response the upload could not use; carries the status so retry can judge it. */
-class HttpFailure extends Error {
+/**
+ * An HTTP response the upload could not use; carries the status so retry can judge it. Its message
+ * names the request and the status for the console, never for a person: `upload-failure.ts` says
+ * what happened in plain words.
+ */
+export class HttpFailure extends Error {
+    readonly name = 'HttpFailure'
+
     constructor(
         readonly status: number,
         message: string,

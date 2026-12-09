@@ -21,6 +21,7 @@ import {
     type LinkActionsOptions,
     linkActionsRedraw,
     LinkActionsWidget,
+    lineMenuActions,
     linkMenuActions,
     MENU_LINE_CHANGED_NOTICE,
     nextLinkActionDecorations,
@@ -275,28 +276,28 @@ describe('drawing the buttons', () => {
         expect(flashcards.asked.map((target) => target.line)).toEqual([1, 2])
     })
 
-    it('stands before the caret at the link’s end, after the link’s indicators, so typed text lands after the buttons', () => {
+    it('stands after the caret at the link’s end, as an asset’s or a file link’s buttons do, and after the link’s indicators', () => {
         const doc = '- Why? [[Flashcard]]'
         const before = state(doc)
         const built = buildLinkActionDecorations(before, [registration()], pageOf, whole(before))
         const sides: number[] = []
         built.decorations.between(0, doc.length, (_from, _to, decoration) => void sides.push(decoration.startSide))
-        // Not after the caret, which a widget on the far side of it would be.
+        // After the caret (Style Guide, Inline action buttons): the caret at the link's end is drawn
+        // between the link and its buttons, as it is before an asset's.
         expect(sides).toHaveLength(1)
-        expect(sides[0]).toBeLessThan(0)
-        // After the star and the padlock, which stand before the caret too.
+        expect(sides[0]).toBeGreaterThan(0)
+        // After the star and the padlock, which stand before the caret.
         const indicators: number[] = []
         buildWikilinkDecorations(before, { indicators: () => ({ favourite: true, protected: false }) }).decorations.between(doc.length, doc.length, (from, to, decoration) => {
             if (from === to) indicators.push(decoration.startSide)
         })
         expect(indicators).toHaveLength(1)
         expect(sides[0]).toBeGreaterThan(indicators[0])
-        // Typed at the link's end: the buttons stay with the link, and the words follow them.
+        // Typed at the link's end: the line is drawn again, and the buttons stay with the link, the words
+        // after them, as an asset's buttons do.
         const tr = before.update({ changes: { from: doc.length, insert: ' poles' }, userEvent: 'input.type' })
         const next = nextLinkActionDecorations(built.decorations, tr.changes, tr.state, [registration()], pageOf, whole(tr.state))
         expect(rows(next.decorations, tr.state.doc.length)).toEqual([`${doc.length} flashcards.review Review this Flashcard`])
-        // Moved with the text alone, before the row is drawn again, the row still stays before the words.
-        expect(rows(built.decorations.map(tr.changes), tr.state.doc.length)).toEqual([`${doc.length} flashcards.review Review this Flashcard`])
     })
 
     it('reads an update as a line, the whole screen or nothing', () => {
@@ -885,5 +886,109 @@ describe('adding a bullet under a link’s bullet', () => {
         // A bullet line inside a fenced block is code: a line put in under it would be code too.
         expect(refused(state('```\n- Q? [[Flashcard]]\n```'), 1)).toBe('outline')
         expect(refused(state('- Why? [[Flashcard]]'), 0)).toBeNull()
+    })
+})
+
+describe('an action offered only in the menu', () => {
+    /** Answers Edit as a row of the menu alone, then Review as a button. */
+    const withEdit = () => {
+        const edit = vi.fn()
+        const review = vi.fn()
+        return {
+            edit,
+            review,
+            registration: registration('Flashcard', {
+                actions: () => [
+                    { id: 'flashcards.edit', icon: 'rename', label: 'Edit Flashcard', run: edit, menuOnly: true },
+                    { id: 'flashcards.review', icon: 'flashcards', label: 'Review this Flashcard', run: review },
+                ],
+            }),
+        }
+    }
+
+    it('draws no button after the link, and is a row of its menu with the buttons', () => {
+        const { registration: flashcards } = withEdit()
+        const doc = '- Why? [[Flashcard]]'
+        const drawn = buildLinkActionDecorations(state(doc), [flashcards], pageOf, [{ from: 0, to: doc.length }])
+        const widgets: LinkActionsWidget[] = []
+        drawn.decorations.between(0, doc.length, (_from, _to, value) => void widgets.push(value.spec.widget as LinkActionsWidget))
+        expect(widgets.map((widget) => widget.actions.map((action) => action.id))).toEqual([['flashcards.review']])
+        const { view } = editor(doc, [flashcards])
+        expect(linkMenuActions(view, doc.length, 'Flashcard').map((row) => row.label)).toEqual(['Edit Flashcard', 'Review this Flashcard'])
+    })
+
+    it('leaves the line with no row of buttons when it is all the link has', () => {
+        const flashcards = registration('Flashcard', { actions: () => [{ id: 'flashcards.edit', icon: 'rename', label: 'Edit Flashcard', run: () => {}, menuOnly: true }] })
+        const doc = '- Why? [[Flashcard]]'
+        expect(buildLinkActionDecorations(state(doc), [flashcards], pageOf, [{ from: 0, to: doc.length }]).decorations.size).toBe(0)
+    })
+
+    it('is never what a press on a drawn button runs: the first button drawn is the first that is not menu-only', () => {
+        const { registration: flashcards, edit, review } = withEdit()
+        const { view, wrap } = editor('- Why? [[Flashcard]]', [flashcards])
+        expect(pressLinkAction(view, wrap, 'flashcards.review', 0)).toBe(true)
+        expect(review).toHaveBeenCalledOnce()
+        expect(edit).not.toHaveBeenCalled()
+    })
+
+    it('runs from its row of the menu', () => {
+        const { registration: flashcards, edit } = withEdit()
+        const doc = '- Why? [[Flashcard]]'
+        const { view } = editor(doc, [flashcards])
+        linkMenuActions(view, doc.length, 'Flashcard')[0].run()
+        expect(edit.mock.calls[0][0]).toMatchObject({ line: 0, text: doc })
+    })
+})
+
+// A registration whose buttons are about the whole line the link is on (`forLine`), as Flashcards'
+// are about the Flashcard its marker makes: a right-click on the line's words, or on another link in
+// it, offers them as rows of its menu too, as a task's rows are offered anywhere on its line.
+describe("a link's buttons offered anywhere on its line", () => {
+    const forLine = (overrides: Partial<ClientLinkActions> = {}) => registration('Flashcard', { forLine: true, ...overrides })
+
+    it("are rows of the line's menu, from every link of the line whose registration is for the line", () => {
+        const doc = '- Kitchen\n- Why do [[Garden]] beans climb? [[Flashcard]]'
+        const { view } = editor(doc, [forLine(), registration('Garden')])
+        expect(lineMenuActions(view, 2).map(({ id, label }) => ({ id, label }))).toEqual([{ id: 'flashcards.review', label: 'Review this Flashcard' }])
+        expect(lineMenuActions(view, 1)).toEqual([])
+    })
+
+    it("are none from a registration that is about the link alone, or in an editor that draws no buttons", () => {
+        const doc = '- Why? [[Flashcard]]'
+        expect(lineMenuActions(editor(doc, [registration()]).view, 1)).toEqual([])
+        expect(lineMenuActions({ state: state(doc) } as unknown as EditorView, 1)).toEqual([])
+    })
+
+    it('leave out the link whose own menu they are added to, whose buttons are its rows already', () => {
+        const doc = '- Why? [[Flashcard]]'
+        const { view } = editor(doc, [forLine()])
+        expect(lineMenuActions(view, 1, doc.length)).toEqual([])
+    })
+
+    it('run what the button runs, told where its link is, and add the bullet under the line', () => {
+        const flashcards = forLine()
+        flashcards.run.mockImplementation((_target, edit: { addChildBullet(): boolean }) => edit.addChildBullet())
+        const doc = '- Why do beans climb? [[Flashcard]]\n- Next'
+        const { view, edit } = editor(doc, [flashcards])
+        lineMenuActions(view, 1)[0].run()
+        expect(flashcards.run.mock.calls[0][0]).toMatchObject({ document: 'Garden', line: 0, concept: 'Flashcard', text: '- Why do beans climb? [[Flashcard]]' })
+        expect(edit.state.doc.toString()).toBe('- Why do beans climb? [[Flashcard]]\n  - \n- Next')
+    })
+
+    it('do nothing but say so when the line changed while the menu was open', () => {
+        const flashcards = forLine()
+        const doc = '- Why? [[Flashcard]]'
+        const { view, edit, notify } = editor(doc, [flashcards])
+        const [row] = lineMenuActions(view, 1)
+        edit.dispatch({ changes: { from: 0, insert: '- Earlier\n' } })
+        row.run()
+        expect(flashcards.run).not.toHaveBeenCalled()
+        expect(notify).toHaveBeenCalledExactlyOnceWith(MENU_LINE_CHANGED_NOTICE, 'info')
+    })
+
+    it('include an action offered only in the menu', () => {
+        const doc = '- Why? [[Flashcard]]'
+        const flashcards = forLine({ actions: () => [{ id: 'flashcards.edit', icon: 'rename', label: 'Edit Flashcard', run: () => {}, menuOnly: true }] })
+        expect(lineMenuActions(editor(doc, [flashcards]).view, 1).map((row) => row.label)).toEqual(['Edit Flashcard'])
     })
 })

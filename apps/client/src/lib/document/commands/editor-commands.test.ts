@@ -85,6 +85,26 @@ describe('registerEditorCommands — asset.upload', () => {
     })
 })
 
+// The Question field (Editor Content Rules → The Question field, 2026-12-08): its `/` menu offers the
+// rows that write words, and its Command Bar keeps only the buttons that do, with the rest off.
+describe('registerEditorCommands — the Question field', () => {
+    it('offers the rows that write words at the caret, and no table, code block or file', () => {
+        const contributions = createContributionRegistry()
+        const teardown = registerEditorCommands(createCommandRegistry(), contributions)
+        const ids = listCommandMenuItems(contributions, { inTable: false, tableInsertable: true, bodyWritable: true, partOfDocument: true, wordsOnly: true }).map((item) => item.id)
+        expect([...ids].sort()).toEqual(['date.pick', 'date.today', 'date.tomorrow', 'date.yesterday', 'editor.bold', 'editor.highlight', 'editor.italic'])
+        teardown()
+    })
+
+    it('keeps the bar’s buttons that write words or undo them, and the font size; every button about a line or a Block is off there', () => {
+        const contributions = createContributionRegistry()
+        const teardown = registerEditorCommands(createCommandRegistry(), contributions)
+        const words = listCommandBarItems(contributions).filter((item) => item.writesWords === true).map((item) => item.id)
+        expect([...words].sort()).toEqual(['editor.insertWikilinkClose', 'editor.insertWikilinkOpen', 'editor.openCommandMenu', 'editor.redo', 'editor.undo', 'editor.zoomIn', 'editor.zoomOut'])
+        teardown()
+    })
+})
+
 describe('registerEditorCommands — mobile wikilink shortcuts', () => {
     it('registers open and close bracket commands near the start of the Command Bar', () => {
         const commands = createCommandRegistry()
@@ -100,7 +120,7 @@ describe('registerEditorCommands — mobile wikilink shortcuts', () => {
         const fixed = listCommandBarItems(contributions).filter((b) => !b.contextualGroup)
         expect(fixed.slice(0, 10)).toMatchObject([
             { command: 'editor.openCommandMenu' },
-            { command: 'editor.toggleBullet', icon: 'bullet', label: 'Bullet', bulletToggleOnly: true, pressed: 'bullet' },
+            { command: 'editor.toggleBullet', icon: 'bullet', label: 'Block', bulletToggleOnly: true, pressed: 'bullet' },
             { command: 'editor.insertWikilinkOpen', label: 'Insert [[' },
             { command: 'editor.insertWikilinkClose', label: 'Insert ]]' },
             { command: 'editor.outdent', outlinerOnly: true },

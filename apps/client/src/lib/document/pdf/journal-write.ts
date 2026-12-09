@@ -112,18 +112,27 @@ export function quoteMarkdown(quote: string, label: string, ref: string, page: n
     return `- ${quoteLine(quote, label, ref, page)}\n`
 }
 
+/** The link back to a page of a PDF, as Copy to journal writes it: the PDF's name and the page. */
+function pageLink(label: string, ref: string, page: number): string {
+    return pdfLinkMarkdown(`${label} p.${page}`, ref, page)
+}
+
 /**
  * An annotation as an extension's annotation action is told of it (`surface/annotation-actions.ts`):
- * its highlighted words, its note, the PDF's name, and the line Copy to journal writes for it. A note
- * typed on the page has no highlighted words: its words are its note.
+ * its highlighted words, its note, the PDF's name, the line Copy to journal writes for it, and the
+ * link in that line by itself. A note typed on the page has no highlighted words: its words are its note.
  */
 export function pdfAnnotationSnapshot(annotation: PdfAnnotation, file: string, ref: string): AnnotationSnapshot {
     return {
         kind: 'pdf',
+        subject: 'annotation',
         quote: annotation.kind === 'highlight' ? oneLine(annotation.text ?? '') : '',
         note: annotation.kind === 'note' ? oneLine(annotation.text) || null : null,
         file,
         line: quoteLine(pdfAnnotationWords(annotation), file, ref, annotation.page),
+        link: pageLink(file, ref, annotation.page),
+        page: annotation.page,
+        chapter: null,
     }
 }
 
@@ -134,7 +143,16 @@ export function pdfAnnotationSnapshot(annotation: PdfAnnotation, file: string, r
  */
 export function pdfSelectionSnapshot(words: string, page: number, file: string, ref: string): AnnotationSnapshot {
     const quote = oneLine(words)
-    return { kind: 'pdf', quote, note: null, file, line: quoteLine(quote, file, ref, page) }
+    return { kind: 'pdf', subject: 'annotation', quote, note: null, file, line: quoteLine(quote, file, ref, page), link: pageLink(file, ref, page), page, chapter: null }
+}
+
+/**
+ * The page in view as an extension's annotation action is told of it, from the button the action
+ * has on the reader's toolbar: no words and no note, and the link Copy to journal writes to that page.
+ */
+export function pdfPageSnapshot(page: number, file: string, ref: string): AnnotationSnapshot {
+    const link = pageLink(file, ref, page)
+    return { kind: 'pdf', subject: 'page', quote: '', note: null, file, line: link, link, page, chapter: null }
 }
 
 /** Writes to today's [[Journal Entry]], and names the day it wrote to. */

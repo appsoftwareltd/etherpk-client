@@ -13,11 +13,13 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
     const keybindings: Keybinding[] = []
     const layout = {
         openView: vi.fn<(view: ViewRef, options?: { inPaneOf?: string; beside?: string }) => void>(),
+        closeView: vi.fn<(view: ViewRef) => void>(),
         reveal: vi.fn<(kind: string) => void>(),
         openDocument: vi.fn<(concept: string, options?: { line?: number; inPaneOf?: string; beside?: string }) => void>(),
         activeDocument: () => null,
         activeFile: () => null,
         isDesktop: () => options.desktop ?? true,
+        isDraft: () => false,
         openWindow: vi.fn(() => ({ close: () => {} })),
     }
     const context: ExtensionContext = {
@@ -82,6 +84,11 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
         quotes: { mount: () => ({ update: () => {}, destroy: () => {} }) },
         annotations: { registerAction: () => () => {} },
         nameFilters: { mount: () => ({ set: () => {}, focus: () => {}, destroy: () => {} }) },
+        embeddedEditors: {
+            mount: () => {
+                throw new Error('No embedded editors in these tests.')
+            },
+        },
         assets: { prepareImage: async (image) => image, saveImage: async () => null, storeImage: async () => ({ stored: false, reason: 'unused' }), describe: () => null, imageUrl: async () => null, viewImages: async () => {} },
         layout,
         concepts: { key: (name) => name.toLowerCase(), canonicalName: (name) => name },
@@ -100,7 +107,16 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
         notify: vi.fn(),
         // The Graph View draws no fences or panels, asks nothing and shows no frames.
         editor: { registerFence: () => () => {}, insertBlock: () => false, openPanel: () => null, registerLinkActions: () => () => {} },
-        dialogs: { prompt: async () => undefined, choose: async () => undefined, pickDate: async () => undefined },
+        dialogs: {
+            prompt: async () => undefined,
+            choose: async () => undefined,
+            pickDate: async () => undefined,
+            form: async () => undefined,
+            editBlock: async () => undefined,
+            frame: () => {
+                throw new Error('No dialog frames in these tests.')
+            },
+        },
         embeds: {
             frameHosts: [],
             frame: () => {

@@ -84,3 +84,31 @@ describe("a link's buttons in its Context Menu", () => {
         expect(groups(contributions, link(many))[1]).toEqual(many.slice(0, LINK_ACTION_ROWS).map((one) => one.label))
     })
 })
+
+// A registration whose buttons are about the link's whole line (`forLine`, Flashcards'): the line's
+// own menu, raised by a right-click on its words, carries them as the link's menu does.
+describe("a line's buttons in its Context Menu", () => {
+    const line = (actions?: WikilinkMenuAction[]): ContextMenuTarget => ({ kind: 'line', concept: 'Garden', panelId: 'document:Garden', line: 2, text: '- Why do beans climb? [[Flashcard]]', ...(actions ? { actions } : {}) })
+
+    it("are rows of the line's menu, first, with their icons", () => {
+        const { contributions } = setup()
+        const rows = listContextMenuItems(contributions, line([action('flashcards.review-bullet', 'Review this Flashcard'), action('flashcards.edit', 'Edit Flashcard', 'rename')]))
+        expect(rows.slice(0, 2).map((row) => [row.label, row.icon])).toEqual([
+            ['Review this Flashcard', 'flashcards'],
+            ['Edit Flashcard', 'rename'],
+        ])
+    })
+
+    it('run the button the row stands for', async () => {
+        const { commands } = setup()
+        const [review, edit] = [action('flashcards.review-bullet', 'Review this Flashcard'), action('flashcards.edit', 'Edit Flashcard')]
+        await commands.execute(linkActionCommand(1), line([review, edit]))
+        expect(edit.run).toHaveBeenCalledOnce()
+        expect(review.run).not.toHaveBeenCalled()
+    })
+
+    it('are not there on a line whose links have none', () => {
+        const { contributions } = setup()
+        expect(listContextMenuItems(contributions, line()).filter((row) => row.command.startsWith('link.action.'))).toEqual([])
+    })
+})

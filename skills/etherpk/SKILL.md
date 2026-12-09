@@ -75,7 +75,7 @@ the renamed publication page, and every `publications:` list names the new id.
 ## 3. Read the format
 
 Read the folder's `AGENTS.md` in full before you write a file in it. Its EtherPK section is the
-format reference: page names and identity, frontmatter, outliner bullets, tasks and their comments, flashcards, links, assets,
+format reference: page names and identity, frontmatter, outliner blocks, tasks and their comments, flashcards, links, assets,
 maps, apps (an `app` block is an HTML document EtherPK runs in the page), protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
 section to match the version the user runs, so where it and this skill differ, follow
 `AGENTS.md`. The format has a name and a version, the EtherPK Format, and its specification is at
@@ -97,7 +97,7 @@ section to match the version the user runs, so where it and this skill differ, f
   ```
 
 - The site's menu is the outline on the publication page: `- [[Page]]` for an entry, nested
-  bullets for sub-entries, a plain bullet with children for a group, and `- [Text](https://...)`
+  blocks for sub-entries, a plain block with nested blocks for a group, and `- [Text](https://...)`
   for an outside link. A public page left out of the menu is still on the site, reached through
   links and search.
 - Link pages with `[[Page Title]]`. A link to a page that is not on the site goes to its 404 page.
@@ -110,22 +110,25 @@ section to match the version the user runs, so where it and this skill differ, f
   `/Template`, its `{{date}}`, `{{title}}` and other variables filled in on the copy. Keep it off
   the site by leaving out `public: true`. To write a page from one, copy its body and fill the
   variables in yourself, or pass `template` to the MCP `create_page` tool.
-- A task's comments are the bullets under a `- Comments` bullet nested directly under the task.
-  What is nested above that bullet is the task's description, and what is below the Comments block
+- A task's comments are the blocks under a `- Comments` block nested directly under the task.
+  What is nested above that block is the task's description, and what is below the Comments block
   is its additional context. Add a comment at the end of the Comments block, starting the
-  `- Comments` bullet as the task's last child when it has none (`AGENTS.md`, Task comments).
+  `- Comments` block as the task's last child when it has none (`AGENTS.md`, Task comments).
 - A task nested under another is its subtask, still a task with its own checkbox and tags. A Kanban
   board reaches a subtask through its parent's card when the parent is on the same board, so write a
-  checklist as tasks under a task, and a project's tasks under a plain `- [[Concept]]` bullet
+  checklist as tasks under a task, and a project's tasks under a plain `- [[Concept]]` block
   (`AGENTS.md`, Subtasks).
-- A bullet with `[[Flashcard]]` on its first line is a Flashcard the user reviews in EtherPK, with
-  the bullets nested under it as its answer. With nothing nested under it, each `==highlight==` on
-  it is hidden in turn. A published site shows it as ordinary bullets, without the marker. Never
+- A block with `[[Flashcard]]` on its first line is a Flashcard the user reviews in EtherPK, with
+  the blocks nested under it as its answer. Each `==highlight==` on its first line is hidden in
+  turn, and the nested blocks are then shown with the hidden words. A published site shows it as ordinary blocks, without the marker. Never
   write review dates or scores into a page (`AGENTS.md`, Flashcards).
 - Put images in `assets/` and embed them as `![Alt text](../assets/<file>)`. A video (`.webm`, `.mp4`) or audio
   file (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.opus`, `.flac`) is embedded the same way, on a line of its
   own, and gets a player. A video fills the text column. `![Alt text|480](…)` caps its width, as it does
   a picture's.
+- To colour or underline a few words, write a text-level HTML element inside the line, such as
+  `<span style="color: red">words</span>` or `<u>words</u>` (`AGENTS.md`, Inline HTML). Only `style`
+  is kept, and only what changes how the text looks. Close the element on the same line.
 - When you finish a page the user will want to read, end your message with its link:
   `<EtherPK address>/graph/folder/<folder name>/d/<page title>` (`AGENTS.md`, Giving the user a
   link to a page).

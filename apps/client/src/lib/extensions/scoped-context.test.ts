@@ -176,6 +176,14 @@ describe('an extension context', () => {
         expect(services.layout.reveal).toHaveBeenCalledWith('graph-view.whole')
     })
 
+    it('closes its own Views, and no other kind', () => {
+        const { context, services } = setUp()
+        context.layout.closeView({ kind: 'graph-view.whole', target: 'whole' })
+        context.layout.closeView({ kind: 'agent-chat.chats', target: 'chats' })
+        expect(services.layout.closeView).toHaveBeenCalledTimes(1)
+        expect(services.layout.closeView).toHaveBeenCalledWith({ kind: 'graph-view.whole', target: 'whole' })
+    })
+
     it('listens to the Events an extension may hear, and refuses the rest', () => {
         const { context, events } = setUp()
         const listener = vi.fn()
@@ -343,6 +351,82 @@ describe("an extension's editor, dialogs and frames", () => {
         expect(client.dialogs.choose).toHaveBeenCalledWith(choose, 'Graph View')
     })
 
+    it('asks for several fields at once in a form that names it, and has the answer by each field', async () => {
+        const { context, client } = setUp()
+        vi.mocked(client.dialogs.form).mockResolvedValue({ bed: 'north', crop: 'beans' })
+        const form = { title: 'New bed', fields: [{ id: 'bed', label: 'Bed' }, { id: 'crop', label: 'Crop', multiline: true }] }
+        expect(await context.dialogs.form(form)).toEqual({ bed: 'north', crop: 'beans' })
+        expect(client.dialogs.form).toHaveBeenCalledWith(form, 'Graph View')
+    })
+
+    it('passes a form of blocks fields to the Client as it is, and has the markdown of each', async () => {
+        const { context, client } = setUp()
+        vi.mocked(client.dialogs.form).mockResolvedValue({ question: '- When to sow?', answer: '- in May\n  - after the frost' })
+        const form = {
+            title: 'Make a Flashcard',
+            keepOnClose: true,
+            discardQuestion: 'A Flashcard needs a question to be saved. Discard this one?',
+            fields: [
+                { id: 'question', label: 'Question', kind: 'blocks' as const, oneBlock: true, required: 'Write the question.', fill: { label: 'Use the selected words', value: 'sow beans' } },
+                { id: 'answer', label: 'Answer', kind: 'blocks' as const, addFile: true },
+            ],
+        }
+        expect(await context.dialogs.form(form)).toEqual({ question: '- When to sow?', answer: '- in May\n  - after the frost' })
+        expect(client.dialogs.form).toHaveBeenCalledWith(form, 'Graph View')
+    })
+
+    it('edits a Block in place in a dialog that names it, and has where the person asked to open it', async () => {
+        const { context, client } = setUp()
+        vi.mocked(client.dialogs.editBlock).mockResolvedValue({ openAt: 4 })
+        const options = { title: 'Edit Flashcard', document: 'Garden', line: 3, fields: [{ id: 'question', label: 'Question', part: 'own' as const }, { id: 'answer', label: 'Answer', part: 'nested' as const }] }
+        expect(await context.dialogs.editBlock(options)).toEqual({ openAt: 4 })
+        expect(client.dialogs.editBlock).toHaveBeenCalledWith(options, 'Graph View')
+    })
+
+    it('keeps the form and the Block Editor for the extensions that come with EtherPK, and the other dialogs for every extension', async () => {
+        const { context, client } = setUp({ installed: true })
+        expect(() => context.dialogs.form({ title: 'New bed', fields: [{ id: 'bed', label: 'Bed' }] })).toThrow(
+            'context.dialogs.form is in the Proposed part of the Extension API, which only the extensions that come with EtherPK may use.',
+        )
+        expect(client.dialogs.form).not.toHaveBeenCalled()
+        expect(() => context.dialogs.editBlock({ title: 'Edit', document: 'Garden', line: 0, fields: [{ id: 'own', label: 'Words', part: 'own' }] })).toThrow(
+            'context.dialogs.editBlock is in the Proposed part of the Extension API, which only the extensions that come with EtherPK may use.',
+        )
+        expect(client.dialogs.editBlock).not.toHaveBeenCalled()
+        await context.dialogs.prompt({ title: 'New bed', label: 'Name' })
+        expect(client.dialogs.prompt).toHaveBeenCalledWith({ title: 'New bed', label: 'Name' }, 'Graph View')
+    })
+
+    it("frames the extension's own body and foot in the Client's dialog, and takes the dialog back as the extension stops", () => {
+        const { scoped, context, client } = setUp()
+        const options = { title: 'Board: Garden', body: {} as HTMLElement, footer: {} as HTMLElement, onClose: () => {}, testId: 'graph-view-dialog' }
+        const frame = context.dialogs.frame(options)
+        expect(client.dialogs.frame).toHaveBeenCalledWith(options)
+        const drawn = vi.mocked(client.dialogs.frame).mock.results[0].value as { set: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }
+        frame.set({ title: 'Task in Garden' })
+        expect(drawn.set).toHaveBeenCalledWith({ title: 'Task in Garden' })
+        scoped.dispose()
+        expect(drawn.destroy).toHaveBeenCalledTimes(1)
+        // The extension's own destroy after the Client took it back does nothing more.
+        frame.destroy()
+        expect(drawn.destroy).toHaveBeenCalledTimes(1)
+    })
+
+    it('draws an embedded editor into its element, and takes it back as the extension stops', () => {
+        const { scoped, context, services } = setUp()
+        const element = {} as HTMLElement
+        const options = { source: { kind: 'task' as const, document: 'Garden', line: 2, part: 'comments' as const }, label: 'Comments', heightKey: 'comments' }
+        const editor = context.embeddedEditors.mount(element, options)
+        expect(services.embeddedEditors.mount).toHaveBeenCalledWith(element, options)
+        const drawn = vi.mocked(services.embeddedEditors.mount).mock.results[0].value as { focus: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }
+        editor.focus()
+        expect(drawn.focus).toHaveBeenCalledTimes(1)
+        scoped.dispose()
+        expect(drawn.destroy).toHaveBeenCalledTimes(1)
+        editor.destroy()
+        expect(drawn.destroy).toHaveBeenCalledTimes(1)
+    })
+
     it('asks for a date in the calendar the Client draws beside the element it names', async () => {
         const { context, client } = setUp()
         const anchor = {} as HTMLElement
@@ -408,6 +492,14 @@ describe('an extension from the Extension Directory', () => {
         ['contributions.get', (context) => context.contributions.get('interactive-fence', 'map')],
         ['editor.registerLinkActions', (context) => context.editor.registerLinkActions({ concept: 'Garden', actions: () => [] })],
         ['nameFilters.mount', (context) => context.nameFilters.mount({} as HTMLElement, { value: null, onChoose: () => {}, label: 'Concept', clearLabel: 'Clear' })],
+        // The Task Editor's pieces (2026-12-08): a dialog frame holding the extension's own elements,
+        // and the document editor in a box.
+        ['dialogs.frame', (context) => context.dialogs.frame({ title: 'Garden', body: {} as HTMLElement, onClose: () => {} })],
+        ['embeddedEditors.mount', (context) => context.embeddedEditors.mount({} as HTMLElement, { source: { kind: 'draft', text: '- ' }, label: 'Notes', heightKey: 'notes' })],
+        // Closing a View's tab (2026-12-09): the Flashcards Review tab's Close.
+        ['layout.closeView', (context) => context.layout.closeView({ kind: 'graph-view.whole', target: 'whole' })],
+        // Whether an editor shows a concept as a draft (2026-12-08): the Flashcards side bar's words.
+        ['layout.isDraft', (context) => context.layout.isDraft('Garden')],
     ])('cannot use the Proposed %s', (member, use) => {
         const { context, contributions } = setUp({ installed: true })
         expect(() => use(context)).toThrow(`context.${member} is in the Proposed part of the Extension API, which only the extensions that come with EtherPK may use.`)
@@ -619,7 +711,7 @@ describe("an extension's Journal Panels", () => {
 
 describe("an extension's annotation actions", () => {
     const card = { id: 'graph-view.card', title: 'Make a Card', icon: 'graph-view', lines: () => ['water the beans'], done: 'Card added.' }
-    const annotation = { kind: 'pdf' as const, quote: 'water the beans', note: null, file: 'Garden Guide', line: 'water the beans' }
+    const annotation = { kind: 'pdf' as const, subject: 'annotation' as const, quote: 'water the beans', note: null, file: 'Garden Guide', line: 'water the beans', link: '[Garden Guide p.3](../assets/garden-guide.pdf#page=3)', page: 3, chapter: null }
 
     it("adds a button beside Copy to journal under its id, naming itself and its own icon, and takes it back when disposed", () => {
         const { scoped, context, contributions } = setUp()
@@ -640,6 +732,13 @@ describe("an extension's annotation actions", () => {
         const [action] = listAnnotationActions(contributions)
         expect([action.appliesTo(annotation), action.appliesTo({ ...annotation, quote: '' })]).toEqual([true, false])
         expect(action.done(annotation, ['water the beans'])).toBe('Card about water the beans added.')
+    })
+
+    it("goes on a reader's toolbar too, for the page in view, only when it asks to", () => {
+        const { context, contributions } = setUp()
+        context.annotations.registerAction(card)
+        context.annotations.registerAction({ ...card, id: 'graph-view.page-card', forPage: true })
+        expect(listAnnotationActions(contributions).map((action) => action.forPage)).toEqual([false, true])
     })
 
     it("draws one of the Client's icons by its name, and a dot for an action with none", () => {
@@ -707,6 +806,18 @@ describe("an extension's buttons after links", () => {
         const { context, contributions } = setUp()
         context.editor.registerLinkActions({ concept: 'Card', actions: () => [{ id: 'kanban.open', icon: 'kanban', label: 'Open', run: () => {} }] })
         expect(() => listLinkActions(contributions)[0].actions(target)).toThrow('Link action "kanban.open" must start with "graph-view."')
+    })
+
+    it('offers them on the menu of the whole line when the extension says they are about the line, and takes them back when disposed', () => {
+        const { scoped, context, contributions } = setUp()
+        context.editor.registerLinkActions({ concept: 'Card', forLine: true, actions: () => [] })
+        context.editor.registerLinkActions({ concept: 'Bed', actions: () => [] })
+        expect(listLinkActions(contributions).map((one) => [one.concept, one.forLine ?? false])).toEqual([
+            ['Card', true],
+            ['Bed', false],
+        ])
+        scoped.dispose()
+        expect(listLinkActions(contributions)).toEqual([])
     })
 
     it('hears nothing from an extension that cannot say when its answers change', () => {

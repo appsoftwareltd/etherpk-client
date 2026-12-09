@@ -263,8 +263,8 @@ describe('convertLogseq', () => {
 /**
  * Logseq's flashcards become [[Flashcard]]s. Logseq makes a block a card with the tag `card` and hides
  * `{{cloze text}}` while it is reviewed. EtherPK marks a Flashcard with `[[Flashcard]]` on its first
- * line and hides each `==highlight==` of a Flashcard with no answer, so the tag becomes the marker and
- * a cloze a highlight. Logseq's review schedule is not carried over.
+ * line and hides each `==highlight==` of a Flashcard in turn, so the tag becomes the marker and a
+ * cloze a highlight. Logseq's review schedule is not carried over.
  */
 describe('convertLogseq flashcards', () => {
     it('turns the card tag on a block’s first line into the Flashcard marker, in each form Logseq reads', async () => {
@@ -354,10 +354,17 @@ describe('convertLogseq flashcards', () => {
             ),
         ])
         const details = graph.report.filter((r) => r.category === 'drop' && r.concept === 'herbs').map((r) => r.detail)
-        expect(details).toHaveLength(3)
+        expect(details).toHaveLength(2)
         expect(details.join('\n')).toMatch(/later line of a block/)
         expect(details.join('\n')).toMatch(/also a task/)
-        expect(details.join('\n')).toMatch(/cloze card had blocks nested under the card/)
+    })
+
+    it('brings a cloze card with blocks nested under it across as it was, with no report line', async () => {
+        // EtherPK hides a Flashcard's highlights in turn and shows the blocks nested under it with the
+        // hidden words, as Logseq shows a cloze card's children with the answer (format version 2).
+        const graph = await convertLogseq([src('pages/herbs.md', ['- Mint grows in {{cloze shade}} #card', '  - and spreads fast'].join('\n'))])
+        expect(doc(graph, 'herbs').text).toContain('- Mint grows in ==shade== [[Flashcard]]\n  - and spreads fast')
+        expect(graph.report.filter((r) => r.category === 'drop' && r.concept === 'herbs')).toEqual([])
     })
 
     it('drops the review history Logseq kept on its cards, and says so once for the page', async () => {

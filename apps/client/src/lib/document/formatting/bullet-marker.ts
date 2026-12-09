@@ -18,7 +18,7 @@ const MAYBE_ITEM = /^[ \t>]*[*+](?:[ \t]|$)/m
 const LIST_MARK: ReadonlySet<string> = new Set(['ListMark'])
 
 function reason(markers: ReadonlySet<string>): string {
-    return `bullets written with ${[...markers].sort().join(' and ')}`
+    return `list items written with ${[...markers].sort().join(' and ')}`
 }
 
 /** Each `*` or `+` list marker outside code and frontmatter, by line: the columns of its markers. */
@@ -29,8 +29,8 @@ function markerColumns(source: CheckedText): Map<number, number[]> {
 
 export const bulletMarker: FormattingCheck = {
     id: 'bullet-marker',
-    label: 'Bullets written with * or +',
-    help: 'Only bullets written with - are outline blocks, so bullets written with * or + get no dot and cannot hold child bullets.',
+    label: 'List items written with * or +',
+    help: 'Only lines that start with - are outline blocks, so list items written with * or + get no dot and cannot hold nested blocks.',
     find(source) {
         const columns = markerColumns(source)
         if (columns.size === 0) return null

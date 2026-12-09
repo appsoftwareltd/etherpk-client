@@ -21,14 +21,14 @@ const TAB_IN_INDENTATION = /^[ \t]*\t/
 function reason(source: CheckedText, changed: readonly number[]): string {
     if (changed.some((i) => TAB_IN_INDENTATION.test(source.texts[i]))) return 'tabs in indentation'
     // The normaliser's own first step, so the reason names what the fix does.
-    if (movesHeadingSection(source.texts.join('\n'))) return 'bullets indented under a heading, with no bullet above them'
+    if (movesHeadingSection(source.texts.join('\n'))) return 'blocks indented under a heading, with no block above them'
     return 'off the two-space grid'
 }
 
 export const indentation: FormattingCheck = {
     id: 'indentation',
     label: 'Indentation off the two-space grid',
-    help: 'The page is indented with tabs or by uneven amounts, often from an older import or another editor, or bullets under a heading are indented with no bullet above them. The editor draws bullets and code blocks indented with tabs in the wrong place, and a bullet indented too far publishes wrongly.',
+    help: 'The page is indented with tabs or by uneven amounts, often from an older import or another editor, or blocks under a heading are indented with no block above them. The editor draws blocks and code blocks indented with tabs in the wrong place, and a block indented too far publishes wrongly.',
     find(source) {
         const joined = source.texts.join('\n')
         const normalised = normaliseIndentUnit(joined)

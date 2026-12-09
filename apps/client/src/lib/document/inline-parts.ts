@@ -13,7 +13,9 @@
  * `assetNameFromRef` (asset-store.ts), `parseImageLine` (image-line.ts) and `scanInlineMath`
  * (math-inline-core.ts). The inline marks (bold, italic, code, strikethrough, highlight) are the
  * syntax tree's, read the way markdown-format.ts reads it: each mark node styles its text and its
- * marker nodes are hidden, since a read-only line never has the caret on it. Anything none of them
+ * marker nodes are hidden, since a read-only line never has the caret on it. [[Inline HTML]] is
+ * `inlineHtmlInTree` (inline-html.ts), the editor's own reading: an element's text takes the
+ * element, and its tags are hidden. Anything none of them
  * claims stays plain text, exactly as it does in the editor. That is what stops the panel and the
  * editor disagreeing about what a construct *is* — the failure this module exists to prevent, and
  * the reason it reuses the editor's markdown parser rather than a regex of its own.
@@ -33,6 +35,7 @@ import { parser } from '@lezer/markdown'
 import { assetNameFromRef, displayNameForRef } from '#lib/storage/fs/asset-store.js'
 
 import { parseImageLine } from './image-line'
+import { type InlineHtmlElement, inlineHtmlInTree } from './inline-html'
 import { markdownLinks } from './markdown-link-target'
 import { parseImageDisplaySizeHint } from './view/augmentations/image-display-size'
 import { linkPieces } from './view/augmentations/markdown-link-core'
@@ -80,9 +83,20 @@ type InlinePartBody =
     | { kind: 'image'; alt: string; url: string; maxWidth?: number; maxHeight?: number }
     /** Inline math: `text` is the source, `$` and all, shown until (or unless) `tex` renders. */
     | { kind: 'math'; text: string; tex: string }
+    /** A `<br>` ([[Inline HTML]]): the line breaks here. */
+    | { kind: 'break' }
 
-/** A run of a line, with the marks over it, when there are any. */
-export type InlinePart = InlinePartBody & { marks?: readonly InlineMark[] }
+/** An [[Inline HTML]] element over a run: the element (one of `INLINE_HTML_TAGS`) and its kept style. */
+export interface InlineHtmlLayer {
+    tag: string
+    style: string
+}
+
+/**
+ * A run of a line, with the marks over it, when there are any, and the Inline HTML elements around
+ * it, outermost first, when there are any.
+ */
+export type InlinePart = InlinePartBody & { marks?: readonly InlineMark[]; html?: readonly InlineHtmlLayer[] }
 
 /** A claimed span of the line and what it renders as; `null` is markdown syntax, shown as nothing. */
 interface Claim {
@@ -170,6 +184,35 @@ interface Placed {
     part: InlinePartBody
 }
 
+/** An Inline HTML element's text, and the element. */
+interface HtmlSpan {
+    from: number
+    to: number
+    layer: InlineHtmlLayer
+}
+
+/**
+ * The line's Inline HTML: the elements' text spans, in order of their opening tags (so an outer one
+ * comes first), and their tags, hidden. A `<br>` is a claim of its own (`htmlBreakClaims`).
+ */
+function htmlSpans(elements: readonly InlineHtmlElement[]): { spans: HtmlSpan[]; hidden: [number, number][] } {
+    const spans: HtmlSpan[] = []
+    const hidden: [number, number][] = []
+    for (const element of elements) {
+        if (!element.close) continue
+        spans.push({ from: element.open.to, to: element.close.from, layer: { tag: element.name, style: element.style } })
+        hidden.push([element.open.from, element.open.to], [element.close.from, element.close.to])
+    }
+    return { spans, hidden }
+}
+
+/** Every `<br>` drawn on the line. */
+function htmlBreakClaims(elements: readonly InlineHtmlElement[]): Claim[] {
+    return elements
+        .filter((element) => !element.close)
+        .map((element) => ({ from: element.open.from, to: element.open.to, part: { kind: 'break' as const } }))
+}
+
 /** The line's mark spans and the marker ranges hidden with them, off the syntax tree. */
 function markSpans(tree: Tree): { marks: { from: number; to: number; mark: InlineMark }[]; hidden: [number, number][] } {
     const marks: { from: number; to: number; mark: InlineMark }[] = []
@@ -187,40 +230,62 @@ function markSpans(tree: Tree): { marks: { from: number; to: number; mark: Inlin
     return { marks, hidden }
 }
 
+/** What lies over a run of a line: the marks and Inline HTML elements, and the syntax hidden. */
+interface Overlays {
+    edges: { from: number; to: number }[]
+    hidden: [number, number][]
+    marksOver(from: number, to: number): InlineMark[]
+    htmlOver(from: number, to: number): InlineHtmlLayer[]
+}
+
+/** `part` with the marks and elements over it, where there are any. */
+function withMarks<P extends InlinePartBody>(part: P, over: InlineMark[], layers: InlineHtmlLayer[]): P & Omit<InlinePart, keyof InlinePartBody> {
+    return { ...part, ...(over.length > 0 ? { marks: over } : {}), ...(layers.length > 0 ? { html: layers } : {}) }
+}
+
+/** What a piece is drawn under, as one string, so pieces under the same can join again. */
+const drawnUnder = (part: InlinePart) => JSON.stringify([part.marks ?? [], part.html ?? []])
+
 /**
- * The parts with the marks applied. A text part is cut where a mark or a hidden marker starts or
- * ends, its marker pieces dropped and each remaining piece given the marks over it. A construct
- * (a link, an asset, math) is one thing: it takes the marks that cover it whole, and markers
- * inside it are left to it.
+ * A text part cut where a mark, an element or a hidden marker starts or ends, its hidden pieces
+ * dropped and each remaining piece given what is over it, added to `out`. Pieces cut apart by an
+ * edge that changed nothing (a marker's far side) join again.
  */
-function applyMarks(text: string, placed: Placed[], tree: Tree): InlinePart[] {
-    const { marks, hidden } = markSpans(tree)
-    if (marks.length === 0) return placed.map((p) => p.part)
-    const marksOver = (from: number, to: number): InlineMark[] =>
-        MARK_ORDER.filter((mark) => marks.some((span) => span.mark === mark && span.from <= from && to <= span.to))
-    const withMarks = (part: InlinePartBody, over: InlineMark[]): InlinePart => (over.length > 0 ? { ...part, marks: over } : part)
+function pushTextPieces(out: InlinePart[], text: string, from: number, to: number, overlays: Overlays): void {
+    const cuts = new Set([from, to])
+    for (const span of overlays.edges) for (const edge of [span.from, span.to]) if (edge > from && edge < to) cuts.add(edge)
+    for (const [a, b] of overlays.hidden) for (const edge of [a, b]) if (edge > from && edge < to) cuts.add(edge)
+    const edges = [...cuts].sort((a, b) => a - b)
+    for (let k = 0; k + 1 < edges.length; k++) {
+        const [a, b] = [edges[k], edges[k + 1]]
+        if (overlays.hidden.some(([h0, h1]) => h0 <= a && b <= h1)) continue
+        const piece = withMarks({ kind: 'text' as const, text: text.slice(a, b) }, overlays.marksOver(a, b), overlays.htmlOver(a, b))
+        const previous = out[out.length - 1]
+        if (previous?.kind === 'text' && drawnUnder(previous) === drawnUnder(piece)) out[out.length - 1] = { ...previous, text: previous.text + piece.text }
+        else out.push(piece)
+    }
+}
+
+/**
+ * The parts with the marks and the Inline HTML elements applied. A text part is cut where one starts
+ * or ends ({@link pushTextPieces}). A construct (a link, an asset, math) is one thing: it takes what
+ * covers it whole, and markers inside it are left to it.
+ */
+function applyMarks(text: string, placed: Placed[], tree: Tree, elements: readonly InlineHtmlElement[]): InlinePart[] {
+    const markRead = markSpans(tree)
+    const html = htmlSpans(elements)
+    const { marks } = markRead
+    if (marks.length === 0 && html.spans.length === 0) return placed.map((p) => p.part)
+    const overlays: Overlays = {
+        edges: [...marks, ...html.spans],
+        hidden: [...markRead.hidden, ...html.hidden],
+        marksOver: (from, to) => MARK_ORDER.filter((mark) => marks.some((span) => span.mark === mark && span.from <= from && to <= span.to)),
+        htmlOver: (from, to) => html.spans.filter((span) => span.from <= from && to <= span.to).map((span) => span.layer),
+    }
     const out: InlinePart[] = []
     for (const { from, to, part } of placed) {
-        if (part.kind !== 'text') {
-            out.push(withMarks(part, marksOver(from, to)))
-            continue
-        }
-        const cuts = new Set([from, to])
-        for (const span of marks) for (const edge of [span.from, span.to]) if (edge > from && edge < to) cuts.add(edge)
-        for (const [a, b] of hidden) for (const edge of [a, b]) if (edge > from && edge < to) cuts.add(edge)
-        const edges = [...cuts].sort((a, b) => a - b)
-        for (let k = 0; k + 1 < edges.length; k++) {
-            const [a, b] = [edges[k], edges[k + 1]]
-            if (hidden.some(([h0, h1]) => h0 <= a && b <= h1)) continue
-            const over = marksOver(a, b)
-            const previous = out[out.length - 1]
-            // Pieces cut apart by an edge that changed nothing (a marker's far side) join again.
-            if (previous?.kind === 'text' && (previous.marks ?? []).join() === over.join()) {
-                out[out.length - 1] = withMarks({ kind: 'text', text: previous.text + text.slice(a, b) }, over)
-            } else {
-                out.push(withMarks({ kind: 'text', text: text.slice(a, b) }, over))
-            }
-        }
+        if (part.kind === 'text') pushTextPieces(out, text, from, to, overlays)
+        else out.push(withMarks(part, overlays.marksOver(from, to), overlays.htmlOver(from, to)))
     }
     return out
 }
@@ -242,7 +307,8 @@ function scan(text: string): InlinePart[] {
     }
 
     const tree = markdownParser.parse(text)
-    const claims = [...assetClaims(text), ...hyperlinkClaims(text, tree), ...wikilinkClaims(text), ...mathClaims(text)]
+    const elements = inlineHtmlInTree(tree, (a, b) => text.slice(a, b))
+    const claims = [...assetClaims(text), ...hyperlinkClaims(text, tree), ...wikilinkClaims(text), ...mathClaims(text), ...htmlBreakClaims(elements)]
     // Document order, widest first, so a construct written inside another — a wikilink in a
     // hyperlink's label — loses to the one enclosing it rather than splitting it in half.
     claims.sort((a, b) => a.from - b.from || b.to - a.to)
@@ -259,7 +325,7 @@ function scan(text: string): InlinePart[] {
         pos = claim.to
     }
     pushTextUpTo(text.length)
-    return applyMarks(text, placed, tree)
+    return applyMarks(text, placed, tree, elements)
 }
 
 /**

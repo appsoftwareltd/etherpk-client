@@ -514,8 +514,11 @@ export function registerDocumentCommands(
             separatorBefore: true,
             // Every document tab has a name, whatever holds the document: a synced graph, a
             // folder graph, or nothing yet (a [[Draft]], before its first edit writes it). The
-            // tab only, like the path row below: the Sidebar rows have not been asked for.
-            when: (target) => target.kind === 'document-tab',
+            // tab only, like the path row below: the Sidebar rows have not been asked for. In an
+            // editor inside a dialog, a link's rows that open a View or change the graph are left
+            // out, and the copies of its name are what a link's menu offers there (2026-12-08).
+            inDialog: true,
+            when: (target, context) => target.kind === 'document-tab' || (context.inDialog && isWikilinkTarget(target)),
         }),
         registerContextMenuItem(contributions, {
             id: DOCUMENT_COPY_WIKILINK,
@@ -524,8 +527,9 @@ export function registerDocumentCommands(
             icon: 'copy',
             // Directly below Copy name, in its group: the same name, ready to paste as a link.
             order: 195,
-            // On every document tab, as Copy name is, and for the same reason.
-            when: (target) => target.kind === 'document-tab',
+            // On every document tab, as Copy name is, and for the same reason; and on a link in a dialog.
+            inDialog: true,
+            when: (target, context) => target.kind === 'document-tab' || (context.inDialog && isWikilinkTarget(target)),
         }),
         registerContextMenuItem(contributions, {
             id: DOCUMENT_COPY_FILE_PATH,

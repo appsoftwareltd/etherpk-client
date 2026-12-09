@@ -18,6 +18,7 @@
     import { EditorView } from '@codemirror/view'
     import { mount, onDestroy, onMount, unmount, untrack } from 'svelte'
 
+    import { dev } from '$app/env'
     import LoadingSweep from '#lib/components/LoadingSweep.svelte'
     import { viewKey, type ViewRef, type ViewVisibility } from '#lib/layout/index.js'
     import { NOTICE_AUTO_DISMISS_MS } from '#lib/notice-dismissal.js'
@@ -41,6 +42,8 @@
     import { getActiveDocumentStore } from '../active-store'
     import { getActiveGraphIndex } from '../backlinks'
     import { draftConceptNowExists } from '../draft-presence'
+    import { holdOpenDraft, isOpenDraft } from '../open-drafts'
+    import { partUnopenable } from '../part-unopenable'
     import { getActiveGraphSettings } from '../active-graph-settings'
     import { journalTemplateFor } from '../templates/journal-template'
     import { templateBodyOf, type TemplateSnapshot } from '../templates/template-page'
@@ -57,7 +60,10 @@
     import { cellEditorOf } from './augmentations/table-cell-editor'
     import { documentTextOf, documentViewOf, editorHasKeyboard } from './table-cell'
     import type { ShownRangeOf } from './shown-range'
+    import { STUCK_LOAD_MESSAGE, stuckLoadLimit } from './stuck-load'
+    import { editorWaits, endTextWait as textWaitOver, waitingForText as editorWaitsForText } from './text-arriving'
     import { caretBesideFence } from './augmentations/interactive-fence'
+    import { lineMenuActions } from './augmentations/link-actions'
     import { commandBeingTyped, commandMenuOpen, resumeCommand } from './augmentations/slash-complete'
     import { frontmatterIdentityTick } from './augmentations/frontmatter'
     import { carrySpellCheck, spellCheckChanged } from './augmentations/spell-check'
@@ -108,6 +114,8 @@
         onopenintab,
         oncaret,
         source: sourceProp,
+        oneBlock: oneBlockProp,
+        inDialog: inDialogProp = false,
     }: {
         view: ViewRef
         ytext?: Y.Text
@@ -128,6 +136,11 @@
         rolled?: boolean
         /** Embedded only: the body line (0-based) put at the top when it opens. */
         revealAt?: number
+        /**
+         * Embedded only: the editor is in a dialog (the Flashcard Editor, the Task Editor), so it
+         * draws no buttons after links, whose views would open behind the dialog.
+         */
+        inDialog?: boolean
         /**
          * Embedded only: show just the lines this finds, and keep the person's edits inside them
          * (`shown-range.ts`): the [[Task Editor]]'s description and comments (ADR 0170). It may read
@@ -155,6 +168,12 @@
          */
         source?: EditorDocument
         /**
+         * Embedded only: the editor holds one Block (`one-block.ts`, ADR 0224), such as the Question
+         * of a Flashcard. Enter calls this, the host's move to its next field, and writes nothing;
+         * Shift+Enter still adds a Continuation Line.
+         */
+        oneBlock?: () => void
+        /**
          * Whether this View is on screen (view-visibility.ts), which every presenter passes, and a
          * Kanban Board passes on to its Task Detail. The editor is told (editor-on-screen.ts), so a
          * map in it lets its WebGL context go while the tab is behind another. Absent, the editor
@@ -179,6 +198,10 @@
     /** Fixed for the View's life: the part shown, and the document held in place of the store's. */
     const shownRangeOf = untrack(() => (embeddedProp ? shownRangeProp : undefined))
     const source = untrack(() => (embeddedProp ? sourceProp : undefined))
+    /** Fixed for the View's life: a field holds one Block or it does not. Called through, so the host's latest is used. */
+    const oneBlockField = untrack(() => (embeddedProp && oneBlockProp ? () => oneBlockProp?.() : undefined))
+    /** Fixed for the View's life: the editor is in a dialog or it is not. */
+    const inDialog = untrack(() => embeddedProp && inDialogProp)
     /** Embedded: the line last shown, which a remount (protection changing) shows again. */
     let embeddedLine = untrack(() => revealAt)
 
@@ -415,6 +438,13 @@
     /** Pushes the hint's words into the mounted editor (placeholder.ts). */
     let showPlaceholder: ((text: string | null) => void) | undefined
     let seedShowTimer: ReturnType<typeof setTimeout> | undefined
+    /**
+     * The editor has waited `STUCK_LOAD_MS` for its text (`stuck-load.ts`): the loading state says so,
+     * with Try again where the store can read the file once more (`canReadAgain`).
+     */
+    let stuck = $state(false)
+    let canReadAgain = $state(false)
+    let stuckTimer: ReturnType<typeof setTimeout> | undefined
     // True while a cache seed is outstanding, and set when the workspace asked for the caret
     // before it landed — see focusIfEmpty.
     let seedPending = false
@@ -634,6 +664,16 @@
     // [[Draft]] state (ADR 0050). `draft` is set only while this View is showing a
     // Pageless Concept that has no page yet; promoting clears it and remounts.
     let draft: DraftDocument | undefined
+    /** Lets go of this View's note that its concept is open as a Draft (`open-drafts.ts`). */
+    let releaseOpenDraft: (() => void) | undefined
+    /**
+     * Note this View's concept as a Draft an editor shows, or stop: a dialog or a tab that cannot open
+     * a part of the document then says it is a Draft not created yet (`open-drafts.ts`).
+     */
+    function markOpenDraft(shown: boolean): void {
+        releaseOpenDraft?.()
+        releaseOpenDraft = shown ? holdOpenDraft(view.target) : undefined
+    }
     let promoting = false
     let detachDraftWatch: (() => void) | undefined
     // Set when the concept gained a page underneath a Draft that already has typed text.
@@ -759,9 +799,9 @@
         if (ownsTab || source) return false
         const index = getActiveGraphIndex()
         if (!index || index.isBuilding() || index.conceptExists(view.target)) return false
-        mountError = rolled
-            ? 'This entry is no longer in the graph.'
-            : `"${view.target}" is no longer in the graph. It was renamed or deleted.`
+        // A Draft shown in a tab is not in the index until its first edit creates it, so a dialog
+        // opened from one of its lines says so, and how to create it (`part-unopenable.ts`).
+        mountError = rolled ? 'This entry is no longer in the graph.' : partUnopenable(view.target, 'it', isOpenDraft(view.target))
         return true
     }
 
@@ -926,6 +966,49 @@
         // An editor showing part of the document follows the line without showing it: the line is
         // what the part is read from, and it is hidden.
         if (!shownRangeOf) heldReveal.hold(line, { align: 'start', focus: false })
+    }
+
+    /** Hosts waiting to write into the editor until its document's text is there (`whenTextArrived`). */
+    let textWaiters: (() => void)[] = []
+
+    /** Let every host waiting on the text go on: the text is there, or the editor is gone. */
+    function releaseTextWaiters(): void {
+        const waiting = textWaiters
+        textWaiters = []
+        for (const go of waiting) go()
+    }
+
+    /** The editor takes edits from now on: its document's text has arrived, or could not. */
+    function endTextWait(): void {
+        const cm = editor?.view
+        if (!cm || !editorWaitsForText(cm.state)) return releaseTextWaiters()
+        cm.dispatch(textWaitOver())
+        // Read-only no longer, with no edit to say so: what reads whether the body can be written
+        // (the New line row, the Command Bar's editing buttons) reads it again now.
+        endWritable = bodyWritable(cm.state)
+        if (cm.hasFocus || getActiveEditorView() === cm) refreshEditorContext(cm)
+        releaseTextWaiters()
+    }
+
+    /**
+     * Settles once the editor takes edits: at once, unless it is waiting for its document's text.
+     * A host's own write into the editor (a form's words, a file's Block) waits here rather than be
+     * dropped by the wait. It settles too when the editor goes, so the host then finds none.
+     */
+    export function whenTextArrived(): Promise<void> {
+        if (!waitingForText()) return Promise.resolve()
+        return new Promise((resolve) => textWaiters.push(resolve))
+    }
+
+    /** Whether the editor is mounted and still waiting for its document's text, taking no edits. */
+    export function waitingForText(): boolean {
+        const cm = editor?.view
+        return cm !== undefined && editorWaitsForText(cm.state)
+    }
+
+    /** Whether the document could not be opened here, or opened without its text: the View says why itself. */
+    export function couldNotOpen(): boolean {
+        return mountError !== null
     }
 
     /** The CodeMirror editor, while one is mounted: what a host places a caret in, or uploads into. */
@@ -1127,6 +1210,7 @@
         try {
             teardownEditor({ capturePosition: false })
             draft = undefined
+            markOpenDraft(false)
             supersededNotice = false
             mountIndex = ++mountCount
             tryMountDocument()
@@ -1292,7 +1376,9 @@
      * not the target's document.
      */
     function targetServices(): Pick<EditorExtensionServices, 'document' | 'bookmarks' | 'wikilinksEdited' | 'blockMenu'> {
-        if (source) return {}
+        // A held draft has the line menu alone, with its rows about the words: Paste and spelling.
+        // In a dialog they act on the editor the person is in (`bookmarkEditorFor`), not on the target's document.
+        if (source) return inDialog ? { bookmarks: { lineMenu: (line, x, y, rows, above) => openContextMenu({ kind: 'line', concept: view.target, panelId, line: line.number, text: line.text, ...(rows ? { rows } : {}) }, x, y, { above }) } } : {}
         return {
             // An edited link is a rename proposal (ADR 0065); the workspace owns the question.
             wikilinksEdited: (edits) => currentWorkspaceServices()?.wikilinkRename?.edited(view.target, edits),
@@ -1302,8 +1388,12 @@
             blockMenu: (line, x, y, touch) =>
                 openContextMenu({ kind: 'block', concept: view.target, panelId, line: line.number, text: line.text, touch }, x, y),
             bookmarks: {
-                lineMenu: (line, x, y, rows, above) =>
-                    openContextMenu({ kind: 'line', concept: view.target, panelId, line: line.number, text: line.text, ...(rows ? { rows } : {}) }, x, y, { above }),
+                lineMenu: (line, x, y, rows, above) => {
+                    // The buttons after the line's links that are about the whole line (Flashcards'),
+                    // offered anywhere on it, as a task's rows are (`link-actions.ts`).
+                    const actions = !rows && editor ? lineMenuActions(editor.view, line.number) : []
+                    openContextMenu({ kind: 'line', concept: view.target, panelId, line: line.number, text: line.text, ...(rows ? { rows } : {}), ...(actions.length > 0 ? { actions } : {}) }, x, y, { above })
+                },
                 draft: draft !== undefined,
                 kept: carried?.bookmarks,
                 // A bookmark's line is held as a Search result's is, so the tab's activation or
@@ -1324,6 +1414,76 @@
     /** Where a file dropped beside the text goes. Into a text file nothing does: it would be inserted as markdown. */
     const dropStore = () => (textFile ? null : assetStoreHere())
 
+    /**
+     * Wait on the store's read of the document: the text arriving ends the editor's wait, and a read
+     * that fails ends it too, with the error said. Delayed a beat, the loading state shows; after
+     * `STUCK_LOAD_MS` with the editor still waiting, it says the load is stuck. Try again watches a
+     * new read the same way, and the read it replaced, should it settle later, changes nothing here.
+     */
+    function watchSeed(seed: Promise<void>): void {
+        seedPending = true
+        const token = (seedToken = {})
+        const mine = () => seedToken === token
+        // Only a seed that ARRIVED lifts the hint's hold: one that failed leaves the pane
+        // showing its error, not an invitation to start typing. Either way nothing more is
+        // on its way, so from here a change is an edit, not the content a reveal waits for.
+        void seed.then(
+            () => {
+                if (!mine()) return
+                contentReady = true
+                contentArriving = false
+                endTextWait()
+                pushPlaceholder()
+            },
+            () => {
+                if (!mine()) return
+                contentArriving = false
+                endTextWait()
+            },
+        )
+        if (seedShowTimer) clearTimeout(seedShowTimer)
+        seedShowTimer = setTimeout(() => (seeding = true), 150)
+        clearTimeout(stuckTimer)
+        const limit = stuckLoadLimit((globalThis as { __etherpkStuckLoadMs?: unknown }).__etherpkStuckLoadMs, dev)
+        stuckTimer = setTimeout(() => {
+            if (!mine() || !waitingForText()) return
+            canReadAgain = storeForView().readAgain !== undefined
+            stuck = true
+        }, limit)
+        void seed.catch((error) => mine() && seedFailed(error)).finally(() => mine() && seedSettled())
+    }
+
+    /** The store could not give the document its text: said in the pane and to the health report. */
+    function seedFailed(error: unknown): void {
+        const message = error instanceof Error ? error.message : 'The document cache could not be read.'
+        currentWorkspaceServices()?.health.report({ code: 'document-seed-failed', document: view.target, message })
+        mountError = `This document opened without its cached content: ${message}`
+    }
+
+    /** The read is over, arrived or failed: the loading state goes. */
+    function seedSettled(): void {
+        if (seedShowTimer) clearTimeout(seedShowTimer)
+        clearTimeout(stuckTimer)
+        seeding = false
+        stuck = false
+        seedPending = false
+        // The content is in (or failed), so an empty buffer now means an empty
+        // document — which is the one case that wanted the caret.
+        if (focusWhenSeeded) {
+            focusWhenSeeded = false
+            focusIfEmpty()
+        }
+    }
+
+    /** Try again: the store reads the file once more, and the View waits on that read instead. */
+    function readAgain(): void {
+        const store = storeForView()
+        if (!store.readAgain || !store.whenReady) return
+        stuck = false
+        const target = view.target
+        watchSeed(store.readAgain(target).then(() => store.whenReady!(target)))
+    }
+
     function mountDocument(): void {
         const activeStore = storeForView()
         const retained = (
@@ -1340,6 +1500,7 @@
             // wikilink completion and outliner behaviour a real document has (ADR 0050).
             // Nothing is written until the first keystroke promotes it.
             draft = createDraftDocument(view.target, () => void promote())
+            markOpenDraft(true)
             doc = draft
             void seedJournalTemplate(draft)
         }
@@ -1352,49 +1513,7 @@
         contentReady = !pendingSeed
         contentArriving = Boolean(pendingSeed)
         seedToken = undefined
-        if (pendingSeed) {
-            seedPending = true
-            const token = (seedToken = {})
-            // Only a seed that ARRIVED lifts the hint's hold: one that failed leaves the pane
-            // showing its error, not an invitation to start typing. Either way nothing more is
-            // on its way, so from here a change is an edit, not the content a reveal waits for.
-            void pendingSeed.then(
-                () => {
-                    if (seedToken !== token) return
-                    contentReady = true
-                    contentArriving = false
-                    pushPlaceholder()
-                },
-                () => {
-                    if (seedToken === token) contentArriving = false
-                },
-            )
-            seedShowTimer = setTimeout(() => (seeding = true), 150)
-            void pendingSeed
-                .catch((error) => {
-                    const message =
-                        error instanceof Error
-                            ? error.message
-                            : 'The document cache could not be read.'
-                    currentWorkspaceServices()?.health.report({
-                        code: 'document-seed-failed',
-                        document: view.target,
-                        message,
-                    })
-                    mountError = `This document opened without its cached content: ${message}`
-                })
-                .finally(() => {
-                    if (seedShowTimer) clearTimeout(seedShowTimer)
-                    seeding = false
-                    seedPending = false
-                    // The content is in (or failed), so an empty buffer now means an empty
-                    // document — which is the one case that wanted the caret.
-                    if (focusWhenSeeded) {
-                        focusWhenSeeded = false
-                        focusIfEmpty()
-                    }
-                })
-        }
+        if (pendingSeed) watchSeed(pendingSeed)
         // Collab (Server Backend): the ytext prop (/dev/editor) OR the active store's
         // getYText capability (ServerDocumentStore). When collab, the Y.Text IS the store's
         // text — so onChange is suppressed (would double-apply) and the setExternalText
@@ -1407,6 +1526,7 @@
         collabBound = isCollab
         boundDocId = ytext ? undefined : documentIdOf(view.target)
         // Presence (remote cursors) — the store's per-doc awareness, when available.
+        const waitsForText = editorWaits({ loading: pendingSeed !== undefined, empty: doc.getText() === '', shared: isCollab, part: shownRangeOf !== undefined })
         const awareness = isCollab
             ? (activeStore as { getAwareness?: (t: string) => import('y-protocols/awareness').Awareness | undefined }).getAwareness?.(view.target)
             : undefined
@@ -1544,6 +1664,9 @@
                 shownRange: shownRangeOf,
                 // A new task's description in the Task Editor: part of a task, not yet in a document.
                 partOfDocument: source !== undefined,
+                textArriving: waitsForText,
+                inDialog,
+                oneBlock: oneBlockField,
             })],
         })
         // Command Menu handlers reach this editor through the active-view accessor. An embedded
@@ -1659,6 +1782,7 @@
      * about to stop existing, so it is not written to the Reading Position store.
      */
     function teardownEditor({ capturePosition }: { capturePosition: boolean }): void {
+        releaseTextWaiters()
         unsubscribe?.()
         unsubscribe = undefined
         detachEditorListeners?.()
@@ -1670,6 +1794,8 @@
         // previous document's Lock button floating over its loading state.
         if (seedShowTimer) clearTimeout(seedShowTimer)
         seedShowTimer = undefined
+        clearTimeout(stuckTimer)
+        stuck = false
         // A remount asks its own seed question; the previous mount's answer, still in flight,
         // is not an answer about the document this View is about to open.
         seedPending = false
@@ -1726,6 +1852,7 @@
         // A command's text held in a Draft is the person's typing: create the document with it
         // rather than let it go with the View.
         if (draft?.isHolding()) draft.release()
+        markOpenDraft(false)
         // Closing the document keeps the edits still waiting for an idle version (ADR 0184), so
         // the last of a session's edits are in a version before the next session changes them.
         currentWorkspaceServices()?.versions?.settle(view.target)
@@ -1815,9 +1942,20 @@
         </div>
     {/if}
     {#if seeding}
-        <div class="document-view__loading" data-testid="document-loading" role="status">
-            <LoadingSweep label="Loading document" />
-            <span>Loading document…</span>
+        <!-- One live region for the wait: it says it is loading, and once, if the load is stuck, says
+             so (`stuck-load.ts`). Both states fill the same box, so nothing moves between them. -->
+        <div class="document-view__loading" data-testid="document-loading" role="status" data-stuck={stuck || undefined}>
+            <div class="document-view__loading-box">
+                {#if stuck}
+                    <p class="document-view__stuck">{STUCK_LOAD_MESSAGE}</p>
+                    {#if canReadAgain}
+                        <button type="button" class="gk-button document-view__load-again" onclick={readAgain} data-testid="document-load-again">Try again</button>
+                    {/if}
+                {:else}
+                    <LoadingSweep label="Loading document" />
+                    <span>Loading document…</span>
+                {/if}
+            </div>
         </div>
     {/if}
 </div>
@@ -1852,6 +1990,26 @@
         pointer-events: none;
         font-size: 0.875rem;
         color: var(--gk-text-muted, var(--gk-text-default));
+    }
+    /* The same box for loading and for a stuck load: room for the message and its button from the start. */
+    .document-view__loading-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        min-height: 5rem;
+        max-width: 22rem;
+        padding: 0 1rem;
+        text-align: center;
+    }
+    .document-view__stuck {
+        margin: 0;
+        color: var(--gk-text-default);
+    }
+    /* The overlay lets the pointer through to the editor; its button takes it back. */
+    .document-view__load-again {
+        pointer-events: auto;
     }
     .document-view__loading :global(.loading-sweep) {
         max-width: 8rem;

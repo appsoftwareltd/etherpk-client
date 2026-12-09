@@ -8,7 +8,7 @@ anywhere else, so an edit made here is the edit, and a corrupted file is corrupt
 The user documentation is at <https://docs.etherpk.com> - the pages that matter for editing
 these files are linked at the end of this section.
 
-The files are in the **EtherPK Format**, version 1. This section describes it in full for an
+The files are in the **EtherPK Format**, version 2. This section describes it in full for an
 agent working here, and its specification, with an example folder to check a program against, is
 at <https://docs.etherpk.com/etherpk-format>.
 
@@ -169,13 +169,13 @@ concept and creates the concept if no page exists yet. Whitespace inside the bra
 of the name. There is **no** `[[target|label]]` and **no** `[[target#anchor]]` - the link text is
 the concept. Nested links make scoped concepts (above). Wikilinks inside code are plain text.
 
-**Outliner blocks.** Bullets are `- ` (hyphen, space). Nesting is indentation, **two spaces per
-level**, and a child sits exactly one level under its parent: a bullet indented more than one
-level deeper than the bullet above it is an orphan and is healed or misread. A group of bullets
+**Outliner blocks.** A block is a line that starts with `- ` (hyphen, space). Nesting is indentation, **two spaces per
+level**, and a child sits exactly one level under its parent: a block indented more than one
+level deeper than the block above it is an orphan and is healed or misread. A group of blocks
 runs until a heading, a paragraph or a flush-left blank line - a blank line that is indented to
-a bullet's content column is a paragraph break *inside* that bullet and must keep its indent.
-Lines that continue a bullet (a second paragraph, a code fence) are indented to the bullet's
-content column, two characters right of the bullet's own indent:
+a block's content column is a paragraph break *inside* that block and must keep its indent.
+Lines that continue a block (a second paragraph, a code fence) are indented to the block's
+content column, two characters right of the block's own indent:
 
 ```markdown
 - a parent block
@@ -189,24 +189,33 @@ content column, two characters right of the bullet's own indent:
 A flush-left blank line ends the group - this is prose.
 ```
 
-Put a blank line before a line that follows a bullet but is not part of it: flush-left before a
+Put a blank line before a line that follows a block but is not part of it: flush-left before a
 paragraph after the list, and indented to the parent's content column before a paragraph that
 continues a parent after its children. EtherPK reads such a line as its own either way, but other
-markdown readers take it into the bullet above unless the blank line is there.
+markdown readers take it into the block above unless the blank line is there.
 
 Headings (`#`, `##`, ...) and plain paragraphs are ordinary markdown and also nest blocks by
-heading level. A heading nests by its level, not by indentation, so the bullets under a heading at
-the top level start at column 0, never indented with no bullet above them. Numbered lists, `*` bullets and `+` bullets are not outliner blocks.
+heading level. A heading nests by its level, not by indentation, so the blocks under a heading at
+the top level start at column 0, never indented with no block above them. Numbered lists and list items written with `*` or `+` are not outliner blocks.
 
 **Inline marks.** Standard Markdown: `**bold**`, `*italic*` or `_italic_`, `~~strikethrough~~`,
 `\`inline code\``, plus `==highlight==` (the Obsidian and Logseq spelling - Logseq's `^^text^^` is not
 recognised). A mark stays on one line in practice and is never recognised inside a code block.
 
+**Inline HTML.** A text-level element written inside a line is drawn as the element, as Logseq draws
+it: `<span style="color: red">text</span>`, and likewise `strong`, `b`, `em`, `i`, `u`, `s`, `del`,
+`mark`, `kbd`, `sub`, `sup`, `small` and `<br>`. Of its attributes only `style` is kept, and of that
+only how the text looks (colour, background, border, padding, margin, font weight, style, size and
+family, text decoration), with lengths no larger than 24px or 1.5em (a font size 48px or 3em): no
+`position`, `display`, `url(…)`, `calc()` or negative length. Close every element
+on the same line or paragraph. An unclosed tag, any other element, and a line that is only HTML
+(`<div>…</div>`) are shown as the text written.
+
 **Hyperlinks.** Standard Markdown, `[text](https://…)` or a bare url, opened in the browser. A
 `file:///path` url (spaces as `%20`) is rendered as a file link that copies its path when clicked,
 since a browser page cannot open a local file - nothing checks that the file exists.
 
-**Tasks.** A bullet with a checkbox: `- [ ] open` or `- [x] done`. Task metadata is carried by
+**Tasks.** A block with a checkbox: `- [ ] open` or `- [x] done`. Task metadata is carried by
 **task tags**, written in the run of tokens immediately after the checkbox:
 
 - priority: `#P1` `#P2` `#P3`
@@ -230,20 +239,20 @@ Ticking a task in EtherPK ticks every task nested under it, archiving it archive
 unticking it unticks them except a cancelled (`#C`) or archived (`#A`) one. When you mark a parent task done by editing the file, tick its nested
 tasks too, so the file reads as EtherPK would leave it.
 
-**Subtasks.** A task nested under another, at any depth and through plain bullets, is a subtask of
+**Subtasks.** A task nested under another, at any depth and through plain blocks, is a subtask of
 the nearest task above it. It is still a task, with its own checkbox and tags, so tick it or change
 its tags on its own line as you work through it. A Kanban board shows no card for a subtask whose
 parent task is on the same board: the parent's card counts its subtasks, and EtherPK's task editor
 shows them in the description. Write a checklist as tasks nested under a task, and write the tasks
-of a project under a plain bullet (`- [[Acme]]`), because under a task (`- [ ] [[Acme]]`) they would
+of a project under a plain block (`- [[Acme]]`), because under a task (`- [ ] [[Acme]]`) they would
 all become its subtasks.
 
-**Task comments.** A bullet whose words are exactly `Comments`, nested directly under a task, holds
-the task's comments: each bullet under it is one comment, in the order written, and carries no
-author or date unless its words do. The lines nested under the task above the `- Comments` bullet
+**Task comments.** A block whose words are exactly `Comments`, nested directly under a task, holds
+the task's comments: each block under it is one comment, in the order written, and carries no
+author or date unless its words do. The lines nested under the task above the `- Comments` block
 are its description, and any below the Comments block are its additional context. A task with no
-`- Comments` bullet is all description. EtherPK's task editor shows the three apart. To comment on
-a task, add a bullet at the end of its Comments block, or start a `- Comments` bullet as the task's
+`- Comments` block is all description. EtherPK's task editor shows the three apart. To comment on
+a task, add a block at the end of its Comments block, or start a `- Comments` block as the task's
 last child when it has none:
 
 ```markdown
@@ -253,11 +262,11 @@ last child when it has none:
     - ordered the timber
 ```
 
-**Flashcards.** A bullet (or paragraph) with `[[Flashcard]]` anywhere on its first line is a
+**Flashcards.** A block (or paragraph) with `[[Flashcard]]` anywhere on its first line is a
 Flashcard, which EtherPK brings back to the user for review: the first line is the question and
-the bullets nested under it are the answer. A Flashcard with nothing nested under it is a Cloze:
-EtherPK hides each `==highlight==` in the question in turn. A short name such as `[[fc]]` works
-too when the page `Flashcard` has it as an alias. A heading or a task with the marker is not a Flashcard.
+the blocks nested under it are the answer. A Flashcard with a `==highlight==` in its question is a
+Cloze: EtherPK hides each highlight in turn, and shows the blocks nested under it with the hidden
+words. A short name such as `[[fc]]` works too when the page `Flashcard` has it as an alias. A heading or a task with the marker is not a Flashcard.
 EtherPK keeps each person's reviews and schedule outside the documents, so never write review
 dates, intervals or scores into a document:
 
@@ -265,11 +274,12 @@ dates, intervals or scores into a document:
 - What does the TCP handshake send first? [[Flashcard]]
   - A SYN segment, with the client's initial sequence number
 - The default port for HTTPS is ==443== [[Flashcard]]
+  - Plain HTTP uses port 80
 ```
 
 **Fenced code.** Three or more backticks (tildes are not recognised), closed by a bare fence of
-**the same length at the same column**. Inside a bullet the fence and every line of it sit at
-the bullet's content column. The info-string picks the rendering: any language name is
+**the same length at the same column**. Inside a block the fence and every line of it sit at
+the block's content column. The info-string picks the rendering: any language name is
 highlighted, ` ```mermaid ` is drawn as a diagram, ` ```math ` is typeset as LaTeX (`latex`
 and `tex` are not), and ` ```etherpk-cipher ` is a protected document (below). To put backticks
 inside a block, open it with four. Inline maths is `$...$` on one line - there is no `$$`
@@ -312,12 +322,12 @@ Ridge walk @ 54.60120, -3.13410 > 54.60500, -3.14000 (../assets/ridge-walk.a1b2c
 - A route imported from a GPX file ends with the file's asset path in brackets. Keep it, since
   the file is the full recording.
 - The name is plain text. A wikilink in a map is not a link: a place belongs to the concepts of
-  the line or bullet its map sits under, as a task does.
+  the line or block its map sits under, as a task does.
 - `size 640x380` is the map's width and height in pixels, and `size x500` a map that fills its
   column at that height. Leave it out unless the map should have a size of its own. EtherPK writes
   it as the first line when a person resizes the map, and a published picture follows it.
-- Open the fence on a line of its own, at the bullet's content column inside a bullet, or on the
-  bullet's own line (`- ```map`), where the map is drawn beside the bullet's dot.
+- Open the fence on a line of its own, at the block's content column inside a block, or on the
+  block's own line (`- ```map`), where the map is drawn beside the block's dot.
 - A line EtherPK cannot read is kept as written and reported on the map, never rewritten.
 
 **Extension fences.** A fence whose info-string is an extension's id, a dot and a name (such as
@@ -364,7 +374,7 @@ table cannot sit inside a code block or the frontmatter.
 - An image is `![alt](...)`, and so is a video (`.webm`, `.mp4`) or an audio file (`.mp3`, `.m4a`,
   `.wav`, `.ogg`, `.opus`, `.flac`): EtherPK draws a player under the line. Anything else is
   `[label](...)`. A picture or a player shows only when the line holds nothing else, or is a
-  bullet's only content, so give each a line of its own. HTML such as `<video>` is shown as text.
+  block's only content, so give each a line of its own. HTML such as `<video>` is shown as text.
 - An optional display-size hint after a `|` in an image's alt caps the rendered size: `|300` is a maximum width, `|640x480` a
   maximum width and height. It never enlarges. A video fills the text column, and a hint caps its
   width alone. A hint does nothing on an audio file.
@@ -408,10 +418,10 @@ AQQAAAGY...
 - **Spaces, not tabs**, for indentation. A tab reads as one character to the editor and four
   columns to the importer, so a tab-indented outline is misread as soon as it is touched.
 - **Do not strip trailing whitespace or blank lines by formatter.** A whitespace-only line
-  indented to a bullet's content column is part of that bullet - flattening it to an empty line
+  indented to a block's content column is part of that block - flattening it to an empty line
   splits the block and its children lose their parent. Only tidy a line you are editing.
 - **Do not run a markdown formatter** over these files (Prettier, `mdformat`, an editor's
-  format-on-save). They re-indent nested bullets to four spaces, renumber, re-wrap paragraphs
+  format-on-save). They re-indent nested blocks to four spaces, renumber, re-wrap paragraphs
   and rewrite fences, every one of which changes the meaning above.
 - Keep fences balanced: the closer must match the opener's length and column. An
   unterminated fence turns everything below it into plain text.

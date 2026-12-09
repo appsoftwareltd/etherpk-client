@@ -6,6 +6,7 @@
  */
 
 import katex from 'katex'
+import { OWN_MARKUP } from './own-markup'
 import type { MarkdownIt, StateInline } from 'markdown-it'
 
 const DOLLAR = 0x24
@@ -37,7 +38,12 @@ export function mathRule(md: MarkdownIt): void {
         const tex = src.slice(pos + 1, end)
         if (tex.trim() === '') return false // `$$` is literal, as in the editor
         // Skipped over, not written: markdown-it looks ahead this way, and refuses a rule that stays put.
-        if (!silent) state.push('html_inline', '', 0).content = `<span class="math math-inline">${renderMath(tex, false)}</span>`
+        if (!silent) {
+            const token = state.push('html_inline', '', 0)
+            token.content = `<span class="math math-inline">${renderMath(tex, false)}</span>`
+            // The publisher's own markup, not the document's: a print keeps it (inline-html-rule.ts).
+            token.info = OWN_MARKUP
+        }
         state.pos = end + 1
         return true
     })

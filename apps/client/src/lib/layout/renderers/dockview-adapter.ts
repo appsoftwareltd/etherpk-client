@@ -879,6 +879,16 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
             api.getPanel(panelId)?.setTitle(title)
         },
 
+        retitleFromRegistry(kind: string) {
+            for (const panel of api.panels) {
+                const raw = panel.params as Partial<PanelParams> | undefined
+                const view: ViewRef = raw?.kind ? { kind: raw.kind, target: raw.target ?? '' } : parseViewKey(panel.id)
+                if (view.kind !== kind) continue
+                const title = registry.title(view)
+                if (panel.title !== title) panel.setTitle(title)
+            }
+        },
+
         hasView(panelId: string) {
             return api.getPanel(panelId) !== undefined
         },

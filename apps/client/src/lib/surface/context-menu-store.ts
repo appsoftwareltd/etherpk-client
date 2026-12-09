@@ -16,9 +16,14 @@ export interface ContextMenuState {
     /** The menu rises from (x, y), its foot there: opened from a Command Bar button at the foot of the screen. */
     above: boolean
     target: ContextMenuTarget | null
+    /**
+     * Raised while a modal dialog was open: in an editor inside it, since everything behind is out of
+     * reach. The menu then lists only the rows that work there (`ContextMenuRow.inDialog`).
+     */
+    inDialog: boolean
 }
 
-let state: ContextMenuState = { open: false, x: 0, y: 0, above: false, target: null }
+let state: ContextMenuState = { open: false, x: 0, y: 0, above: false, target: null, inDialog: false }
 const listeners = new Set<(s: ContextMenuState) => void>()
 
 function emit(): void {
@@ -40,14 +45,23 @@ export function getContextMenuState(): ContextMenuState {
  * (x, y) with its foot there (`menu-placement.ts` keeps it on screen either way).
  */
 export function openContextMenu(target: ContextMenuTarget, x: number, y: number, options: { above?: boolean } = {}): void {
-    state = { open: true, x, y, above: options.above ?? false, target }
+    state = { open: true, x, y, above: options.above ?? false, target, inDialog: modalDialogOpen() }
     emit()
 }
 
 export function closeContextMenu(): void {
     if (!state.open) return
-    state = { open: false, x: 0, y: 0, above: false, target: null }
+    state = { open: false, x: 0, y: 0, above: false, target: null, inDialog: false }
     emit()
+}
+
+/**
+ * Whether a modal dialog is on screen (the shared Dialog's panel, `aria-modal="true"`). While one is,
+ * only what is inside it can be pressed, so a menu raised then was raised in it.
+ */
+export function modalDialogOpen(): boolean {
+    if (typeof document === 'undefined') return false
+    return [...document.querySelectorAll('[aria-modal="true"]')].some((dialog) => dialog.getClientRects().length > 0)
 }
 
 /** How long a touch must be held, and how far it may drift, to count as a long press. */

@@ -56,6 +56,31 @@ describe('the rows offered in an editor showing part of a document', () => {
     })
 })
 
+// The Question field draws only the words (Editor Content Rules → The Question field, 2026-12-08): its
+// `/` menu offers only the rows that write words at the caret. A table, a code block, a map, a Template
+// or a file is a Block's, and a row added later stays out until it says it writes words.
+describe('the rows offered in the Question field', () => {
+    const registry = createContributionRegistry()
+    registerCommandMenuItem(registry, { id: 'date.today', title: 'Today', command: 'date.today', actsOnText: true, writesWords: true })
+    registerCommandMenuItem(registry, { id: 'table.insert', title: 'Table', command: 'table.insert', actsOnText: true })
+    registerCommandMenuItem(registry, { id: 'asset.upload', title: 'Upload asset', command: 'asset.upload', actsOnText: true })
+    registerCommandMenuItem(registry, { id: 'editor.bold', title: 'Bold', command: 'editor.bold', actsOnText: true, writesWords: true, when: (ctx) => ctx.bodyWritable })
+    registerCommandMenuItem(registry, { id: 'search.open', title: 'Search', command: 'search.open' })
+    const titles = (ctx: CommandMenuContext) => listCommandMenuItems(registry, ctx).map((item) => item.title)
+
+    it('are the rows that say they write words', () => {
+        expect(titles({ ...context, partOfDocument: true, wordsOnly: true })).toEqual(['Today', 'Bold'])
+    })
+
+    it('still answer to their own `when`', () => {
+        expect(titles({ ...context, partOfDocument: true, wordsOnly: true, bodyWritable: false })).toEqual(['Today'])
+    })
+
+    it('leave the Answer, an editor of several Blocks, every row that acts on the text', () => {
+        expect(titles({ ...context, partOfDocument: true })).toEqual(['Today', 'Table', 'Upload asset', 'Bold'])
+    })
+})
+
 // The menu lists its rows under three headings, in this order (CONTEXT.md → Command Menu). A row says
 // which it belongs under; one that does not, or that names a heading the menu does not have (an
 // extension written before the headings), is placed by whether it acts on the text.

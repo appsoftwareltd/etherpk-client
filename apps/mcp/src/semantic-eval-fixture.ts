@@ -131,6 +131,7 @@ export const DOCS: IndexDoc[] = [
         concept: 'Pragmatic Programmer',
         kind: 'page',
         aliases: [],
+        // copy-exempt: test notes, and tracer bullets is a term from The Pragmatic Programmer
         text: '- tracer bullets: build a thin end-to-end slice first, then thicken it\n- DRY is about knowledge, not code that merely looks alike\n- fix broken windows before they spread',
     },
     {
@@ -261,6 +262,7 @@ export const QUERIES: EvalQuery[] = [
     { query: 'Stripe webhook', expect: ['Billing', '2026-09-01'], kind: 'lexical' },
     { query: 'pastel de nata', expect: ['Lisbon Trip'], kind: 'lexical' },
     { query: 'payments on account', expect: ['Self Assessment'], kind: 'lexical' },
+    // copy-exempt: a search for the test note's term from The Pragmatic Programmer
     { query: 'tracer bullets', expect: ['Pragmatic Programmer'], kind: 'lexical' },
     { query: 'hydration', expect: ['Sourdough'], kind: 'lexical' },
     { query: 'brake pads', expect: ['Car'], kind: 'lexical' },

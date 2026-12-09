@@ -46,6 +46,12 @@ export interface CommandMenuContext {
      * ({@link CommandMenuItem.actsOnText}). Absent reads as false.
      */
     partOfDocument?: boolean
+    /**
+     * The editor holds one Block's words: the Question field (Editor Content Rules → The Question
+     * field). Only rows that write words at the caret are offered there ({@link CommandMenuItem.writesWords}).
+     * Absent reads as false.
+     */
+    wordsOnly?: boolean
 }
 
 /** One Command Menu row. `command` is the Command id selecting the row executes. */
@@ -88,6 +94,13 @@ export interface CommandMenuItem {
      * Absent reads as false, so a row is left out there until it says otherwise.
      */
     actsOnText?: boolean
+    /**
+     * The row writes words at the caret, on the caret's line, and nothing else: a date, a link, a format
+     * toggle. Never a Block, a table, a code block, a file or another line. Only such rows are offered in
+     * the Question field ({@link CommandMenuContext.wordsOnly}). Absent reads as false, so a row is left
+     * out there until it says otherwise.
+     */
+    writesWords?: boolean
     /** The Command id to execute on accept. */
     command: string
     /** Optional argument forwarded to the Command (merged with the editor context). */
@@ -148,5 +161,7 @@ export function commandMenuDetail(item: CommandMenuItem, ctx: CommandMenuContext
 
 /** Every registered item in menu order, filtered to those applicable in `ctx`. */
 export function listCommandMenuItems(registry: ContributionRegistry, ctx: CommandMenuContext): CommandMenuItem[] {
-    return commandMenuItemsInOrder(registry).filter((item) => (!ctx.partOfDocument || item.actsOnText === true) && (!item.when || item.when(ctx)))
+    return commandMenuItemsInOrder(registry).filter(
+        (item) => (!ctx.partOfDocument || item.actsOnText === true) && (!ctx.wordsOnly || item.writesWords === true) && (!item.when || item.when(ctx)),
+    )
 }

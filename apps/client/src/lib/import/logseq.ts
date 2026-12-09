@@ -392,13 +392,12 @@ function convertBody(lines: string[], ctx: InlineContext): string[] {
 
 /**
  * Say in the report, once a document for each kind, where a Logseq card does not come across as the
- * Flashcard it was: a card that is also a task, the card tag on a block's later line (EtherPK reads
- * the marker on the first line only), and a cloze card with blocks under it, whose blocks become its
- * answer and whose hidden words then show in the question.
+ * Flashcard it was: a card that is also a task, and the card tag on a block's later line (EtherPK
+ * reads the marker on the first line only). A cloze card with blocks under it comes across as it
+ * was: its highlights are hidden in turn and the blocks are shown with the hidden words.
  */
 function reportCardsLost(lines: readonly string[], out: readonly string[], ctx: InlineContext): void {
     const reasons = new Set<string>()
-    const indentOf = (line: string) => /^\s*/.exec(line)![0].length
     const isBullet = (line: string) => /^\s*[-*](?:\s|$)/.test(line)
     const inFence = createFenceTracker()
     for (const raw of lines) {
@@ -406,16 +405,10 @@ function reportCardsLost(lines: readonly string[], out: readonly string[], ctx: 
         CARD_TAG.lastIndex = 0
         if (!isBullet(raw) && CARD_TAG.test(raw)) reasons.add('A card tag on a later line of a block was kept as a link: a Flashcard is marked on its first line. Move [[card]] to the first line, as [[Flashcard]], to review it.')
     }
-    out.forEach((line, index) => {
+    out.forEach((line) => {
         if (!/\[\[Flashcard\]\]/.test(line)) return
         if (/^\s*[-*] \[[ xX/-]\]/.test(line)) {
             reasons.add('A card that was also a task (TODO … #card) is a task in EtherPK, not a Flashcard. Take the task out of its first line to review it.')
-            return
-        }
-        if (!/==[^=]+==/.test(line)) return
-        const next = out.slice(index + 1).find(isBullet)
-        if (next !== undefined && indentOf(next) > indentOf(line)) {
-            reasons.add('A cloze card had blocks nested under the card. In EtherPK those blocks are its answer and its highlighted words show in the question. Remove the nested blocks to hide each highlight in turn.')
         }
     })
     for (const detail of reasons) ctx.report.push({ category: 'drop', concept: ctx.concept, detail })

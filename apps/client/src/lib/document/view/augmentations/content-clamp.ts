@@ -406,8 +406,12 @@ const proseMetricsAttributes = EditorView.editorAttributes.compute([proseMetrics
  * image's hang) is kept as it is, and the guides, measured off the rendered dots, follow it.
  */
 export function outlineBaseShift(base: OutlineBase | null): string | null {
-    if (!base || (base.depth === 0 && base.indent === 0)) return null
-    return `calc(-1 * (${base.depth} * ${INDENT_STEP} + ${base.indent} * ${PUBLISHED_UNITS.space}))`
+    if (!base || (base.depth === 0 && base.indent === 0 && !base.plain)) return null
+    // A Block's own lines drawn as its text alone (`plain`): the text area moves left by the dash, the
+    // space after it and the gutter too, so the Block's words start at the edge where its dot would be.
+    // Its bullet is hidden text there (`shown-range.ts`), so no dot is drawn left of the edge.
+    const text = base.plain ? ` + ${PUBLISHED_UNITS.dash} + ${PUBLISHED_UNITS.space} + ${CONTENT_GUTTER}` : ''
+    return `calc(-1 * (${base.depth} * ${INDENT_STEP} + ${base.indent} * ${PUBLISHED_UNITS.space}${text}))`
 }
 
 /** The text area moved left by the editor's outline base, when it has one. */

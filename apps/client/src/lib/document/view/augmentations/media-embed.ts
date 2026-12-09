@@ -155,6 +155,11 @@ class MediaWidget extends WidgetType {
         readonly resolveAsset: MediaEmbedOptions['resolveAsset'],
         /** How many times the players were drawn again for a change of height (`playersResized`). */
         readonly redraw: number,
+        /**
+         * The editor can be written: a video offers its resize handle. A read-only editor (a theme
+         * preview, one waiting for its text, `text-arriving.ts`) has nothing to write.
+         */
+        readonly writable: boolean,
         readonly missingReason?: MediaEmbedOptions['missingReason'],
     ) {
         super()
@@ -162,7 +167,14 @@ class MediaWidget extends WidgetType {
 
     // The alt text is not the widget's: editing a label must not stop a recording that is playing.
     eq(other: MediaWidget): boolean {
-        return this.url === other.url && this.kind === other.kind && this.maxWidth === other.maxWidth && this.indent === other.indent && this.redraw === other.redraw
+        return (
+            this.url === other.url &&
+            this.kind === other.kind &&
+            this.maxWidth === other.maxWidth &&
+            this.indent === other.indent &&
+            this.redraw === other.redraw &&
+            this.writable === other.writable
+        )
     }
 
     get estimatedHeight(): number {
@@ -178,6 +190,7 @@ class MediaWidget extends WidgetType {
         root.setAttribute('data-augmentation', 'media')
         root.dataset.mediaRef = this.url
         root.dataset.mediaKind = this.kind
+        root.dataset.mediaWritable = String(this.writable)
         const player = createMediaPlayer({
             kind: this.kind,
             name: displayNameForRef(this.url),
@@ -192,8 +205,7 @@ class MediaWidget extends WidgetType {
         players.set(root, player)
         root.appendChild(player.element)
         this.place(root, player)
-        // A read-only editor (a theme preview) has nothing to write, so it offers no handle.
-        if (player.stage && !view.state.readOnly) this.addResizeHandle(view, root, player.element, player.stage)
+        if (player.stage && this.writable) this.addResizeHandle(view, root, player.element, player.stage)
         watchHeight(view, root, player)
         return root
     }
@@ -266,6 +278,8 @@ class MediaWidget extends WidgetType {
     updateDOM(dom: HTMLElement): boolean {
         const player = players.get(dom)
         if (!player || dom.dataset.mediaRef !== this.url || dom.dataset.mediaKind !== this.kind) return false
+        // Writable or not decides the resize handle, drawn with the player: drawn again when it changes.
+        if (dom.dataset.mediaWritable !== String(this.writable)) return false
         this.place(dom, player)
         return true
     }
@@ -344,7 +358,7 @@ function buildDecorations(state: EditorState, options: MediaEmbedOptions, redraw
         const maxWidth = media.media === 'video' ? (parseImageDisplaySizeHint(media.alt).maxWidth ?? null) : null
         decos.push(
             Decoration.widget({
-                widget: new MediaWidget(media.url, media.media, maxWidth, blockWidgetIndent(state, line.from), options.resolveAsset, redraw, options.missingReason),
+                widget: new MediaWidget(media.url, media.media, maxWidth, blockWidgetIndent(state, line.from), options.resolveAsset, redraw, !state.readOnly, options.missingReason),
                 block: true,
                 side: 1,
             }).range(pos),
@@ -353,9 +367,10 @@ function buildDecorations(state: EditorState, options: MediaEmbedOptions, redraw
     return Decoration.set(decos, true)
 }
 
-/** Whether a transaction changed what decides the players: the text, the folds, or the run a part editor shows. */
+/** Whether a transaction changed what decides the players: the text, the folds, the run a part editor shows, or whether it can be written. */
 function inputsChanged(tr: Transaction): boolean {
-    if (tr.docChanged || shownRangeIn(tr.startState) !== shownRangeIn(tr.state)) return true
+    // Writable or not decides a video's resize handle.
+    if (tr.docChanged || tr.startState.readOnly !== tr.state.readOnly || shownRangeIn(tr.startState) !== shownRangeIn(tr.state)) return true
     const before = allFolds(tr.startState)
     const after = allFolds(tr.state)
     return before.length !== after.length || before.some((fold, i) => fold.from !== after[i].from || fold.to !== after[i].to)

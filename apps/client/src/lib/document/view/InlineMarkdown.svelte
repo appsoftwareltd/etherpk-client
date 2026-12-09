@@ -135,7 +135,7 @@
 
 <!-- One part's markup. No whitespace between tags anywhere here: this is inline flow, and a
      stray space would render. -->
-{#snippet body(part: InlinePart, i: number)}{#if part.kind === "text"}{part.text}{:else if part.kind === "math"}<RenderedSource
+{#snippet body(part: InlinePart, i: number)}{#if part.kind === "text"}{part.text}{:else if part.kind === "break"}<br />{:else if part.kind === "math"}<RenderedSource
             info="math"
             source={part.tex}
             inline>{part.text}</RenderedSource
@@ -233,9 +233,19 @@
      string has. It is enough for the case that matters: an `AssetImage` whose slot becomes a
      hyperlink is rebuilt rather than re-pointed. A marked part sits inside one span carrying
      its marks, so a bold link is a link in bold. -->
-{#each parts as part, i (`${i}-${part.kind}`)}{#if part.marks}<span class={markClasses(part.marks)}
+<!-- A part under Inline HTML sits inside its elements, outermost first, each the element itself
+     (one of inline-html.ts's set, never another) with its kept style. -->
+{#snippet marked(part: InlinePart, i: number)}{#if part.marks}<span class={markClasses(part.marks)}
             >{@render body(part, i)}</span
-        >{:else}{@render body(part, i)}{/if}{/each}
+        >{:else}{@render body(part, i)}{/if}{/snippet}
+
+{#snippet layered(part: InlinePart, i: number, depth: number)}{#if part.html && depth < part.html.length}<svelte:element
+            this={part.html[depth].tag}
+            class="md-html md-html-{part.html[depth].tag}"
+            style={part.html[depth].style || undefined}>{@render layered(part, i, depth + 1)}</svelte:element
+        >{:else}{@render marked(part, i)}{/if}{/snippet}
+
+{#each parts as part, i (`${i}-${part.kind}`)}{@render layered(part, i, 0)}{/each}
 
 <style>
     /* The inline marks, value for value as markdown-format.ts styles `.cm-md-*`. One difference:
@@ -251,6 +261,22 @@
     .md-strike {
         text-decoration: line-through;
     }
+    /* Inline HTML (inline-html.ts): each element draws as the browser draws it, with these, as
+       the editor's augmentation does: sizes the browser draws smaller floored at 14px, a <kbd> as
+       a key cap, and a <mark> as a Highlight. */
+    .md-html-small,
+    .md-html-sub,
+    .md-html-sup {
+        font-size: max(0.875rem, 0.85em);
+    }
+    .md-html-kbd {
+        font-family: var(--gk-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: max(0.875rem, 0.875em);
+        border: 1px solid var(--gk-border-strong, rgba(127, 127, 127, 0.4));
+        border-radius: 4px;
+        padding: 0 0.3em;
+    }
+    .md-html-mark,
     .md-highlight {
         background: var(--gk-highlight-bg, rgba(250, 204, 21, 0.45));
         border-radius: 2px;

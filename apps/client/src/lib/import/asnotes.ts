@@ -396,8 +396,8 @@ export async function convertAsNotes(files: SourceFile[], control?: ImportContro
                 concept,
                 detail:
                     starTasks === 1
-                        ? '1 task written with a * bullet now uses -, which EtherPK needs to read it as a task'
-                        : `${starTasks} tasks written with a * bullet now use -, which EtherPK needs to read them as tasks`,
+                        ? '1 task that started with * now starts with -, which EtherPK needs to read it as a task'
+                        : `${starTasks} tasks that started with * now start with -, which EtherPK needs to read them as tasks`,
             })
         }
         if (retina) {

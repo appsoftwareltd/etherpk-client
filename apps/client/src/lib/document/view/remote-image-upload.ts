@@ -30,6 +30,7 @@
  * remote link; after any other edit or a caret move the rewrite is a step of its own.
  */
 
+import { explainUploadFailure } from '#lib/storage/upload-failure.js'
 import { runActivity } from '#lib/activity/store.js'
 import type { Activity } from '#lib/activity/types.js'
 import { type AssetStore, type SavedAsset, isImageExt, splitNameExt } from '#lib/storage/fs/asset-store.js'
@@ -255,6 +256,8 @@ export function startRemoteImageUpload(view: EditorView, store: AssetStore, imag
                         if (rewrite) dispatchIntoPreviousUndoStep(live, { ...rewrite, effects: clear })
                         else live.dispatch({ effects: clear })
                     },
+                }).catch((error: unknown) => {
+                    throw explainUploadFailure(error, readable.map((r) => r.file.name))
                 })
                 if (result.cancelled) {
                     return { state: 'partial', detail: `Cancelled after ${result.uploaded} of ${readable.length}. What uploaded was kept - the rest stay on the web.` }

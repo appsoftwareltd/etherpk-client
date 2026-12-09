@@ -1,7 +1,7 @@
 /**
  * Drawing blocks of the graph's text read-only, as the Backlinks panel quotes a reference: each
  * block's lines as the editor draws them with the caret elsewhere (pictures, drawings, Mermaid
- * diagrams, maps, math, tables and code), nested under the editor's bullets and guide threads.
+ * diagrams, maps, math, tables and code), nested under the editor's dots and guide threads.
  * Nothing drawn can be edited, a wikilink opens its concept, and a link to a PDF or an EBook opens
  * the file in its tab.
  */
@@ -12,7 +12,7 @@
  * @beta
  */
 export interface QuotedBlock {
-    /** The block's content: its first line without the bullet marker, then its continuation lines and any fenced code, indentation trimmed. */
+    /** The block's content: its first line without its "- ", then its continuation lines and any fenced code, indentation trimmed. */
     text: string
     /** How deep it sits below the first block given: 0 for a top-level block, 1 for its child. */
     depth: number
@@ -30,7 +30,7 @@ export interface QuoteOptions {
     document: string
     /** The blocks, in order. */
     blocks: QuotedBlock[]
-    /** Draw each block with a bullet, as an outline. Off draws the blocks as paragraphs. Default on. */
+    /** Draw each block with its dot, as an outline. Off draws the blocks as paragraphs. Default on. */
     bullets?: boolean
     /** The panel whose Pane a wikilink in the blocks opens in. */
     panelId?: string

@@ -32,10 +32,11 @@ const READS_IN_A_TAB = new Set(['.pdf', '.epub'])
 
 /**
  * What a plain click on a link to a file runs, on every surface that draws one: a PDF or an EBook reads in
- * its tab when a viewer can show it, and any other file downloads.
+ * its tab when a viewer can show it, and any other file downloads. With `canOpen` false (an editor inside
+ * a dialog, whose tab would open behind it) every file downloads.
  */
-export function assetClickCommand(ref: string): typeof ASSET_OPEN | typeof ASSET_DOWNLOAD {
-    return READS_IN_A_TAB.has(assetExtension(ref) ?? '') && canOpenAsset(ref) ? ASSET_OPEN : ASSET_DOWNLOAD
+export function assetClickCommand(ref: string, canOpen = true): typeof ASSET_OPEN | typeof ASSET_DOWNLOAD {
+    return canOpen && READS_IN_A_TAB.has(assetExtension(ref) ?? '') && canOpenAsset(ref) ? ASSET_OPEN : ASSET_DOWNLOAD
 }
 
 /**
@@ -51,9 +52,9 @@ export function assetExtension(ref: string): string | null {
  * What the extension pill does when clicked, as words for its name, or null for a picture's pill,
  * which only says what the file is. Otherwise it does what the link beside it does.
  */
-export function assetExtensionAction(ref: string): string | null {
+export function assetExtensionAction(ref: string, canOpen = true): string | null {
     if (isImageAssetRef(ref)) return null
-    return assetClickCommand(ref) === ASSET_OPEN ? 'Open in a new tab' : 'Download'
+    return assetClickCommand(ref, canOpen) === ASSET_OPEN ? 'Open in a new tab' : 'Download'
 }
 
 /** Whether anything registered can show this file in a tab (surface/asset-viewer.ts). */
@@ -88,6 +89,11 @@ export interface AssetActionOptions {
      * is drawn, so a link or a read-only editor offers none.
      */
     canRotate?: boolean
+    /**
+     * False in an editor inside a dialog (Editor Content Rules → Editors inside a dialog): Open in a new
+     * tab shows the file in a tab of the workspace, behind the dialog. Absent reads as true.
+     */
+    canOpen?: boolean
 }
 
 /**
@@ -113,7 +119,7 @@ export function assetActions(ref: string, options: AssetActionOptions = {}): Ass
         ...(hasBytes ? pictureActions(ref, options) : []),
         ...(hasBytes ? [{ command: ASSET_DOWNLOAD, icon: 'download', label: 'Download' }] : []),
         ...(hasBytes && isImageAssetRef(ref) ? [{ command: ASSET_VIEW_IMAGE, icon: 'view-larger', label: 'View larger' }] : []),
-        ...(canOpenAsset(ref) ? [{ command: ASSET_OPEN, icon: 'open-external', label: 'Open in a new tab' }] : []),
+        ...(options.canOpen !== false && canOpenAsset(ref) ? [{ command: ASSET_OPEN, icon: 'open-external', label: 'Open in a new tab' }] : []),
         ...(options.canDelete === false ? [] : [{ command: ASSET_DELETE, icon: 'trash', label: 'Delete' }]),
     ]
 }

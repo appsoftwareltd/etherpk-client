@@ -25,12 +25,20 @@ export interface ClientLinkAction {
     /** Its tooltip and accessible name. */
     label: string
     run(target: LinkActionTarget, editor: LinkActionEditor): void
+    /** Offered only as a row of the link's Context Menu: no button is drawn for it after the link. */
+    menuOnly?: boolean
 }
 
 /** One registration: the buttons after the links to one concept. */
 export interface ClientLinkActions {
     /** The concept whose links (and its aliases') get the buttons. */
     concept: string
+    /**
+     * The buttons are about the whole line the link is on, as Flashcards' are about the Flashcard its
+     * marker makes: the line's own menu (a right-click on its words), and the menu of another link in
+     * it, offer them as rows too (`lineMenuActions`).
+     */
+    forLine?: boolean
     /** The extension's name, which a failure's console line gives. */
     extensionName: string
     actions(target: LinkActionTarget): readonly ClientLinkAction[]

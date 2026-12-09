@@ -3,7 +3,8 @@
  * wherever a reader offers it for one annotation, such as Flashcards' "Make a Flashcard". The PDF
  * reader draws it on each row of its Annotations list (`PdfSidePanel.svelte`), the EBook reader on a
  * highlight's buttons over the page and on its row in the Highlights list (`EbookReaderView.svelte`,
- * `EbookSidePanel.svelte`). Each reader reads the list again whenever an action is added or taken
+ * `EbookSidePanel.svelte`). An action that asks (`forPage`) is also on each reader's toolbar, for
+ * the page in view with nothing selected (`annotationActionsForPage`). Each reader reads the list again whenever an action is added or taken
  * back (`ContributionRegistry.subscribe`), so an extension switched off takes its buttons with it.
  *
  * Pressing one asks the action for its bullets (`annotationActionText`), and the reader writes them
@@ -14,6 +15,8 @@
  * the id under the extension's own and takes the action back when the extension stops.
  */
 import type { AnnotationSnapshot } from '@appsoftwareltd/etherpk-extension-api'
+
+import { fencedBlocks } from '#lib/document/fenced-code.js'
 
 import type { ContributionRegistry } from './contribution-registry'
 
@@ -30,11 +33,14 @@ export interface ClientAnnotationAction {
     icon: string
     /** The extension's name, which a failure's notice gives. */
     extensionName: string
+    /** Whether a reader also draws its button on the toolbar, for the page in view with nothing selected. */
+    forPage: boolean
     /** Whether its button shows for an annotation. */
     appliesTo(annotation: AnnotationSnapshot): boolean
     /**
-     * The bullets to write for the annotation, each one line without its "- ", two spaces a level
-     * deeper, or null for none. A promise when the action asks the person something first.
+     * The blocks to write for the annotation, each without its "- ", two spaces a level deeper, its
+     * later lines (after a line feed) its Continuation Lines, or null for none. A promise when the
+     * action asks the person something first.
      */
     lines(annotation: AnnotationSnapshot): string[] | null | Promise<string[] | null>
     /** The notice once the bullets are written, given the lines `lines` answered. */
@@ -52,29 +58,54 @@ export function listAnnotationActions(registry: ContributionRegistry): ClientAnn
 }
 
 /**
- * What an action writes for the lines it answered: each line as a bullet, `- line`, in order, a line
- * that starts with two spaces a level nested under the one before it, or null when it answered null
- * or no lines. Throws on an answer that is not a list of one-line strings (a line break would end
- * the bullet and leave the rest as a stray line of the entry), or on a bullet nested deeper than the
- * one before it allows, which the editor would read as a Continuation Line.
+ * What an action writes for the blocks it answered: each block's first line as a bullet, `- line`,
+ * in order, a block that starts with two spaces a level nested under the one before it, and the
+ * lines after its first (after a line feed) as its Continuation Lines, or null when it answered null
+ * or no blocks. Throws on an answer that is not a list of strings, on a carriage return, on a
+ * Continuation Line that would read as a list item outside a code block (it would start a block of
+ * its own), or on a bullet nested deeper than the one before it allows, which the editor would read
+ * as a Continuation Line.
  */
 export function annotationActionText(action: Pick<ClientAnnotationAction, 'id'>, lines: unknown): string | null {
     if (lines === null) return null
     if (!Array.isArray(lines) || !lines.every((line) => typeof line === 'string')) {
         throw new Error(`Annotation action "${action.id}" answered something other than a list of lines, or null.`)
     }
-    if (lines.some((line) => /[\r\n]/.test(line))) {
-        throw new Error(`Annotation action "${action.id}" answered a line holding a line break. Each bullet is one line.`)
+    if (lines.some((line) => line.includes('\r'))) {
+        throw new Error(`Annotation action "${action.id}" answered a block holding a carriage return. End each line with a line feed alone.`)
     }
     let depth = -1
-    const bullets = lines.map((line) => {
-        const indent = /^ */.exec(line)![0].length
+    const bullets = lines.map((block) => {
+        const [first, ...rest] = block.split('\n')
+        const indent = /^ */.exec(first)![0].length
         const level = Math.floor(indent / 2)
-        if (indent % 2 !== 0 || level > depth + 1) throw new Error(`Annotation action "${action.id}" nested the bullet "${line.trim()}" deeper than the bullet before it allows.`)
+        if (indent % 2 !== 0 || level > depth + 1) throw new Error(`Annotation action "${action.id}" nested the block "${first.trim()}" deeper than the block before it allows.`)
         depth = level
-        return `${'  '.repeat(level)}- ${line.slice(indent)}\n`
+        const at = '  '.repeat(level)
+        return [`${at}- ${first.slice(indent)}`, ...continuationLines(action, first.slice(indent), rest, `${at}  `)].map((line) => `${line}\n`).join('')
     })
     return bullets.length === 0 ? null : bullets.join('')
+}
+
+/** A line that starts a list item, which as a Continuation Line would start a block of its own instead. */
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/
+
+/**
+ * A block's lines after its first, as its [[Continuation Line]]s: each at the block's content
+ * column, `inner`, a blank one holding that indentation alone, so the block stays one branch (a bare
+ * blank line ends every branch around it). A line of a code block in the block keeps its own
+ * indentation after that, and may be anything. Any other line that would read as a list item is
+ * refused: it would start a block of its own, which is the next line of the answer's job.
+ */
+function continuationLines(action: Pick<ClientAnnotationAction, 'id'>, first: string, rest: readonly string[], inner: string): string[] {
+    const code = new Set<number>()
+    for (const block of fencedBlocks([first, ...rest])) for (let i = block.start + 1; i < block.end; i++) code.add(i - 1)
+    return rest.map((line, i) => {
+        if (!code.has(i) && LIST_ITEM.test(line)) {
+            throw new Error(`Annotation action "${action.id}" answered a block whose line "${line.trim()}" would start a block of its own. Give each block its own line.`)
+        }
+        return line === '' ? inner : `${inner}${line}`
+    })
 }
 
 /** What pressing an action came to, for the reader to say. */
@@ -132,7 +163,7 @@ function noticeOf(action: ClientAnnotationAction, annotation: AnnotationSnapshot
         if (typeof notice === 'string' && notice.trim() !== '') return notice
         throw new TypeError(`Annotation action "${action.id}" answered a notice that is not words.`)
     } catch (error) {
-        console.error(`[annotation-actions] ${action.extensionName}: "${action.id}" wrote its bullets and could not give its notice`, error)
+        console.error(`[annotation-actions] ${action.extensionName}: "${action.id}" wrote its blocks and could not give its notice`, error)
         return WRITTEN_NOTICE
     }
 }
@@ -147,4 +178,16 @@ export function annotationActionsFor(actions: readonly ClientAnnotationAction[],
             return false
         }
     })
+}
+
+/**
+ * The actions a reader draws on its toolbar for the page in view: those that asked to be there
+ * (`forPage`) and apply to the page, in order. `page` is the page as an action is told of it, with
+ * no words and no note. Nothing is highlighted for one.
+ */
+export function annotationActionsForPage(actions: readonly ClientAnnotationAction[], page: AnnotationSnapshot): ClientAnnotationAction[] {
+    return annotationActionsFor(
+        actions.filter((action) => action.forPage),
+        page,
+    )
 }

@@ -6,6 +6,7 @@
  * included) is a badge and nothing else on the line is touched.
  */
 
+import { OWN_MARKUP } from './own-markup'
 import type { MarkdownIt } from 'markdown-it'
 
 import { type TaskTags, parseTaskLine } from '../../task-tags'
@@ -64,6 +65,7 @@ export function taskRule(md: MarkdownIt): void {
             if (token.type !== 'inline' || markup === undefined) continue
             const open = new state.Token('html_inline', '', 0)
             open.content = markup
+            open.info = OWN_MARKUP
             token.children = [open, ...(token.children ?? [])]
         }
         return true

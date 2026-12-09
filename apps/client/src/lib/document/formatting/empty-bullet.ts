@@ -36,13 +36,13 @@ function underlinesInsideBullet({ node }: MarkNode): boolean {
 }
 
 function reason(count: number): string {
-    return count === 1 ? 'an empty bullet with no space after the -' : `${count} empty bullets with no space after the -`
+    return count === 1 ? 'an empty block with no space after the -' : `${count} empty blocks with no space after the -`
 }
 
 export const emptyBullet: FormattingCheck = {
     id: 'empty-bullet',
-    label: 'Empty bullets without a space',
-    help: 'An empty bullet needs a space after its -, or the editor shows the - as text rather than as a bullet. Pages from Logseq often have them.',
+    label: 'Empty blocks without a space',
+    help: 'An empty block needs a space after its -, or the editor shows the - as text rather than as a block. Pages from Logseq often have them.',
     find(source) {
         const columns = markColumns(source, MAYBE_LONE, MARKS, (mark) => isLoneDash(mark) && (mark.node.name === 'ListMark' || underlinesInsideBullet(mark)))
         if (columns.size === 0) return null

@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
     currentRecord,
     currentRecords,
+    deleteEveryRecord,
     flashcardRecordKey,
-    forgetFlashcard,
+    HISTORY_DELETED,
     isNewerRecord,
     recordReview,
     ReviewSession,
@@ -289,15 +290,77 @@ describe('recordReview', () => {
     })
 })
 
-describe('forgetFlashcard', () => {
-    it('removes every device’s record of the Flashcard and nothing else', () => {
+describe('deleteEveryRecord', () => {
+    it('removes every record and leaves the mark of the deletion, in one update', () => {
         const map = new ReplicaGroup([1]).replicas[0]
         map.set('garden:laptop', record('garden', 'laptop', 1))
-        map.set('garden:phone', record('garden', 'phone', 2))
-        map.set('garden:beans:laptop', record('garden:beans', 'laptop', 3))
-        map.set('kitchen:laptop', record('kitchen', 'laptop', 4))
-        forgetFlashcard(map, 'garden')
-        expect(map.keys().sort()).toEqual(['garden:beans:laptop', 'kitchen:laptop'])
+        map.set('kitchen:phone', record('kitchen', 'phone', 2))
+        const sent = map.sent.length
+        deleteEveryRecord(map, { id: 'deletion-1', at: 5 })
+        expect(map.keys()).toEqual([HISTORY_DELETED])
+        expect(map.get(HISTORY_DELETED)).toEqual({ id: 'deletion-1', at: 5 })
+        expect(map.sent.length).toBe(sent + 1)
+        expect(currentRecords(map).size).toBe(0)
+    })
+})
+
+/**
+ * The person deletes their Review History on one device while another has a Review open. Delete All
+ * removes only what its device holds, so a change made meanwhile on the other device survives it
+ * (spec/flashcard-review-history, Sweeps.cfg). Found by the model on 2026-12-09.
+ */
+describe('after the Review History was deleted on another device', () => {
+    it('settling a change the deletion took leaves a Review given since on a device whose clock is behind', () => {
+        // bugs/SettleAfterSweep.cfg: settling removed every other record older than its own, though its own was gone.
+        const { records } = twoDevices()
+        const [laptop, phone] = records.replicas
+        const { token } = writeRecord(laptop, change('garden', 'laptop', 300, 'laptop answer'))
+        records.deliverAll()
+        deleteEveryRecord(phone, { id: 'deletion-1', at: 50 })
+        // The phone holds no record now, and its clock is behind the laptop's.
+        writeRecord(phone, change('garden', 'phone', 100, 'phone answer'))
+        records.deliverAll()
+        settle(token)
+        records.deliverAll()
+        expect(currentRecord(laptop, 'garden')).toEqual(record('garden', 'phone', 100, 'phone answer'))
+        expect(currentRecord(phone, 'garden')).toEqual(record('garden', 'phone', 100, 'phone answer'))
+    })
+
+    it('settling leaves a Review a third device gave after hearing of the deletion, though the deletion has not reached this one', () => {
+        // Checking that the device's own key still holds its record is not enough: here it does.
+        const records = new ReplicaGroup([1, 2, 3])
+        const [laptop, phone, tablet] = records.replicas
+        const { token } = writeRecord(laptop, change('garden', 'laptop', 300, 'laptop answer'))
+        records.deliver(0, 1, 0)
+        records.deliver(0, 2, 0)
+        deleteEveryRecord(phone, { id: 'deletion-1', at: 50 })
+        records.deliver(1, 2, 0)
+        writeRecord(tablet, change('garden', 'tablet', 100, 'tablet answer'))
+        // The tablet's Review reaches the laptop before the phone's deletion does.
+        records.deliver(2, 0, 0)
+        settle(token)
+        records.deliverAll()
+        for (const map of [laptop, phone, tablet]) expect(currentRecord(map, 'garden')).toEqual(record('garden', 'tablet', 100, 'tablet answer'))
+    })
+
+    it('an Undo puts back no record the deletion removed, and says why it changed nothing', () => {
+        // bugs/UndoBringsBackSwept.cfg: Undo of the second answer put the first back after the deletion took it.
+        const { collections, records, syncAll } = twoDevices()
+        const session = new ReviewSession<Schedule>(collections(LAPTOP))
+        const review = (at: number, id: string) => session.review({ flashcard: 'garden', device: 'laptop', at, day: 1, rating: 3, id, schedule: () => `laptop at ${at}` })
+        review(100, 'review-1')
+        syncAll()
+        review(200, 'review-2')
+        // The phone deletes, having seen only the first answer, and the laptop hears of it.
+        deleteEveryRecord(records.replicas[PHONE], { id: 'deletion-1', at: 150 })
+        records.deliver(PHONE, LAPTOP, 0)
+        expect(session.undo()).toEqual({ flashcard: 'garden', outcome: 'deleted' })
+        // Nothing of the session can be undone after it: the deletion ended it.
+        expect(session.canUndo).toBe(false)
+        syncAll()
+        // The second answer, which the deletion never saw, stands; the first stays deleted.
+        expect(currentRecord(records.replicas[LAPTOP], 'garden')).toEqual(record('garden', 'laptop', 200, 'laptop at 200'))
+        expect(currentRecord(records.replicas[PHONE], 'garden')).toEqual(record('garden', 'laptop', 200, 'laptop at 200'))
     })
 })
 

@@ -3200,13 +3200,16 @@
         }
     }
 
-    /** Save from the folder-graph settings dialog: settings.json + the registry display name. */
+    /**
+     * Save from the folder-graph settings dialog, after each change: settings.json + the registry
+     * display name. The dialog stays open and says how it went, so a failure rejects for it; one
+     * that lands after it has closed is said on the graph's card instead.
+     */
     async function saveLocalSettings(result: {
         name: string;
         settings: GraphSettings;
-    }) {
+    }): Promise<void> {
         const ctx = localSettings;
-        localSettings = null;
         if (!ctx) return;
         try {
             await writeGraphSettings(ctx.adapter, result.settings);
@@ -3221,11 +3224,10 @@
             );
             await refresh();
         } catch (err) {
-            setRowStatus(
-                ctx.record.id,
-                describeSyncFailure(err, "save the graph settings"),
-                "error",
-            );
+            if (localSettings !== ctx) {
+                setRowStatus(ctx.record.id, describeSyncFailure(err, "save the graph settings"), "error");
+            }
+            throw err;
         }
     }
 
@@ -3274,12 +3276,16 @@
         });
     }
 
+    /**
+     * Save a synced graph's settings from the picker, after each change, over the session the
+     * dialog opened; the session closes with the dialog. A failure rejects for the dialog to say,
+     * and is said on the graph's card when it lands after the dialog has closed.
+     */
     async function saveSyncedSettings(result: {
         name: string;
         settings: GraphSettings;
-    }) {
+    }): Promise<void> {
         const ctx = syncedSettings;
-        syncedSettings = null;
         if (!ctx) return;
         try {
             await ctx.session.save(
@@ -3292,15 +3298,11 @@
                     record,
             );
             await refresh();
-            setRowStatus(ctx.record.id, `Saved settings for "${result.name}".`);
         } catch (err) {
-            setRowStatus(
-                ctx.record.id,
-                describeSyncFailure(err, "save the graph settings"),
-                "error",
-            );
-        } finally {
-            ctx.session.close();
+            if (syncedSettings !== ctx) {
+                setRowStatus(ctx.record.id, describeSyncFailure(err, "save the graph settings"), "error");
+            }
+            throw err;
         }
     }
 
@@ -6246,7 +6248,7 @@
         name={localSettings.record.name}
         settings={localSettings.settings}
         nameHelp="Changes the display name only - the folder on disk keeps its name."
-        onsave={(result) => void saveLocalSettings(result)}
+        onsave={saveLocalSettings}
         onclose={() => (localSettings = null)}
     />
 {/if}
@@ -6259,7 +6261,7 @@
         storageInfo={servers
             .flatMap((server) => server.graphs)
             .find((g) => g.id === syncedSettings?.record.id)?.storage ?? null}
-        onsave={(result) => void saveSyncedSettings(result)}
+        onsave={saveSyncedSettings}
         onclose={() => {
             syncedSettings?.session.close();
             syncedSettings = null;

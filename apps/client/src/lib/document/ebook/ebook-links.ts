@@ -71,11 +71,25 @@ export function ebookQuoteMarkdown(quote: string, note: string | undefined, labe
 export function ebookHighlightSnapshot(highlight: EbookHighlight, file: string, ref: string): AnnotationSnapshot {
     return {
         kind: 'ebook',
+        subject: 'annotation',
         quote: plainEbookText(highlight.text),
         note: highlight.note ? plainEbookText(highlight.note) || null : null,
         file: plainEbookText(file),
         line: ebookQuoteLine(highlight.text, ebookHighlightLabel(file, highlight.chapter), ref, highlight.cfi),
+        link: ebookLinkMarkdown(ebookHighlightLabel(file, highlight.chapter), ref, highlight.cfi),
+        page: null,
+        chapter: highlight.chapter ? plainEbookText(highlight.chapter) || null : null,
     }
+}
+
+/**
+ * The place in view as an extension's annotation action is told of it, from the button the action has
+ * on the reader's toolbar: no words and no note, and the link Copy to journal would write to a
+ * highlight there, with the chapter when the EBook's contents name one.
+ */
+export function ebookPlaceSnapshot(place: { cfi: string; chapter: string | null }, file: string, ref: string): AnnotationSnapshot {
+    const link = ebookLinkMarkdown(ebookHighlightLabel(file, place.chapter ?? undefined), ref, place.cfi)
+    return { kind: 'ebook', subject: 'page', quote: '', note: null, file: plainEbookText(file), line: link, link, page: null, chapter: place.chapter ? plainEbookText(place.chapter) || null : null }
 }
 
 export function requestEbookPlace(target: string, cfi: string): void {

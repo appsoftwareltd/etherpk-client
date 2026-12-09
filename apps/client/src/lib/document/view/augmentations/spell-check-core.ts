@@ -115,8 +115,10 @@ export function spellCheckExclusions(state: EditorState, from = 0, to = state.do
         to,
         enter(node) {
             // Inline code, backticks included, every url the parser finds (a link or image target,
-            // an autolink, a bare url, a file link) and an HTML entity (`&nbsp;`).
-            if (node.name === 'URL' || node.name === 'InlineCode' || node.name === 'Entity') {
+            // an autolink, a bare url, a file link), an HTML entity (`&nbsp;`) and an HTML tag
+            // (`<span style="color: red">`): its words are markup, whether or not it is drawn as
+            // [[Inline HTML]]. The text between two tags is prose.
+            if (node.name === 'URL' || node.name === 'InlineCode' || node.name === 'Entity' || node.name === 'HTMLTag') {
                 exclude(node.from, node.to)
             } else if (node.name === 'Image') {
                 // The alt text is prose; the `|300` display-size hint at its end is not.

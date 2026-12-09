@@ -67,7 +67,8 @@ export async function renderForPrint(document: PrintableDocument, environment: P
         // Every reference stays as it is written, and the page finds each one's bytes by it.
         assetHref: () => null,
         wikilinksAsText: true,
-        rawHtml: false,
+        // The Inline HTML the editor draws is drawn; any other HTML is the text the editor shows.
+        rawHtml: 'inline',
         omitted: (what) => {
             // A recording is written within a line, where a paragraph cannot go.
             const tag = what.kind === 'video' || what.kind === 'audio' ? 'span' : 'p'

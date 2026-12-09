@@ -31,7 +31,8 @@
     const rows = $derived.by(() => {
         if (!menu.open || !menu.target) return [];
         const contributions = tryGetActiveContributionRegistry();
-        return contributions ? listContextMenuItems(contributions, menu.target) : [];
+        // Raised in an editor inside a dialog: only the rows that work there.
+        return contributions ? listContextMenuItems(contributions, menu.target, { inDialog: menu.inDialog }) : [];
     });
     /** Whether any row has an icon: then every row keeps the icon's column, so the labels line up. */
     const withIcons = $derived(rows.some((row) => row.icon !== undefined));

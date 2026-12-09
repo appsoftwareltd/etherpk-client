@@ -56,6 +56,7 @@ import { AssetUnavailableError, type ResolvedAsset, assetNameFromRef, displayNam
 import { type AssetContextMenuTarget, tryGetActiveCommandRegistry } from '#lib/surface/index.js'
 
 import { assetTargetAt, attachAssetContextMenu, buildAssetActions, raiseAssetMenu } from './asset-actions'
+import { isInDialog } from '../in-dialog'
 import { loadAssetWithRetry } from './asset-load-retry'
 import { withinClickSlop } from './click-slop'
 import { BLOCK_WIDGET_SPACING, BULLET_BLOCK_DROP, blockWidgetIndent, proseTextInset } from './content-clamp'
@@ -404,6 +405,11 @@ class ImageWidget extends WidgetType {
         readonly selected = false,
         /** Rotate is showing it turned (image-rotate.ts): Rotate again, Save and Cancel stand in for its actions. */
         readonly rotation: Omit<PictureRotation, 'pos'> | null = null,
+        /**
+         * The editor can be written: the picture offers its resize handle and Rotate. A read-only editor
+         * (a theme preview, one waiting for its text, `text-arriving.ts`) has nothing to write.
+         */
+        readonly writable = true,
         readonly missingReason?: ImageEmbedOptions['missingReason'],
         /** See {@link loadGenerations}: differs once a missing picture's file was restored, so it loads again. */
         readonly loadGeneration = 0,
@@ -412,14 +418,24 @@ class ImageWidget extends WidgetType {
     }
 
     eq(other: ImageWidget): boolean {
-        // The identity holds the address, the alt text, the indent, the inline form and the load generation.
+        return this.samePicture(other) && this.sameState(other)
+    }
+
+    /**
+     * The same picture, drawn at the same size and place. The identity holds the address, the alt
+     * text, the indent, the inline form and the load generation.
+     */
+    private samePicture(other: ImageWidget): boolean {
+        return this.identity() === other.identity() && this.maxWidth === other.maxWidth && this.maxHeight === other.maxHeight
+    }
+
+    /** In the same state: uploading, decoded, selected, writable and turned alike. */
+    private sameState(other: ImageWidget): boolean {
         return (
-            this.identity() === other.identity() &&
-            this.maxWidth === other.maxWidth &&
-            this.maxHeight === other.maxHeight &&
             this.uploading === other.uploading &&
             this.decodeGeneration === other.decodeGeneration &&
             this.selected === other.selected &&
+            this.writable === other.writable &&
             sameRotation(this.rotation, other.rotation)
         )
     }
@@ -458,10 +474,10 @@ class ImageWidget extends WidgetType {
      * A notice appearing or clearing, the decode generation moving on, a tap selecting or deselecting
      * it, or a shown picture's size hint changing (a drag of the resize handle) is the only difference
      * between two widgets of the same identity, and updating in place keeps the picture where it is;
-     * anything else rebuilds the widget, which would otherwise reload the picture through its placeholder.
+     * anything else, the editor becoming writable among it, rebuilds the widget, which would otherwise reload the picture through its placeholder.
      */
     updateDOM(dom: HTMLElement, view: EditorView): boolean {
-        if (dom.dataset.imageIdentity !== this.identity()) return false
+        if (!this.drawnAs(dom)) return false
         const img = pictures.get(dom)
         const resized = dom.dataset.imageSize !== this.sizeStamp()
         // A picture still loading keeps its placeholder, sized for the hint it was built with: rebuild.
@@ -483,6 +499,15 @@ class ImageWidget extends WidgetType {
         return true
     }
 
+    /**
+     * Whether `dom` draws this picture and can be updated in place: the same identity, and the editor
+     * writable or not alike. One that became writable (it waited for its text, `text-arriving.ts`)
+     * draws its resize handle and Rotate with the overlays, so it is drawn again.
+     */
+    private drawnAs(dom: HTMLElement): boolean {
+        return dom.dataset.imageIdentity === this.identity() && dom.dataset.imageWritable === String(this.writable)
+    }
+
     toDOM(view: EditorView): HTMLElement {
         // The positioned box the picture and its overlays share. A block image wraps it in a root that
         // carries the spacing from the lines around it as padding (BLOCK_WIDGET_SPACING), so the overlays'
@@ -498,6 +523,7 @@ class ImageWidget extends WidgetType {
         root.setAttribute('data-augmentation', 'image')
         root.dataset.imageIdentity = this.identity()
         root.dataset.imageSize = this.sizeStamp()
+        root.dataset.imageWritable = String(this.writable)
         // Inline images sit right after the bullet marker (the marker stays real text); a block image
         // starts where its line's text would, under a bullet's text or a prose line's own spaces.
         if (!this.inline && this.indent) wrap.style.paddingLeft = this.indent
@@ -850,9 +876,8 @@ class ImageWidget extends WidgetType {
     private addOverlays(view: EditorView, root: HTMLElement, img: HTMLImageElement, canDownload: boolean, broken: boolean): void {
         const wrap = wrapOf(root)
         const actions = this.addActions(view, root, wrap, canDownload)
-        // A read-only editor (a theme preview) has nothing to write, so it offers no handle.
         const handle =
-            broken || view.state.readOnly
+            broken || !this.writable
                 ? null
                 : attachResizeHandle(view, wrap, img, {
                       title: 'Drag to resize. Double-click for the original size.',
@@ -943,7 +968,9 @@ class ImageWidget extends WidgetType {
             className: 'cm-md-image-actions',
             size: 18,
             canDownload,
-            canRotate: !view.state.readOnly,
+            canRotate: this.writable,
+            // Inside a dialog, no Open (the file's tab would be behind it) and no Delete (Editor Content Rules → Editors inside a dialog).
+            ...(isInDialog(view.state) ? { canOpen: false, canDelete: false } : {}),
         })
         actions.prepend(edit)
         wrap.appendChild(actions)
@@ -1168,7 +1195,7 @@ function buildDecorations(state: EditorState, options: ImageEmbedOptions): Decor
             const indent = blockWidgetIndent(state, line.from)
             decos.push(
                 Decoration.replace({
-                    widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, indent, false, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n), options.missingReason, loaded),
+                    widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, indent, false, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n), !state.readOnly, options.missingReason, loaded),
                     block: true,
                 }).range(line.from, line.to),
             )
@@ -1178,7 +1205,7 @@ function buildDecorations(state: EditorState, options: ImageEmbedOptions): Decor
         // just the image span, leaving the `- ` marker as real text so the line stays a list item.
         decos.push(
             Decoration.replace({
-                widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, null, true, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n), options.missingReason, loaded),
+                widget: new ImageWidget(image.url, cleanAlt, maxWidth, maxHeight, options.resolveAsset, null, true, uploading.has(image.url), decoded, selected === n, rotationForLine(state, n), !state.readOnly, options.missingReason, loaded),
                 block: false,
             }).range(line.from + image.imageStart, line.to),
         )
@@ -1724,6 +1751,8 @@ export function imageEmbedAugmentation(options: ImageEmbedOptions): Extension {
             if (tr.startState.field(selectedImageField) !== tr.state.field(selectedImageField)) return buildDecorations(tr.state, options)
             // Rotate began, turned, counted, saved or ended: that widget changes in place.
             if (tr.startState.field(rotationField) !== tr.state.field(rotationField)) return buildDecorations(tr.state, options)
+            // The editor became writable, or stopped being: the pictures offer their handles, or not.
+            if (tr.startState.readOnly !== tr.state.readOnly) return buildDecorations(tr.state, options)
             return deco
         },
         provide: (f) => EditorView.decorations.from(f),

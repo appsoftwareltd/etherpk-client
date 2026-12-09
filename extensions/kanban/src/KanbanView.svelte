@@ -85,7 +85,7 @@
     import { centreWithin, movedOutOfViewText } from "./move-follow";
     import { createStatusDismiss } from "./status-dismiss";
     import { edgeStep, pastThreshold } from "./pointer-drag";
-    import { dragSeparator, separatorKeyValue } from "./separator";
+    import { dragSeparator, separatorKeyValue } from "#lib/components/part-box/separator.js";
 
     // `visibility` reaches the Task Detail's editor, so a map in it lets go behind another tab.
     const { view, panelId, visibility }: { view: ViewRef; panelId?: string; visibility?: ViewVisibility } = $props();

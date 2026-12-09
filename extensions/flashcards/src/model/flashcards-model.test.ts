@@ -1,9 +1,10 @@
 import type { DocumentBacklink } from '@appsoftwareltd/etherpk-extension-api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { HISTORY_DELETED } from '../history/review-history'
 import { LiveFlashcardsModel } from './flashcards-model'
 import { WHOLE_GRAPH } from './scope'
-import { bullet, fakeContext, memoryRecords } from './testing'
+import { bullet, deviceRecords, fakeContext, GARDEN, memoryRecords } from './testing'
 
 let started: LiveFlashcardsModel[] = []
 afterEach(() => {
@@ -12,12 +13,12 @@ afterEach(() => {
 })
 
 async function startModel(backlinks?: DocumentBacklink[], now = () => Date.UTC(2026, 11, 4, 9), shared?: ReturnType<typeof memoryRecords>, prefix = 'id', newId?: () => string) {
-    const { context, records } = fakeContext(backlinks, shared)
+    const { context, records, texts } = fakeContext(backlinks, shared)
     let n = 0
     const model = new LiveFlashcardsModel(context, { now, newId: newId ?? (() => `${prefix}-${++n}`) })
     started.push(model)
     await model.start()
-    return { model, records }
+    return { model, records, texts }
 }
 
 describe('the Flashcards model', () => {
@@ -58,6 +59,41 @@ describe('the Flashcards model', () => {
         expect(records.collections.get('flashcards')?.size).toBe(0)
         expect(session.current?.id).toBe(first)
         expect(model.reviewedToday(WHOLE_GRAPH)).toBe(0)
+        session.close()
+    })
+
+    // Found by the random UI run (2026-12-08, `pnpm verify:ui flashcards`): a Cloze answered, then
+    // given an answer in the Flashcard Editor, is another Flashcard (ADR 0222). Undo still takes the
+    // answer back, and the Review goes on with what is in the text rather than a Cloze that is gone.
+    it('keeps a Cloze, and its history, when an answer is nested under it (ADR 0226)', async () => {
+        const backlinks: DocumentBacklink[] = [{ name: 'Garden', kind: 'page', references: [bullet(3, [['Bread rises in a ==warm== place [[Flashcard]]']])] }]
+        const { model } = await startModel(backlinks)
+        const session = model.session(WHOLE_GRAPH)
+        const cloze = session.current!
+        await session.answer(3)
+        backlinks[0].references[0] = bullet(3, [['Bread rises in a ==warm== place [[Flashcard]]'], ['near the oven', '1']])
+        model.refresh()
+        await vi.waitFor(() => expect(model.card(cloze.id)?.answer).toEqual([{ text: 'near the oven', depth: 0 }]))
+        expect(model.card(cloze.id)!.cloze).toBe(true)
+        expect(model.card(cloze.id)!.due).not.toBeNull()
+        session.close()
+    })
+
+    it('undoes an answer to a Cloze whose highlight was since taken away, and shows a Flashcard still in the text', async () => {
+        const backlinks: DocumentBacklink[] = [{ name: 'Garden', kind: 'page', references: [bullet(3, [['Bread rises in a ==warm== place [[Flashcard]]']])] }]
+        const { model, records } = await startModel(backlinks)
+        const session = model.session(WHOLE_GRAPH)
+        const cloze = session.current!
+        expect(cloze.cloze).toBe(true)
+        await session.answer(3)
+        // Edited: the highlight taken away, so it has nothing to ask now.
+        backlinks[0].references[0] = bullet(3, [['Bread rises in a warm place [[Flashcard]]']])
+        model.refresh()
+        await vi.waitFor(() => expect(model.has(cloze.id)).toBe(false))
+        await session.undo()
+        expect(records.collections.get('flashcards')?.size ?? 0).toBe(0)
+        expect(session.current?.id).not.toBe(cloze.id)
+        expect(session.current === null || model.has(session.current.id)).toBe(true)
         session.close()
     })
 
@@ -338,9 +374,214 @@ describe('the Flashcards model', () => {
         expect(model.generation).toBe(generation + 1)
         await deleting
         expect(model.status).toBe('ready')
-        expect(records.collections.get('flashcards')?.size ?? 0).toBe(0)
+        // Every record gone, and the deletion's mark left, for the person's other devices to hear.
+        expect([...(records.collections.get('flashcards')?.keys() ?? [])]).toEqual([HISTORY_DELETED])
         expect(model.counts(WHOLE_GRAPH).new).toBe(2)
         session.close()
+    })
+})
+
+// The end screens of a chosen bullet's Review offer Show in document (2026-12-09): with no Flashcard
+// on screen, the place comes from the scope's ids, read from the last scan.
+describe("where a chosen bullet's Flashcards are", () => {
+    it('is the document and line of the first one still in the text, following the block as it moves', async () => {
+        const backlinks = structuredClone(GARDEN)
+        const { model } = await startModel(backlinks)
+        const ids = model.flashcardsAt('Garden', 3)!.ids
+        expect(ids).toHaveLength(2)
+        expect(model.placeOf(ids)).toEqual({ document: 'Garden', line: 3 })
+        // Two lines written above it: the next scan finds it lower down.
+        backlinks[0].references[1] = { ...backlinks[0].references[1], line: 5 }
+        await model.refresh()
+        expect(model.placeOf(ids)).toEqual({ document: 'Garden', line: 5 })
+    })
+
+    it('is nothing once the block has left the text, or for no ids at all', async () => {
+        const backlinks = structuredClone(GARDEN)
+        const { model } = await startModel(backlinks)
+        const ids = model.flashcardsAt('Garden', 3)!.ids
+        backlinks[0].references.pop()
+        await model.refresh()
+        expect(model.placeOf(ids)).toBeNull()
+        expect(model.placeOf([])).toBeNull()
+    })
+})
+
+// Found by the random UI run (2026-12-09): Edit pressed on the Flashcard on screen straight after a
+// line was typed above it opened the Flashcard Editor on the Block now on the line the last scan had
+// found, another Flashcard's. Edit and Show in document find it again in its page as it is now.
+describe('where a Flashcard is now, in its page as it is, edits the scan has not read included', () => {
+    /** GARDEN as its page reads: the Vegetables Flashcard on line 1, the Cloze bullet on line 3. */
+    const PAGE = ['- Beds', '  - What do [[Vegetables]] need each morning? [[Flashcard]]', '    - Water at the roots', '- Beans climb ==poles== and peas climb ==netting== [[Flashcard]]']
+    const vegetables = (model: LiveFlashcardsModel) => model.flashcardsAt('Garden', 1)!.ids
+    const clozes = (model: LiveFlashcardsModel) => model.flashcardsAt('Garden', 3)!.ids
+
+    it('is the line the scan found while the page still reads so there', async () => {
+        const { model, texts } = await startModel(structuredClone(GARDEN))
+        texts.set('garden', PAGE.join('\n'))
+        expect(await model.placeNow(vegetables(model))).toEqual({ document: 'Garden', line: 1 })
+        expect(await model.placeNow(clozes(model))).toEqual({ document: 'Garden', line: 3 })
+    })
+
+    it('follows a line typed above it before the scan has read the page again', async () => {
+        const { model, texts } = await startModel(structuredClone(GARDEN))
+        texts.set('garden', ['- weed the paths', ...PAGE].join('\n'))
+        expect(await model.placeNow(vegetables(model))).toEqual({ document: 'Garden', line: 2 })
+        expect(await model.placeNow(clozes(model))).toEqual({ document: 'Garden', line: 4 })
+        // A line taken out above it moves it up, and a line typed under it leaves it where it is.
+        texts.set('garden', [PAGE[1], PAGE[2], '  - weed the paths', PAGE[3]].join('\n'))
+        expect(await model.placeNow(vegetables(model))).toEqual({ document: 'Garden', line: 0 })
+        expect(await model.placeNow(clozes(model))).toEqual({ document: 'Garden', line: 3 })
+    })
+
+    it('is the nearest line that reads as its Question, when the page holds its words twice', async () => {
+        const { model, texts } = await startModel(structuredClone(GARDEN))
+        // Two lines typed above it, and its words written again at the foot of the page.
+        texts.set('garden', ['- weed the paths', '- rake the beds', ...PAGE, PAGE[1]].join('\n'))
+        expect(await model.placeNow(vegetables(model))).toEqual({ document: 'Garden', line: 3 })
+    })
+
+    it('is nothing when its Question reads otherwise now, or its page cannot be read: the next scan finds it', async () => {
+        const { model, texts } = await startModel(structuredClone(GARDEN))
+        texts.set('garden', [PAGE[0], '  - What do [[Vegetables]] need each evening? [[Flashcard]]', PAGE[2], PAGE[3]].join('\n'))
+        expect(await model.placeNow(vegetables(model))).toBeNull()
+        // An empty line is no Question, wherever the scan found one.
+        texts.set('garden', [PAGE[0], '  - ', PAGE[2]].join('\n'))
+        expect(await model.placeNow(vegetables(model))).toBeNull()
+        texts.delete('garden')
+        expect(await model.placeNow(vegetables(model))).toBeNull()
+    })
+
+    it('is nothing for a Flashcard the last scan did not find, or for no ids at all', async () => {
+        const backlinks = structuredClone(GARDEN)
+        const { model, texts } = await startModel(backlinks)
+        texts.set('garden', PAGE.join('\n'))
+        const ids = clozes(model)
+        backlinks[0].references.pop()
+        await model.refresh()
+        expect(await model.placeNow(ids)).toBeNull()
+        expect(await model.placeNow([])).toBeNull()
+    })
+})
+
+describe('the Flashcard on screen', () => {
+    // Found by review-session-elsewhere.property.test.ts on 2026-12-09: a Cloze on screen gave way at a
+    // tick, when its sibling's skipped hour ran out and burying held it back again.
+    it("stays when a sibling's skipped hour runs out and burying would hold it back", async () => {
+        let now = Date.UTC(2026, 11, 4, 9)
+        const { model } = await startModel(undefined, () => now)
+        const session = model.session(WHOLE_GRAPH)
+        session.skip()
+        const first = session.current!
+        expect(first.cloze).toBe(true)
+        session.skip()
+        const sibling = session.current!
+        expect(sibling.cloze).toBe(true)
+        expect(sibling.id).not.toBe(first.id)
+        now += 61 * 60_000
+        model.touch()
+        expect(session.current?.id).toBe(sibling.id)
+        session.close()
+    })
+
+    // Found by review-session-elsewhere.property.test.ts on 2026-12-09: an Undo of a Flashcard deleted
+    // from the text showed another, and the undone one, written back, took that one's place.
+    it('lets go of the Flashcard an Undo brought back once it has left the text, says so, and when it is written back it waits its turn', async () => {
+        const backlinks = structuredClone(GARDEN)
+        const { model } = await startModel(backlinks)
+        const session = model.session(WHOLE_GRAPH)
+        const answered = session.current!
+        await session.answer(1)
+        const kept = backlinks[0].references.shift()!
+        await model.refresh()
+        await session.undo()
+        expect(session.notice).toBe('undone-gone')
+        const next = session.current!
+        expect(next.id).not.toBe(answered.id)
+        backlinks[0].references.unshift(kept)
+        await model.refresh()
+        expect(model.has(answered.id)).toBe(true)
+        expect(session.current?.id).toBe(next.id)
+        session.close()
+    })
+})
+
+describe("the person's other devices", () => {
+    const NOW = Date.UTC(2026, 11, 4, 9)
+
+    /** A model on one device of `devices`, over its own copy of the Garden page. */
+    async function startOn(devices: ReturnType<typeof deviceRecords>, device: number, prefix: string, now = () => NOW) {
+        const { context } = fakeContext(structuredClone(GARDEN), { api: devices.api(device) })
+        let n = 0
+        const model = new LiveFlashcardsModel(context, { now, newId: () => `${prefix}-${++n}` })
+        started.push(model)
+        await model.start()
+        return model
+    }
+
+    // Found by the history model on 2026-12-09 (spec/flashcard-review-history, bugs/UndoBringsBackSwept.cfg):
+    // an Undo on one device, after the history was deleted on another, brought back a deleted record.
+    it('ends a Review open on one device when the history is deleted on another, says why, and starts again when asked', async () => {
+        const devices = deviceRecords(2)
+        const laptop = await startOn(devices, 0, 'laptop')
+        devices.deliverAll()
+        const phone = await startOn(devices, 1, 'phone')
+        const session = laptop.session(WHOLE_GRAPH)
+        await session.answer(3)
+        devices.deliverAll()
+        await session.answer(1)
+        // The phone deletes, having heard of the first answer only.
+        await phone.deleteHistory()
+        devices.deliverAll()
+        await vi.waitFor(() => expect(laptop.status).toBe('ready'))
+        expect(laptop.generation).toBe(1)
+
+        // The Review that was open saves and undoes nothing now.
+        const held = JSON.stringify(devices.held(0, 'flashcards').keys().map((key) => [key, devices.held(0, 'flashcards').get(key)]))
+        await session.undo()
+        await session.answer(3)
+        expect(JSON.stringify(devices.held(0, 'flashcards').keys().map((key) => [key, devices.held(0, 'flashcards').get(key)]))).toBe(held)
+        session.close()
+
+        // The Review the tab makes next says why the last one ended, and starts when asked.
+        const next = laptop.session(WHOLE_GRAPH)
+        expect(next.ended).toBe('deleted-elsewhere')
+        expect(next.current).toBeNull()
+        next.startAgain()
+        expect(next.ended).toBeNull()
+        expect(next.current).not.toBeNull()
+        next.close()
+        // Said once: a Review started later says nothing of it.
+        expect(laptop.session(WHOLE_GRAPH).ended).toBeNull()
+        // The device that deleted says nothing either: the person did it there.
+        expect(phone.session(WHOLE_GRAPH).ended).toBeNull()
+    })
+
+    // Found by the history model on 2026-12-09 (bugs/SweepOnStaleText.cfg): a device whose copy of the
+    // text was behind deleted the history of a Flashcard 30 days gone, though it had been written back.
+    it('keeps the history of a Flashcard however long it has been gone from the text, and finds it again', async () => {
+        let now = NOW
+        const backlinks: DocumentBacklink[] = [{ name: 'Garden', kind: 'page', references: [bullet(1, [['What do [[Vegetables]] need each morning? [[Flashcard]]'], ['Water at the roots', '1']])] }]
+        const { model, records } = await startModel(backlinks, () => now)
+        const session = model.session(WHOLE_GRAPH)
+        const id = session.current!.id
+        await session.answer(3)
+        session.close()
+        const kept = records.collections.get('flashcards')?.get(`${id}:${model.writer}`)
+        backlinks[0].references = []
+        model.refresh()
+        await vi.waitFor(() => expect(model.has(id)).toBe(false))
+        // Two months on, the scan still does not find it: on another device it may be back already.
+        now += 61 * 24 * 60 * 60_000
+        model.refresh()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(records.collections.get('flashcards')?.get(`${id}:${model.writer}`)).toEqual(kept)
+        expect(records.collections.get('anchors')?.has(id)).toBe(true)
+        // Written back, it is found under its id, with its schedule.
+        backlinks[0].references = [bullet(1, [['What do [[Vegetables]] need each morning? [[Flashcard]]'], ['Water at the roots', '1']])]
+        model.refresh()
+        await vi.waitFor(() => expect(model.has(id)).toBe(true))
+        expect(model.card(id)!.due).not.toBeNull()
     })
 })
 
@@ -361,7 +602,7 @@ describe('a bullet chosen with the button after its marker', () => {
 
     it('says a bullet with nothing to ask is unfinished', async () => {
         const { model } = await startModel([{ name: 'Garden', kind: 'page', references: [bullet(0, [['Which bed gets the leeks? [[Flashcard]]']])] }])
-        expect(model.flashcardsAt('Garden', 0)).toEqual({ ids: [], unfinished: true, words: 'Which bed gets the leeks?', dueNow: false, nextDue: null, suspended: false })
+        expect(model.flashcardsAt('Garden', 0)).toEqual({ ids: [], unfinished: true, words: 'Which bed gets the leeks?', dueNow: false, nextDue: null, suspended: false, suspendedIds: [] })
     })
 
     it('reviews a new Flashcard chosen, saving the answer, and shows it once', async () => {

@@ -12,6 +12,7 @@
 import { conceptKey } from './backlinks/backlink-index'
 import { type Block, parseBlocks } from './block-model'
 import { extensionFences } from './extension-fence'
+import { mayHoldInlineHtml, withoutInlineHtml } from './inline-html'
 import { codeLineText, fenceLineInfo, fencedBlocks, fencedBlockTree } from './fenced-code'
 import { MAP_FENCE_INFO, readMapBody } from './map-text'
 import { containsCipherFence } from './protection/fence-info'
@@ -366,7 +367,7 @@ export function deriveDoc(text: string, options: DeriveOptions = {}): DerivedRow
         tasks,
         taskConcepts: deriveTaskConcepts(blocks, links, taskBlocks),
         ...maps,
-        searchText: withoutExtensionFences(text, blocks, lineToBlock, maps.searchText),
+        searchText: withoutInlineHtmlTags(blocks, withoutExtensionFences(text, blocks, lineToBlock, maps.searchText)),
     }
 }
 
@@ -385,7 +386,7 @@ function deriveTemplate(text: string): DerivedRows {
         taskConcepts: [],
         mapItems: [],
         mapConcepts: [],
-        searchText: withoutExtensionFences(text, blocks, lineToBlock, maps.searchText),
+        searchText: withoutInlineHtmlTags(blocks, withoutExtensionFences(text, blocks, lineToBlock, maps.searchText)),
     }
 }
 
@@ -412,6 +413,21 @@ function withoutExtensionFences(text: string, blocks: readonly BlockRow[], lineT
         // A block's text holds one line per source line from its first to its last (block-model.ts).
         const read = (searchText.get(id) ?? block.text).split('\n').map((line, n) => (lines.has(block.startLine + n) ? '' : line))
         searchText.set(id, read.join('\n'))
+    }
+    return searchText
+}
+
+/**
+ * What search reads for a block holding [[Inline HTML]]: its words, without the tags, which are not
+ * shown (inline-html.ts). Added to what came before, block by block; a block with no tag in it is
+ * never parsed for one.
+ */
+function withoutInlineHtmlTags(blocks: readonly BlockRow[], searchText: Map<number, string>): Map<number, string> {
+    for (const block of blocks) {
+        const read = searchText.get(block.localId) ?? block.text
+        if (!mayHoldInlineHtml(read)) continue
+        const stripped = withoutInlineHtml(read)
+        if (stripped !== read) searchText.set(block.localId, stripped)
     }
     return searchText
 }

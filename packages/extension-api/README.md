@@ -505,7 +505,11 @@ favourite of a View about a concept follows the concept when it is renamed. An o
 the key.
 
 `context.layout.openView({ kind, target })` opens a View. `context.layout.isDesktop()` says whether
-the desktop layout is showing, which it is at 1024 pixels wide and more.
+the desktop layout is showing, which it is at 1024 pixels wide and more. `context.layout.isDraft(concept)`
+(Proposed) says whether an editor shows the concept as a draft: nothing is written for it until
+something is typed there, so a document read of it fails until then, and an extension can say why.
+`context.layout.closeView({ kind, target })` (Proposed) closes one of the extension's own Views
+where it is open, as its tab's close button does, and does nothing for another extension's kind.
 
 A View kind can live in a Sidebar from the moment a graph opens, beside the Client's own Sidebar
 Views, with `"resident": { "sidebar": "primary" }` (or `"secondary"`, and `"desktopOnly": true` for

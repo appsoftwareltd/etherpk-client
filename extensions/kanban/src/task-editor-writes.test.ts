@@ -88,6 +88,25 @@ describe('Add a comment', () => {
         expect(store.open('Garden').getText()).toBe(SHED)
     })
 
+    it('reads a Comments block with no comment under it as no comments, and starts the comments in it rather than another', async () => {
+        // What deleting the only comment in the dialog leaves: the Comments line, with nothing under it.
+        const text = ['- [ ] Build the shed', '  - measure', '  - Comments', '- Kitchen'].join('\n')
+        const store = createInMemoryDocumentStore({ Garden: text })
+        const read = await readEditedTask(store, { document: 'Garden', line: 0, text: 'Build the shed' })
+        expect(read).toMatchObject({ ok: true, fields: { hasDescription: true, hasComments: false, hasAdditionalContext: false } })
+        const shed = { concept: 'Garden', line: 0, expected: '- [ ] Build the shed' }
+        expect(await startComments(store, shed)).toEqual({ ok: true })
+        expect(store.open('Garden').getText()).toBe(['- [ ] Build the shed', '  - measure', '  - Comments', '    - ', '- Kitchen'].join('\n'))
+        expect(await removeEmptyComments(store, shed)).toEqual({ ok: true })
+        expect(store.open('Garden').getText()).toBe(['- [ ] Build the shed', '  - measure', '- Kitchen'].join('\n'))
+    })
+
+    it('reads a description with no lines left as none, and a Comments block with an empty comment as comments', async () => {
+        const store = createInMemoryDocumentStore({ Garden: ['- [ ] Build the shed', '  - Comments', '    - ', '- Kitchen'].join('\n') })
+        const read = await readEditedTask(store, { document: 'Garden', line: 0, text: 'Build the shed' })
+        expect(read).toMatchObject({ ok: true, fields: { hasDescription: false, hasComments: true } })
+    })
+
     it('leaves a Comments block with a comment in it', async () => {
         const store = createInMemoryDocumentStore({ Garden: SHED })
         await startComments(store, task)

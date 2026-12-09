@@ -6,7 +6,7 @@
  * registrations. It holds no document store, no keys and no sync. An extension reads documents
  * through the index's answers, `documents` (which leaves out every Protected Document) and its own
  * fences, and changes them only through its fences, the blocks it puts at the caret, the images it
- * keeps as assets and the Commands it may run.
+ * keeps as assets, the Commands it may run, and the editors it draws for a person to type in.
  */
 import type { ExtensionAnnotations } from './annotations'
 import type { ExtensionAssets } from './assets'
@@ -14,6 +14,7 @@ import type { ExtensionAuth } from './auth'
 import type { ExtensionDialogs } from './dialogs'
 import type { ExtensionDocuments } from './documents'
 import type { ExtensionEditor } from './editor'
+import type { ExtensionEmbeddedEditors } from './embedded-editors'
 import type { ExtensionEmbeds } from './embeds'
 import type { ExtensionEvents } from './events'
 import type { ExtensionIndex } from './graph-index'
@@ -197,6 +198,13 @@ export interface ExtensionLayout {
      */
     openView(view: ViewRef, options?: { inPaneOf?: string; beside?: string }): void
     /**
+     * Close one of the extension's own Views (a kind its manifest declares) where it is open, as its
+     * tab's close button does. Does nothing for another's kind, or a View that is not open.
+     *
+     * @beta
+     */
+    closeView(view: ViewRef): void
+    /**
      * Bring one of the extension's own Sidebar residents (a View kind its manifest declares with a
      * `resident` side) to the front of its expanded Sidebar. Does nothing for any other kind.
      */
@@ -217,6 +225,15 @@ export interface ExtensionLayout {
     activeFile(): ActiveFile | null
     /** True while the desktop presenter is showing, 1024 pixels wide and more. */
     isDesktop(): boolean
+    /**
+     * Whether an editor shows `concept` as a Draft: a document that is written nowhere until
+     * something is typed in it, such as a journal day from today onward holding the graph's Journal
+     * Template. Until then a read of it fails as a missing document would, and an extension can say
+     * which it is, and that typing in it creates it.
+     *
+     * @beta
+     */
+    isDraft(concept: string): boolean
     /**
      * Draw something over the whole EtherPK window, with a heading and a close button the Client
      * draws, as a fence's widget opens over the window. One at a time: opening another closes the
@@ -474,6 +491,13 @@ export interface ExtensionContext {
      * @beta
      */
     readonly nameFilters: ExtensionNameFilters
+    /**
+     * Drawing the Client's document editor in the extension's own element, on a draft or on a part
+     * of a task, as the Task Editor does.
+     *
+     * @beta
+     */
+    readonly embeddedEditors: ExtensionEmbeddedEditors
     /**
      * Questions to the open graph's index.
      */

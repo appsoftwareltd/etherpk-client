@@ -177,6 +177,8 @@ export function registerTaskStatusCommands(commands: CommandRegistry, contributi
                 icon: status === 'archived' ? 'archive' : 'task',
                 command: id,
                 order: 86 + index / 10,
+                // It rewrites the task's line where it is, so it works in an editor inside a dialog too.
+                inDialog: true,
                 separatorBefore: (target) => firstOtherStatus(target) === status,
                 when: (target) => {
                     const task = menuTask(target)
@@ -204,6 +206,7 @@ export function registerTaskStatusCommands(commands: CommandRegistry, contributi
                 // The flag the `#` menu and the Command Bar draw for a task's priority.
                 icon: 'flag',
                 order: 87 + index / 10,
+                inDialog: true,
                 separatorBefore: (target) => firstOtherPriority(target) === option,
                 when: (target) => {
                     const task = menuTask(target)

@@ -1,7 +1,9 @@
 /**
  * A separator a person drags to resize what is beside it: the divider between a [[Kanban Board]]'s
- * lanes and its [[Task Detail]], and the handle under each of the [[Task Editor]]'s part editors.
- * One gesture and one key table for both, so they feel the same.
+ * lanes and its [[Task Detail]], and the handle under each part editor of the [[Task Editor]] and
+ * of an extension's form or Block Editor (`EditorPartBox.svelte`). One gesture and one key table
+ * for all of them, so they feel the same. In the Client, not the Kanban extension, so the Client's
+ * own dialogs draw the same handle (ADR 0224).
  *
  * The keys follow the window splitter pattern: ↑ and ↓ move the separator a step, Home takes it as
  * far up as it goes and End as far down. Whether that grows what it resizes depends on which side
@@ -20,21 +22,12 @@ export interface SeparatorRange {
 /** The value a key moves the separator to, held inside the range, or null for a key it does not take. */
 export function separatorKeyValue(key: string, value: number, range: SeparatorRange): number | null {
     const down = range.growsDownward ? 1 : -1
-    const moved =
-        key === 'ArrowDown'
-            ? value + down * range.step
-            : key === 'ArrowUp'
-              ? value - down * range.step
-              : key === 'Home'
-                ? range.growsDownward
-                    ? range.min
-                    : range.max
-                : key === 'End'
-                  ? range.growsDownward
-                      ? range.max
-                      : range.min
-                  : null
-    return moved === null ? null : Math.min(range.max, Math.max(range.min, moved))
+    // Home goes as far up as the range allows and End as far down: which end that is depends on the side.
+    const top = range.growsDownward ? range.min : range.max
+    const bottom = range.growsDownward ? range.max : range.min
+    const moves: Record<string, number> = { ArrowDown: value + down * range.step, ArrowUp: value - down * range.step, Home: top, End: bottom }
+    const moved = moves[key]
+    return moved === undefined ? null : Math.min(range.max, Math.max(range.min, moved))
 }
 
 /**

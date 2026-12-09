@@ -56,6 +56,52 @@ describe('findCopyViolations', () => {
         expect(rules('<h2>Book Bookmarks</h2>')).toEqual(['retired-term:1'])
     })
 
+    it('refuses bullet for a line of the outline, in any form, in Markdown', () => {
+        const prose = ['Click the bullet to fold it.', 'Bullets nest with Tab.', 'A bulleted list.', 'the BULLET above', 'its child bullets']
+        for (const text of prose) expect(rules(text, 'Page.md'), text).toEqual(['bullet:1'])
+        expect(rules('Type `- bullet` to start one.', 'Page.md')).toEqual([])
+        const found = findCopyViolations('A bullet.', 'Page.md')
+        expect(found.map(({ fix }) => fix)).toEqual(['say "Block": a line of the outline is a Block (CONTEXT.md, Block)'])
+    })
+
+    // In code the rule reads every line that is not a comment, so it has to tell a word in a
+    // sentence from a name in code: a variable, a property, a kind value, a class or a file.
+    it('refuses bullet in a sentence of code, and not in a name', () => {
+        const copy = [
+            "const hint = 'Press Enter at the end of a bullet.'",
+            "label: 'Bullets written with * or +',",
+            "describe('Tasks (\"- [ ]\" bullets) across the graph')",
+            '<p>how the notes are written (bullets and indenting)</p>',
+            "const note = `${count} tasks written with a * bullet now use -`",
+            "const tip = 'Markdown: a line, or \"- \" bullets.'",
+            '<p>Nested bullets are sub-entries.</p>',
+            "barItem({ id: 'editor.toggle', label: 'Bullet', order: 1 })",
+            '<button>Bullets</button>',
+        ]
+        for (const text of copy) expect(rules(text, 'copy.svelte'), text).toEqual(['bullet:1'])
+        const code = [
+            'if (bullet) {',
+            'if (!bullet && fence.col > 0) return false',
+            'const bullet = lines[i]',
+            'return bullet',
+            'for (const bullet of bullets) count++',
+            'if (bullet === null) return null',
+            'const { indent, bullet } = classify(line)',
+            'const now = [...lines, bullet, ...rest]',
+            'isBullet(line) && bulletIndent(line) > 0',
+            "if (block.kind === 'bullet') return",
+            "const dot = Decoration.mark({ class: 'cm-bullet-dot' })",
+            "import { emptyBullet } from './empty-bullet'",
+            'const n = bullets.length',
+            'BULLET.test(text)',
+            'interface Info { bullet: boolean }',
+            '{#each bullets as bullet (bullet)}',
+            '{@attach bullets && children.length > 0 && snap}',
+            '<span>{bullet}</span>',
+        ]
+        for (const text of code) expect(rules(text, 'code.svelte'), text).toEqual([])
+    })
+
     it('reads no comment', () => {
         expect(rules('// runs on this computer\nconst a = 1 // make a token\n/* a computer\n   too */', 'a.ts')).toEqual([])
         expect(rules('<!-- make a key on this computer -->\n<p>Fine.</p>')).toEqual([])

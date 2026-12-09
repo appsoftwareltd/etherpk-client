@@ -20,11 +20,20 @@
  * an entry to its month's log (review-log.ts), which keeps the moment as the clock gave it.
  *
  * Settling. A change is settled once it can no longer be undone: when the Review session it was
- * made in ends, or straight away for a change made outside a session. Settling removes the other
- * devices' keys of that Flashcard that this device holds and whose record is older than the settled
- * one. A remove deletes only the value this replica holds, so a newer record that another device
- * wrote meanwhile survives it, and a key this device has not seen is left alone. Until a change is
- * settled the older records stay, which costs at most one record per device for a Flashcard.
+ * made in ends, or straight away for a change made outside a session. Settling removes the records
+ * the change replaced: the other devices' records of that Flashcard this device held when it wrote
+ * the change, each only while its key still holds it. A remove deletes only the value this replica
+ * holds, so a newer record that another device wrote meanwhile survives it, and a key this device
+ * has not seen is left alone. A record that arrived after the change is never removed by it, however
+ * old its time: after Delete my Review History took the change's own record, a Review given on a
+ * device whose clock is behind is older than the change and is still the latest answer
+ * (spec/flashcard-review-history, the fault found on 2026-12-09). Until a change is settled the
+ * older records stay, which costs at most one record per device for a Flashcard.
+ *
+ * Deletion. Delete my Review History empties each collection and leaves a mark in the same update
+ * (`deleteEveryRecord`). A change written before the mark changed cannot be undone: what its key
+ * held before may be a record the deletion removed, and an undo would put it back. Its undo answers
+ * `'deleted'` and changes nothing, and the session it belongs to ends.
  *
  * Undo. Undo touches only what its change wrote. When the device's own key still holds the record
  * the change wrote, the key gets back the exact value it held before (or is removed, when it held
@@ -164,6 +173,14 @@ export interface UndoToken<S> {
     readonly written: FlashcardRecord<S>
     /** A Review's log entry, which its undo removes. */
     readonly review?: { readonly log: RecordCollection; readonly id: string }
+    /**
+     * The other devices' records of the Flashcard the device held when the change was written: the
+     * records the change replaced, and the only ones its settling removes, each while its key still
+     * holds it. A record that arrives later, or a key set again since, is left alone.
+     */
+    readonly replaced: readonly { readonly key: string; readonly at: number; readonly device: string }[]
+    /** The mark of the last deletion of the Review History the device had heard of when the change was written. */
+    readonly deletion: string
 }
 
 export interface RecordWrite<S> {
@@ -197,8 +214,11 @@ function write<S>(records: RecordCollection, change: RecordChange<S>, review?: U
             ...(suspended ? { suspended: true as const } : {}),
         }
         const before = records.get(key)
+        const replaced = recordsOf<S>(records, change.flashcard)
+            .filter((held) => held.device !== change.device)
+            .map((held) => ({ key: flashcardRecordKey(held.flashcard, held.device), at: held.at, device: held.device }))
         records.set(key, record)
-        result = { record, previous, token: { records, key, before, written: record, ...(review ? { review } : {}) } }
+        result = { record, previous, token: { records, key, before, written: record, replaced, deletion: deletionMark(records), ...(review ? { review } : {}) } }
     })
     if (result === undefined) throw new Error('The records collection did not run the change.')
     return result
@@ -212,8 +232,16 @@ export function writeRecord<S>(records: RecordCollection, change: RecordChange<S
     return write(records, change)
 }
 
-/** Whether an undo put the Flashcard back as it was, or left a newer record from another device current. */
-export type UndoOutcome = 'restored' | 'superseded'
+/**
+ * Whether an undo put the Flashcard back as it was, or left a newer record from another device
+ * current, or changed nothing because the Review History was deleted since the change.
+ */
+export type UndoOutcome = 'restored' | 'superseded' | 'deleted'
+
+/** The mark the last deletion left in `records`, as text to compare; 'none' when none has. */
+function deletionMark(records: RecordCollection): string {
+    return JSON.stringify(records.get(HISTORY_DELETED) ?? 'none')
+}
 
 /**
  * Takes a change back (see "Undo" at the top of this file). Undo a session's changes newest first.
@@ -224,6 +252,13 @@ export function undo<S>(token: UndoToken<S>): UndoOutcome {
     const used = finished.get(token)
     if (used) throw new Error(`This change to Flashcard ${token.written.flashcard} was already ${used}, and cannot be undone.`)
     const { records, key, before, written } = token
+    // The Review History was deleted since the change: what the key held before may be a record the
+    // deletion removed, and putting it back would bring a deleted record back. The change stands,
+    // settled, as every change of a session the deletion ended does.
+    if (deletionMark(records) !== token.deletion) {
+        settle(token)
+        return 'deleted'
+    }
     let outcome: UndoOutcome = 'superseded'
     let restored = false
     records.transact(() => {
@@ -259,10 +294,11 @@ export function settle<S>(token: UndoToken<S>): void {
     if (used === 'settled') return
     if (used === 'undone') throw new Error(`This change to Flashcard ${token.written.flashcard} was undone, and cannot be settled.`)
     finished.set(token, 'settled')
-    const { records, written } = token
+    const { records } = token
     records.transact(() => {
-        for (const record of recordsOf(records, written.flashcard)) {
-            if (record.device !== written.device && isNewerRecord(written, record)) records.remove(flashcardRecordKey(record.flashcard, record.device))
+        for (const { key, at, device } of token.replaced) {
+            const held = readRecord(records, key)
+            if (held !== undefined && held.at === at && held.device === device) records.remove(key)
         }
     })
 }
@@ -345,14 +381,26 @@ export function recordReview<S>(collections: HistoryCollections, review: ReviewI
 }
 
 /**
- * Removes every record of a Flashcard: 30 days after it is orphaned, and for Delete my Review
- * History. As with any remove, a record another device writes meanwhile survives, and a later call
- * removes it. The log is kept.
+ * The key under which Delete my Review History leaves its mark in a collection it empties. The mark
+ * changes with each deletion, and rides in the same update as the removals, so a device that hears
+ * of the removals hears of the deletion with them.
  */
-export function forgetFlashcard(records: RecordCollection, flashcard: string): void {
-    const prefix = `${flashcard}:`
+export const HISTORY_DELETED = 'history-deleted'
+
+/** The mark one deletion leaves: a new random id, and its moment. */
+export interface DeletionMark {
+    id: string
+    at: number
+}
+
+/**
+ * Delete my Review History for one collection: removes every record and leaves the deletion's mark,
+ * in one transaction. As with any remove, a record another device writes meanwhile survives it.
+ */
+export function deleteEveryRecord(records: RecordCollection, mark: DeletionMark): void {
     records.transact(() => {
-        for (const key of records.keys()) if (key.startsWith(prefix) && !key.includes(':', prefix.length)) records.remove(key)
+        for (const key of records.keys()) if (key !== HISTORY_DELETED) records.remove(key)
+        records.set(HISTORY_DELETED, mark)
     })
 }
 
@@ -395,6 +443,8 @@ export class ReviewSession<S> {
         // Taken off the stack only once undone, so an Undo that could not be saved can be tried again.
         const outcome = undo(token)
         this.undoable.pop()
+        // A deletion of the Review History ends the session: none of its changes can be undone now.
+        if (outcome === 'deleted') this.end()
         return { flashcard: token.written.flashcard, outcome }
     }
 

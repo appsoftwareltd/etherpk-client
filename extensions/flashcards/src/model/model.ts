@@ -71,6 +71,8 @@ export interface BulletFlashcards {
     nextDue: number | null
     /** Every one of them is suspended. */
     suspended: boolean
+    /** Those of them that are suspended, in order: what Resume Flashcard on the marker's menu resumes. */
+    suspendedIds: string[]
 }
 
 /** The Flashcard a Review shows now. */
@@ -78,13 +80,18 @@ export interface ReviewCard {
     id: string
     document: string
     line: number
+    /** Its Block is a bullet, which the Flashcard Editor edits; false for a paragraph, which opens in its document. */
+    bullet: boolean
     /** The bullets above it that do not give the Answer away, outermost first. */
     context: string[]
     /** What is shown before the Answer: the Question, with a Cloze's words as a blank. */
     question: QuotedBlock[]
     /** The Question once the answer is shown: a Cloze's words in place. */
     revealed: QuotedBlock[]
-    /** The Answer's blocks, shown under the Question; empty for a Cloze. */
+    /**
+     * The Answer's blocks, shown under the Question once it is revealed: a Cloze's are extra
+     * information, shown with the words it hides. Empty when it has none.
+     */
     answer: QuotedBlock[]
     cloze: boolean
     /** When its schedule says it is due (ms since the epoch); null for a Flashcard never reviewed. */
@@ -100,6 +107,26 @@ export interface ReviewCard {
     ahead: { due: number } | null
 }
 
+/**
+ * What the last action did that the person cannot see on the Flashcard now shown, until the next
+ * action: `suspended`, so the tab confirms a Suspend, which takes the Flashcard out of view; and
+ * `undone-gone`, an Undo that took back a change of a Flashcard no longer in the text, so another
+ * one is shown.
+ */
+export type ReviewNotice = 'suspended' | 'undone-gone'
+
+/**
+ * Why the Review before this one ended without the person ending it: `deleted-elsewhere`, the
+ * Review History was deleted in another tab or on another device while it was open.
+ */
+export type ReviewEnd = 'deleted-elsewhere'
+
+/** The Review to offer where one ends: the Flashcards waiting now in a scope, and how many. */
+export interface NextReview {
+    scope: ReviewScope
+    count: number
+}
+
 /** A Review of one scope, as the Review tab drives it. */
 export interface ReviewSession {
     readonly scope: ReviewScope
@@ -107,9 +134,12 @@ export interface ReviewSession {
     readonly current: ReviewCard | null
     /** How many are left in this Review, the one shown included. */
     readonly remaining: number
-    /** When the next Flashcard not waiting now comes back today (a learning step, or a skipped one), or null. */
+    /**
+     * When the next Flashcard not waiting now comes back today (a learning step, or a skipped one), or
+     * null. In a chosen bullet's Review, when the first one answered Again comes back.
+     */
     readonly nextAt: number | null
-    /** Learning steps due later today, which `reviewEarly` shows now. */
+    /** Learning steps due later today, which `reviewEarly` shows now; in a chosen bullet's Review, those answered Again. */
     readonly early: number
     /** What `reviewAhead` would add now, or null when no later day has any. */
     readonly ahead: AheadOffer | null
@@ -125,6 +155,15 @@ export interface ReviewSession {
     readonly undoable: number
     /** Why the last action did not happen, in words for the person, until the next action. */
     readonly failure: string | null
+    /** What the last action did out of sight, for the tab to confirm, until the next action. */
+    readonly notice: ReviewNotice | null
+    /**
+     * Why the Review open before this one ended, until the person starts this one (`startAgain`):
+     * nothing is shown meanwhile. Null for every other Review.
+     */
+    readonly ended: ReviewEnd | null
+    /** Start this Review, after the tab has said why the one before it ended. */
+    startAgain(): void
     answer(rating: Rating): Promise<void>
     undo(): Promise<void>
     /** Show the learning steps waiting later today now, once nothing else is left: the person asked. */
@@ -187,9 +226,31 @@ export interface FlashcardsModel {
      * the line moved, and the next scan will find it.
      */
     flashcardsAt(document: string, line: number, text?: string): BulletFlashcards | null
+    /**
+     * Where the first of `ids` still in the text is, as the last scan found it: its document and its
+     * Block's body line. Null when none is. A chosen bullet's end screens open it (Show in document).
+     */
+    placeOf(ids: readonly string[]): { document: string; line: number } | null
+    /**
+     * Where the first of `ids` the last scan found is now, read from its document as it is, edits
+     * the scan has not read yet included: the line the scan found while it still reads as the
+     * Flashcard's Question, else the nearest line that does. A line typed above it moves it, and
+     * the scan follows only a moment later. Null when the last scan found none of `ids`, the
+     * document cannot be read, or no line reads as the Question now (its words were changed, and
+     * the next scan finds it again). Edit and Show in document open it there.
+     */
+    placeNow(ids: readonly string[]): Promise<{ document: string; line: number } | null>
     session(scope: ReviewScope): ReviewSession
     /** Bring a suspended Flashcard back into its Reviews. */
     resume(id: string): Promise<void>
+    /** Take Flashcards out of every Review until they are resumed, keeping their schedules: the marker's menu. */
+    suspend(ids: readonly string[]): Promise<void>
+    /**
+     * The Review to offer once one of `scope` ends: for a chosen bullet, the Flashcards waiting under
+     * its document's concept, else the graph's; for a concept, the graph's. Null when nothing waits
+     * there, or the scope is the whole graph, whose Review is the one ending.
+     */
+    nextReview(scope: ReviewScope): NextReview | null
     /** Delete every Review and schedule of this person in this graph, on all their devices. */
     deleteHistory(): Promise<void>
     /** Moves on each time the Review History is deleted, so a Review started before it ends. */

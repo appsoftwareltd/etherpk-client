@@ -11,8 +11,8 @@
     import { assetUsageNeedles } from "#lib/document/asset-delete.js";
     import { ebookDeviceMemory } from "#lib/document/ebook/ebook-device-memory.js";
     import { EBOOK_FRAME_PATH } from "#lib/document/ebook/ebook-frame-policy.js";
-    import { ebookHighlightLabel, ebookHighlightSnapshot, ebookQuoteMarkdown, requestedEbookPlace, subscribeEbookPlaceRequests } from "#lib/document/ebook/ebook-links.js";
-    import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
+    import { ebookHighlightLabel, ebookHighlightSnapshot, ebookPlaceSnapshot, ebookQuoteMarkdown, requestedEbookPlace, subscribeEbookPlaceRequests } from "#lib/document/ebook/ebook-links.js";
+    import { ANNOTATION_ACTION_KIND, type AnnotationActionOutcome, type ClientAnnotationAction, annotationActionsFor, annotationActionsForPage, listAnnotationActions, runAnnotationAction } from "#lib/surface/annotation-actions.js";
     import { formatMinutes } from "#lib/document/ebook/ebook-pace.js";
     import { browserDictionaryShelf, createEbookDictionaries, type Definition } from "#lib/document/ebook/ebook-dictionaries.js";
     import { exportHighlights } from "#lib/document/ebook/export-highlights.js";
@@ -236,6 +236,25 @@
         const outcome = await runAnnotationAction(action, ebookHighlightSnapshot(draft, ebookLabel(), ebookRef), journal.write);
         if (outcome.kind === "written") reader.addHighlight(draft);
         sayOutcome(outcome, journal);
+    }
+
+    /** The place in view as an action is told of it: no words, and the link Copy to journal would write to a highlight there. */
+    const placeSnapshot = () => (reader.place ? ebookPlaceSnapshot({ cfi: reader.place.cfi, chapter: reader.place.chapter }, ebookLabel(), ebookRef) : null);
+    /** The actions with a button on the toolbar, for the page in view with nothing selected (`AnnotationAction.forPage`). */
+    const pageActions = $derived.by(() => {
+        const place = placeSnapshot();
+        return place ? annotationActionsForPage(annotationActions, place) : [];
+    });
+
+    /**
+     * An extension's action on the page in view, from its button on the toolbar. The action is told
+     * of the place alone, with the link to it. Nothing is selected, so nothing is highlighted.
+     */
+    async function runOnPage(action: ClientAnnotationAction) {
+        const place = placeSnapshot();
+        if (!place) return;
+        const journal = journalNow();
+        sayOutcome(await runAnnotationAction(action, place, journal.write), journal);
     }
 
     /** An extension's action on a highlight: its bullets to today's journal by Copy to journal's writer, and its notice. */
@@ -655,6 +674,13 @@
     </button>
 {/snippet}
 
+{#snippet menuIcon(iconName: string)}
+    <!-- A row's icon in the More menu, in the column the checkbox rows have their checkboxes in, as the
+         Context Menu draws a row's icon. -->
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- trusted markup from the icon table; an extension's own icon is sanitized there -->
+    <span class="grid size-4 shrink-0 place-items-center text-neutral-500 dark:text-neutral-400" aria-hidden="true" data-icon={iconName}>{@html iconSvg(iconName)}</span>
+{/snippet}
+
 {#snippet toggleRow(label: string, checked: boolean, testId: string, onchange: (next: boolean) => void)}
     <label class="gk-menu-item">
         <input class="gk-checkbox" type="checkbox" {checked} onchange={(event) => onchange(event.currentTarget.checked)} data-testid={testId} />
@@ -697,6 +723,10 @@
     <button type="button" class={[button, bookmarked && "etherpk-ebook-bookmarked"]} aria-label={bookmarkLabel} data-tooltip={bookmarkLabel} aria-pressed={bookmarked} onclick={toggleBookmark} data-testid="ebook-bookmark">{@render icon("bookmark")}</button>
     <button type="button" class={button} aria-label="Read aloud" data-tooltip="Read aloud" aria-pressed={reader.readAloud.state !== "off"} onclick={toggleReadAloud} data-testid="ebook-read-aloud">{@render icon("ebook-read-aloud")}</button>
     <button type="button" class={button} aria-label="Highlight text" data-tooltip="Highlight text as you select it" aria-description="Highlight text as you select it" aria-pressed={reader.highlightToolOn} onclick={() => reader.toggleHighlightTool()} data-testid="ebook-tool-highlight">{@render icon("highlight")}</button>
+    <!-- An extension's action for the page in view, such as Make a Flashcard. On a phone it is a row of the More menu. -->
+    {#each pageActions as action (action.id)}
+        <button type="button" class={`${button} max-sm:hidden`} aria-label={action.title} data-tooltip={action.title} onclick={() => runOnPage(action)} data-testid="ebook-page-action" data-action={action.id}>{@render icon(action.icon)}</button>
+    {/each}
     {#if !inBar}<span class="etherpk-ebook-divider"></span>{/if}
     <button type="button" class={button} aria-label="Undo" {...helpForKey("Undo", "Mod+Z")} disabled={!reader.canUndo} onclick={() => reader.undo()} data-testid="ebook-undo">{@render icon("undo")}</button>
     <button type="button" class={button} aria-label="Redo" {...helpForKey("Redo", "Mod+Shift+Z")} disabled={!reader.canRedo} onclick={() => reader.redo()} data-testid="ebook-redo">{@render icon("redo")}</button>
@@ -744,19 +774,23 @@
                     {#if keepError}<p class="px-3 text-sm text-red-700 dark:text-red-400" role="alert" data-testid="ebook-keep-error">{keepError}</p>{/if}
                 {/if}
                 <hr class="gk-menu-separator" />
+                <!-- On a phone this leaves the toolbar, so the page keeps the room. -->
+                {#each pageActions as action (action.id)}
+                    <button type="button" class="gk-menu-item sm:hidden" onclick={() => { moreOpen = false; void runOnPage(action); }} data-testid="ebook-more-page-action" data-action={action.id}>{@render menuIcon(action.icon)}{action.title}</button>
+                {/each}
                 {#if inGraph}
-                    <button type="button" class="gk-menu-item" onclick={toggleFavourite} data-testid="ebook-favourite">{favourite ? "Remove from favourites" : "Add to favourites"}</button>
+                    <button type="button" class="gk-menu-item" onclick={toggleFavourite} data-testid="ebook-favourite">{@render menuIcon("star")}{favourite ? "Remove from favourites" : "Add to favourites"}</button>
                 {/if}
                 {#if dictionaries}
-                    <button type="button" class="gk-menu-item" onclick={() => { moreOpen = false; dictionariesOpen = true; }} data-testid="ebook-dictionaries-open">Dictionaries</button>
+                    <button type="button" class="gk-menu-item" onclick={() => { moreOpen = false; dictionariesOpen = true; }} data-testid="ebook-dictionaries-open">{@render menuIcon("book")}Dictionaries</button>
                 {/if}
                 <!-- Shown without a place too, with the reason under it: a row that came and went would be hard to find. -->
-                <button type="button" class="gk-menu-item disabled:cursor-default disabled:text-(--gk-text-muted) disabled:hover:bg-transparent" disabled={!reader.hasPlace} aria-describedby={reader.hasPlace ? undefined : "ebook-forget-place-why"} onclick={forgetPlace} data-testid="ebook-forget-place">Forget my place</button>
+                <button type="button" class="gk-menu-item disabled:cursor-default disabled:text-(--gk-text-muted) disabled:hover:bg-transparent" disabled={!reader.hasPlace} aria-describedby={reader.hasPlace ? undefined : "ebook-forget-place-why"} onclick={forgetPlace} data-testid="ebook-forget-place">{@render menuIcon("reset")}Forget my place</button>
                 {#if !reader.hasPlace}<p id="ebook-forget-place-why" class="px-3 pb-1 text-sm text-(--gk-text-muted)" data-testid="ebook-forget-place-why">This EBook has no place to forget. It opens at its start.</p>{/if}
-                <button type="button" class="gk-menu-item" onclick={downloadOriginal} data-testid="ebook-download">Download the original</button>
+                <button type="button" class="gk-menu-item" onclick={downloadOriginal} data-testid="ebook-download">{@render menuIcon("download")}Download the original</button>
                 {#if files}
-                    <button type="button" class="gk-menu-item" onclick={openRename} data-testid="ebook-rename">Rename…</button>
-                    <button type="button" class="gk-menu-item" onclick={openDelete} data-testid="ebook-delete">Delete…</button>
+                    <button type="button" class="gk-menu-item" onclick={openRename} data-testid="ebook-rename">{@render menuIcon("rename")}Rename…</button>
+                    <button type="button" class="gk-menu-item" onclick={openDelete} data-testid="ebook-delete">{@render menuIcon("trash")}Delete…</button>
                 {/if}
             </div>
         </div>

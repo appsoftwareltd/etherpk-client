@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { ImageOptimizer } from '#lib/document/view/image-optimize.js'
 import type { AssetStore, SavedAsset } from '#lib/storage/fs/asset-store.js'
+import { HttpFailure } from '#lib/storage/synced/server-asset-store.js'
 
 import { startLibraryUpload, uploadToGraph } from './library-upload'
 
@@ -92,5 +93,13 @@ describe('startLibraryUpload', () => {
         expect(activity.state).toBe('failed')
         expect(activity.detail).toContain('The Sync Server refused seed-list.pdf.')
         expect(saved).toEqual([])
+    })
+
+    it('says a refusal in plain words, not the request that failed', async () => {
+        const failing: AssetStore = { ...store().store, save: async () => Promise.reject(new HttpFailure(400, 'asset begin failed: 400')) }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const { activity } = await startLibraryUpload(failing, [file('seed-list.pdf')], { optimizeImages: false })
+        expect(activity.detail).toBe('The Sync Server refused to store seed-list.pdf. Try again in a moment. If it is refused again, the server needs attention.')
+        warn.mockRestore()
     })
 })

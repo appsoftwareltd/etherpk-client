@@ -31,6 +31,11 @@ export interface OutlineBase {
     indent: number
     /** The 0-based lines shown, first and last included: a guide hangs only from one of these. */
     shown: { first: number; last: number }
+    /**
+     * The part is a Block's own lines, drawn as its text alone (the amendment of ADR 0224,
+     * 2026-12-08): the Block's text, not its dot, starts at the left edge, and no guide hangs.
+     */
+    plain?: boolean
 }
 
 /** The level an editor draws from; null (no value given) draws from column 0. */
@@ -38,7 +43,7 @@ export const outlineBaseFacet = Facet.define<OutlineBase | null, OutlineBase | n
     combine: (values) => values.find((value) => value !== null) ?? null,
     compare: (a, b) =>
         a === b ||
-        (!!a && !!b && a.depth === b.depth && a.indent === b.indent && a.shown.first === b.shown.first && a.shown.last === b.shown.last),
+        (!!a && !!b && a.depth === b.depth && a.indent === b.indent && a.shown.first === b.shown.first && a.shown.last === b.shown.last && a.plain === b.plain),
 })
 
 /** The level `state`'s editor draws from, or null for column 0. */

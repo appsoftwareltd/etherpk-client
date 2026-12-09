@@ -7,6 +7,7 @@ import {
     type ClientAnnotationAction,
     annotationActionText,
     annotationActionsFor,
+    annotationActionsForPage,
     listAnnotationActions,
     registerAnnotationAction,
     runAnnotationAction,
@@ -15,11 +16,17 @@ import { createContributionRegistry } from './contribution-registry'
 
 const highlight: AnnotationSnapshot = {
     kind: 'pdf',
+    subject: 'annotation',
     quote: 'water the beans',
     note: null,
     file: 'Garden Guide',
     line: 'water the beans [Garden Guide p.3](../assets/garden-guide.pdf#page=3)',
+    link: '[Garden Guide p.3](../assets/garden-guide.pdf#page=3)',
+    page: 3,
+    chapter: null,
 }
+/** The page in view, which a reader's toolbar button is pressed for. */
+const page: AnnotationSnapshot = { ...highlight, subject: 'page', quote: '', line: highlight.link }
 
 function action(overrides: Partial<ClientAnnotationAction> = {}): ClientAnnotationAction {
     return {
@@ -27,6 +34,7 @@ function action(overrides: Partial<ClientAnnotationAction> = {}): ClientAnnotati
         title: 'Make a Card',
         icon: 'default',
         extensionName: 'Garden',
+        forPage: false,
         appliesTo: () => true,
         lines: (annotation) => [`${annotation.line} #card`],
         done: () => "Card added to today's journal.",
@@ -82,9 +90,9 @@ describe('what an action writes', () => {
     })
 
     it('refuses a bullet nested deeper than the one before it allows, or by an odd number of spaces', () => {
-        expect(() => annotationActionText(action(), ['question', '    too deep'])).toThrow('deeper than the bullet before it allows')
-        expect(() => annotationActionText(action(), ['  first'])).toThrow('deeper than the bullet before it allows')
-        expect(() => annotationActionText(action(), ['question', ' odd'])).toThrow('deeper than the bullet before it allows')
+        expect(() => annotationActionText(action(), ['question', '    too deep'])).toThrow('deeper than the block before it allows')
+        expect(() => annotationActionText(action(), ['  first'])).toThrow('deeper than the block before it allows')
+        expect(() => annotationActionText(action(), ['question', ' odd'])).toThrow('deeper than the block before it allows')
     })
 
     it('writes each line it answers as a bullet of its own, in order', () => {
@@ -103,11 +111,21 @@ describe('what an action writes', () => {
         expect(annotationActionText(action(), [])).toBeNull()
     })
 
-    it('refuses a line with a line break in it, which would end the bullet and start a stray line', () => {
-        expect(() => annotationActionText(action(), ['first\n- second'])).toThrow(
-            'Annotation action "garden.card" answered a line holding a line break. Each bullet is one line.',
+    it("writes the lines after a block's first as its Continuation Lines, at its content column", () => {
+        expect(annotationActionText(action(), ['When do beans want water?\nat dawn or at dusk?', '  at dawn\n![Beans](../assets/beans.png)'])).toBe(
+            '- When do beans want water?\n  at dawn or at dusk?\n  - at dawn\n    ![Beans](../assets/beans.png)\n',
         )
-        expect(() => annotationActionText(action(), ['first\r'])).toThrow('a line holding a line break')
+        // A code block's lines keep their own indentation inside it, a `- ` in it being code.
+        expect(annotationActionText(action(), ['What does this print?', '  ```js\n- 1\n  indented\n```'])).toBe('- What does this print?\n  - ```js\n    - 1\n      indented\n    ```\n')
+        // A blank line inside a block keeps the block's indentation, so the block stays one branch.
+        expect(annotationActionText(action(), ['first\n\nsecond'])).toBe('- first\n  \n  second\n')
+    })
+
+    it('refuses a Continuation Line that would read as a block of its own, or a carriage return', () => {
+        expect(() => annotationActionText(action(), ['first\n- second'])).toThrow(
+            'Annotation action "garden.card" answered a block whose line "- second" would start a block of its own. Give each block its own line.',
+        )
+        expect(() => annotationActionText(action(), ['first\r'])).toThrow('a carriage return')
     })
 
     it('refuses an answer that is not a list of lines', () => {
@@ -198,12 +216,42 @@ describe('pressing an action', () => {
         )
         expect(write).toHaveBeenCalledOnce()
         expect(outcome).toEqual({ kind: 'written', notice: "Added to today's journal." })
-        expect(logged).toHaveBeenCalledWith('[annotation-actions] Garden: "garden.card" wrote its bullets and could not give its notice', fault)
+        expect(logged).toHaveBeenCalledWith('[annotation-actions] Garden: "garden.card" wrote its blocks and could not give its notice', fault)
     })
 
     it('says the bullets were added when the action answers a notice that is not words', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {})
         const outcome = await runAnnotationAction(action({ done: () => undefined as never }), highlight, async () => {})
         expect(outcome).toEqual({ kind: 'written', notice: "Added to today's journal." })
+    })
+})
+
+describe("an action on a reader's toolbar, for the page in view", () => {
+    it('is drawn only for an action that asks to be, and that applies to the page', () => {
+        const card = action({ id: 'garden.card', forPage: true })
+        const quoteOnly = action({ id: 'garden.quote', forPage: true, appliesTo: (annotation) => annotation.quote !== '' })
+        const rowsOnly = action({ id: 'garden.row' })
+        expect(annotationActionsForPage([card, quoteOnly, rowsOnly], page).map((one) => one.id)).toEqual(['garden.card'])
+        // On an annotation's row every action that applies is drawn, whether or not it is on the toolbar too.
+        expect(annotationActionsFor([card, quoteOnly, rowsOnly], highlight).map((one) => one.id)).toEqual(['garden.card', 'garden.quote', 'garden.row'])
+    })
+
+    it('leaves out an action that throws when asked, saying why in the console', () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const broken = action({
+            forPage: true,
+            appliesTo: () => {
+                throw new Error('beds is undefined')
+            },
+        })
+        expect(annotationActionsForPage([broken], page)).toEqual([])
+        expect(logged).toHaveBeenCalled()
+    })
+
+    it('writes what the action answers for the page, as for an annotation', async () => {
+        const write = vi.fn(async () => {})
+        const outcome = await runAnnotationAction(action({ forPage: true, lines: (one) => [`when to water? ${one.link} #card`] }), page, write)
+        expect(write).toHaveBeenCalledWith('- when to water? [Garden Guide p.3](../assets/garden-guide.pdf#page=3) #card\n')
+        expect(outcome.kind).toBe('written')
     })
 })

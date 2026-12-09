@@ -28,6 +28,7 @@ import { type AssetContextMenuTarget, openContextMenu, tryGetActiveCommandRegist
 import { assetClickCommand, assetExtension, assetExtensionAction, runAssetCommand } from '../../asset-affordances'
 
 import { editorDocument } from '../editor-document'
+import { isInDialog } from '../in-dialog'
 import { assetTargetAt, attachAssetContextMenu, buildAssetActions } from './asset-actions'
 import { parseImageDisplaySizeHint } from './image-display-size'
 import { hiddenSyntax, hiddenSyntaxPlugin, type HiddenSyntaxSpec } from './base-renderer'
@@ -74,7 +75,8 @@ class AssetActionsWidget extends WidgetType {
 
     toDOM(view: EditorView): HTMLElement {
         const resolve = () => assetLinkTarget(view, wrap, this.ref, 'end')
-        const wrap = buildAssetActions(view, this.ref, resolve, { className: 'cm-asset-actions', size: 16 })
+        // Inside a dialog, no Open (the file's tab would be behind it) and no Delete (Editor Content Rules → Editors inside a dialog).
+        const wrap = buildAssetActions(view, this.ref, resolve, { className: 'cm-asset-actions', size: 16, ...(isInDialog(view.state) ? { canOpen: false, canDelete: false } : {}) })
         attachAssetContextMenu(view, wrap, resolve)
         return wrap
     }
@@ -103,7 +105,8 @@ class AssetExtensionWidget extends WidgetType {
     }
 
     toDOM(view: EditorView): HTMLElement {
-        const action = assetExtensionAction(this.ref)
+        const canOpen = !isInDialog(view.state)
+        const action = assetExtensionAction(this.ref, canOpen)
         const pill: HTMLElement = document.createElement(action ? 'button' : 'span')
         pill.className = 'cm-asset-extension'
         pill.textContent = this.extension
@@ -121,7 +124,7 @@ class AssetExtensionWidget extends WidgetType {
             const target = resolve()
             if (!target) return
             view.focus()
-            void runAssetCommand(assetClickCommand(this.ref), target)
+            void runAssetCommand(assetClickCommand(this.ref, canOpen), target)
         })
         return pill
     }
@@ -248,7 +251,7 @@ export function assetLinkAugmentation(options: AssetLinkOptions): Extension {
             event.preventDefault()
             view.focus()
             const commands = tryGetActiveCommandRegistry()
-            const command = assetClickCommand(href)
+            const command = assetClickCommand(href, !isInDialog(view.state))
             if (commands?.has(command)) void commands.execute(command, target)
             return true
         },

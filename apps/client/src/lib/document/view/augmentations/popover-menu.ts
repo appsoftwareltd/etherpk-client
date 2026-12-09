@@ -114,35 +114,54 @@ let headingCount = 0
 /**
  * True while a popover is open against a control outside the editor (a Command Bar button at the
  * foot of the screen): the tooltip space is then the visible window, since the pane would leave the
- * button, and the popover with it, outside the space, where CodeMirror hides a tooltip.
+ * button, and the popover with it, outside the space, where CodeMirror hides a tooltip. Always true in
+ * an editor inside a dialog (`in-dialog.ts`), whose field is too small to hold a popover.
  */
 export const tooltipsOverWindow = Facet.define<boolean, boolean>({ combine: (values) => values.some(Boolean) })
 
+/** The visible part of the window: the visual viewport, which a phone's keyboard shortens. */
+function visibleWindow(): { left: number; top: number; right: number; bottom: number } {
+    const visual = window.visualViewport
+    const top = visual?.offsetTop ?? 0
+    const left = visual?.offsetLeft ?? 0
+    return { left, top, right: left + (visual?.width ?? window.innerWidth), bottom: top + (visual?.height ?? window.innerHeight) }
+}
+
+/**
+ * Where an editor's popovers may be drawn: CodeMirror places each one above or below the text inside
+ * it, and shrinks it to the room it finds there. The visible window when the editor says so
+ * ({@link tooltipsOverWindow}): a popover opened from a Command Bar button, and every popover of an
+ * editor inside a dialog (`in-dialog.ts`), whose own box may be a line tall, so a popover there is
+ * drawn at full size over the dialog. Otherwise the scroller that scrolls the editor, so a docked
+ * document's popover does not spill into its neighbour.
+ */
+export function popoverSpace(view: EditorView): { left: number; top: number; right: number; bottom: number } {
+    if (view.state.facet(tooltipsOverWindow)) return visibleWindow()
+    return scrollerSpace(view)
+}
+
 // Share one facet across the completion extensions. The browser viewport alone is too wide
 // for a docked document: a tooltip there can spill into its neighbour and create pane overflow.
-const paneTooltips = tooltips({
-    tooltipSpace(view) {
-        if (view.state.facet(tooltipsOverWindow)) {
-            const visual = window.visualViewport
-            const top = visual?.offsetTop ?? 0
-            const left = visual?.offsetLeft ?? 0
-            return { left, top, right: left + (visual?.width ?? window.innerWidth), bottom: top + (visual?.height ?? window.innerHeight) }
-        }
-        // The scroller that scrolls the editor bounds it: an older day in a Journal Roll is as tall
-        // as its text, and its own scroller would let a menu run off the pane (editor-scroller.ts).
-        const scroll = editorScroller(view)
-        const rect = scroll.getBoundingClientRect()
-        const viewport = view.dom.ownerDocument.documentElement
-        const left = rect.left + scroll.clientLeft * view.scaleX
-        const top = rect.top + scroll.clientTop * view.scaleY
-        return {
-            left: Math.max(0, left),
-            right: Math.min(viewport.clientWidth, left + scroll.clientWidth * view.scaleX),
-            top: Math.max(0, top),
-            bottom: Math.min(viewport.clientHeight, top + scroll.clientHeight * view.scaleY),
-        }
-    },
-})
+// Every tooltip of the editor reads the same space: the completions' and the `showTooltip` popovers'
+// (the Date Picker, the table size, the concept picker) alike.
+const paneTooltips = tooltips({ tooltipSpace: popoverSpace })
+
+/** The space inside the scroller that scrolls the editor. */
+function scrollerSpace(view: EditorView): { left: number; top: number; right: number; bottom: number } {
+    // The scroller that scrolls the editor bounds it: an older day in a Journal Roll is as tall
+    // as its text, and its own scroller would let a menu run off the pane (editor-scroller.ts).
+    const scroll = editorScroller(view)
+    const rect = scroll.getBoundingClientRect()
+    const viewport = view.dom.ownerDocument.documentElement
+    const left = rect.left + scroll.clientLeft * view.scaleX
+    const top = rect.top + scroll.clientTop * view.scaleY
+    return {
+        left: Math.max(0, left),
+        right: Math.min(viewport.clientWidth, left + scroll.clientWidth * view.scaleX),
+        top: Math.max(0, top),
+        bottom: Math.min(viewport.clientHeight, top + scroll.clientHeight * view.scaleY),
+    }
+}
 
 /**
  * Recompute every open popover from the state as it is now. A popover normally recomputes only on

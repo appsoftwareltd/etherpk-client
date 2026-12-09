@@ -33,6 +33,7 @@ import { createAppRunMemory } from './app/app-run-memory'
 import { keepCaretAfterPaste, PasteMoment } from './augmentations/paste-caret-guard'
 import { pasteAsFence } from './augmentations/paste-to-fence'
 import { markdownWithCodeHighlight } from './augmentations/code-highlight'
+import { inlineHtmlSpec } from './augmentations/inline-html'
 import { markdownFormatSpec, RULE_LINE_CLASS } from './augmentations/markdown-format'
 import { assetExtension } from '../asset-affordances'
 import { assetLinkSpec } from './augmentations/asset-link'
@@ -55,7 +56,7 @@ import { learnedFreeTags, taskTagCompletion } from './augmentations/task-tag-com
 import { wikilinkCompletion } from './augmentations/wikilink-complete'
 import { refreshWikilinks, wikilinkAugmentation } from './augmentations/wikilink'
 import { displayNameForRef } from '../../storage/fs/asset-store'
-import { collaborative, isEdit } from './cm-document'
+import { collaborative, EXTERNAL, isEdit } from './cm-document'
 import { editorDefaultKeymap, withoutBackForwardKeys } from './editor-default-keymap'
 import { editorDocument } from './editor-document'
 import { bookmarkMarks, bookmarkedLines, syncBookmarkMarks } from './augmentations/bookmark-marks'
@@ -69,6 +70,7 @@ import { taskChangeSpec } from './task-change'
 import { anchorLine, lineAnchor } from './line-anchor'
 import { type ShownRangeEdge } from './edit-refused'
 import { shownRange, shownRangeIn, showsPart } from './shown-range'
+import { editorWaits, endTextWait, textArriving } from './text-arriving'
 import { followKeyboard, requestReveal, revealCellFocus, revealFocus, revealOnlyWhileFocused } from './augmentations/reveal-policy'
 import { findHighlight, selectMatch, showFindMatches } from './augmentations/find-highlight'
 import { deleteTableAtCaret } from './table-edit'
@@ -95,6 +97,8 @@ import { collapsedExtensionFences, fenceIdAt, interactiveFences } from './augmen
 import { mapSizeEdits } from '../map-text'
 import { type TaskPart, taskPartRange } from './task-part-range'
 import { blockViewRange } from './block-view-range'
+import { blockPartNames, blockPartRange } from './block-part-range'
+import { oneBlock } from './one-block'
 import { lineIndent } from '../outliner'
 import { collectRefusals, editorFixture, type FixtureOptions, type HeadlessEditor, press } from './testing/editor-state-fixture'
 import { FIND_REPLACE_EVENT, FIND_SELECT_EVENT } from '../find/find-edit'
@@ -1048,6 +1052,8 @@ describe('prose is deliberately boring: leading spaces', () => {
 
 /** The tag a decoration's class is shown as in {@link presented}, or null for one it leaves out. */
 function shownAs(cls: string): string | null {
+    const html = /cm-md-html-([a-z]+)/.exec(cls)
+    if (html) return html[1]
     const heading = /cm-md-(h\d)/.exec(cls)
     if (heading) return heading[1]
     if (cls.includes('cm-md-code')) return 'code'
@@ -1070,6 +1076,8 @@ function presented(fixture: string, caret?: string, spec: HiddenSyntaxSpec = mar
     const { state } = editorFixture(fixture, { extensions: [markdownWithCodeHighlight()], caret })
     const decorations = hiddenSyntaxPieces(spec, state, [{ from: 0, to: state.doc.length }])
     const hidden = decorations.filter((d) => d.value === hiddenSyntax)
+    // A replace that draws a widget in place of its text (Inline HTML's `<br>`), shown as `↵`.
+    const widgets = decorations.filter((d) => d.from < d.to && (d.value.spec as { widget?: unknown }).widget !== undefined)
     const classOf = (d: (typeof decorations)[number]) => (d.value.spec as { class?: string }).class ?? ''
     const ruleLines = new Set(decorations.filter((d) => d.from === d.to && classOf(d).includes(RULE_LINE_CLASS)).map((d) => state.doc.lineAt(d.from).number))
     // In decoration order, which is the tree's: an outer construct's mark before an inner one's.
@@ -1083,7 +1091,8 @@ function presented(fixture: string, caret?: string, spec: HiddenSyntaxSpec = mar
         let text = ''
         let open: string[] = []
         for (let pos = line.from; pos < line.to; pos++) {
-            if (hidden.some((h) => h.from <= pos && pos < h.to)) continue
+            if (widgets.some((w) => w.from === pos)) text += '↵'
+            if (hidden.some((h) => h.from <= pos && pos < h.to) || widgets.some((w) => w.from <= pos && pos < w.to)) continue
             const tags = marks.filter((m) => m.from <= pos && pos < m.to).map((m) => m.tag)
             let kept = 0
             while (kept < open.length && open[kept] === tags[kept]) kept++
@@ -1168,6 +1177,24 @@ presentationTable('a mark that runs onto the next line starts that line at its t
     // CommonMark reads the line as the paragraph's text; the outline reads a bullet, whose marker the
     // content clamp lifts with its indent, so the mark starts after the marker.
     { rule: 'a later line the outline reads as a bullet starts after its marker', precedent: 'EtherPK', before: '- a `b\n        - c` d\n- x|', shows: '- a <code>b</code>\n        - <code>c</code> d\n- x' },
+])
+
+// ── Editor Content Rules → Inline HTML ───────────────────────────────────────────────────────
+
+// An element of the set inline-html.ts draws, written inside a line: its text drawn as the element,
+// its tags hidden off the caret's line as a mark's markers are. Shown here as the element around
+// its text; on the caret's line the raw tags stay, outside the element's own.
+presentationTable('inline HTML is drawn as the element it describes', [
+    { rule: 'a styled element draws its text and hides its tags off the caret’s line', precedent: 'Logseq', before: '- a <span style="color: red">red</span> b\n- x|', shows: '- a <span>red</span> b\n- x', spec: inlineHtmlSpec },
+    { rule: 'the caret’s line shows the tags as typed, around the drawn text', precedent: 'EtherPK', before: '- a <u>under</u>|', shows: '- a <u><u>under</u></u>', spec: inlineHtmlSpec },
+    { rule: 'nested elements each draw', precedent: 'Logseq', before: '<b>x <i>y</i></b>\n\nz|', shows: '<b>x <i>y</i></b>\n\nz', spec: inlineHtmlSpec },
+    { rule: 'an unclosed tag stays the text it is', precedent: 'EtherPK', before: 'a <b>b\n\nx|', shows: 'a <b>b\n\nx', spec: inlineHtmlSpec },
+    { rule: 'an element outside the set stays the text it is', precedent: 'EtherPK', before: '<abbr>x</abbr> y\n\nz|', shows: '<abbr>x</abbr> y\n\nz', spec: inlineHtmlSpec },
+    { rule: 'a line that is only HTML stays the text it is', precedent: 'EtherPK', before: '<div>x</div>\n\ny|', shows: '<div>x</div>\n\ny', spec: inlineHtmlSpec },
+    { rule: 'a tag in inline code is code', precedent: 'CommonMark', before: 'a `<b>x</b>`\n\ny|', shows: 'a `<b>x</b>`\n\ny', spec: inlineHtmlSpec },
+    { rule: 'a <br> off the caret’s line breaks the line', precedent: 'Logseq', before: '- a<br>b\n- x|', shows: '- a↵b\n- x', spec: inlineHtmlSpec },
+    { rule: 'a <br> on the caret’s line is shown as typed', precedent: 'EtherPK', before: '- a<br>b|', shows: '- a<br>b', spec: inlineHtmlSpec },
+    { rule: 'an element over two lines hides each tag by its own line', precedent: 'EtherPK', before: '<b>a\nb|</b>\n\nx', shows: '<b>a</b>\n<b>b</b></b>\n\nx', spec: inlineHtmlSpec },
 ])
 
 describe('a link to a file says what kind of file it is', () => {
@@ -5104,6 +5131,140 @@ describe('a bookmark follows its line (ADR 0160)', () => {
     }
 })
 
+// An editor drawn before its document's text has been read shows an empty buffer, which is not the
+// document: on a folder graph the text replaces whatever is in the buffer when it lands, so a word
+// typed meanwhile showed and then went (found 2026-12-08). Until the text is there the editor takes
+// none of the person's edits, says nothing about the keys, and takes the text itself; then it is an
+// editor like any other, its widgets writable again (`text-arriving.ts`). Most rows run over a
+// buffer with lines in it, where each key would change something were the editor not waiting.
+describe('an editor whose text is still arriving (EtherPK)', () => {
+    // After everything else, as the live stack registers it after `shown-range`: filters run last-registered first.
+    const waiting = (before: string, extensions: Extension[] = []) => editorFixture(before, { extensions: [...extensions, textArriving(true)] })
+    const KITCHEN = '- the bread bin\n- the top drawer'
+    /** The text landing as the store delivers it to the editor. */
+    const land = (editor: HeadlessEditor) => editor.dispatch(editor.state.update({ changes: { from: 0, insert: KITCHEN }, annotations: EXTERNAL.of(true) }))
+    /** The wait ends, as the View ends it when the store says the text is there. */
+    const arrive = (editor: HeadlessEditor) => editor.dispatch(editor.state.update(endTextWait()))
+    /** A bullet and a child: Enter, Backspace, Delete, Tab, Shift+Tab and the line moves all change it. */
+    const OUTLINE = '- one\n  - a\n  - tw|o\n- three'
+
+    it('typing writes nothing (EtherPK)', () => {
+        const editor = waiting(OUTLINE)
+        editor.type('carrot')
+        expect(editor.fixture()).toBe(OUTLINE)
+    })
+    for (const key of ['Enter', 'Backspace', 'Delete', 'Tab', 'Shift-Tab', 'Alt-ArrowUp', 'Alt-ArrowDown']) {
+        it(`${key} writes nothing (EtherPK)`, () => {
+            const editor = waiting(OUTLINE)
+            editor.key(key)
+            expect(editor.fixture()).toBe(OUTLINE)
+        })
+    }
+    it('Tab on an empty buffer starts no bullet (EtherPK)', () => {
+        const editor = waiting('|')
+        editor.key('Tab')
+        expect(editor.fixture()).toBe('|')
+    })
+    it('a paste writes nothing (EtherPK)', () => {
+        const editor = waiting(OUTLINE)
+        editor.paste('- carrot')
+        expect(editor.fixture()).toBe(OUTLINE)
+    })
+    it('Mod+Z takes nothing back while it waits (EtherPK)', () => {
+        // A collaborator's change is in the history of an editor bound to a shared text.
+        const editor = waiting(OUTLINE, [collaborative.of(true)])
+        editor.dispatch(editor.state.update({ changes: { from: 0, insert: '- zero\n' } }))
+        editor.key('Mod-z')
+        expect(editor.text()).toBe('- zero\n- one\n  - a\n  - two\n- three')
+    })
+    it('in an editor bound to a shared text, the person’s typing is dropped and a change with no user event, the text or a collaborator’s, passes (EtherPK)', () => {
+        const editor = waiting('|', [collaborative.of(true)])
+        editor.type('carrot')
+        expect(editor.text()).toBe('')
+        editor.dispatch(editor.state.update({ changes: { from: 0, insert: KITCHEN } }))
+        expect(editor.text()).toBe(KITCHEN)
+    })
+    it('the text arriving is taken, and the keys write once it has (EtherPK)', () => {
+        const editor = waiting('|')
+        land(editor)
+        expect(editor.text()).toBe(KITCHEN)
+        arrive(editor)
+        editor.select(editor.state.doc.line(1).to)
+        editor.type(' and the jar')
+        expect(editor.text()).toBe('- the bread bin and the jar\n- the top drawer')
+    })
+    it('waits only while its document shows nothing and the store is still loading it, unless a shared text would merge what is typed, as in a synced tab (EtherPK)', () => {
+        expect(editorWaits({ loading: true, empty: true, shared: false, part: false })).toBe(true)
+        // A remount over text already there has nothing to wait for.
+        expect(editorWaits({ loading: true, empty: false, shared: false, part: false })).toBe(false)
+        expect(editorWaits({ loading: true, empty: true, shared: true, part: false })).toBe(false)
+        expect(editorWaits({ loading: true, empty: true, shared: true, part: true })).toBe(true)
+        expect(editorWaits({ loading: false, empty: true, shared: false, part: true })).toBe(false)
+    })
+    it('the editor is read-only while it waits, and only then (EtherPK)', () => {
+        const editor = waiting('|')
+        expect(editor.state.readOnly).toBe(true)
+        arrive(editor)
+        expect(editor.state.readOnly).toBe(false)
+        expect(editorFixture('|', { extensions: [textArriving(false)] }).state.readOnly).toBe(false)
+    })
+    it('an editor opened read-only stays read-only after the wait, wherever its read-only stands (EtherPK)', () => {
+        for (const extensions of [[EditorState.readOnly.of(true), textArriving(true)], [textArriving(true), EditorState.readOnly.of(true)]]) {
+            const editor = editorFixture('|', { extensions })
+            arrive(editor)
+            expect(editor.state.readOnly).toBe(true)
+        }
+        expect(editorFixture('|', { extensions: [textArriving(false), EditorState.readOnly.of(true)] }).state.readOnly).toBe(true)
+    })
+    it('an editor showing part of a document refuses nothing while it waits: there is nothing to refuse yet (EtherPK)', () => {
+        const editor = waiting('|', [lineAnchor(), shownRange(taskPartRange('description'))])
+        const refusals = collectRefusals(editor)
+        editor.type('carrot')
+        editor.key('Enter')
+        expect(editor.fixture()).toBe('|')
+        expect(refusals).toEqual([])
+    })
+    describe('a widget drawn in the wait', () => {
+        afterEach(() => setActiveContributionRegistry(null))
+        /** Whether each Interactive Fence's widget is drawn writable. */
+        const writable = (state: EditorState): boolean[] => {
+            const found: boolean[] = []
+            for (const source of state.facet(EditorView.decorations)) {
+                if (typeof source === 'function') continue
+                for (const each = source.iter(); each.value; each.next()) {
+                    const widget = (each.value.spec as { widget?: { writable?: boolean } }).widget
+                    if (widget && typeof widget.writable === 'boolean') found.push(widget.writable)
+                }
+            }
+            return found
+        }
+        it('is writable once the text has arrived, as in an editor that never waited (EtherPK)', () => {
+            const registry = createContributionRegistry()
+            registerInteractiveFence(registry, 'map', { height: () => 320, mount: () => ({ update: () => {}, destroy: () => {} }) })
+            setActiveContributionRegistry(registry)
+            const editor = waiting('|', [interactiveFenceAugmentation()])
+            editor.dispatch(editor.state.update({ changes: { from: 0, insert: 'Intro\n```map\nGarden @ 50.74860, -4.07890\n```' }, annotations: EXTERNAL.of(true) }))
+            expect(writable(editor.state)).toEqual([false])
+            arrive(editor)
+            expect(writable(editor.state)).toEqual([true])
+        })
+        // An image's resize handle and Rotate, and a video's resize handle, are drawn only where the
+        // editor can be written: drawn in the wait, they come once the text has arrived.
+        for (const { name, line, augmentation } of [
+            { name: 'a picture', line: '- ![Garden|800](../assets/garden.png)', augmentation: () => imageEmbedAugmentation({ resolveAsset: async () => null }) },
+            { name: 'a video', line: '- ![Walk](../assets/walk.mp4)', augmentation: () => mediaEmbedAugmentation({ resolveAsset: async () => null }) },
+        ]) {
+            it(`${name} is drawn writable once the text has arrived (EtherPK)`, () => {
+                const editor = waiting('|', [augmentation()])
+                editor.dispatch(editor.state.update({ changes: { from: 0, insert: `- Garden\n${line}` }, annotations: EXTERNAL.of(true) }))
+                expect(writable(editor.state)).toEqual([false])
+                arrive(editor)
+                expect(writable(editor.state)).toEqual([true])
+            })
+        }
+    })
+})
+
 // An editor showing one part of a task, the Task Editor's description, comments or additional
 // context (ADR 0170, `shown-range.ts`): the keys work as anywhere, inside the lines shown, and an edit reaching past them
 // is refused, leaving the document as it was.
@@ -5795,4 +5956,273 @@ describe('the buttons an extension draws after a link, and the bullet one puts u
             expect(press(row.before, row.line).after).toBeNull()
         })
     }
+})
+
+// A field that holds one Block (ADR 0224, `one-block.ts`): the Question of Make a Flashcard and of
+// the Flashcard Editor. Enter never starts a second Block there: it hands the keyboard to the next
+// field, as Enter in the Task Editor's title does not split the task. The field is one line (the
+// amendment of 2026-12-08): Shift+Enter moves on too, as in a text field, and a line break typed or
+// pasted there is a space. Continuation Lines the Block already has stay, and Enter in a code block
+// of the field is the code block's own.
+describe('a field of one Block (ADR 0224)', () => {
+    /** `key` pressed in an editor marked as one Block: the text it leaves, and how often the field asked to move on. */
+    function pressOne(before: string, key: string, extensions: Extension[] = []): { after: string; movedOn: number } {
+        let movedOn = 0
+        const editor = editorFixture(before, { extensions: [oneBlock(() => (movedOn += 1)), ...extensions] })
+        if (extensions.length > 0) editor.dispatch(editor.state.update({ effects: anchorLine.of(editor.state.doc.line(1).from) }))
+        for (const each of key.split(' ')) editor.key(each)
+        return { after: editor.fixture(), movedOn }
+    }
+    const rows: Array<Rule & { movedOn: number }> = [
+        { rule: 'Enter at the end of the Block moves on to the next field and writes nothing', precedent: 'EtherPK', before: '- When do beans want water?|', key: 'Enter', after: '- When do beans want water?|', movedOn: 1 },
+        { rule: 'Enter inside the Block moves on and never splits it', precedent: 'EtherPK', before: '- When do |beans want water?', key: 'Enter', after: '- When do |beans want water?', movedOn: 1 },
+        { rule: 'Enter on a Continuation Line moves on and never starts a Block after it', precedent: 'EtherPK', before: '- When do beans want water?\n  at dawn|', key: 'Enter', after: '- When do beans want water?\n  at dawn|', movedOn: 1 },
+        { rule: 'Enter over a selection moves on and keeps the words', precedent: 'EtherPK', before: '- When do «beans» want water?', key: 'Enter', after: '- When do «beans» want water?', movedOn: 1 },
+        { rule: 'Shift+Enter at the end of the Block moves on, as Enter does in a field of one line', precedent: 'EtherPK', before: '- When do beans want water?|', key: 'Shift-Enter', after: '- When do beans want water?|', movedOn: 1 },
+        { rule: 'Shift+Enter on a Continuation Line the Block already has moves on and adds no line', precedent: 'EtherPK', before: '- When do beans want water?\n  at dawn|', key: 'Shift-Enter', after: '- When do beans want water?\n  at dawn|', movedOn: 1 },
+        { rule: "Enter in a code block of the Block is the code block's own: a new code line", precedent: 'EtherPK', before: '- What does this print?\n  ```js\n  let a = 1|\n  ```', key: 'Enter', after: '- What does this print?\n  ```js\n  let a = 1\n  |\n  ```', movedOn: 0 },
+    ]
+    for (const row of rows) {
+        it(`${row.key}: ${row.rule} (${row.precedent})`, () => {
+            const { after, movedOn } = pressOne(row.before, row.key)
+            expect(after).toBe(row.after)
+            expect(movedOn).toBe(row.movedOn)
+        })
+    }
+
+    it('Enter in the Question of a Flashcard in a document moves on and writes nothing to the document (EtherPK; Task Editor)', () => {
+        const flashcard = '- When do beans want water? [[Flashcard]]|\n  - at dawn\n- Kitchen'
+        const { after, movedOn } = pressOne(flashcard, 'Enter', [lineAnchor(), shownRange(blockPartRange('own', blockPartNames({ own: 'Question' }).own))])
+        expect(after).toBe(flashcard)
+        expect(movedOn).toBe(1)
+    })
+
+    it('Shift+Enter in the Question of a Flashcard in a document moves on and writes nothing (EtherPK; a text field)', () => {
+        const flashcard = '- When do beans want water? [[Flashcard]]|\n  - at dawn\n- Kitchen'
+        const { after, movedOn } = pressOne(flashcard, 'Shift-Enter', [lineAnchor(), shownRange(blockPartRange('own', blockPartNames({ own: 'Question' }).own))])
+        expect(after).toBe(flashcard)
+        expect(movedOn).toBe(1)
+    })
+
+    it('a line break pasted into the field is a space: the Block stays one line (EtherPK; a text field)', () => {
+        const editor = editorFixture('- When do |want water?', { extensions: [oneBlock(() => {})] })
+        editor.paste('beans\n  and peas ')
+        expect(editor.fixture()).toBe('- When do beans and peas |want water?')
+    })
+
+    it("a line break pasted into a code block of the field is the code block's own (EtherPK)", () => {
+        const editor = editorFixture('- What does this print?\n  ```js\n  let a = 1|\n  ```', { extensions: [oneBlock(() => {})] })
+        editor.paste('\n  let b = 2')
+        expect(editor.text()).toBe('- What does this print?\n  ```js\n  let a = 1\n  let b = 2\n  ```')
+    })
+
+    it('a line break typed by a field button (Use the selected words) is a space (EtherPK)', () => {
+        const editor = editorFixture('- Which row is |', { extensions: [oneBlock(() => {})] })
+        editor.type('watered\nfourth?')
+        expect(editor.fixture()).toBe('- Which row is watered fourth?|')
+    })
+
+    it('an editor not marked as one Block splits the Block on Enter, as anywhere (Logseq)', () => {
+        const editor = editorFixture('- When do beans want water?|')
+        editor.key('Enter')
+        expect(editor.fixture()).toBe('- When do beans want water?\n- |')
+    })
+})
+
+// The Flashcard Editor's Question (the amendment of ADR 0224, 2026-12-08): the Block's own lines drawn
+// as its text alone, with no bullet, and the Flashcard marker kept in the document but not shown
+// (`hidden-link.ts`). The person cannot see the bullet or the marker, so no key deletes, changes or
+// splits either of them, and none is refused about them: a key goes around them to the words the
+// person sees, as if they were not there.
+describe('the Question field: the marker kept and hidden, the bullet hidden', () => {
+    const isMarker = (concept: string) => concept.toLowerCase() === 'flashcard'
+    /** An editor showing the Question of the Flashcard on the line holding `|`, with its marker hidden. */
+    function question(before: string) {
+        const editor = editorFixture(before, { extensions: [oneBlock(() => {}), lineAnchor(), shownRange(blockPartRange('own', blockPartNames({ own: 'Question' }).own, isMarker))] })
+        const line = editor.state.doc.lineAt(editor.head())
+        editor.dispatch(editor.state.update({ effects: anchorLine.of(line.from) }))
+        return editor
+    }
+    const rows: Rule[] = [
+        { rule: 'Backspace just after the hidden marker deletes the character before it', precedent: 'EtherPK', before: '- What do beans climb? [[Flashcard]]|\n  - poles', key: 'Backspace', after: '- What do beans climb| [[Flashcard]]\n  - poles' },
+        { rule: 'Delete just before the hidden marker deletes the character after it', precedent: 'EtherPK', before: '- What do beans| [[Flashcard]] climb?\n  - poles', key: 'Delete', after: '- What do beans| [[Flashcard]]climb?\n  - poles' },
+        { rule: 'Backspace over a selection holding the hidden marker deletes the words and keeps the marker', precedent: 'EtherPK', before: '- «What do beans [[Flashcard]] climb»?\n  - poles', key: 'Backspace', after: '- | [[Flashcard]]?\n  - poles' },
+        { rule: 'Backspace at the start of the Question does nothing: the bullet and the line above are not shown', precedent: 'EtherPK', before: '- Kitchen\n- |What do beans climb? [[Flashcard]]\n  - poles', key: 'Backspace', after: '- Kitchen\n- |What do beans climb? [[Flashcard]]\n  - poles' },
+        { rule: 'Backspace at the start of the first Block of a document does nothing either', precedent: 'EtherPK', before: '- |What do beans climb? [[Flashcard]]\n  - poles', key: 'Backspace', after: '- |What do beans climb? [[Flashcard]]\n  - poles' },
+        { rule: 'Delete at the end of a Question whose marker ends it does nothing: the answer is another field', precedent: 'EtherPK', before: '- What do beans climb?| [[Flashcard]]\n  - poles', key: 'Delete', after: '- What do beans climb?| [[Flashcard]]\n  - poles' },
+    ]
+    for (const row of rows) {
+        it(`${row.key}: ${row.rule} (${row.precedent})`, () => {
+            const editor = question(row.before)
+            const refusals = collectRefusals(editor)
+            editor.key(row.key)
+            expect(editor.fixture()).toBe(row.after)
+            expect(refusals).toEqual([])
+        })
+    }
+
+    it('words typed at the end of a line the hidden marker ends go before the marker, where the caret is drawn (EtherPK)', () => {
+        const editor = question('- How tall do bean [[Flashcard]]|\n  - poles')
+        editor.type('s?')
+        expect(editor.fixture()).toBe('- How tall do beans?| [[Flashcard]]\n  - poles')
+    })
+
+    // The Question draws only the words (Editor Content Rules → The Question field, 2026-12-08): a key
+    // that acts on a line or a Block has nothing to act on there, so it does nothing and says nothing,
+    // as such a key does in a text field. It is consumed, so it reaches neither the dialog nor the page
+    // behind (Ctrl+Shift+Enter once submitted Make a Flashcard).
+    const blockKeys: { key: string; what: string }[] = [
+        { key: 'Mod-Shift-Enter', what: 'makes no task' },
+        { key: 'Mod-.', what: 'folds nothing' },
+        { key: 'Mod-Shift-.', what: 'opens no block menu' },
+        { key: 'Alt-ArrowUp', what: 'moves no Block up' },
+        { key: 'Alt-ArrowDown', what: 'moves no Block down' },
+        { key: 'Alt-Shift-ArrowUp', what: 'moves no Block up' },
+        { key: 'Alt-Shift-ArrowDown', what: 'moves no Block down' },
+        { key: 'Mod-Enter', what: 'starts no line after the Block' },
+    ]
+    for (const { key, what } of blockKeys) {
+        it(`${key} in the Question ${what}, says nothing, and is kept from the dialog (EtherPK; a text field)`, () => {
+            const before = '- Kitchen\n  - Peas\n  - What do beans| climb? [[Flashcard]]\n    - poles\n  - Leeks'
+            const editor = question(before)
+            const refusals = collectRefusals(editor)
+            expect(editor.key(key)).toBe(true)
+            expect(editor.fixture()).toBe(before)
+            expect(refusals).toEqual([])
+        })
+    }
+
+    // Tab and Shift+Tab in a field of one line are focus keys, as in a text input (UI Interaction
+    // Quality, rule 8): the editor leaves them unhandled, so the browser moves the keyboard to the next
+    // control or the one before, and the Question never traps it.
+    for (const key of ['Tab', 'Shift-Tab']) {
+        it(`${key} in the Question is left to the browser, which moves the keyboard out of the field; nothing is written or said (EtherPK; a text field)`, () => {
+            const before = '- Kitchen\n  - Peas\n  - What do beans| climb? [[Flashcard]]\n    - poles\n  - Leeks'
+            const editor = question(before)
+            const refusals = collectRefusals(editor)
+            expect(editor.key(key)).toBe(false)
+            expect(editor.fixture()).toBe(before)
+            expect(refusals).toEqual([])
+        })
+    }
+
+    it('Tab in the Answer, an editor of several Blocks, still indents a Block (Logseq)', () => {
+        const editor = editorFixture('- What do beans climb? [[Flashcard]]\n  - poles\n  - ca|nes', { extensions: [lineAnchor(), shownRange(blockPartRange('nested', blockPartNames({ nested: 'Answer' }).nested))] })
+        editor.dispatch(editor.state.update({ effects: anchorLine.of(0) }))
+        expect(editor.key('Tab')).toBe(true)
+        expect(editor.fixture()).toBe('- What do beans climb? [[Flashcard]]\n  - poles\n    - ca|nes')
+    })
+
+    it('the Answer, an editor of several Blocks, keeps the block keys: Alt+Down moves a Block (Logseq)', () => {
+        const editor = editorFixture('- What do beans climb? [[Flashcard]]\n  - po|les\n  - canes', { extensions: [lineAnchor(), shownRange(blockPartRange('nested', blockPartNames({ nested: 'Answer' }).nested))] })
+        editor.dispatch(editor.state.update({ effects: anchorLine.of(0) }))
+        editor.key('Alt-ArrowDown')
+        expect(editor.fixture()).toBe('- What do beans climb? [[Flashcard]]\n  - canes\n  - po|les')
+    })
+
+    // Select All in the Question selects the words the person sees, never the hidden bullet or the
+    // hidden marker at its ends, so Backspace then clears the words as in a text field (2026-12-08).
+    it('Mod-a in the Question selects only the words shown (EtherPK; a text field)', () => {
+        const editor = question('- What do beans| climb? [[Flashcard]]\n  - poles')
+        editor.key('Mod-a')
+        expect(editor.fixture()).toBe('- «What do beans climb?» [[Flashcard]]\n  - poles')
+    })
+
+    it('Mod-a then Backspace in the Question clears the words, keeps the hidden marker, and says nothing (EtherPK; a text field)', () => {
+        const editor = question('- What do beans| climb? [[Flashcard]]\n  more words\n  - poles')
+        const refusals = collectRefusals(editor)
+        editor.key('Mod-a')
+        editor.key('Backspace')
+        expect(editor.fixture()).toBe('- | [[Flashcard]]\n  - poles')
+        expect(refusals).toEqual([])
+    })
+
+    it('Mod-a in a Question with no hidden marker selects from after the hidden bullet to the end (EtherPK; Make a Flashcard)', () => {
+        const editor = editorFixture('- What do| beans climb?', { extensions: [oneBlock(() => {}), lineAnchor(), shownRange(blockPartRange('own', blockPartNames({ own: 'Question' }).own))] })
+        editor.dispatch(editor.state.update({ effects: anchorLine.of(0) }))
+        editor.key('Mod-a')
+        expect(editor.fixture()).toBe('- «What do beans climb?»')
+    })
+    it('Delete at the visible end of a first line that a hidden marker ends joins the Continuation Line below, wherever the caret sits beside the marker (EtherPK)', () => {
+        const before = question('- What do beans| [[Flashcard]]\n  climb\n  - poles')
+        before.key('Delete')
+        const after = question('- What do beans [[Flashcard]]|\n  climb\n  - poles')
+        after.key('Delete')
+        expect(before.text()).toBe(after.text())
+        expect(before.text().split('\n')[0]).toContain('climb')
+    })
+
+    it('words typed over the whole Question replace its words and keep the marker after them (EtherPK)', () => {
+        const editor = question('- What do beans climb? [[Flashcard]]|\n  - poles\n- Kitchen')
+        editor.key('Mod-a')
+        editor.type('Why?')
+        expect(editor.fixture()).toBe('- Why?| [[Flashcard]]\n  - poles\n- Kitchen')
+    })
+
+    it('words pasted with a line break before the marker keep the marker on the first line (EtherPK)', () => {
+        const editor = question('- What do |climb? [[Flashcard]]\n  - poles')
+        editor.paste('beans\nand peas ')
+        expect(editor.fixture()).toBe('- What do beans and peas |climb? [[Flashcard]]\n  - poles')
+    })
+
+    it("a field's button that writes the whole empty Question, its bullet with it, leaves one bullet (EtherPK; Use the selected words)", () => {
+        const editor = editorFixture('- |', { extensions: [oneBlock(() => {}), lineAnchor(), shownRange(blockPartRange('own', blockPartNames({ own: 'Question' }).own))] })
+        editor.dispatch(editor.state.update({ effects: anchorLine.of(0) }))
+        editor.dispatch(editor.state.update({ changes: { from: 0, to: 2, insert: '- Garden guide page 1' }, selection: { anchor: 21 }, userEvent: 'input.type' }))
+        expect(editor.fixture()).toBe('- Garden guide page 1|')
+    })
+
+    it('a cut of words either side of the marker keeps the marker (EtherPK)', () => {
+        const editor = question('- What do «beans [[Flashcard]] climb»?\n  - poles')
+        editor.cut()
+        expect(editor.fixture()).toBe('- What do | [[Flashcard]]?\n  - poles')
+    })
+
+    it("another member's edit to the marker stands: only the person's own keys go around it (EtherPK)", () => {
+        const editor = question('- What do beans climb? [[Flashcard]]|\n  - poles')
+        const from = editor.text().indexOf(' [[Flashcard]]')
+        editor.dispatch(editor.state.update({ changes: { from, to: from + ' [[Flashcard]]'.length }, annotations: EXTERNAL.of(true) }))
+        expect(editor.text()).toBe('- What do beans climb?\n  - poles')
+    })
+})
+
+
+// A selection a drag carries past the top of a part editor (the owner's report of 2026-12-08: in the
+// Answer, a drag from the end of a Block's text, left along it and on up past the field's top, put the
+// head before the line's indentation, and the caret was drawn left of the bullet's dot). The part's
+// guard clamps an end it carries in from a hidden line to where the caret clamp would put it: a text
+// range keeps its ends in the Block's text, as it does in a tab, and a range reaching another Block is
+// whole Blocks, as the block snap makes it.
+describe('a dragged selection kept in the part shown (ADR 0021, Editor Content Rules → Showing part of a document)', () => {
+    /** An editor showing the Answer of the Flashcard on line 1 of `doc`, with a drag from `anchor` to `head`. */
+    function dragged(doc: string, anchor: number, head: number) {
+        const editor = editorFixture(doc.replace('Two parts', 'Two| parts'), { extensions: [lineAnchor(), shownRange(blockPartRange('nested', blockPartNames({ nested: 'Answer' }).nested))] })
+        editor.dispatch(editor.state.update({ effects: anchorLine.of(0) }))
+        editor.dispatch(editor.state.update({ selection: EditorSelection.single(anchor, head), userEvent: 'select.pointer' }))
+        return editor.state.selection.main
+    }
+    const one = '- What do beans climb? [[Flashcard]]\n  - Two parts brown\n- Kitchen'
+    const line2 = one.indexOf('  - Two')
+    const words2 = line2 + '  - '.length
+    const end2 = one.indexOf('\n- Kitchen')
+
+    it('a drag from the end of an Answer’s only Block, on up past the top, keeps its head in the Block’s text (Logseq)', () => {
+        // The drag's head is above the field, on the hidden line before the part.
+        const selection = dragged(one, end2, 5)
+        expect(selection.anchor).toBe(end2)
+        expect(selection.head).toBe(words2)
+    })
+
+    it('a drag that ends in the margin of the first line shown keeps its head in the Block’s text too (Logseq)', () => {
+        const selection = dragged(one, end2, line2)
+        expect(selection.head).toBe(words2)
+    })
+
+    it('a drag from the first of two Blocks on up past the top selects both Blocks whole, as it selects the whole Flashcard in a tab (Logseq; block selection)', () => {
+        const two = '- What do beans climb? [[Flashcard]]\n  - Two parts brown\n  - Turn it weekly\n- Kitchen'
+        const end3 = two.indexOf('\n- Kitchen')
+        const selection = dragged(two, two.indexOf('\n  - Turn'), 5)
+        expect(selection.head).toBe(line2)
+        expect(selection.anchor).toBe(end3)
+    })
 })

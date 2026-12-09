@@ -30,6 +30,13 @@ export interface CommandBarItem {
     /** Which side of the bar the button sits on. `'start'` (default) scrolls; `'end'` is pinned. */
     align?: 'start' | 'end'
     /**
+     * The button writes words at the caret, undoes them, or acts on the editor itself (its font size):
+     * it stays on in the Question field, an editor of one Block's words (Editor Content Rules → The
+     * Question field). Every other button acts on a line or a Block and is off there, so a button is off
+     * in the Question until it says otherwise. Absent reads as false.
+     */
+    writesWords?: boolean
+    /**
      * The types of file this works on (`['pdf']`): disabled while a tab that shows any other file is in
      * front. Left out, it takes no notice of what is in front, except that it is not shown beside a tab's
      * own tools (`command-bar-tools.svelte.ts`) unless it names their file. A pinned button naming a file

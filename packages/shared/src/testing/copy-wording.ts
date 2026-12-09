@@ -2,12 +2,14 @@
  * Holds the words a person reads to the parts of the style guide's Copy rules that a scan can
  * check. A rendered page is not read: this is the source, and the Markdown of docs and posts.
  *
- * Three rules fail a test ({@link findCopyViolations}):
+ * Four rules fail a test ({@link findCopyViolations}):
  *
  *   - `computer`: the place EtherPK runs is a device, and a phone is one. Where a phone is ruled
  *     out the word is desktop.
  *   - `make`: a token, key, code, graph, page, document, folder, account, copy or task is created.
  *   - `retired-term`: a name the interface no longer uses, with the name that replaced it.
+ *   - `bullet`: a line of the outline is a Block. Code uses the word for names (`isBullet`, a
+ *     `'bullet'` kind, a `bullet` variable), so in code the rule reads it only inside a sentence.
  *
  * One more only warns ({@link findUnclearReferences}): a pronoun that could point at more than one
  * thing ("one of them", "after it", "This is kept …"). It is a guess from the words alone, so it
@@ -21,7 +23,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 
-export type CopyRule = 'computer' | 'make' | 'retired-term'
+export type CopyRule = 'computer' | 'make' | 'retired-term' | 'bullet'
 
 export interface CopyViolation {
     file: string
@@ -42,7 +44,7 @@ export interface CopyWarning {
 }
 
 export interface CopyScanOptions {
-    /** The rules to hold. All three when left out. */
+    /** The rules to hold. All of them when left out. */
     rules?: readonly CopyRule[]
     /** Text that is not copy, such as an address: every match is skipped. Give each the `g` flag. */
     ignore?: readonly RegExp[]
@@ -83,7 +85,24 @@ const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accou
 /** What follows a resource that was created: the clause ends, or goes on to say where, how or why. */
 const CREATED = '(?=[ \\t]*(?:[.,;:)<…|"\']|\\n\\s*\\n|$|\\s*(?:on|in|for|with|from|by|at|and|or|to|there|here|afterwards|first|when|that|which|so|since|because)\\b))'
 
-const RULES: readonly { rule: CopyRule; pattern: RegExp; fix: string }[] = [
+/** Words that start a statement or a Svelte block, which put a variable after them: `const bullet`. */
+const CODE_KEYWORDS = 'const|let|var|return|typeof|case|new|await|function|export|import|as|of|in|if|else|while|for|interface|type|class|void|delete|throw|yield|default|extends|keyof|satisfies'
+
+/**
+ * "bullet" in a sentence of code, and not as a name. A name sits next to code punctuation
+ * (`isBullet`, `bullet.length`, `'bullet'`, `cm-bullet-dot`, `if (bullet)`), so the word counts
+ * only where English puts it: after a word that is not a keyword ("a bullet", "nested bullets"),
+ * after a quoted marker or a star (`"- " bullets`, "a * bullet"), or before a word ("Bullets
+ * written with"). Lower case after the first letter, so a `BULLET` constant is a name too. A
+ * capital on a word standing alone in quotes or a tag is a label (`label: 'Bullet'`), as a name
+ * in code is written in lower case (`kind: 'bullet'`).
+ */
+const BULLET_IN_CODE = new RegExp(
+    `(?:(?<=['"\`>])(?=Bullets?['"\`<])|(?<=(?<![\\w$.#@])(?!(?:${CODE_KEYWORDS})\\b)[a-z]+ )|(?<=["*] )|(?<![\\w$.\\-/{#@])(?=[Bb]ullet(?:s|ed)? (?!(?:of|in|as|instanceof)\\b)[a-z]{2,}))[Bb]ullet(?:s|ed)?\\b(?![-$])`,
+    'g',
+)
+
+const RULES: readonly { rule: CopyRule; pattern: RegExp; codePattern?: RegExp; fix: string }[] = [
     {
         rule: 'computer',
         pattern: /\bcomputers?\b/gi,
@@ -98,6 +117,12 @@ const RULES: readonly { rule: CopyRule; pattern: RegExp; fix: string }[] = [
         fix: 'say "create" for a token, key, code, graph, page, document, folder, account, copy or task',
     },
     ...RETIRED_TERMS.map(({ pattern, now }) => ({ rule: 'retired-term' as const, pattern, fix: `say "${now}"` })),
+    {
+        rule: 'bullet',
+        pattern: /\bbullet(?:s|ed)?\b/gi,
+        codePattern: BULLET_IN_CODE,
+        fix: 'say "Block": a line of the outline is a Block (CONTEXT.md, Block)',
+    },
 ]
 
 /** The match with every character but a line break turned to a space, so positions still hold. */
@@ -152,8 +177,8 @@ export function findCopyViolations(source: string, file: string, options: CopySc
     const text = readable(source, file, options.ignore ?? [])
     const rules = RULES.filter(({ rule }) => !options.rules || options.rules.includes(rule))
     return rules
-        .flatMap(({ rule, pattern, fix }) =>
-            [...text.matchAll(pattern)].map((match) => ({ file, line: lineAt(text, match.index), rule, excerpt: match[0], fix })),
+        .flatMap(({ rule, pattern, codePattern, fix }) =>
+            [...text.matchAll(isMarkdown(file) ? pattern : (codePattern ?? pattern))].map((match) => ({ file, line: lineAt(text, match.index), rule, excerpt: match[0], fix })),
         )
         .filter(({ line }) => !exempt(line))
         .sort((a, b) => a.line - b.line)

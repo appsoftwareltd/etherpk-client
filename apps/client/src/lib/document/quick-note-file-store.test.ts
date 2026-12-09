@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AssetStore, SavedAsset } from '#lib/storage/fs/asset-store.js'
+import { HttpFailure } from '#lib/storage/synced/server-asset-store.js'
 
 import { NoteFileError, storeNoteFiles } from './quick-note-file-store'
 
@@ -43,5 +44,11 @@ describe('storeNoteFiles', () => {
         expect(failure).toBeInstanceOf(NoteFileError)
         expect((failure as NoteFileError).message).toBe('"second.pdf" could not be stored: the disk is full')
         expect((failure as NoteFileError).stored.map((asset) => asset.name)).toEqual(['first.pdf'])
+    })
+
+    it('says a Sync Server refusal in plain words, not the request that failed', async () => {
+        const refusing = { async save(): Promise<SavedAsset> { throw new HttpFailure(400, 'asset begin failed: 400') } } as unknown as AssetStore
+        const failure = await storeNoteFiles([new File(['a'], 'receipt.pdf')], refusing, untouched).catch((err: unknown) => err)
+        expect((failure as NoteFileError).message).toBe('The Sync Server refused to store receipt.pdf. Try again in a moment. If it is refused again, the server needs attention.')
     })
 })

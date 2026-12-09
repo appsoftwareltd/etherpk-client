@@ -557,6 +557,110 @@ describe('FilesystemDocumentStore — whenReady', () => {
     })
 })
 
+// A read that never settles (a lock that is not let go, a disk that does not answer) leaves an editor
+// waiting for its text (`text-arriving.ts`). The View offers Try again, which reads the file once more.
+describe('FilesystemDocumentStore — readAgain', () => {
+    /**
+     * An adapter whose reads of `name` are read freely, held (each until `release`), or refused, as
+     * the test sets. Free to start with, so the scan reads the folder.
+     */
+    function heldReads(fs: DirectoryAdapter, name: string) {
+        const waiting: (() => void)[] = []
+        let mode: 'free' | 'hold' | 'fail' = 'free'
+        const adapter: DirectoryAdapter = {
+            ...fs,
+            read: async (subdir, file) => {
+                if (file === name && mode === 'fail') throw new Error('The file is locked.')
+                if (file === name && mode === 'hold') await new Promise<void>((resolve) => waiting.push(resolve))
+                return fs.read(subdir, file)
+            },
+        }
+        return {
+            adapter,
+            set: (next: 'free' | 'hold' | 'fail') => (mode = next),
+            /** Let the reads held so far go. */
+            release: () => {
+                for (const go of waiting.splice(0)) go()
+            },
+            held: () => waiting.length,
+        }
+    }
+
+    /** A store over the seeded Kitchen, scanned, with its reads of Kitchen.md held from now on. */
+    async function heldKitchen(options: Parameters<typeof createFilesystemDocumentStore>[1] = {}) {
+        const fs = createMemoryDirectoryAdapter({ now: clock(), seed: { pages: { 'Kitchen.md': '- the bread bin' } } })
+        const reads = heldReads(fs, 'Kitchen.md')
+        const store = createFilesystemDocumentStore(reads.adapter, options)
+        await store.scan()
+        reads.set('hold')
+        return { fs, reads, store }
+    }
+
+    it('reads a document whose first read never settled, and every whenReady, the first one\'s too, then resolves with its text', async () => {
+        const { reads, store } = await heldKitchen()
+        const doc = store.open('Kitchen')
+        let first = false
+        void store.whenReady('Kitchen').then(() => (first = true))
+        await flushMicrotasks()
+        expect(reads.held()).toBe(1)
+
+        reads.set('free')
+        await store.readAgain('Kitchen')
+        expect(doc.getText()).toBe('- the bread bin')
+        await expect(store.whenReady('Kitchen')).resolves.toBeUndefined()
+        // The first read is still held, and whoever waited on the text is let go by the second:
+        // every editor on the document stops waiting together.
+        await flushMicrotasks()
+        expect(first).toBe(true)
+    })
+
+    it('tells an editor already subscribed the text the second read found', async () => {
+        const { reads, store } = await heldKitchen()
+        const heard: string[] = []
+        store.open('Kitchen').subscribe((text) => heard.push(text))
+        await flushMicrotasks()
+        reads.set('free')
+        await store.readAgain('Kitchen')
+        expect(heard).toEqual(['- the bread bin'])
+    })
+
+    it('never lets the first read, landing late, replace what was typed after the second', async () => {
+        const { reads, store } = await heldKitchen()
+        const doc = store.open('Kitchen')
+        await flushMicrotasks()
+        reads.set('free')
+        await store.readAgain('Kitchen')
+        doc.applyChange({ from: doc.getText().length, to: doc.getText().length, insert: ' and the jar' }, 'editor')
+
+        reads.release()
+        await flushMicrotasks()
+        expect(doc.getText()).toBe('- the bread bin and the jar')
+    })
+
+    it('does nothing for a document already read', async () => {
+        const fs = createMemoryDirectoryAdapter({ now: clock(), seed: { pages: { 'A.md': 'a' } } })
+        const store = createFilesystemDocumentStore(fs)
+        await store.scan()
+        const doc = store.open('A')
+        await store.whenReady('A')
+        doc.applyChange({ from: 1, to: 1, insert: 'b' }, 'editor')
+        await store.readAgain('A')
+        expect(doc.getText()).toBe('ab')
+    })
+
+    it('leaves a file that still cannot be read as one that could not be read: it settles, with nothing written over the file', async () => {
+        const { fs, reads, store } = await heldKitchen({ autosaveMs: 10 })
+        const doc = store.open('Kitchen')
+        await flushMicrotasks()
+        reads.set('fail')
+        await expect(store.readAgain('Kitchen')).resolves.toBeUndefined()
+        expect(doc.getText()).toBe('')
+        doc.applyChange({ from: 0, to: 0, insert: 'carrot' }, 'editor')
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        expect((await fs.read('pages', 'Kitchen.md')).text).toBe('- the bread bin')
+    })
+})
+
 describe('FilesystemDocumentStore — reconcile during our own in-flight write', () => {
     beforeEach(() => vi.useFakeTimers())
     afterEach(() => vi.useRealTimers())

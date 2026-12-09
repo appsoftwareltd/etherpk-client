@@ -7,14 +7,17 @@
 import type { ExtensionContext, MenuTarget } from '@appsoftwareltd/etherpk-extension-api'
 
 import { annotationHasWords, askForFlashcard, flashcardAddedWords } from './annotation'
-import { FLASHCARD_MARKER } from './cards/scan'
-import { LiveFlashcardsModel } from './model/flashcards-model'
+import { devModel } from './model/dev-hooks'
+import type { ReviewSession } from './model/model'
 import { readScope, WHOLE_GRAPH, type ReviewAsk, type ReviewScope } from './model/scope'
 import ReviewTab from './views/ReviewTab.svelte'
 import Sidebar from './views/Sidebar.svelte'
-import { isBulletLine, markerActions } from './views/marker-actions'
+import { editFlashcard as openFlashcardEditor, showFlashcard as openFlashcardPage, type FlashcardLine, type FlashcardPlace } from './views/edit-flashcard'
+import { createReviewKeeper } from './views/kept-review'
+import { isBulletLine, markerActions, markerLinkActions } from './views/marker-actions'
 import { reactive } from './views/reactive.svelte'
 import { svelteView } from './views/svelte-view.svelte'
+import { suspendedWords } from './views/words'
 
 export const SIDEBAR = 'flashcards.sidebar'
 export const REVIEW = 'flashcards.review'
@@ -29,7 +32,8 @@ export const DELETE_WORD = 'delete'
 
 /** Start Flashcards in the open graph; the returned function stops it. */
 export function startFlashcards(context: ExtensionContext): () => void {
-    const live = new LiveFlashcardsModel(context)
+    // A development Client also gets the random UI run's hooks: a clock it can move on, and a second writer.
+    const { live, stopDev } = devModel(context)
     // The Views and the count read the model through Svelte's reactivity.
     const model = reactive(live, live)
     const conceptScope = (name: string) => live.conceptScope(name)
@@ -42,6 +46,16 @@ export function startFlashcards(context: ExtensionContext): () => void {
     const openAt = (document: string, line: number, beside?: string) => {
         context.layout.openDocument(document, { line, ...(beside !== undefined && context.layout.isDesktop() ? { beside } : {}) })
     }
+    /**
+     * The Flashcard Editor (ADR 0224). Its Open in document opens the document as a link click
+     * does, with no Pane named: the Client brings its tab forward where it is open, or opens one in
+     * the Pane in front.
+     */
+    // A place the Review gives is the last scan's: each is found again in its page as it is now
+    // (`placeNow`), since a line typed above the Flashcard moves it before the scan follows.
+    const openDeps = { openAt: (document: string, line: number) => openAt(document, line), notify: (message: string) => context.notify(message), placeNow: (ids: readonly string[]) => live.placeNow(ids) }
+    const editFlashcard = (place: FlashcardPlace) => void openFlashcardEditor({ ...openDeps, editBlock: (options) => context.dialogs.editBlock(options) }, place)
+    const showFlashcard = (place: FlashcardLine) => void openFlashcardPage(openDeps, place)
     // What the side bar asked the Review to go on with, until the Review tab takes it. The tab's own
     // Review does it, so a Review of the same scope keeps its Undo.
     let ask: ReviewAsk | null = null
@@ -96,7 +110,43 @@ export function startFlashcards(context: ExtensionContext): () => void {
         SIDEBAR,
         svelteView(Sidebar, { model, activeDocument: () => active, filter: () => filter.current, showConcept, nameFilters: context.nameFilters, openReview, openAt: (document: string, line: number) => openAt(document, line), deleteHistory }),
     )
-    context.views.register(REVIEW, svelteView(ReviewTab, { model, scope: () => scope.current, focusAsked: () => scope.focusAsked, asked: () => asked, takeAsk, quotes: context.quotes, openAt }))
+    /** Suspend or resume Flashcards from the marker's menu, saying so: nothing on the line shows it. */
+    const setSuspended = async (ids: string[], suspended: boolean) => {
+        try {
+            if (suspended) await live.suspend(ids)
+            else for (const id of ids) await live.resume(id)
+            context.notify(suspendedWords(ids.length, suspended))
+        } catch (error) {
+            console.error(`[flashcards] could not ${suspended ? 'suspend' : 'resume'} a Flashcard`, error)
+            context.notify(`That Flashcard could not be ${suspended ? 'suspended' : 'resumed'}. Try again in a moment.`)
+        }
+    }
+
+    // The Review tab's session, kept while a phone shows another View in its place (`kept-review.ts`).
+    // A desktop keeps the tab mounted until it is closed, so there a tab that goes closes its session.
+    const keeper = createReviewKeeper<ReviewSession>(() => !context.layout.isDesktop())
+    context.views.register(
+        REVIEW,
+        svelteView(ReviewTab, {
+            model,
+            scope: () => scope.current,
+            focusAsked: () => scope.focusAsked,
+            asked: () => asked,
+            takeAsk,
+            quotes: context.quotes,
+            openAt,
+            editFlashcard,
+            // Show in document goes as Open in document goes, with no Pane named: the page's tab
+            // where it is open, else a tab in the Pane in front, which is the Review's own when its
+            // button is pressed. Never a Pane split off beside the Review, which moved a tab already
+            // open (2026-12-09).
+            showFlashcard,
+            keeper,
+            // The end screen's next step: the Review of what waits elsewhere, or Close.
+            startReview: (next: ReviewScope) => openReview(next),
+            closeReview: () => context.layout.closeView({ kind: REVIEW, target: 'review' }),
+        }),
+    )
     context.commands.register('flashcards.reveal', () => context.layout.reveal(SIDEBAR))
     context.keybindings.register({ key: 'Alt+Q', command: 'flashcards.reveal', label: 'Flashcards', group: 'Sidebars' })
     context.commands.register('flashcards.review', () => openReview(WHOLE_GRAPH))
@@ -120,33 +170,42 @@ export function startFlashcards(context: ExtensionContext): () => void {
     })
 
     // After each marker in the editor: Review (or Preview) the bullet's Flashcards, or add the answer
-    // an Unfinished Flashcard needs.
-    context.editor.registerLinkActions({
-        concept: FLASHCARD_MARKER,
-        actions: (target) =>
-            markerActions(
-                live.flashcardsAt(target.document, target.line, target.text),
-                {
-                    // Each press a Review of its own: pressed again, the same bullet starts again.
-                    review: (ids, words) => openReview({ kind: 'chosen', ids, name: words, asked: Date.now() }),
-                    // Offered on a bullet only, and the Client says why when it adds nothing there.
-                    addAnswer: (editor) => void editor.addChildBullet(),
-                },
-                Date.now(),
-                isBulletLine(target.text),
-            ),
-        // Only what changes a button, never the clock alone: every open editor draws them again on each call.
-        subscribe: (listener) => live.subscribeMarkers(listener),
-    })
+    // an Unfinished Flashcard needs; and in the menu of the marker, or of anywhere on its line, Edit Flashcard.
+    context.editor.registerLinkActions(
+        markerLinkActions(
+            (target) =>
+                markerActions(
+                    live.flashcardsAt(target.document, target.line, target.text),
+                    {
+                        // Each press a Review of its own: pressed again, the same bullet starts again.
+                        review: (ids, words) => openReview({ kind: 'chosen', ids, name: words, asked: Date.now() }),
+                        // Offered on a bullet only, and the Client says why when it adds nothing there.
+                        addAnswer: (editor) => void editor.addChildBullet(),
+                        // A row of the marker's menu: the Flashcard Editor.
+                        edit: (document, line) => editFlashcard({ document, line, bullet: true }),
+                        // Rows of the marker's menu too, on the question's whole line.
+                        suspend: (ids) => void setSuspended(ids, true),
+                        resume: (ids) => void setSuspended(ids, false),
+                    },
+                    Date.now(),
+                    isBulletLine(target.text),
+                ),
+            // Only what changes a button, never the clock alone: every open editor draws them again on each call.
+            (listener) => live.subscribeMarkers(listener),
+        ),
+    )
 
-    // Make a Flashcard from a PDF annotation or an EBook highlight: it asks for the answer first,
-    // then writes the quote, its link and the marker to today's journal, with the answer under it.
+    // Make a Flashcard from a PDF annotation, an EBook highlight, selected words, or the page in view
+    // (the button on a reader's toolbar): it asks for the question and the answer in a form of two
+    // editors on a draft (ADR 0224), then writes the question, the link and the marker to today's
+    // journal, with the answer's blocks under it. Nothing is written until then.
     context.annotations.registerAction({
         id: 'flashcards.from-annotation',
         title: 'Make a Flashcard',
         icon: 'flashcards',
+        forPage: true,
         appliesTo: annotationHasWords,
-        lines: (annotation) => askForFlashcard(annotation, (options) => context.dialogs.prompt(options)),
+        lines: (annotation) => askForFlashcard(annotation, (options) => context.dialogs.form(options)),
         done: flashcardAddedWords,
     })
 
@@ -164,7 +223,9 @@ export function startFlashcards(context: ExtensionContext): () => void {
         stopBadge()
         stopActive()
         stopRename()
+        keeper.stop()
         live.stop()
+        stopDev()
     }
 }
 

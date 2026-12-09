@@ -10,12 +10,15 @@
  * - A scan of unchanged text changes no anchor.
  * - A Protected Document's anchors keep no words, and its Flashcards keep their ids once it is
  *   unprotected.
+ * - A Flashcard with Highlights and an Answer, one card before ADR 0226, gives its id to its first
+ *   Cloze and to no other, the rest start new, every other id is kept, a scan after changes
+ *   nothing, and two devices that each scan first settle on the same ids.
  */
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { matchFlashcards, type FlashcardAnchor } from './match'
-import { scanFlashcards } from './scan'
+import { matchFlashcards, type FlashcardAnchor, type MatchableFlashcard } from './match'
+import { flashcardKey, scanFlashcards, type Flashcard } from './scan'
 import { sourcesOf, testAliasKey } from './testing'
 
 /**
@@ -121,7 +124,6 @@ function history() {
             const flashcards = Object.entries(rendered).flatMap(([name, { markdown }]) => scanFlashcards(sourcesOf(name, markdown), { aliasKey: testAliasKey, isProtected }))
             const result = await matchFlashcards(flashcards, store, { now: 0, isProtected, newId: () => `id-${++next}` })
             for (const [id, anchor] of result.write) store.set(id, anchor)
-            for (const id of result.forget) store.delete(id)
             /** The ids of a Flashcard's Block (one for each Cloze), found by the Flashcard the test follows. */
             const idsOf = (document: string, uid: string) => {
                 const line = rendered[document].lines.get(uid)!
@@ -140,7 +142,7 @@ describe('matching through edits', () => {
                 for (const g of [graph, applyEdits(graph, edits), applyEdits(applyEdits(graph, edits), more)]) {
                     const result = await person.round(g)
                     expect(new Set(result.ids.values()).size).toBe(result.ids.size)
-                    for (const id of result.ids.values()) expect(result.forget).not.toContain(id)
+                    for (const id of result.ids.values()) expect(result.orphaned).not.toContain(id)
                 }
             }),
             fuzz(),
@@ -214,7 +216,7 @@ describe('matching through edits', () => {
                 const before = await person.round(graph)
                 const after = await person.round(graph)
                 expect(after.ids).toEqual(before.ids)
-                expect(after).toMatchObject({ write: new Map(), orphaned: [], found: [], forget: [] })
+                expect(after).toMatchObject({ write: new Map(), orphaned: [], found: [] })
             }),
             fuzz(),
         )
@@ -312,3 +314,173 @@ function applyEdits(graph: Graph, edits: readonly Edit[]): Graph {
     }
     return out
 }
+
+/** The graph's Flashcards as a version before ADR 0226 found them: a Block with Highlights and an Answer was one question-and-answer card. */
+function scanBeforeClozeExtras(graph: Graph): MatchableFlashcard[] {
+    const out: MatchableFlashcard[] = []
+    for (const [name, items] of Object.entries(graph)) {
+        for (const flashcard of scanFlashcards(sourcesOf(name, render(items).markdown), { aliasKey: testAliasKey, isProtected: () => false })) {
+            if (flashcard.kind !== 'cloze' || flashcard.answer.length === 0) out.push(flashcard)
+            else if (flashcard.cloze === 0) out.push({ ...flashcard, key: flashcardKey(name, flashcard.line, null), kind: 'answer', cloze: null, hidden: null })
+        }
+    }
+    return out
+}
+
+/** Every Flashcard of the graph as this version finds it. */
+function scanNow(graph: Graph): Flashcard[] {
+    return Object.entries(graph).flatMap(([name, items]) => scanFlashcards(sourcesOf(name, render(items).markdown), { aliasKey: testAliasKey, isProtected: () => false }))
+}
+
+/** One device's scan over its own anchors: keeps what the match says to write, and names its new ids with `prefix`. */
+async function scanOn(store: Map<string, FlashcardAnchor>, flashcards: readonly MatchableFlashcard[], prefix: string) {
+    let next = 0
+    const result = await matchFlashcards(flashcards, store, { now: 0, isProtected: () => false, newId: () => `${prefix}-${++next}` })
+    for (const [id, anchor] of result.write) store.set(id, anchor)
+    return result
+}
+
+describe('a Flashcard with Highlights and an Answer, kept as one card before ADR 0226', () => {
+    it('gives its history to its first Cloze alone, keeps every other id, and changes nothing on the scan after', async () => {
+        let moved = 0
+        await fc.assert(
+            fc.asyncProperty(graphArb, async (graph) => {
+                const store = new Map<string, FlashcardAnchor>()
+                const old = await scanOn(store, scanBeforeClozeExtras(graph), 'old')
+                const oldIds = new Set(old.ids.values())
+                const now = scanNow(graph)
+                const first = await scanOn(store, now, 'new')
+                expect(new Set(first.ids.values()).size, 'no id given twice').toBe(first.ids.size)
+                for (const flashcard of now) {
+                    const id = first.ids.get(flashcard.key)
+                    if (flashcard.kind === 'cloze' && flashcard.answer.length > 0) {
+                        const was = old.ids.get(flashcardKey(flashcard.document, flashcard.line, null))
+                        if (flashcard.cloze === 0) {
+                            expect(id, 'the first Cloze takes the old card’s id').toBe(was)
+                            moved += 1
+                        } else {
+                            expect(oldIds.has(id!), 'every other Cloze starts new').toBe(false)
+                        }
+                    } else if (flashcard.kind !== 'unfinished') {
+                        expect(id, 'every other Flashcard keeps its id').toBe(old.ids.get(flashcard.key))
+                    }
+                }
+                expect(first.orphaned, 'no history is orphaned').toEqual([])
+                const second = await scanOn(store, now, 'again')
+                expect(second.ids).toEqual(first.ids)
+                expect(second).toMatchObject({ write: new Map(), orphaned: [], found: [] })
+            }),
+            fuzz(),
+        )
+        expect(moved, 'runs that moved a history').toBeGreaterThan(0)
+    })
+
+    it('gives the same ids on two devices that each scan before they meet, the old ids to the same Clozes', async () => {
+        await fc.assert(
+            fc.asyncProperty(graphArb, async (graph) => {
+                const before = new Map<string, FlashcardAnchor>()
+                const old = await scanOn(before, scanBeforeClozeExtras(graph), 'old')
+                const now = scanNow(graph)
+                const one = new Map(before)
+                const two = new Map(before)
+                const onOne = await scanOn(one, now, 'one')
+                const onTwo = await scanOn(two, now, 'two')
+                for (const flashcard of now) {
+                    const a = onOne.ids.get(flashcard.key)
+                    if (a !== undefined && [...old.ids.values()].includes(a)) expect(onTwo.ids.get(flashcard.key), 'the old id goes to the same Flashcard on both').toBe(a)
+                }
+                // They meet: each holds the other's anchors too, in its own order. The old ids' anchors were written alike.
+                for (const [id, anchor] of one) if (two.has(id) && before.has(id)) expect(two.get(id)).toEqual(anchor)
+                const merged = (mine: Map<string, FlashcardAnchor>, theirs: Map<string, FlashcardAnchor>) => new Map([...mine, ...[...theirs].filter(([id]) => !mine.has(id))])
+                const afterOne = await scanOn(merged(one, two), now, 'three')
+                const afterTwo = await scanOn(merged(two, one), now, 'four')
+                expect(afterOne.ids).toEqual(afterTwo.ids)
+                for (const id of old.ids.values()) expect([...afterOne.ids.values()].filter((each) => each === id).length, 'no old history is lost or given twice').toBe(1)
+            }),
+            fuzz(),
+        )
+    })
+})
+
+/** One step of two devices apart: a scan on one of them of a later version of the text, or the two meeting. */
+type Apart = { kind: 'scan'; device: 0 | 1; ahead: number } | { kind: 'meet' }
+
+const apartArb: fc.Arbitrary<Apart> = fc.oneof(
+    { weight: 3, arbitrary: fc.record({ kind: fc.constant('scan' as const), device: fc.constantFrom(0 as const, 1 as const), ahead: fc.nat(2) }) },
+    { weight: 1, arbitrary: fc.record({ kind: fc.constant('meet' as const) }) },
+)
+
+/**
+ * Two replicas of the anchors meeting, as Y.Maps do: a key one of them set since they last met takes
+ * its value; a key both set takes the value of the greater client, here the second device, whichever
+ * was later.
+ */
+function meet(one: Map<string, FlashcardAnchor>, two: Map<string, FlashcardAnchor>, last: Map<string, FlashcardAnchor>): Map<string, FlashcardAnchor> {
+    const merged = new Map(last)
+    const changed = (mine: Map<string, FlashcardAnchor>) => [...mine].filter(([id, anchor]) => JSON.stringify(last.get(id)) !== JSON.stringify(anchor))
+    for (const [id, anchor] of changed(one)) merged.set(id, anchor)
+    for (const [id, anchor] of changed(two)) merged.set(id, anchor)
+    // Each keeps its own order of keys, as replicas list them in no particular order: what it held
+    // first, then what arrived.
+    for (const map of [one, two]) {
+        for (const id of [...map.keys()]) if (!merged.has(id)) map.delete(id)
+        for (const [id, anchor] of merged) map.set(id, anchor)
+    }
+    return new Map(merged)
+}
+
+describe('the anchors on two devices', () => {
+    it('converge to the same ids once the devices meet, after each scanned its own versions of the text, and keep every id both agreed on', async () => {
+        let kindChanges = 0
+        let agreedKept = 0
+        await fc.assert(
+            fc.asyncProperty(graphArb, fc.array(editArb, { minLength: 1, maxLength: 6 }), fc.array(apartArb, { maxLength: 10 }), async (graph, edits, apart) => {
+                // The text's versions, one edit apart, as a synced graph's devices receive them in order.
+                const versions = [graph]
+                for (const edit of edits) versions.push(applyEdits(versions.at(-1)!, [edit]))
+                const kinds = (g: Graph) => JSON.stringify(scanNow(g).map((flashcard) => [flashcard.document, flashcard.line, flashcard.kind]))
+                if (versions.some((version, i) => i > 0 && kinds(version) !== kinds(versions[i - 1]) && edits[i - 1].kind === 'highlight')) kindChanges += 1
+
+                const start = new Map<string, FlashcardAnchor>()
+                await scanOn(start, scanNow(graph), 'start')
+                const stores = [new Map(start), new Map(start)]
+                let last = new Map(start)
+                const at = [0, 0]
+                let scans = 0
+                for (const step of apart) {
+                    if (step.kind === 'meet') {
+                        last = meet(stores[0], stores[1], last)
+                        continue
+                    }
+                    at[step.device] = Math.min(versions.length - 1, at[step.device] + step.ahead)
+                    await scanOn(stores[step.device], scanNow(versions[at[step.device]]), `d${step.device}s${scans++}`)
+                }
+                // Each catches up with the text and scans before they meet.
+                const final = scanNow(versions.at(-1)!)
+                const one = await scanOn(stores[0], final, 'one')
+                const two = await scanOn(stores[1], final, 'two')
+                for (const result of [one, two]) expect(new Set(result.ids.values()).size, 'no id given twice on a device').toBe(result.ids.size)
+                last = meet(stores[0], stores[1], last)
+
+                const afterOne = await scanOn(stores[0], final, 'three')
+                const afterTwo = await scanOn(stores[1], final, 'four')
+                expect(afterOne.ids, 'the two devices give the same ids').toEqual(afterTwo.ids)
+                expect(new Set(afterOne.ids.values()).size, 'no history given to two Flashcards').toBe(afterOne.ids.size)
+                for (const [key, id] of one.ids) {
+                    if (two.ids.get(key) !== id) continue
+                    agreedKept += 1
+                    expect(afterOne.ids.get(key), 'an id both devices gave a Flashcard stays with it').toBe(id)
+                }
+                // What both write after meeting is the same, and a scan after that changes nothing.
+                expect(JSON.stringify([...afterOne.write].sort()), 'both write the same anchors').toBe(JSON.stringify([...afterTwo.write].sort()))
+                meet(stores[0], stores[1], last)
+                const settled = await scanOn(stores[0], final, 'five')
+                expect(settled.ids).toEqual(afterOne.ids)
+                expect(settled.write, 'a scan after they settle changes no anchor').toEqual(new Map())
+            }),
+            fuzz(),
+        )
+        expect(kindChanges, 'runs where a Highlight turned a Flashcard into Clozes or back').toBeGreaterThan(0)
+        expect(agreedKept, 'ids both devices agreed on').toBeGreaterThan(0)
+    })
+})

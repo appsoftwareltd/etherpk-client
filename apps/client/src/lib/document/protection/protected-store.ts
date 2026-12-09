@@ -78,6 +78,7 @@ interface StoreCapabilities {
     getAwareness?: (target: string) => unknown
     retainDocument?: (target: string) => () => void
     whenReady?: (target: string) => Promise<void>
+    readAgain?: (target: string) => Promise<void>
 }
 
 export function createProtectedDocumentStore(
@@ -226,6 +227,8 @@ export function createProtectedDocumentStore(
          * content, that editor is bound to the CRDT and can never show a projection — the
          * workspace is told, and remounts it on the non-collaborative path.
          */
+        readAgain: capabilities.readAgain ? (target: string) => capabilities.readAgain!(target) : undefined,
+
         whenReady: capabilities.whenReady
             ? async (target: string) => {
                   await capabilities.whenReady!(target)

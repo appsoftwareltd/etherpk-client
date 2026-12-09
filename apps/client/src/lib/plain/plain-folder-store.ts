@@ -74,6 +74,8 @@ export interface PlainFolderStoreOptions {
 
 export interface PlainFolderStore extends DocumentStore {
     whenReady(path: string): Promise<void>
+    /** Read a file again whose first read has not landed, or failed (`DocumentStore.readAgain`). */
+    readAgain(path: string): Promise<void>
     /** The path as the folder spells it, or null when nothing is there. Ask before opening a path that was typed or linked. */
     canonicalPath(path: string): Promise<string | null>
     stateOf(path: string): PlainFileState | null
@@ -120,6 +122,10 @@ interface OpenFile {
     conflict: PlainConflict | null
     error: unknown
     ready: Promise<void>
+    /** Which read is the current one: `readAgain` starts another, and an earlier one landing late is ignored. */
+    reading: number
+    /** Lets `ready` go: set while a read is wanted and none has settled, so every waiter goes when the current read does. */
+    settleReady: (() => void) | null
     listeners: Set<(text: string) => void>
     save: Debounced<[]>
     /** The write in flight, if any. Never rejects. */
@@ -337,14 +343,33 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
     }
 
     /** Read the file into a file just opened. */
+    /**
+     * Read `doc`'s file. `ready` settles when this read does: a read still in flight before it is
+     * replaced, and whoever waited on that one is let go by this one.
+     */
+    function startRead(doc: OpenFile): void {
+        if (!doc.settleReady) doc.ready = new Promise<void>((resolve) => (doc.settleReady = resolve))
+        const reading = hydrate(doc)
+        const mine = doc.reading
+        void reading.then(() => {
+            if (doc.reading !== mine) return
+            doc.settleReady?.()
+            doc.settleReady = null
+        })
+    }
+
     async function hydrate(doc: OpenFile): Promise<void> {
+        const reading = ++doc.reading
         try {
             const file = await adapter.read(doc.path)
+            // A later read (`readAgain`) took this one's place.
+            if (doc.reading !== reading) return
             // The buffer may have been typed into while the read was in flight. Those edits were
             // made against nothing, so the file wins and the editor is told.
             adopt(doc, interpret(doc.path, file))
             notify(doc)
         } catch (error) {
+            if (doc.reading !== reading) return
             if (isNotFound(error)) doc.missing = true
             else doc.error = error
         }
@@ -367,6 +392,8 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             conflict: null,
             error: null,
             ready: Promise.resolve(),
+            reading: 0,
+            settleReady: null,
             listeners: new Set(),
             save: undefined as unknown as Debounced<[]>,
             saving: null,
@@ -397,7 +424,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
                 return () => doc.listeners.delete(listener)
             },
         }
-        doc.ready = hydrate(doc)
+        startRead(doc)
         return doc
     }
 
@@ -514,6 +541,14 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             await fileAt(path)?.ready
         },
 
+        async readAgain(path) {
+            const doc = fileAt(path)
+            if (!doc || doc.loaded) return
+            doc.error = null
+            startRead(doc)
+            await doc.ready
+        },
+
         async canonicalPath(path) {
             const normal = normalisePath(path)
             return normal === null ? null : adapter.canonicalPath(normal)
@@ -613,7 +648,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             if (!doc || doc.readOnly !== 'too-large') return
             limitWaived.add(doc.path)
             doc.loaded = false
-            doc.ready = hydrate(doc)
+            startRead(doc)
         },
 
         async settleUnder(path) {

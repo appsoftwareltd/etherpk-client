@@ -48,10 +48,25 @@ describe('a document as it prints', () => {
         expect((await print('[seeds](https://example.com/seeds)')).html).toContain('<a href="https://example.com/seeds">seeds</a>')
     })
 
-    it('prints raw HTML as the text it is in the editor', async () => {
-        const { html } = await print('<img src=x onerror=alert(1)> and <b>bold</b>\n\n<div>block</div>\n')
-        expect(html).not.toMatch(/<img|<b>|<div>/)
+    it('prints HTML the editor shows as text as the text it is', async () => {
+        const { html } = await print('<img src=x onerror=alert(1)> and <abbr>HTML</abbr> and <b>never closed\n\n<div>block</div>\n')
+        expect(html).not.toMatch(/<img|<abbr|<b>|<div>/)
         expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;')
+        expect(html).toContain('&lt;b&gt;never closed')
+        expect(html).toContain('<p>&lt;div&gt;block&lt;/div&gt;</p>')
+    })
+
+    it('prints the Inline HTML the editor draws as its elements, with only the style kept', async () => {
+        const { html } = await print('- <strong style="color: red; position: fixed" onclick="x()">check</strong> and H<sub>2</sub>O<br>next\n')
+        expect(html).toContain('<strong style="color: red">check</strong>')
+        expect(html).toContain('H<sub>2</sub>O<br>next')
+        expect(html).not.toMatch(/onclick|position/)
+    })
+
+    it('pairs tags only inside one container, as the editor does', async () => {
+        const { html } = await print('<span>**x</span>**\n')
+        expect(html).toContain('&lt;span&gt;')
+        expect(html).not.toContain('<span>')
     })
 
     it('leaves each picture\'s reference as it was written, with its alt and size', async () => {

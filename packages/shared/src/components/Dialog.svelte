@@ -105,7 +105,8 @@
         /**
          * At phone width the panel fills the screen, with no margin or rounded corners: for a dialog
          * that is a whole editing surface rather than a question (the Task Editor). From the `sm`
-         * breakpoint up it is the panel `size` gives.
+         * breakpoint up it is the panel `size` gives. Its foot keeps clear of the bar the Client
+         * draws over a dialog for an editor in it (`--gk-dialog-bar-inset`, set while that bar shows).
          */
         fillPhone?: boolean;
         /**
@@ -208,7 +209,7 @@
         style:z-index={dialogLayer("panel", depth)}
     >
         <div
-            class="pointer-events-auto relative flex max-h-[calc(100dvh-var(--dialog-top)-1rem)] w-full flex-col rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[var(--gk-surface-0)] shadow-xl {sizeClass} {fillPhone ? 'max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0' : ''}"
+            class="pointer-events-auto relative flex max-h-[calc(100dvh-var(--dialog-top)-1rem)] w-full flex-col rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[var(--gk-surface-0)] shadow-xl {sizeClass} {fillPhone ? 'max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:pb-[var(--gk-dialog-bar-inset,0px)]' : ''}"
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}

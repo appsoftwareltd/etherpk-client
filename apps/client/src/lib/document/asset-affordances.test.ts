@@ -136,6 +136,24 @@ describe('assetActions', () => {
     })
 })
 
+// An editor inside a dialog (Editor Content Rules → Editors inside a dialog, 2026-12-08): Open in a new
+// tab shows the file in a tab behind the dialog, and Delete is left out with it.
+describe('a file in an editor inside a dialog', () => {
+    it('offers copy, download and View larger, and neither open nor delete', () => {
+        withPdfViewer()
+        withImageClipboard()
+        expect(assetActions(PDF, { canOpen: false, canDelete: false }).map((a) => a.label)).toEqual(['Download'])
+        expect(assetActions(PNG, { canOpen: false, canDelete: false, canRotate: true }).map((a) => a.label)).toEqual(['Copy image', 'Rotate', 'Download', 'View larger'])
+    })
+
+    it('downloads a PDF on a plain click, as any file, and its pill says so', () => {
+        withPdfViewer()
+        expect(assetClickCommand(PDF, false)).toBe('asset.download')
+        expect(assetExtensionAction(PDF, false)).toBe('Download')
+        expect(assetClickCommand(PDF)).toBe('asset.open')
+    })
+})
+
 describe('a plain click on a link to a file', () => {
     it('opens a PDF in its tab when a viewer can show it', () => {
         withPdfViewer()

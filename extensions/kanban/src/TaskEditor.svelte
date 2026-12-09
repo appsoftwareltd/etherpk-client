@@ -7,7 +7,13 @@
      * context. It is a way of editing the
      * task's text, never a store: every field is read from the document and written back there
      * (`task-editor-writes.ts`), and the description, comments and additional context are the
-     * document's own editor, showing only those lines (`shown-range.ts`).
+     * document's own editor, showing only those lines.
+     *
+     * It is drawn through the Extension API (ADR 0225, `task-editor-client.ts`): the Client's dialog
+     * frame holds the editor's own body and foot (`context.dialogs.frame`), and each part's editor is
+     * an Embedded Editor in a resizable box (`context.embeddedEditors`), the one an extension's form
+     * draws its fields in. The body and the foot are drawn here, in a hidden holder, and moved into the
+     * frame as it opens; the editors are drawn once they are in it.
      *
      * Two modes:
      *
@@ -20,10 +26,9 @@
      *   "Saved". A task line changed elsewhere since it was read is never written over: the editor
      *   says so, keeps what was typed, and offers to read the task again.
      */
-    import { EditorSelection } from "@codemirror/state";
-    import { onDestroy, onMount, tick } from "svelte";
+    import type { EmbeddedEditorOptions, MountedDialogFrame, MountedEmbeddedEditor, ViewVisibility } from "@appsoftwareltd/etherpk-extension-api";
+    import { onDestroy, onMount, tick, untrack } from "svelte";
 
-    import { Dialog } from "#lib/components/dialog.js";
     import { getActiveGraphIndex } from "#lib/document/backlinks/index.js";
     import { todayISO } from "#lib/document/calendar/month-grid-core.js";
     import { TASK_COPY_REFERENCE } from "#lib/document/commands/agent-instruction-commands.js";
@@ -33,11 +38,6 @@
     import { assetReferencesIn, newTaskLines, taskLineWithFreeTag, taskLineWithTitle, titleWords } from "#lib/document/task-structure.js";
     import { type TaskPriority, type TaskStatus } from "#lib/document/task-tags.js";
     import { rewriteTaskLine, taskLineWith } from "#lib/document/task-write.js";
-    import DocumentView from "#lib/document/view/DocumentView.svelte";
-    import { openAssetPicker, subscribeAssetPicker } from "#lib/document/view/asset-picker.js";
-    import { shownRangeIn } from "#lib/document/view/shown-range.js";
-    import { taskPartRange } from "#lib/document/view/task-part-range.js";
-    import type { ViewVisibility } from "#lib/layout/index.js";
     import { iconSvg } from "#lib/surface/icons.js";
     import { workspaceService } from "#lib/workspace/workspace-services.js";
 
@@ -45,7 +45,6 @@
     import { BOARD_LANES } from "./board-model";
     import {
         type ArchivedTask,
-        createHeldDocument,
         DATE_FIELDS,
         type DateField,
         EMPTY_DESCRIPTION,
@@ -55,11 +54,12 @@
         PRIORITY_CHOICES,
         readFreeTag,
         type TaskEditorStart,
+        taskLoadError,
     } from "./task-editor-model";
     import { assetShown, viewTaskImages } from "./task-editor-assets";
+    import { taskEditorClient } from "./task-editor-client";
     import { pickTaskDate } from "./task-editor-dates";
     import TaskEditorAsset from "./TaskEditorAsset.svelte";
-    import TaskEditorPartBox from "./TaskEditorPartBox.svelte";
     import { addComment, addDescriptionLine, deleteTask, type ReadTask, readEditedTask, type RemovedTask, removeEmptyComments, saveTaskLine, startComments, type TaskFields } from "./task-editor-writes";
 
     const {
@@ -142,17 +142,25 @@
     /** A close was refused once because the title could not be saved; the next one closes. */
     let titleUnsaved = false;
 
-    /** The description of a new task, held here until the task is created. */
-    const held = createHeldDocument(EMPTY_DESCRIPTION);
-    /** The text the held description has, read when it changes. */
+    /** The description of a new task, held by its editor until the task is created, read as it changes. */
     let heldText = $state(EMPTY_DESCRIPTION);
 
-    let descriptionView = $state<DocumentView>();
-    let commentsView = $state<DocumentView>();
+    /** The Client's dialog around the body and the foot below, once they are in it. */
+    let frame = $state.raw<MountedDialogFrame | null>(null);
+    /** The parts' editors, while each is drawn. */
+    let descriptionEditor = $state.raw<MountedEmbeddedEditor | null>(null);
+    let commentsEditor = $state.raw<MountedEmbeddedEditor | null>(null);
     let commentInputEl = $state<HTMLInputElement>();
     let addCommentEl = $state<HTMLButtonElement>();
-    /** Add a comment started the Comments block in this sitting: if it is still empty on close, it goes. */
-    let commentsStarted = false;
+    let addDescriptionEl = $state<HTMLButtonElement>();
+    /** The holders the description's and the comments' editors are drawn in, to tell whether either has the keyboard. */
+    let descriptionHolderEl = $state<HTMLElement>();
+    let commentsHolderEl = $state<HTMLElement>();
+    /**
+     * The Comments block was started (Add a comment) or emptied (its last comment deleted) in this
+     * sitting: if it holds no comment with words when the editor closes, it goes.
+     */
+    let commentsToTidy = false;
     let additionalContextEl = $state<HTMLElement>();
     let titleEl = $state<HTMLInputElement>();
     let keepEditingEl = $state<HTMLButtonElement>();
@@ -189,7 +197,7 @@
     /** Where the task is now: the line the description editor follows, else where it was read. */
     function currentTarget(): { document: string; line: number; text: string } | null {
         if (!task) return start.kind === "edit" ? { document: start.document, line: start.line, text: start.text } : null;
-        const shown = descriptionView?.shownLine();
+        const shown = descriptionEditor?.shownLine();
         return { document: task.concept, line: shown?.line ?? task.line, text: bulletLabel(shown?.text ?? task.expected) };
     }
 
@@ -202,12 +210,7 @@
         const read = await readEditedTask(at, target);
         loading = false;
         if (!read.ok) {
-            loadError =
-                read.reason === "missing"
-                    ? `"${target.document}" was renamed or deleted, so the task cannot be opened here.`
-                    : onBoard
-                      ? "This task is not where the board read it: its words were edited or it was deleted. Close this and open it again from the board."
-                      : "This task is not where it was read: its words were edited or it was deleted. Close this and open it again.";
+            loadError = taskLoadError(read.reason, target.document, { onBoard, draft: taskEditorClient().isDraft(target.document) });
             return;
         }
         loadError = null;
@@ -233,14 +236,27 @@
         if (!editing || !task || !target || !at) return;
         const read = await readEditedTask(at, target);
         if (!read.ok) return;
-        // The additional context goes with its last line (or its Comments block). When the keyboard
-        // was in its editor, it moves to the comment field above rather than to the page.
-        const contextHadFocus = additionalContextEl?.contains(document.activeElement) ?? false;
+        // A part goes when its last line does: the description and the comments are hidden, and the
+        // additional context taken away. The keyboard, when it was in that part's editor, moves to
+        // the button that starts the part again (the comment field above, for the additional
+        // context), never to the page behind the dialog.
+        const had = (holder: HTMLElement | undefined) => holder?.contains(document.activeElement) ?? false;
+        const focused = { description: had(descriptionHolderEl), comments: had(commentsHolderEl), context: had(additionalContextEl) };
+        const before = parts;
         parts = read.fields;
+        if (before.hasComments && !parts.hasComments) commentsToTidy = true;
         if (read.task.expected !== task.expected && saveState !== "saving") saveState = "stale";
-        if (contextHadFocus && !parts.hasAdditionalContext) {
+        const landing =
+            focused.description && !parts.hasDescription
+                ? () => addDescriptionEl
+                : focused.comments && !parts.hasComments
+                  ? () => addCommentEl
+                  : focused.context && !parts.hasAdditionalContext
+                    ? () => commentInputEl ?? addCommentEl
+                    : null;
+        if (landing) {
             await tick();
-            (commentInputEl ?? addCommentEl)?.focus();
+            landing()?.focus();
         }
     }
 
@@ -401,20 +417,60 @@
 
     // ── Description, assets and comments ──────────────────────────────────
 
-    /** The description editor's view, with the caret at the end of what it shows. */
-    function caretAtDescriptionEnd() {
-        return caretAtPartEnd(descriptionView);
+    /**
+     * Draw a part's editor into its holder, through the Client's embedded editors, and keep its
+     * handle while it is drawn. What it is drawn with is read once: a part's editor is drawn again
+     * only when the task's document changes (its `{#key}`), never as the task line is saved.
+     */
+    function partEditor(options: () => EmbeddedEditorOptions, keep?: (editor: MountedEmbeddedEditor | null) => void) {
+        return (holder: HTMLElement) => {
+            const editor = taskEditorClient().editors.mount(holder, untrack(options));
+            keep?.(editor);
+            return () => {
+                keep?.(null);
+                editor.destroy();
+            };
+        };
     }
 
-    /** A part editor's view, with the caret at the end of what it shows. */
-    function caretAtPartEnd(part: DocumentView | undefined) {
-        const view = part?.editorView();
-        if (!view) return null;
-        const end = editing ? shownRangeIn(view.state)?.to : view.state.doc.length;
-        if (end === undefined || end === null) return null;
-        view.dispatch({ selection: EditorSelection.cursor(end), scrollIntoView: true });
-        return view;
-    }
+    /** What every part's editor is drawn with: the board's panel, and a keystroke reads the parts again. */
+    const partOptions = () => ({ panelId, visibility, onInput: scheduleRefresh });
+
+    /** A part of the task being edited, in the document itself. */
+    const taskPart = (part: "description" | "comments" | "additionalContext", label: string, minRem: number, testId: string): EmbeddedEditorOptions => ({
+        ...partOptions(),
+        source: { kind: "task", document: task!.concept, line: task!.line, part },
+        label,
+        heightKey: part,
+        minRem,
+        testId,
+        onOpenDocument: () => void openInDocument(),
+    });
+
+    const drawDescription = partEditor(
+        () =>
+            editing
+                ? { ...taskPart("description", "Description", 14, "task-editor-description"), hidden: !parts.hasDescription }
+                : {
+                      ...partOptions(),
+                      source: { kind: "draft", text: EMPTY_DESCRIPTION },
+                      label: "Description",
+                      heightKey: "description",
+                      minRem: 14,
+                      testId: "task-editor-description",
+                      onDraftChange: (text) => (heldText = text),
+                  },
+        (editor) => (descriptionEditor = editor),
+    );
+    const drawComments = partEditor(
+        () => ({ ...taskPart("comments", "Comments", 10, "task-editor-comments"), hidden: !parts.hasComments }),
+        (editor) => (commentsEditor = editor),
+    );
+    const drawAdditionalContext = partEditor(() => taskPart("additionalContext", "Additional context", 10, "task-editor-additional-context"));
+
+    // Hidden, not taken away, while a part has no lines, so adding one shows it at once.
+    $effect(() => descriptionEditor?.set({ hidden: editing && !parts.hasDescription }));
+    $effect(() => commentsEditor?.set({ hidden: !parts.hasComments }));
 
     /** Start the description with an empty bullet, and put the caret in it. */
     async function addDescription(): Promise<void> {
@@ -425,17 +481,19 @@
             saveState = outcome.reason;
             return;
         }
+        // Shown at once, so it can take the keyboard: a hidden editor cannot. Read again after, since
+        // on a synced graph the document tells no one of the dialog's own writes.
+        parts = { ...parts, hasDescription: true };
         await tick();
-        caretAtDescriptionEnd()?.focus();
+        descriptionEditor?.focus();
         scheduleRefresh();
     }
 
     /**
      * Add an asset as a bullet of its own at the end of the description, through the Client's upload
-     * dialog: an empty bullet is started for it, and taken out again when the dialog closes with
-     * nothing uploaded.
+     * dialog: an empty bullet is started for it (on a task, by the editor's own write, which refuses a
+     * task changed elsewhere), and taken out again when the dialog closes with nothing uploaded.
      */
-    let assetBullet: number | null = null;
     async function addAsset(): Promise<void> {
         if (editing) {
             const at = store();
@@ -445,30 +503,14 @@
                 saveState = outcome.reason;
                 return;
             }
-            await tick();
-        } else {
-            held.applyChange({ from: heldText.length, to: heldText.length, insert: heldText.trimEnd() === "-" ? "" : "\n- " }, "external");
-        }
-        const view = caretAtDescriptionEnd();
-        if (!view) return;
-        assetBullet = view.state.doc.lineAt(view.state.selection.main.head).number;
-        openAssetPicker(view);
-    }
-
-    /** The upload dialog closed: an asset bullet it left empty is taken out. */
-    function assetPickerClosed(): void {
-        const view = descriptionView?.editorView();
-        const number = assetBullet;
-        assetBullet = null;
-        if (!view || number === null || number > view.state.doc.lines) return;
-        const line = view.state.doc.line(number);
-        if (!/^\s*-\s*$/.test(line.text) || number === 1) {
+            // The description shows the bullet the file goes on, as after Add a description, and the
+            // parts are read again: on a synced graph the document tells no one of the dialog's own
+            // write, and the file the upload dialog writes reaches the dialog through the editor.
+            parts = { ...parts, hasDescription: true };
             scheduleRefresh();
-            return;
+            await tick();
         }
-        const target = editing ? store()?.open(task!.concept) : held;
-        target?.applyChange({ from: line.from - 1, to: line.to, insert: "" }, "external");
-        scheduleRefresh();
+        await descriptionEditor?.addFile();
     }
 
     /**
@@ -484,27 +526,30 @@
             saveState = outcome.reason;
             return;
         }
-        commentsStarted = true;
+        commentsToTidy = true;
         parts = { ...parts, hasComments: true };
         await tick();
         // The button pressed has gone, so the keyboard must land in the dialog: in the comments'
         // editor once it has the new line (a task created a moment ago may still be loading it),
         // or else in the comment field beside it, never on the page behind.
-        let view = caretAtPartEnd(commentsView);
-        for (let frame = 0; !view && frame < 30; frame++) {
+        let placed = commentsEditor?.focus() ?? false;
+        for (let frame = 0; !placed && frame < 30; frame++) {
             await new Promise((resolve) => requestAnimationFrame(resolve));
-            view = caretAtPartEnd(commentsView);
+            placed = commentsEditor?.focus() ?? false;
         }
-        if (view) view.focus();
-        else commentInputEl?.focus();
+        if (!placed) commentInputEl?.focus();
         scheduleRefresh();
     }
 
-    /** Before the editor closes: a Comments block Add a comment started and nothing was typed into goes. */
+    /**
+     * Before the editor closes: a Comments block started or emptied here, holding no comment with
+     * words, goes, so the task reads as it did before it had comments. Not while lines follow it as
+     * additional context: without the Comments line they would read as description.
+     */
     async function dropEmptyComments(): Promise<void> {
         const at = store();
-        if (!commentsStarted || !task || !at) return;
-        commentsStarted = false;
+        if (!commentsToTidy || !task || !at || parts.hasAdditionalContext) return;
+        commentsToTidy = false;
         await serially(() => removeEmptyComments(at, task!));
     }
 
@@ -551,7 +596,7 @@
         createError = null;
         creating = true;
         try {
-            const lines = newTaskLines({ status, priority, title, freeTags, due: dates.due, scheduled: dates.scheduled }, held.getText());
+            const lines = newTaskLines({ status, priority, title, freeTags, due: dates.due, scheduled: dates.scheduled }, heldText);
             // Today is read now, not when the board opened: a board is left open for days.
             await addTaskToJournal(at, { day: todayISO(), concept, sameConcept: concept === null ? () => false : sameConcept(concept), lines });
         } catch (error) {
@@ -597,13 +642,15 @@
     }
 
     /**
-     * Open, or bring forward, the task's document in a tab of its own, at the line the description
-     * editor follows, so the task is read among the lines around it. It leaves as Done does, saving
-     * the title or staying to say it could not: a tab opened behind the dialog could not be seen. The
-     * tab opens after the dialog has gone, because the dialog hands the keyboard back as it goes, and
-     * the tab's editor is to end up with it.
+     * Open in document: the task's document at the line the description editor follows, so the task
+     * is read among the lines around it. Opened as a link click opens it (`openConceptAtLine`): its tab
+     * is brought to the front in whichever Pane holds it, else a tab opens in the board's Pane, or the
+     * Pane in front outside a board; never a Pane of its own. The Flashcard Editor's Open in document
+     * goes the same way. It leaves as Done does, saving the title or staying to say it could not: a tab
+     * opened behind the dialog could not be seen. The tab opens after the dialog has gone, because the
+     * dialog hands the keyboard back as it goes, and the tab's editor is to end up with it.
      */
-    async function openInTab(): Promise<void> {
+    async function openInDocument(): Promise<void> {
         const target = currentTarget();
         if (!task || !target || !(await requestClose())) return;
         await tick();
@@ -622,7 +669,7 @@
                 discardAsked = false;
                 return false;
             }
-            if (isUntouched({ title, status, priority, freeTags, due: dates.due, scheduled: dates.scheduled }, startedIn, held.getText())) {
+            if (isUntouched({ title, status, priority, freeTags, due: dates.due, scheduled: dates.scheduled }, startedIn, heldText)) {
                 onclose();
                 return true;
             }
@@ -672,19 +719,38 @@
             ?.freeTags()
             .then((tags) => (graphTags = tags))
             .catch(() => {});
-        const detachHeld = held.subscribe((text) => (heldText = text));
-        let pickerOpen = false;
-        const detachPicker = subscribeAssetPicker((state) => {
-            if (pickerOpen && !state.open) assetPickerClosed();
-            pickerOpen = state.open;
-        });
         // The title takes the keyboard once the task is read: it is disabled until then.
         if (start.kind === "edit") void load().then(() => tick().then(() => titleEl?.focus()));
-        return () => {
-            detachHeld();
-            detachPicker();
-        };
     });
+
+    /**
+     * Open the Client's dialog around the body and the foot, drawn in `holder` below, and close it
+     * with the editor. An attachment on the holder runs once both are drawn in it, and before the
+     * dialog is asked for, the new task's title is there to take the keyboard.
+     */
+    function openFrame(holder: HTMLElement) {
+        const body = holder.querySelector<HTMLElement>(":scope > [data-task-editor-body]")!;
+        const footer = holder.querySelector<HTMLElement>(":scope > [data-task-editor-foot]")!;
+        const opened = untrack(() =>
+            taskEditorClient().frame({
+                title: heading,
+                body,
+                footer,
+                testId: "task-editor",
+                busy: creating,
+                busyReason: "Creating the task…",
+                onClose: () => void requestClose(),
+                onSubmit: editing ? undefined : () => void create(),
+            }),
+        );
+        frame = opened;
+        return () => {
+            frame = null;
+            opened.destroy();
+        };
+    }
+
+    $effect(() => frame?.set({ title: heading, busy: creating }));
 
     onDestroy(() => clearTimeout(refreshTimer));
 
@@ -707,440 +773,392 @@
     <span class="grid size-4 shrink-0 place-items-center" aria-hidden="true">{@html iconSvg(name)}</span>
 {/snippet}
 
-<Dialog
-    open
-    title={heading}
-    size="xl"
-    placement="top"
-    fillPhone
-    testId="task-editor"
-    busy={creating}
-    busyReason="Creating the task…"
-    onclose={() => void requestClose()}
-    onsubmit={editing ? undefined : () => void create()}
->
-    {#snippet body()}
-        <div class="flex flex-col gap-4" onkeydowncapture={onKeydownCapture} data-mode={editing ? "edit" : "new"} data-testid="task-editor-body">
-            {#if loadError}
-                <p role="alert" class="m-0 rounded-lg bg-(--gk-danger-surface) px-3 py-2 text-sm text-(--gk-text-danger)" data-testid="task-editor-load-error">
-                    {loadError}
-                </p>
-            {:else}
-                <div class="flex flex-wrap items-end gap-2">
-                    <div class="flex min-w-40 flex-col gap-1">
-                        <label for="{uid}-lane" class="gk-label">Lane</label>
-                        <select id="{uid}-lane" class="gk-select" bind:value={status} onchange={onStatusChange} disabled={loading} data-testid="task-editor-lane">
-                            {#each BOARD_LANES as lane (lane.status)}
-                                <option value={lane.status}>{lane.label}</option>
-                            {/each}
-                        </select>
-                    </div>
-                    <span class="flex-1"></span>
-                    {#if editing}
-                        <!-- Each action's icon is the one its row carries in the task's menus; the
-                             labels stay, and the row wraps on a narrow screen rather than dropping them. -->
-                        <button type="button" class="gk-button" onclick={copyReference} disabled={!task} data-testid="task-editor-copy-reference">
-                            {@render actionIcon("task-reference")}
-                            Copy agent instruction
-                        </button>
-                        <button type="button" class="gk-button" onclick={() => void archive()} disabled={!task} data-testid="task-editor-archive">
-                            {@render actionIcon("archive")}
-                            Archive
-                        </button>
-                        <button type="button" class="gk-button gk-button--danger" onclick={() => void remove()} disabled={!task} data-testid="task-editor-delete">
-                            {@render actionIcon("trash")}
-                            Delete task
-                        </button>
-                    {/if}
-                </div>
-
-                {#if editing}
-                    <!-- A link under the actions, since it goes somewhere rather than changing the task. A
-                         button, because it saves and closes first, and a new task has no document to go to.
-                         `-my-2` keeps the row's 32px hit area without widening the gaps around its text. -->
-                    <div class="-my-2 flex justify-end">
-                        <button
-                            type="button"
-                            class="gk-link inline-flex min-h-8 items-center rounded focus-visible:outline-2 focus-visible:outline-(--gk-accent)"
-                            onclick={() => void openInTab()}
-                            disabled={!task}
-                            data-testid="task-editor-open-in-tab"
-                        >
-                            Open in tab
-                        </button>
-                    </div>
-                {/if}
-
-                {#if saveState === "stale" || saveState === "missing"}
-                    <div role="alert" class="flex items-center gap-3 rounded-lg bg-(--gk-warning-surface) px-3 py-2 text-sm text-(--gk-text-warning)" data-testid="task-editor-stale">
-                        <span class="min-w-0 flex-1">
-                            {#if saveState === "missing"}
-                                The task's document was renamed or deleted, so nothing more can be saved here.
-                            {:else}
-                                Changed elsewhere: this task's line was edited since it was opened, so your change was not saved. Reload to see it as it is now.
-                            {/if}
-                        </span>
-                        {#if saveState === "stale"}
-                            <button type="button" class="gk-button gk-button--small shrink-0" onclick={() => void load()} data-testid="task-editor-reload">
-                                Reload
-                            </button>
-                        {/if}
-                    </div>
-                {/if}
-
-                <div class="flex flex-col gap-1">
-                    <label for="{uid}-title" class="gk-label">Title</label>
-                    <input
-                        id="{uid}-title"
-                        bind:this={titleEl}
-                        bind:value={title}
-                        class="gk-input"
-                        type="text"
-                        autocomplete="off"
-                        data-autofocus
-                        disabled={loading}
-                        aria-invalid={titleError !== null}
-                        aria-describedby={titleError ? `${uid}-title-error` : undefined}
-                        oninput={() => {
-                            if (titleError && titleWords(title) !== "") titleError = null;
-                        }}
-                        onblur={() => void commitTitle()}
-                        onkeydown={(event) => {
-                            // Editing: Enter saves the title and leaves the dialog open.
-                            if (editing && event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
-                                event.preventDefault();
-                                void commitTitle();
-                            }
-                        }}
-                        data-testid="task-editor-title"
-                    />
-                    {#if titleError}
-                        <p id="{uid}-title-error" class="gk-error m-0" data-testid="task-editor-title-error">{titleError}</p>
-                    {/if}
-                </div>
-
-                <fieldset class="m-0 flex flex-col gap-1 border-0 p-0">
-                    <legend class="gk-label mb-1">Priority</legend>
-                    <div class="flex flex-wrap gap-2" data-testid="task-editor-priority">
-                        {#each PRIORITY_CHOICES as choice (choice.label)}
-                            {@const chosen = priority === choice.priority}
-                            <!-- The chosen chip is outlined in the text colour, not filled: a fill in the
-                                 priority's pastel read as one more chip colour. Every chip keeps its dot, so
-                                 the colour still says which priority it is. The outline is the 1px border
-                                 every chip has plus a 1px inset ring, so choosing a chip moves nothing. -->
-                            <label
-                                class={[
-                                    "inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--gk-accent)",
-                                    chosen
-                                        ? "border-(--gk-text-strong) text-(--gk-text-strong) shadow-[inset_0_0_0_1px_var(--gk-text-strong)]"
-                                        : "border-(--gk-control-border) text-(--gk-text-default) hover:bg-(--gk-control-hover)",
-                                ]}
-                                data-testid="task-editor-priority-chip"
-                                data-priority={choice.priority ?? "none"}
-                                data-chosen={chosen || undefined}
-                            >
-                                <input
-                                    type="radio"
-                                    class="sr-only"
-                                    name="{uid}-priority"
-                                    checked={chosen}
-                                    disabled={loading}
-                                    onchange={() => onPriorityChange(choice.priority)}
-                                />
-                                <!-- None's dot is an empty ring, so its label lines up with the others'. -->
-                                <span
-                                    class="size-3 shrink-0 rounded-full border border-(--gk-border-strong)"
-                                    style:background-color={choice.colour ?? undefined}
-                                    aria-hidden="true"
-                                    data-testid="task-editor-priority-dot"
-                                ></span>
-                                {choice.label}
-                            </label>
+<!-- The holder the body and the foot are drawn in, never shown: the Client's dialog frame takes both
+     out of it as it opens (`openFrame`). -->
+<div hidden {@attach openFrame}>
+    <div class="flex flex-col gap-4" onkeydowncapture={onKeydownCapture} data-mode={editing ? "edit" : "new"} data-testid="task-editor-body" data-task-editor-body>
+        {#if loadError}
+            <p role="alert" class="m-0 rounded-lg bg-(--gk-danger-surface) px-3 py-2 text-sm text-(--gk-text-danger)" data-testid="task-editor-load-error">
+                {loadError}
+            </p>
+        {:else}
+            <div class="flex flex-wrap items-end gap-2">
+                <div class="flex min-w-40 flex-col gap-1">
+                    <label for="{uid}-lane" class="gk-label">Lane</label>
+                    <select id="{uid}-lane" class="gk-select" bind:value={status} onchange={onStatusChange} disabled={loading} data-testid="task-editor-lane">
+                        {#each BOARD_LANES as lane (lane.status)}
+                            <option value={lane.status}>{lane.label}</option>
                         {/each}
-                    </div>
-                </fieldset>
+                    </select>
+                </div>
+                <span class="flex-1"></span>
+                {#if editing}
+                    <!-- Each action's icon is the one its row carries in the task's menus; the
+                         labels stay, and the row wraps on a narrow screen rather than dropping them. -->
+                    <button type="button" class="gk-button" onclick={copyReference} disabled={!task} data-testid="task-editor-copy-reference">
+                        {@render actionIcon("task-reference")}
+                        Copy agent instruction
+                    </button>
+                    <button type="button" class="gk-button" onclick={() => void archive()} disabled={!task} data-testid="task-editor-archive">
+                        {@render actionIcon("archive")}
+                        Archive
+                    </button>
+                    <button type="button" class="gk-button gk-button--danger" onclick={() => void remove()} disabled={!task} data-testid="task-editor-delete">
+                        {@render actionIcon("trash")}
+                        Delete task
+                    </button>
+                {/if}
+            </div>
 
-                <!-- Due and Scheduled: each shows its date and opens the Client's Date Picker, the
-                     calendar the document editor shows, with a Clear that takes its tag out of the
-                     task line. -->
-                <div class="flex flex-wrap gap-x-4 gap-y-3" data-testid="task-editor-dates">
-                    {#each DATE_FIELDS as entry (entry.field)}
-                        {@const value = dates[entry.field]}
-                        <div class="flex min-w-56 flex-1 flex-col gap-1">
-                            <label id="{uid}-{entry.field}-label" for="{uid}-{entry.field}" class="gk-label">{entry.label}</label>
-                            <div class="flex gap-2">
-                                <!-- Named by its label and the date it shows: "Due 2026-11-09", "Due No date". -->
-                                <button
-                                    id="{uid}-{entry.field}"
-                                    type="button"
-                                    class="gk-input flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
-                                    aria-haspopup="dialog"
-                                    aria-expanded={pickingDate === entry.field}
-                                    aria-labelledby="{uid}-{entry.field}-label {uid}-{entry.field}-value"
-                                    aria-describedby="{uid}-{entry.field}-hint"
-                                    disabled={loading}
-                                    onclick={(event) => openDatePicker(entry.field, entry.label, event.currentTarget)}
-                                    data-testid="task-editor-{entry.field}"
-                                    data-value={value ?? ""}
-                                >
-                                    <span id="{uid}-{entry.field}-value" class={value === null ? "text-(--gk-text-muted)" : undefined}>{value ?? "No date"}</span>
-                                    {@render actionIcon("calendar")}
-                                </button>
-                                <!-- Disabled while there is no date to clear: the empty field beside it says why. -->
-                                <button
-                                    type="button"
-                                    class="gk-button"
-                                    disabled={loading || value === null}
-                                    aria-label="Clear the {entry.label.toLowerCase()} date"
-                                    onclick={() => onDateChange(entry.field, null)}
-                                    data-testid="task-editor-{entry.field}-clear"
-                                >
-                                    Clear
-                                </button>
-                            </div>
-                            <p id="{uid}-{entry.field}-hint" class="gk-hint m-0">Written as {entry.tag}YYYY-MM-DD.</p>
-                        </div>
+            {#if editing}
+                <!-- A link under the actions, since it goes somewhere rather than changing the task. A
+                     button, because it saves and closes first, and a new task has no document to go to.
+                     `-my-2` keeps the row's 32px hit area without widening the gaps around its text. -->
+                <div class="-my-2 flex justify-end">
+                    <button
+                        type="button"
+                        class="gk-link inline-flex min-h-8 items-center rounded focus-visible:outline-2 focus-visible:outline-(--gk-accent)"
+                        onclick={() => void openInDocument()}
+                        disabled={!task}
+                        data-testid="task-editor-open-in-document"
+                    >
+                        Open in document
+                    </button>
+                </div>
+            {/if}
+
+            {#if saveState === "stale" || saveState === "missing"}
+                <div role="alert" class="flex items-center gap-3 rounded-lg bg-(--gk-warning-surface) px-3 py-2 text-sm text-(--gk-text-warning)" data-testid="task-editor-stale">
+                    <span class="min-w-0 flex-1">
+                        {#if saveState === "missing"}
+                            The task's document was renamed or deleted, so nothing more can be saved here.
+                        {:else}
+                            Changed elsewhere: this task's line was edited since it was opened, so your change was not saved. Reload to see it as it is now.
+                        {/if}
+                    </span>
+                    {#if saveState === "stale"}
+                        <button type="button" class="gk-button gk-button--small shrink-0" onclick={() => void load()} data-testid="task-editor-reload">
+                            Reload
+                        </button>
+                    {/if}
+                </div>
+            {/if}
+
+            <div class="flex flex-col gap-1">
+                <label for="{uid}-title" class="gk-label">Title</label>
+                <input
+                    id="{uid}-title"
+                    bind:this={titleEl}
+                    bind:value={title}
+                    class="gk-input"
+                    type="text"
+                    autocomplete="off"
+                    data-autofocus
+                    disabled={loading}
+                    aria-invalid={titleError !== null}
+                    aria-describedby={titleError ? `${uid}-title-error` : undefined}
+                    oninput={() => {
+                        if (titleError && titleWords(title) !== "") titleError = null;
+                    }}
+                    onblur={() => void commitTitle()}
+                    onkeydown={(event) => {
+                        // Editing: Enter saves the title and leaves the dialog open.
+                        if (editing && event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+                            event.preventDefault();
+                            void commitTitle();
+                        }
+                    }}
+                    data-testid="task-editor-title"
+                />
+                {#if titleError}
+                    <p id="{uid}-title-error" class="gk-error m-0" data-testid="task-editor-title-error">{titleError}</p>
+                {/if}
+            </div>
+
+            <fieldset class="m-0 flex flex-col gap-1 border-0 p-0">
+                <legend class="gk-label mb-1">Priority</legend>
+                <div class="flex flex-wrap gap-2" data-testid="task-editor-priority">
+                    {#each PRIORITY_CHOICES as choice (choice.label)}
+                        {@const chosen = priority === choice.priority}
+                        <!-- The chosen chip is outlined in the text colour, not filled: a fill in the
+                             priority's pastel read as one more chip colour. Every chip keeps its dot, so
+                             the colour still says which priority it is. The outline is the 1px border
+                             every chip has plus a 1px inset ring, so choosing a chip moves nothing. -->
+                        <label
+                            class={[
+                                "inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--gk-accent)",
+                                chosen
+                                    ? "border-(--gk-text-strong) text-(--gk-text-strong) shadow-[inset_0_0_0_1px_var(--gk-text-strong)]"
+                                    : "border-(--gk-control-border) text-(--gk-text-default) hover:bg-(--gk-control-hover)",
+                            ]}
+                            data-testid="task-editor-priority-chip"
+                            data-priority={choice.priority ?? "none"}
+                            data-chosen={chosen || undefined}
+                        >
+                            <input
+                                type="radio"
+                                class="sr-only"
+                                name="{uid}-priority"
+                                checked={chosen}
+                                disabled={loading}
+                                onchange={() => onPriorityChange(choice.priority)}
+                            />
+                            <!-- None's dot is an empty ring, so its label lines up with the others'. -->
+                            <span
+                                class="size-3 shrink-0 rounded-full border border-(--gk-border-strong)"
+                                style:background-color={choice.colour ?? undefined}
+                                aria-hidden="true"
+                                data-testid="task-editor-priority-dot"
+                            ></span>
+                            {choice.label}
+                        </label>
                     {/each}
                 </div>
+            </fieldset>
 
-                <div class="flex flex-col gap-1">
-                    <label for="{uid}-tag" class="gk-label">Tags</label>
-                    {#if freeTags.length > 0}
-                        <!-- `my-1`: the pills sit as far below the label as the Priority chips do below
-                             theirs, and as far above the field. -->
-                        <ul class="mx-0 my-1 flex list-none flex-wrap gap-2 p-0" data-testid="task-editor-tags">
-                            {#each freeTags as tag (tag)}
-                                <li class="inline-flex items-center gap-1 rounded-full bg-(--gk-surface-2) py-0.5 pr-1 pl-3 text-sm text-(--gk-text-default)" data-testid="task-editor-tag">
-                                    <span>{tag}</span>
+            <!-- Due and Scheduled: each shows its date and opens the Client's Date Picker, the
+                 calendar the document editor shows, with a Clear that takes its tag out of the
+                 task line. -->
+            <div class="flex flex-wrap gap-x-4 gap-y-3" data-testid="task-editor-dates">
+                {#each DATE_FIELDS as entry (entry.field)}
+                    {@const value = dates[entry.field]}
+                    <div class="flex min-w-56 flex-1 flex-col gap-1">
+                        <label id="{uid}-{entry.field}-label" for="{uid}-{entry.field}" class="gk-label">{entry.label}</label>
+                        <div class="flex gap-2">
+                            <!-- Named by its label and the date it shows: "Due 2026-11-09", "Due No date". -->
+                            <button
+                                id="{uid}-{entry.field}"
+                                type="button"
+                                class="gk-input flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                                aria-haspopup="dialog"
+                                aria-expanded={pickingDate === entry.field}
+                                aria-labelledby="{uid}-{entry.field}-label {uid}-{entry.field}-value"
+                                aria-describedby="{uid}-{entry.field}-hint"
+                                disabled={loading}
+                                onclick={(event) => openDatePicker(entry.field, entry.label, event.currentTarget)}
+                                data-testid="task-editor-{entry.field}"
+                                data-value={value ?? ""}
+                            >
+                                <span id="{uid}-{entry.field}-value" class={value === null ? "text-(--gk-text-muted)" : undefined}>{value ?? "No date"}</span>
+                                {@render actionIcon("calendar")}
+                            </button>
+                            <!-- Disabled while there is no date to clear: the empty field beside it says why. -->
+                            <button
+                                type="button"
+                                class="gk-button"
+                                disabled={loading || value === null}
+                                aria-label="Clear the {entry.label.toLowerCase()} date"
+                                onclick={() => onDateChange(entry.field, null)}
+                                data-testid="task-editor-{entry.field}-clear"
+                            >
+                                Clear
+                            </button>
+                        </div>
+                        <p id="{uid}-{entry.field}-hint" class="gk-hint m-0">Written as {entry.tag}YYYY-MM-DD.</p>
+                    </div>
+                {/each}
+            </div>
+
+            <div class="flex flex-col gap-1">
+                <label for="{uid}-tag" class="gk-label">Tags</label>
+                {#if freeTags.length > 0}
+                    <!-- `my-1`: the pills sit as far below the label as the Priority chips do below
+                         theirs, and as far above the field. -->
+                    <ul class="mx-0 my-1 flex list-none flex-wrap gap-2 p-0" data-testid="task-editor-tags">
+                        {#each freeTags as tag (tag)}
+                            <li class="inline-flex items-center gap-1 rounded-full bg-(--gk-surface-2) py-0.5 pr-1 pl-3 text-sm text-(--gk-text-default)" data-testid="task-editor-tag">
+                                <span>{tag}</span>
+                                <button
+                                    type="button"
+                                    class="gk-icon-button size-7 rounded-full"
+                                    aria-label="Remove the tag {tag}"
+                                    onclick={() => removeTag(tag)}
+                                    data-testid="task-editor-tag-remove"
+                                >
+                                    <svg viewBox="0 0 16 16" class="size-3.5" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" /></svg>
+                                </button>
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+                <div class="relative flex gap-2">
+                    <!-- A tag is written in lower case, so the field writes what is typed that way,
+                         and a phone's keyboard neither capitalises nor corrects it. -->
+                    <input
+                        id="{uid}-tag"
+                        value={tagInput}
+                        class="gk-input min-w-0 flex-1"
+                        type="text"
+                        autocomplete="off"
+                        autocapitalize="none"
+                        autocorrect="off"
+                        spellcheck="false"
+                        placeholder="Add another tag…"
+                        disabled={loading}
+                        role="combobox"
+                        aria-expanded={tagOffers.length > 0}
+                        aria-controls="{uid}-tag-list"
+                        aria-activedescendant={tagSelected >= 0 ? `${uid}-tag-option-${tagSelected}` : undefined}
+                        aria-invalid={tagError !== null}
+                        aria-describedby={tagError ? `${uid}-tag-error` : `${uid}-tag-hint`}
+                        onfocus={() => (tagListOpen = true)}
+                        onblur={() => setTimeout(() => (tagListOpen = false), 150)}
+                        oninput={(event) => {
+                            const typed = event.currentTarget.value.toLowerCase();
+                            if (typed !== event.currentTarget.value) {
+                                const at = event.currentTarget.selectionStart;
+                                event.currentTarget.value = typed;
+                                event.currentTarget.setSelectionRange(at, at);
+                            }
+                            tagInput = typed;
+                            tagListOpen = true;
+                            tagSelected = -1;
+                            if (tagError) tagError = freeTagProblem(readFreeTag(tagInput), freeTags);
+                        }}
+                        onkeydown={onTagKeydown}
+                        data-testid="task-editor-tag-input"
+                    />
+                    {#if tagOffers.length > 0}
+                        <ul
+                            id="{uid}-tag-list"
+                            role="listbox"
+                            aria-label="Tags in this graph"
+                            class="absolute top-full left-0 z-(--z-menu) m-0 mt-1 max-h-60 w-full list-none overflow-y-auto rounded-md border border-(--gk-border-soft) bg-(--gk-surface-1) p-0 shadow-lg"
+                            data-testid="task-editor-tag-suggestions"
+                        >
+                            {#each tagOffers as tag, i (tag)}
+                                <li>
+                                    <!-- A press keeps the field's focus, so the list does not close before the click lands. -->
                                     <button
                                         type="button"
-                                        class="gk-icon-button size-7 rounded-full"
-                                        aria-label="Remove the tag {tag}"
-                                        onclick={() => removeTag(tag)}
-                                        data-testid="task-editor-tag-remove"
+                                        id="{uid}-tag-option-{i}"
+                                        role="option"
+                                        tabindex={-1}
+                                        aria-selected={i === tagSelected}
+                                        onpointerdown={(event) => event.preventDefault()}
+                                        onclick={() => takeTag(tag)}
+                                        onmousemove={() => (tagSelected = i)}
+                                        class={["block w-full px-2 py-1.5 text-left text-sm text-(--gk-text-default) pointer-coarse:min-h-11", i === tagSelected && "bg-(--gk-surface-2)"]}
+                                        data-testid="task-editor-tag-suggestion"
                                     >
-                                        <svg viewBox="0 0 16 16" class="size-3.5" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" /></svg>
+                                        {tag}
                                     </button>
                                 </li>
                             {/each}
                         </ul>
                     {/if}
-                    <div class="relative flex gap-2">
-                        <!-- A tag is written in lower case, so the field writes what is typed that way,
-                             and a phone's keyboard neither capitalises nor corrects it. -->
-                        <input
-                            id="{uid}-tag"
-                            value={tagInput}
-                            class="gk-input min-w-0 flex-1"
-                            type="text"
-                            autocomplete="off"
-                            autocapitalize="none"
-                            autocorrect="off"
-                            spellcheck="false"
-                            placeholder="Add another tag…"
-                            disabled={loading}
-                            role="combobox"
-                            aria-expanded={tagOffers.length > 0}
-                            aria-controls="{uid}-tag-list"
-                            aria-activedescendant={tagSelected >= 0 ? `${uid}-tag-option-${tagSelected}` : undefined}
-                            aria-invalid={tagError !== null}
-                            aria-describedby={tagError ? `${uid}-tag-error` : `${uid}-tag-hint`}
-                            onfocus={() => (tagListOpen = true)}
-                            onblur={() => setTimeout(() => (tagListOpen = false), 150)}
-                            oninput={(event) => {
-                                const typed = event.currentTarget.value.toLowerCase();
-                                if (typed !== event.currentTarget.value) {
-                                    const at = event.currentTarget.selectionStart;
-                                    event.currentTarget.value = typed;
-                                    event.currentTarget.setSelectionRange(at, at);
-                                }
-                                tagInput = typed;
-                                tagListOpen = true;
-                                tagSelected = -1;
-                                if (tagError) tagError = freeTagProblem(readFreeTag(tagInput), freeTags);
-                            }}
-                            onkeydown={onTagKeydown}
-                            data-testid="task-editor-tag-input"
-                        />
-                        {#if tagOffers.length > 0}
-                            <ul
-                                id="{uid}-tag-list"
-                                role="listbox"
-                                aria-label="Tags in this graph"
-                                class="absolute top-full left-0 z-(--z-menu) m-0 mt-1 max-h-60 w-full list-none overflow-y-auto rounded-md border border-(--gk-border-soft) bg-(--gk-surface-1) p-0 shadow-lg"
-                                data-testid="task-editor-tag-suggestions"
-                            >
-                                {#each tagOffers as tag, i (tag)}
-                                    <li>
-                                        <!-- A press keeps the field's focus, so the list does not close before the click lands. -->
-                                        <button
-                                            type="button"
-                                            id="{uid}-tag-option-{i}"
-                                            role="option"
-                                            tabindex={-1}
-                                            aria-selected={i === tagSelected}
-                                            onpointerdown={(event) => event.preventDefault()}
-                                            onclick={() => takeTag(tag)}
-                                            onmousemove={() => (tagSelected = i)}
-                                            class={["block w-full px-2 py-1.5 text-left text-sm text-(--gk-text-default) pointer-coarse:min-h-11", i === tagSelected && "bg-(--gk-surface-2)"]}
-                                            data-testid="task-editor-tag-suggestion"
-                                        >
-                                            {tag}
-                                        </button>
-                                    </li>
-                                {/each}
-                            </ul>
-                        {/if}
-                        <button type="button" class="gk-button" onclick={() => void addTag()} disabled={loading} data-testid="task-editor-tag-add">Add tag</button>
-                    </div>
-                    {#if tagError}
-                        <p id="{uid}-tag-error" class="gk-error m-0" data-testid="task-editor-tag-error">{tagError}</p>
-                    {:else}
-                        <p id="{uid}-tag-hint" class="gk-hint m-0">Written after the title as #tag. Letters, digits and single hyphens.</p>
-                    {/if}
+                    <button type="button" class="gk-button" onclick={() => void addTag()} disabled={loading} data-testid="task-editor-tag-add">Add tag</button>
                 </div>
+                {#if tagError}
+                    <p id="{uid}-tag-error" class="gk-error m-0" data-testid="task-editor-tag-error">{tagError}</p>
+                {:else}
+                    <p id="{uid}-tag-hint" class="gk-hint m-0">Written after the title as #tag. Letters, digits and single hyphens.</p>
+                {/if}
+            </div>
 
-                <section class="flex flex-col gap-1" aria-labelledby="{uid}-description">
-                    <h3 id="{uid}-description" class="gk-label m-0">Description</h3>
-                    <!-- The document's own editor, showing only the description. Hidden, not unmounted,
-                         while there is none, so adding one shows it at once. -->
-                    <TaskEditorPartBox
-                        part="description"
-                        label="Description"
-                        minRem={14}
-                        hidden={editing && !parts.hasDescription}
-                        oninput={scheduleRefresh}
-                        testId="task-editor-description"
-                    >
-                        {#if editing && task}
-                            {#key task.concept}
-                                <DocumentView
-                                    bind:this={descriptionView}
-                                    view={{ kind: "document", target: task.concept }}
-                                    {panelId}
-                                    {visibility}
-                                    embedded
-                                    revealAt={task.line}
-                                    shownRange={taskPartRange("description")}
-                                    onopenintab={() => void openInTab()}
-                                />
-                            {/key}
-                        {:else if !editing}
-                            <DocumentView bind:this={descriptionView} view={{ kind: "document", target: todayISO() }} {panelId} {visibility} embedded source={held} />
-                        {/if}
-                    </TaskEditorPartBox>
-                    {#if editing && !parts.hasDescription}
-                        <button type="button" class="gk-button self-start" onclick={() => void addDescription()} disabled={!task} data-testid="task-editor-add-description">
-                            Add a description
+            <section class="flex flex-col gap-1" aria-labelledby="{uid}-description">
+                <h3 id="{uid}-description" class="gk-label m-0">Description</h3>
+                <!-- The document's own editor, showing only the description, or a new task's held
+                     description. Drawn once the frame is open, into a holder of `display: contents`, so
+                     its box is the section's own child. -->
+                {#if editing && task}
+                    {#key task.concept}
+                        <div class="contents" bind:this={descriptionHolderEl} {@attach frame && drawDescription}></div>
+                    {/key}
+                {:else if !editing}
+                    <div class="contents" {@attach frame && drawDescription}></div>
+                {/if}
+                {#if editing && !parts.hasDescription}
+                    <button type="button" bind:this={addDescriptionEl} class="gk-button self-start" onclick={() => void addDescription()} disabled={!task} data-testid="task-editor-add-description">
+                        Add a description
+                    </button>
+                {/if}
+            </section>
+
+            <section class="flex flex-col gap-1" aria-labelledby="{uid}-assets">
+                <h3 id="{uid}-assets" class="gk-label m-0">Assets</h3>
+                {#if assets.length > 0}
+                    <!-- Every asset the task shows, in its description, its comments or below them:
+                         an image as a picture, any other file as an icon, each with its name. -->
+                    <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2 p-0" data-testid="task-editor-assets">
+                        {#each assets as ref (ref)}
+                            <TaskEditorAsset asset={assetShown(ref)} onview={() => void viewTaskImages(assets, ref)} />
+                        {/each}
+                    </ul>
+                    <p class="gk-hint m-0">Images and files added here go at the end of the description.</p>
+                {:else}
+                    <p class="gk-hint m-0">No assets. Images and files added here go at the end of the description.</p>
+                {/if}
+                <button type="button" class="gk-button self-start" onclick={() => void addAsset()} disabled={editing && !task} data-testid="task-editor-add-asset">Add asset</button>
+            </section>
+
+            <section class="flex flex-col gap-1" aria-labelledby="{uid}-comments">
+                <h3 id="{uid}-comments" class="gk-label m-0">Comments</h3>
+                {#if !editing}
+                    <p class="gk-hint m-0">Comments can be added once the task is created.</p>
+                {:else if task}
+                    <!-- The document's own editor, showing only the comments. Hidden, not unmounted,
+                         while there are none, so Add a comment shows it at once with the caret in
+                         it, as the description's does. -->
+                    {#key task.concept}
+                        <div class="contents" bind:this={commentsHolderEl} {@attach frame && drawComments}></div>
+                    {/key}
+                    {#if parts.hasComments}
+                        <!-- With the section's `gap-1`, the row sits as far below the comments as one
+                             section sits below another (the body's `gap-4`): the comments' resize
+                             handle (12px) takes its place above it. -->
+                        <div class="flex gap-2" data-testid="task-editor-comment-row">
+                            <input
+                                bind:this={commentInputEl}
+                                bind:value={commentInput}
+                                class="gk-input min-w-0 flex-1"
+                                type="text"
+                                autocomplete="off"
+                                placeholder="Add a comment…"
+                                aria-label="Add a comment"
+                                aria-invalid={commentError !== null}
+                                aria-describedby={commentError ? `${uid}-comment-error` : undefined}
+                                onkeydown={(event) => {
+                                    if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+                                        event.preventDefault();
+                                        void submitComment();
+                                    }
+                                }}
+                                data-testid="task-editor-comment-input"
+                            />
+                            <button type="button" class="gk-button" onclick={() => void submitComment()} data-testid="task-editor-comment-add">Add comment</button>
+                        </div>
+                    {:else}
+                        <button type="button" bind:this={addCommentEl} class="gk-button self-start" onclick={() => void addFirstComment()} data-testid="task-editor-add-comment">
+                            Add a comment
                         </button>
                     {/if}
-                </section>
-
-                <section class="flex flex-col gap-1" aria-labelledby="{uid}-assets">
-                    <h3 id="{uid}-assets" class="gk-label m-0">Assets</h3>
-                    {#if assets.length > 0}
-                        <!-- Every asset the task shows, in its description, its comments or below them:
-                             an image as a picture, any other file as an icon, each with its name. -->
-                        <ul class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2 p-0" data-testid="task-editor-assets">
-                            {#each assets as ref (ref)}
-                                <TaskEditorAsset asset={assetShown(ref)} onview={() => void viewTaskImages(assets, ref)} />
-                            {/each}
-                        </ul>
-                        <p class="gk-hint m-0">Images and files added here go at the end of the description.</p>
-                    {:else}
-                        <p class="gk-hint m-0">No assets. Images and files added here go at the end of the description.</p>
+                    {#if commentError}
+                        <p id="{uid}-comment-error" class="gk-error m-0" data-testid="task-editor-comment-error">{commentError}</p>
                     {/if}
-                    <button type="button" class="gk-button self-start" onclick={() => void addAsset()} disabled={editing && !task} data-testid="task-editor-add-asset">Add asset</button>
-                </section>
-
-                <section class="flex flex-col gap-1" aria-labelledby="{uid}-comments">
-                    <h3 id="{uid}-comments" class="gk-label m-0">Comments</h3>
-                    {#if !editing}
-                        <p class="gk-hint m-0">Comments can be added once the task is created.</p>
-                    {:else if task}
-                        <!-- The document's own editor, showing only the comments. Hidden, not unmounted,
-                             while there are none, so Add a comment shows it at once with the caret in
-                             it, as the description's does. -->
-                        <TaskEditorPartBox part="comments" label="Comments" minRem={10} hidden={!parts.hasComments} oninput={scheduleRefresh} testId="task-editor-comments">
-                            {#key task.concept}
-                                <DocumentView
-                                    bind:this={commentsView}
-                                    view={{ kind: "document", target: task.concept }}
-                                    {panelId}
-                                    {visibility}
-                                    embedded
-                                    revealAt={task.line}
-                                    shownRange={taskPartRange("comments")}
-                                    onopenintab={() => void openInTab()}
-                                />
-                            {/key}
-                        </TaskEditorPartBox>
-                        {#if parts.hasComments}
-                            <!-- With the section's `gap-1`, the row sits as far below the comments as one
-                                 section sits below another (the body's `gap-4`): the comments' resize
-                                 handle (12px) takes its place above it. -->
-                            <div class="flex gap-2" data-testid="task-editor-comment-row">
-                                <input
-                                    bind:this={commentInputEl}
-                                    bind:value={commentInput}
-                                    class="gk-input min-w-0 flex-1"
-                                    type="text"
-                                    autocomplete="off"
-                                    placeholder="Add a comment…"
-                                    aria-label="Add a comment"
-                                    aria-invalid={commentError !== null}
-                                    aria-describedby={commentError ? `${uid}-comment-error` : undefined}
-                                    onkeydown={(event) => {
-                                        if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
-                                            event.preventDefault();
-                                            void submitComment();
-                                        }
-                                    }}
-                                    data-testid="task-editor-comment-input"
-                                />
-                                <button type="button" class="gk-button" onclick={() => void submitComment()} data-testid="task-editor-comment-add">Add comment</button>
-                            </div>
-                        {:else}
-                            <button type="button" bind:this={addCommentEl} class="gk-button self-start" onclick={() => void addFirstComment()} data-testid="task-editor-add-comment">
-                                Add a comment
-                            </button>
-                        {/if}
-                        {#if commentError}
-                            <p id="{uid}-comment-error" class="gk-error m-0" data-testid="task-editor-comment-error">{commentError}</p>
-                        {/if}
-                    {/if}
-                </section>
-
-                <!-- Lines nested under the task below its Comments block. Nothing here writes them
-                     (they come from typing in the document, or from an agent), so the part shows only
-                     while there are some, and goes, with its editor, when they or the Comments block
-                     are taken out. -->
-                {#if editing && task && parts.hasAdditionalContext}
-                    <section bind:this={additionalContextEl} class="flex flex-col gap-1" aria-labelledby="{uid}-additional-context">
-                        <h3 id="{uid}-additional-context" class="gk-label m-0">Additional context</h3>
-                        <TaskEditorPartBox part="additionalContext" label="Additional context" minRem={10} oninput={scheduleRefresh} testId="task-editor-additional-context">
-                            {#key task.concept}
-                                <DocumentView
-                                    view={{ kind: "document", target: task.concept }}
-                                    {panelId}
-                                    {visibility}
-                                    embedded
-                                    revealAt={task.line}
-                                    shownRange={taskPartRange("additionalContext")}
-                                    onopenintab={() => void openInTab()}
-                                />
-                            {/key}
-                        </TaskEditorPartBox>
-                    </section>
                 {/if}
+            </section>
 
-                {#if createError}
-                    <p role="alert" class="gk-error m-0" data-testid="task-editor-create-error">{createError}</p>
-                {/if}
+            <!-- Lines nested under the task below its Comments block. Nothing here writes them
+                 (they come from typing in the document, or from an agent), so the part shows only
+                 while there are some, and goes, with its editor, when they or the Comments block
+                 are taken out. -->
+            {#if editing && task && parts.hasAdditionalContext}
+                <section bind:this={additionalContextEl} class="flex flex-col gap-1" aria-labelledby="{uid}-additional-context">
+                    <h3 id="{uid}-additional-context" class="gk-label m-0">Additional context</h3>
+                    {#key task.concept}
+                        <div class="contents" {@attach frame && drawAdditionalContext}></div>
+                    {/key}
+                </section>
             {/if}
-        </div>
-    {/snippet}
-    {#snippet footer()}
+
+            {#if createError}
+                <p role="alert" class="gk-error m-0" data-testid="task-editor-create-error">{createError}</p>
+            {/if}
+        {/if}
+    </div>
+    <!-- The foot: its children are the frame's row of buttons, as a dialog's own are. -->
+    <div class="contents" data-task-editor-foot>
         {#if discardAsked}
             <div role="alert" class="mr-auto flex flex-wrap items-center gap-2 text-sm text-(--gk-text-default)" data-testid="task-editor-discard">
                 <span>{titleWords(title) === "" ? "A task needs a title to be saved. Discard this one?" : "Discard this new task? Nothing of it has been saved."}</span>
@@ -1159,5 +1177,5 @@
             <button type="button" class="gk-button" onclick={() => void requestClose("cancel")} data-testid="task-editor-cancel">Cancel</button>
             <button type="submit" class="gk-button gk-button--primary" data-testid="task-editor-create">Create task</button>
         {/if}
-    {/snippet}
-</Dialog>
+    </div>
+</div>

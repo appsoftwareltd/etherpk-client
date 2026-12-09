@@ -63,6 +63,7 @@ import { anchoredMove } from './anchored-move'
 import { frontmatterEnter } from './frontmatter-keys'
 import { caretContext, type FencedBlock, fencedBlockAt, lineInFrontmatter, outermostFencedBlockAt, unterminatedFenceOpenerAt } from './outliner-context'
 import { plainLists } from './list-items-keymap'
+import { oneBlockEnter } from './one-block'
 import { shownRangeIn } from './shown-range'
 import { blockSelectionTaskLines, bulletToggleable, taskToggleable, toggledBullet } from './task-toggleable'
 
@@ -248,7 +249,7 @@ function linesShift(view: Target, lines: string[], { start, end }: { start: numb
     return changes
 }
 
-export const indentBranch: StateCommand = (view) => {
+export const indentBranch: StateCommand = declinesAsFocusKey((view) => {
     const { lines, index } = ctx(view)
     // A block selection's branches (block-select.ts), the ones it highlights: Tab moves all of them
     // together, the way Logseq moves a multi-block selection, not the line the head happens to sit on.
@@ -284,9 +285,9 @@ export const indentBranch: StateCommand = (view) => {
     if (!canIndent(lines, at)) return true // consume — never move focus
     dispatch(view, { changes: branchShift(view, lines, at, indentDelta(lines, at)), userEvent: 'input.indent' })
     return true
-}
+})
 
-export const outdentBranch: StateCommand = (view) => {
+export const outdentBranch: StateCommand = declinesAsFocusKey((view) => {
     const { lines, index, line, lineFrom } = ctx(view)
     // [[Frontmatter]] is YAML: a `- alias` there is a list entry, and stripping its marker breaks the
     // list. The key is still consumed, as Alt+Up and Alt+Down consume it there.
@@ -327,7 +328,7 @@ export const outdentBranch: StateCommand = (view) => {
     // A bullet whose text is a fence pairs at its new column, perhaps with another block's fence.
     dispatchKeeping(view, { changes: branchShift(view, lines, at, outdentDelta(at)), userEvent: 'delete.dedent' })
     return true
-}
+})
 
 /**
  * Outdent the branch at `root` PAST the root. The bullet line becomes prose (marker and any checkbox
@@ -851,7 +852,7 @@ function indentCodeLines(view: Target, block: FencedBlock, delta: number): void 
  * a block): a block never indents on its own, so the owning branch nests, fence and all, or nothing
  * moves when it has no previous sibling. A prose block's fence line moves the block as a unit.
  */
-const tabInCode: StateCommand = (view) => {
+const tabInCode: StateCommand = declinesAsFocusKey((view) => {
     const { state } = view
     // A block selection is the outliner's, whichever line its head reached: replacing it with
     // code indentation would delete every selected block.
@@ -884,7 +885,7 @@ const tabInCode: StateCommand = (view) => {
     }
     indentCodeLines(view, block, INDENT_UNIT)
     return true
-}
+})
 
 /**
  * Shift-Tab inside a code block: remove code indentation ({@link indentCodeLines}), never left of
@@ -893,7 +894,7 @@ const tabInCode: StateCommand = (view) => {
  * paste left deeper than the owner's content column has first come back to it. A prose block's
  * fence line moves the block as a unit, never past column 0.
  */
-const shiftTabInCode: StateCommand = (view) => {
+const shiftTabInCode: StateCommand = declinesAsFocusKey((view) => {
     const { state } = view
     if (isBlockSelection(state)) return false // the outliner's selection, as for Tab
     if (caretContext(state) !== 'fenced-code') return false
@@ -929,7 +930,7 @@ const shiftTabInCode: StateCommand = (view) => {
     }
     indentCodeLines(view, block, -INDENT_UNIT)
     return true
-}
+})
 
 /** The indent of the block a merge onto line `j` joins: the owning bullet's when `j` is a
  *  continuation line, else the line's own. Measuring a strand against a continuation's deeper indent
@@ -1857,6 +1858,47 @@ function lineBreakOverRange(atCaret: readonly StateCommand[]): StateCommand {
     }
 }
 
+/**
+ * Enter, and Shift+Enter, in an editor that holds one Block (`one-block.ts`, ADR 0224): the host moves
+ * the keyboard to its next field, and nothing is written, wherever the caret is and whatever is
+ * selected. The field is one line, so Shift+Enter adds none. In a code block of the Block, either is
+ * the code block's own: false, so the keys below write the code line.
+ */
+const enterInOneBlock: StateCommand = ({ state }) => {
+    const onEnter = oneBlockEnter(state)
+    if (!onEnter) return false
+    if (inCode(analysisFor(state).fencedBlocks, state.doc.lineAt(state.selection.main.head).number - 1)) return false
+    onEnter()
+    return true
+}
+
+/**
+ * A key that acts on a line or a Block (a task, a fold, the block menu, a move, a new line after the
+ * Block), pressed in an editor of one Block's words: the Question (Editor Content Rules →
+ * The Question field, 2026-12-08). The field draws only the words, so the key has nothing to act on:
+ * it does nothing and says nothing, as such a key does in a text field. It is consumed, and its
+ * binding stops it there, so it reaches neither the dialog around the field nor the page behind.
+ */
+const blockKeyInOneBlock: StateCommand = ({ state }) => oneBlockEnter(state) !== null
+
+/** The keys {@link blockKeyInOneBlock} keeps from a field of one Block's words. */
+export const BLOCK_KEYS: readonly string[] = ['Mod-Shift-Enter', 'Mod-.', 'Mod-Shift-.', 'Alt-ArrowUp', 'Alt-ArrowDown', 'Alt-Shift-ArrowUp', 'Alt-Shift-ArrowDown', 'Mod-Enter']
+
+/**
+ * Whether Tab and Shift+Tab are focus keys in `state`'s editor: in a field of one Block's words, as in
+ * a text input (UI Interaction Quality, rule 8). Their commands then decline, so the browser moves the
+ * keyboard to the next control or the one before, and the Question never traps it. Everywhere else
+ * they indent and outdent.
+ */
+function tabIsFocusKey(state: EditorState): boolean {
+    return oneBlockEnter(state) !== null
+}
+
+/** `run`, declining where Tab is a focus key ({@link tabIsFocusKey}). */
+function declinesAsFocusKey(run: StateCommand): StateCommand {
+    return (target) => !tabIsFocusKey(target.state) && run(target)
+}
+
 // Frontmatter's own Enter first, as its bindings sit above the outliner's for a caret.
 const enterOverRange = lineBreakOverRange([frontmatterEnter, ...ENTER_AT_CARET])
 const shiftEnterOverRange = lineBreakOverRange(SHIFT_ENTER_AT_CARET)
@@ -1868,6 +1910,9 @@ const shiftEnterOverRange = lineBreakOverRange(SHIFT_ENTER_AT_CARET)
  */
 export function outlinerBindings(): readonly KeyBinding[] {
     return [
+        // In a field of one Block's words (the Question) the keys that act on a line or a Block do
+        // nothing, before anything below could act on one (`blockKeyInOneBlock`).
+        ...BLOCK_KEYS.map((key) => ({ key, run: blockKeyInOneBlock, preventDefault: true, stopPropagation: true })),
         // Several carets in a code block first (code-carets.ts): with more than one caret each of
         // these acts at every caret, so no command below ever reads a selection of several ranges.
         ...codeCaretBindings(),
@@ -1877,6 +1922,8 @@ export function outlinerBindings(): readonly KeyBinding[] {
         { key: 'Tab', run: indentBranch },
         { key: 'Shift-Tab', run: shiftTabInCode },
         { key: 'Shift-Tab', run: outdentBranch },
+        // In a field of one Block, Enter moves on to the next field before anything splits the Block.
+        { key: 'Enter', run: enterInOneBlock },
         // Over a text selection first: the selection goes, then Enter acts at the caret it leaves.
         { key: 'Enter', run: enterOverRange },
         ...ENTER_AT_CARET.map((run) => ({ key: 'Enter', run })),
@@ -1921,6 +1968,8 @@ export function outlinerBindings(): readonly KeyBinding[] {
         { key: 'Backspace', run: backspaceEmptyBullet },
         { key: 'Backspace', run: backspaceMergeBullet },
         { key: 'Delete', run: deleteMergeNext },
+        // In a field of one Block, which is one line, Shift+Enter moves on as Enter does.
+        { key: 'Shift-Enter', run: enterInOneBlock },
         { key: 'Shift-Enter', run: shiftEnterOverRange },
         ...SHIFT_ENTER_AT_CARET.map((run) => ({ key: 'Shift-Enter', run })),
         // Consumed where the toggle is refused too, as the format toggles are, so the browser never acts on it.

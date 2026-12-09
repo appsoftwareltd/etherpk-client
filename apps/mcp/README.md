@@ -124,7 +124,7 @@ directory, once per device.
 - **No restart.** A graph's background process checks every 30 seconds and starts embedding once
   setup has run. Until then a search by meaning is refused, and the message names the setup command.
 - **Modes.** `search` takes `mode: "semantic"`, or `"hybrid"` for words and meaning together. Each
-  result has the document, its breadcrumb of headings and parent bullets, the passage and a
+  result has the document, its breadcrumb of headings and parent blocks, the passage and a
   similarity score.
 - **Progress.** The first pass over a large graph takes minutes and runs in the background. After
   that only changed documents are embedded. Results report `embedded`, `total` and `complete`, and

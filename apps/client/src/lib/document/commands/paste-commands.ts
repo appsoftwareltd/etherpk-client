@@ -42,6 +42,8 @@ export function registerPasteCommands(commands: CommandRegistry, contributions: 
             icon: 'paste',
             order: 95,
             separatorBefore: true,
+            // At the caret in the editor the menu was raised in, a dialog's included (`bookmarkEditorFor`).
+            inDialog: true,
             // Only where a paste can land: a read-only editor, and a locked Protected Document, take no text.
             when: (target) => {
                 const view = target.kind === 'line' ? editorFor(target) : null

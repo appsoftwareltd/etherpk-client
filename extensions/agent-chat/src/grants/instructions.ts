@@ -55,7 +55,7 @@ export function instructions(input: InstructionsInput): string {
     } else {
         const scope =
             input.grant === 'block'
-                ? 'They opened this chat on a bullet in it. Below is the outline around that bullet: its ancestors, and its siblings with what is under them. The rest of the document was not given to you.'
+                ? 'They opened this chat on a block in that document. Below is the outline around that block: its ancestors, and its siblings with what is under them. The rest of the document was not given to you.'
                 : input.grant === 'document'
                   ? 'Its text is below.'
                   : 'Its text, and the text of the documents it links to directly, is below.'

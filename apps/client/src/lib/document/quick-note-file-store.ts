@@ -8,6 +8,7 @@
  * bytes, and a phone has room for one of those.
  */
 import type { AssetStore, SavedAsset } from '#lib/storage/fs/asset-store.js'
+import { uploadFailureMessage } from '#lib/storage/upload-failure.js'
 
 import { type ImageOptimizer, optimizeImage } from './view/image-optimize'
 
@@ -18,7 +19,10 @@ export class NoteFileError extends Error {
         readonly stored: readonly SavedAsset[],
         cause: unknown,
     ) {
-        super(`"${fileName}" could not be stored: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+        // A refusal by the Sync Server or a plan is said in plain words; another error keeps its own.
+        const plain = uploadFailureMessage(cause, [fileName])
+        const explained = cause instanceof Error && plain !== cause.message
+        super(explained ? plain : `"${fileName}" could not be stored: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
         this.name = 'NoteFileError'
     }
 }
@@ -35,6 +39,7 @@ export async function storeNoteFiles(
             const bytes = new Uint8Array(await file.arrayBuffer())
             saved.push(await store.save({ name: file.name, bytes, type: file.type }))
         } catch (err) {
+            console.warn('[quick-notes] a file could not be stored', err)
             throw new NoteFileError(given.name, saved, err)
         }
     }

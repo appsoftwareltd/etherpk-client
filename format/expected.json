@@ -1,5 +1,5 @@
 {
-    "format": 1,
+    "format": 2,
     "documents": {
         "journals/2026-06-02.md": {
             "kind": "journal",
@@ -70,7 +70,7 @@
             "name": "Garden",
             "aliases": ["Allotment"],
             "scopes": [],
-            "links": ["[[garden]] tools", "garden"],
+            "links": ["[[garden]] tools", "garden", "kitchen"],
             "tasks": [
                 {
                     "text": "#P2 #S-2026-06-05 Sow the carrots",
@@ -78,6 +78,17 @@
                     "priority": 2,
                     "due": null,
                     "scheduled": "2026-06-05",
+                    "completed": null,
+                    "freeTags": [],
+                    "subtaskOf": null,
+                    "about": ["garden"]
+                },
+                {
+                    "text": "<b>Net</b> the brassicas",
+                    "status": "open",
+                    "priority": null,
+                    "due": null,
+                    "scheduled": null,
                     "completed": null,
                     "freeTags": [],
                     "subtaskOf": null,

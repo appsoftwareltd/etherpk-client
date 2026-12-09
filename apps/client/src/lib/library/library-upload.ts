@@ -9,6 +9,7 @@
  * stored twice, encodes run one at a time, and cancelling keeps what was already stored.
  */
 
+import { explainUploadFailure } from '#lib/storage/upload-failure.js'
 import { runActivity } from '#lib/activity/store.js'
 import type { Activity } from '#lib/activity/types.js'
 import { mapWithPool } from '#lib/concurrency.js'
@@ -108,6 +109,8 @@ export async function startLibraryUpload(store: AssetStore, files: readonly File
                 ...options,
                 onBytes: (done, remaining) => handle.report({ phase: 0, done, total: remaining }),
                 signal: handle.signal,
+            }).catch((error: unknown) => {
+                throw explainUploadFailure(error, files.map((file) => file.name))
             })
             saved = result.saved
             if (result.cancelled) return { state: 'partial', detail: `Cancelled after ${result.uploaded} of ${files.length}. What uploaded was kept.` }

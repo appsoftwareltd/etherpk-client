@@ -38,7 +38,7 @@ describe('empty bullets written as a lone -', () => {
     })
 
     it('says how many it found', () => {
-        expect(find('-')?.reason).toBe('an empty bullet with no space after the -')
-        expect(find('-\n-')?.reason).toBe('2 empty bullets with no space after the -')
+        expect(find('-')?.reason).toBe('an empty block with no space after the -')
+        expect(find('-\n-')?.reason).toBe('2 empty blocks with no space after the -')
     })
 })

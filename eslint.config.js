@@ -37,13 +37,13 @@ export const CLIENT_IMPORT_EXCEPTIONS = {
         '#lib/components/ChoiceDropdown.svelte',
         // The board's filter boxes are the Tasks View's (2026-11-20).
         '#lib/components/FilterInput.svelte',
-        '#lib/components/dialog.js',
-        '#lib/contrast-ink.js',
+        // The board's divider moved into the Client with the Task Editor's part box, so the Client's
+        // own form and Block Editor draw the same handle (2026-12-08, ADR 0224).
+        '#lib/components/part-box/separator.js',
         '#lib/document/active-editor.js',
         '#lib/document/backlinks/index.js',
         '#lib/document/calendar/month-grid-core.js',
         '#lib/document/caret-concepts.js',
-        '#lib/document/commands/link-commands.js',
         '#lib/document/commands/agent-instruction-commands.js',
         // The board and the Tasks View watch the documents their tasks come from (2026-11-17).
         '#lib/document/document-watch.js',
@@ -66,11 +66,8 @@ export const CLIENT_IMPORT_EXCEPTIONS = {
         '#lib/document/task-write.js',
         '#lib/document/types.js',
         '#lib/document/view/DocumentView.svelte',
-        '#lib/document/view/asset-picker.js',
         '#lib/document/view/augmentations/concept-picker.js',
         '#lib/document/view/editor-document.js',
-        '#lib/document/view/shown-range.js',
-        '#lib/document/view/task-part-range.js',
         '#lib/extensions/catalogue.js',
         '#lib/extensions/scoped-context.js',
         '#lib/extensions/svelte-view.svelte.js',

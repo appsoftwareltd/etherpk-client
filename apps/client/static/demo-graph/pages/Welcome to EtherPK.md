@@ -5,8 +5,8 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 
 **The basics**
 
-- Press Enter at the end of a bullet to start the next one.
-  - Press Tab to nest a bullet under the one above, and Shift+Tab to bring it back out.
+- Press Enter at the end of a block to start the next one.
+  - Press Tab to nest a block under the one above, and Shift+Tab to bring it back out.
 - Click [[Reading List]]. There is no page for it yet, so you get a draft. It becomes a page when you type in it.
 - [ ] Tick this task. The **Tasks** view lists every task in the graph.
 - Type `/` on an empty line for the command menu: tables, dates, images and more.
@@ -19,11 +19,12 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 - Click [[Yellow Leaves]]. It has no page either, and three pages link to it anyway: they are listed beneath the draft.
 - Open the **Tasks** view (right sidebar). The journal entries are full of them, with priorities, due dates and a couple that are waiting on someone else.
 - Type `[[` anywhere and pick from the completion.
-- Press Alt + Up / Down on a bullet to move the block with its children.
+- Press Alt + Up / Down on a block to move it with its children.
 - Look at [[Watering]] for maths, a diagram and a code block rendered in place, and [[Monstera]] for images and a PDF.
 - Open the whole **Graph View**: right-click this tab, or on a phone long-press its name in the top bar, and choose **Show in Graph View**. Every page is a dot, every link a line, and each cluster of closely linked pages gets a colour of its own.
 - Open any plant, such as [[Coffee]], to see where it grows wild on a map. From the same menu on its tab, choose **Open Map View** for its map alone, or open the Map View of [[Where to Learn About Plants]] for gardens gathered from across the graph.
 - Open [[Interactive Apps]] for a Monstera in 3D that you can turn, and a watering calculator. Each is a few lines of HTML in a fenced block, running in a frame of its own.
+- Test yourself on plants. Open **Flashcards** from its icon at the left edge of the window (Alt+Q, or in the left sidebar on a phone), and select **Review**. Any block with `[[Flashcard]]` on its first line is a flashcard, as on [[Carnivorous Plant]] and [[Repotting]]: the blocks under it are the answer, and `==highlighted==` words are hidden for you to remember. One in the journal has no answer yet, so it waits under **To finish**.
 - [[Where I hide the good fertiliser]] is a protected page. The passphrase is `monstera`. Unlock it from the padlock, have a read, then lock it again.
 
 **The pages**

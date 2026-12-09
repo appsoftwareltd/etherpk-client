@@ -138,6 +138,13 @@ export interface FilesystemDocumentStore extends DocumentStore {
      */
     whenReady(target: string): Promise<void>
     /**
+     * Read a document's file again whose first read has not landed, or failed: Try again, when a read
+     * takes so long the editor says so. Resolves once this read has landed (or failed); `whenReady`
+     * waits on it from then on, and the first read, should it land later, changes nothing. A document
+     * already read is left as it is.
+     */
+    readAgain(target: string): Promise<void>
+    /**
      * Write a document's dirty buffer now and wait for every write in flight. For a write that
      * must not sit in the debounce window - protecting a document, which the UI reports as done
      * the moment the fence is in the buffer, while the file on disk would stay plaintext until
@@ -277,6 +284,10 @@ interface OpenDoc {
     loadError: unknown
     /** Settles once the hydration read has landed (or failed). What `whenReady` waits on. */
     ready: Promise<void>
+    /** Which hydration read is the current one: `readAgain` starts another, and an earlier one landing late is ignored. */
+    reading: number
+    /** Lets `ready` go: set while a read is wanted and none has settled, so every waiter goes when the current read does. */
+    settleReady: (() => void) | null
     removed: boolean
     /**
      * Removed by this store's own delete, the user's: its tab closes, so only a handle a view
@@ -872,6 +883,8 @@ export function createFilesystemDocumentStore(
             loaded: false,
             loadError: null,
             ready: Promise.resolve(),
+            reading: 0,
+            settleReady: null,
             removed: false,
             deletedHere: false,
             conflict: null,
@@ -917,12 +930,38 @@ export function createFilesystemDocumentStore(
             },
         }
 
-        // Hydrate the buffer asynchronously, then push it in the external way so the
-        // editor (which has already seeded from the empty getText() and subscribed)
-        // reflects it.
-        doc.ready = adapter
+        startRead(doc)
+        return doc
+    }
+
+    /**
+     * Read `doc`'s file. `ready` settles when this read does: a read still in flight before it
+     * (`readAgain` after a read that never settled) is replaced, and whoever waited on that one is let
+     * go by this one, so every editor on the document stops waiting together.
+     */
+    function startRead(doc: OpenDoc): void {
+        if (!doc.settleReady) doc.ready = new Promise<void>((resolve) => (doc.settleReady = resolve))
+        const reading = hydrate(doc)
+        const mine = doc.reading
+        void reading.then(() => {
+            if (doc.reading !== mine) return
+            doc.settleReady?.()
+            doc.settleReady = null
+        })
+    }
+
+    /**
+     * Hydrate the buffer asynchronously, then push it in the external way so the editor (which has
+     * already seeded from the empty getText() and subscribed) reflects it. A later read
+     * (`readAgain`) replaces this one: this one, landing after, changes nothing.
+     */
+    function hydrate(doc: OpenDoc): Promise<void> {
+        const reading = ++doc.reading
+        const current = () => doc.reading === reading && !doc.loaded
+        return adapter
             .read(doc.subdir, doc.fileName)
             .then((content) => {
+                if (!current()) return
                 // The editor's buffer holds line feeds only (ADR 0112): CodeMirror joins its lines
                 // with `\n`, and a `\r` kept here put every edit one character early per line ending
                 // above it. `baseText` keeps the file's own bytes, so reconcile never takes the
@@ -935,6 +974,7 @@ export function createFilesystemDocumentStore(
                 notify(doc, doc.buffer)
             })
             .catch(async (error: unknown) => {
+                if (!current()) return
                 // Absent (removed between the scan and this open): an empty buffer IS the
                 // document, and the first keystroke recreates the file (ADR 0039 §4). Present
                 // but unreadable (a lock, a permission hiccup, a sync tool mid-write): the
@@ -946,8 +986,6 @@ export function createFilesystemDocumentStore(
                 if (present) doc.loadError = error
                 else doc.loaded = true
             })
-
-        return doc
     }
 
     async function reconcileDoc(doc: OpenDoc): Promise<void> {
@@ -1105,6 +1143,14 @@ export function createFilesystemDocumentStore(
         async whenReady(target) {
             // Opening is what starts the read; a document already open just awaits its own.
             await openDocNamed(target).ready
+        },
+
+        async readAgain(target) {
+            const doc = openDocNamed(target)
+            if (doc.loaded) return
+            doc.loadError = null
+            startRead(doc)
+            await doc.ready
         },
 
         async scan() {

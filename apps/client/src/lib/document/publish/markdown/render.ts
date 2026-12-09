@@ -19,6 +19,7 @@ import { type ParsedAlt, displayMaxWidth, parseImageDisplaySizeHint } from '../.
 import { mediaKindOfTarget } from '../../media-line'
 import { publishSlug } from '../../wikilink/derive'
 import { listItemEndRule } from './list-item-end-rule'
+import { inlineHtmlRule } from './inline-html-rule'
 import { markRule } from './mark-rule'
 import { mathRule, renderMath } from './math-rule'
 import { taskRule } from './task-rule'
@@ -54,8 +55,12 @@ export interface RendererOptions {
     appFramesScript?: string
     /** Write a wikilink as its words, with no link: for a print (ADR 0207). */
     wikilinksAsText?: boolean
-    /** Whether HTML in the document is markup, as on a site, or the text the editor shows it as. Default: markup. */
-    rawHtml?: boolean
+    /**
+     * What HTML in the document is: markup written as it is, as on a site (`true`, the default);
+     * the text the editor shows (`false`); or, for a print, the [[Inline HTML]] the editor draws
+     * written as its elements and every other piece of HTML as text (`'inline'`).
+     */
+    rawHtml?: boolean | 'inline'
     /**
      * The HTML to write in place of what has no picture here, a recording among them. Absent: a site
      * leaves an Extension Fence and a map out, and has a player for a recording.
@@ -213,7 +218,7 @@ function mediaElement(asset: string | null, target: string, src: string, alt: Pa
 }
 
 export function createDocumentRenderer(options: RendererOptions): DocumentRenderer {
-    const md = new MarkdownIt({ html: options.rawHtml ?? true, linkify: true, typographer: false })
+    const md = new MarkdownIt({ html: options.rawHtml !== false, linkify: true, typographer: false })
     // markdown-it refuses `file:` links as unsafe; the editor renders them (they copy their path,
     // ADR 0079's neighbour `file-link.ts`), and on a static site the link is merely inert.
     const validateLink = md.validateLink
@@ -223,6 +228,7 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
     markRule(md)
     mathRule(md)
     taskRule(md)
+    if (options.rawHtml === 'inline') inlineHtmlRule(md)
 
     // Per-render state the rules below write into; reset by `render`.
     let state = { toc: [] as TocItem[], ids: new Set<string>(), hasMath: false, hasMermaid: false, hasApps: false, mermaidFallback: false, assets: [] as string[] }

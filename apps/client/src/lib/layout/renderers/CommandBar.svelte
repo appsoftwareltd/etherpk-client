@@ -41,9 +41,19 @@
 
     import HScrollbar from './HScrollbar.svelte'
 
-    let { off = false }: { off?: boolean } = $props()
+    let {
+        off = false,
+        forDialog = false,
+    }: {
+        off?: boolean
+        /**
+         * The bar drawn over a dialog for the editor in it (`MobilePresenter.svelte`): always the
+         * editor's buttons. A tab's tools act on the tab behind the dialog, never on its editor.
+         */
+        forDialog?: boolean
+    } = $props()
 
-    const tools = $derived(commandBarTools.current)
+    const tools = $derived(forDialog ? null : commandBarTools.current)
 
     // The Client's own buttons are registered before this mounts, and an extension's come and go
     // as it starts or is switched off, so the list is read again whenever one is added or taken back.
@@ -84,19 +94,28 @@
      * Disabled when the button's gate says its command would do nothing here: outliner-only
      * buttons off a bullet, the task toggle on a heading / in code / in frontmatter, Indent there
      * too except on a form-1 opener, the bullet toggle on a nested bullet (`view/task-toggleable.ts`),
-     * undo and redo on an empty history stack, and every editing button on a locked Protected Document.
+     * undo and redo on an empty history stack, every editing button on a locked Protected Document,
+     * and every button that does not write words in the Question field.
      */
     function offInThisEditor(item: CommandBarItem): boolean {
+        // The Question field draws only the words: a button about a line or a Block is off there, and the
+        // bar keeps its layout (Editor Content Rules → The Question field).
+        if (editorContext.wordsOnly && !item.writesWords) return true
         if (item.writableOnly && !editorContext.bodyWritable) return true
         if (item.taskToggleOnly && !editorContext.taskToggleable) return true
         if (item.bulletToggleOnly && !editorContext.bulletToggleable) return true
         if (item.convertibleOnly && !editorContext.indentable) return true
-        if (item.tableInsertOnly && !editorContext.tableInsertable) return true
-        if (item.tableRowOnly && !(editorContext.table && editorContext.table.bodyRow >= 0)) return true
-        if (item.tableMultiColumnOnly && !(editorContext.table && editorContext.table.columns > 1)) return true
+        if (offForTheTable(item)) return true
         if (item.undoOnly && !editorContext.canUndo) return true
         if (item.redoOnly && !editorContext.canRedo) return true
         return offForItsLine(item)
+    }
+
+    /** A table button where it has nothing to act on: no table can go here, or the row or column is the table's last. */
+    function offForTheTable(item: CommandBarItem): boolean {
+        if (item.tableInsertOnly && !editorContext.tableInsertable) return true
+        if (item.tableRowOnly && !(editorContext.table && editorContext.table.bodyRow >= 0)) return true
+        return item.tableMultiColumnOnly === true && !(editorContext.table && editorContext.table.columns > 1)
     }
 
     /**

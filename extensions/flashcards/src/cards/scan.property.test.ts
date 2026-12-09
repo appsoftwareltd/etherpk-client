@@ -60,6 +60,14 @@ type Piece = { kind: 'plain' | 'highlight' | 'code'; word: string }
 
 const pieceArb: fc.Arbitrary<Piece> = fc.record({ kind: fc.constantFrom('plain' as const, 'highlight' as const, 'code' as const), word: fc.constantFrom(...WORDS, 'bean', 'Beans') })
 
+/** The Blocks nested under the Flashcard, if any: each a few words, at depth 1 or 2. */
+const answerArb = fc.array(fc.tuple(fc.array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 }), fc.constantFrom(1, 2)), { maxLength: 3 })
+
+/** The Flashcard's line with its Answer's Blocks nested under it, the first always a child. */
+function withAnswer(line: string, answer: readonly [string[], number][]): string {
+    return [line, ...answer.map(([words, depth], index) => `${'  '.repeat(index === 0 ? 1 : depth)}- ${words.join(' ')}`)].join('\n')
+}
+
 function render(piece: Piece): string {
     if (piece.kind === 'highlight') return `==${piece.word}==`
     if (piece.kind === 'code') return `\`==${piece.word}==\``
@@ -69,11 +77,12 @@ function render(piece: Piece): string {
 describe('a Cloze', () => {
     it('never shows the text it hides, unless that text is written elsewhere in the Question too', () => {
         fc.assert(
-            fc.property(fc.array(pieceArb, { minLength: 1, maxLength: 8 }), (pieces) => {
-                const markdown = `- ${pieces.map(render).join(' ')} [[Flashcard]]`
+            fc.property(fc.array(pieceArb, { minLength: 1, maxLength: 8 }), answerArb, (pieces, answer) => {
+                const markdown = withAnswer(`- ${pieces.map(render).join(' ')} [[Flashcard]]`, answer)
                 const flashcards = scanFlashcards(sourcesOf('Garden', markdown), options)
                 const highlights = pieces.filter((p) => p.kind === 'highlight')
                 // One Cloze for each Highlight, those of the same words taken as one; none for code.
+                // An Answer under it changes none of that (ADR 0226).
                 const distinct = new Set(highlights.map((p) => p.word.toLowerCase()))
                 expect(flashcards.filter((f) => f.kind === 'cloze')).toHaveLength(distinct.size)
                 for (const cloze of flashcards.filter((f) => f.kind === 'cloze')) {
@@ -91,8 +100,8 @@ describe('a Cloze', () => {
 
     it('stands out alone: its Question highlights only its blanks, and its answer only its own words', () => {
         fc.assert(
-            fc.property(fc.array(pieceArb, { minLength: 1, maxLength: 8 }), (pieces) => {
-                const markdown = `- ${pieces.map(render).join(' ')} [[Flashcard]]`
+            fc.property(fc.array(pieceArb, { minLength: 1, maxLength: 8 }), answerArb, (pieces, answer) => {
+                const markdown = withAnswer(`- ${pieces.map(render).join(' ')} [[Flashcard]]`, answer)
                 for (const cloze of scanFlashcards(sourcesOf('Garden', markdown), options).filter((f) => f.kind === 'cloze')) {
                     const highlighted = (text: string) => inlineMarks(text).highlights.map((h) => text.slice(h.innerFrom, h.innerTo).toLowerCase())
                     expect(new Set(highlighted(cloze.question))).toEqual(new Set(['[…]']))
@@ -100,6 +109,25 @@ describe('a Cloze', () => {
                     // The plain words of the other Highlights are all still there, in order.
                     const own = (p: Piece) => p.kind === 'highlight' && p.word.toLowerCase() === cloze.hidden!.toLowerCase()
                     expect(cloze.revealed).toBe(pieces.map((p) => (p.kind === 'highlight' && !own(p) ? p.word : render(p))).join(' '))
+                }
+            }),
+            fuzz(),
+        )
+    })
+})
+
+describe('the kind of a Flashcard', () => {
+    it('is a Cloze for each Highlight whatever is nested under it, which each Cloze shows as extra information; a question and answer only with no Highlight', () => {
+        fc.assert(
+            fc.property(fc.array(pieceArb, { minLength: 1, maxLength: 8 }), answerArb, (pieces, answer) => {
+                const flashcards = scanFlashcards(sourcesOf('Garden', withAnswer(`- ${pieces.map(render).join(' ')} [[Flashcard]]`, answer)), options)
+                const highlighted = pieces.some((p) => p.kind === 'highlight')
+                const blocks = answer.map(([words], index) => ({ text: words.join(' '), depth: index === 0 ? 1 : answer[index][1] }))
+                if (highlighted) {
+                    expect(flashcards.every((f) => f.kind === 'cloze')).toBe(true)
+                    for (const cloze of flashcards) expect(cloze.answer).toEqual(blocks)
+                } else {
+                    expect(flashcards.map((f) => f.kind)).toEqual([answer.length > 0 ? 'answer' : 'unfinished'])
                 }
             }),
             fuzz(),

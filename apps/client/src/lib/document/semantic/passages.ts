@@ -23,6 +23,7 @@
  * applied by the index when it writes the row (`index-db.ts`), so this module owes it nothing.
  */
 
+import { withoutInlineHtml } from '../inline-html'
 import { ancestorChain, blockContent, type BlockRow } from '../index-derive'
 import { containsCipherFence } from '../protection/fence-info'
 
@@ -64,17 +65,20 @@ const CRUMB = ' > '
 
 /** A block's text with its bullet / task / heading marker gone, continuation lines kept. */
 function blockBody(block: BlockRow): string {
-    return stripWikilinkBrackets(blockContent(block))
+    return withoutSyntax(blockContent(block))
 }
 
-/** `[[Physics]]` embeds as `Physics`: the brackets are syntax, not meaning. */
-function stripWikilinkBrackets(text: string): string {
-    return text.replace(/\[\[([^\]]*)\]\]/g, '$1')
+/**
+ * `[[Physics]]` embeds as `Physics`, and `<b>Physics</b>` ([[Inline HTML]]) as `Physics`: the
+ * brackets and the tags are syntax, not meaning.
+ */
+function withoutSyntax(text: string): string {
+    return withoutInlineHtml(text).replace(/\[\[([^\]]*)\]\]/g, '$1')
 }
 
 /** The breadcrumb line: `Concept > Heading > Parent bullet`. */
 function breadcrumb(concept: string, blocks: readonly BlockRow[], block: BlockRow): string {
-    const chain = ancestorChain(blocks, block.parentId).map(stripWikilinkBrackets)
+    const chain = ancestorChain(blocks, block.parentId).map(withoutSyntax)
     return [concept, ...chain].join(CRUMB)
 }
 

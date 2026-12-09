@@ -6,6 +6,7 @@ import { outlineLines } from '../../indent-unit'
 import { editorAnalysis } from '../analysis/editor-analysis'
 import { addInlinePanel, inlinePanelLine, inlinePanelsField, inlinePanelWidgets, panelAnchorAt, panelAnchorFor, panelCloseReason, panelLineText, panelOutline, panelReturnLine, planPanelInsert, removeInlinePanel, resizeInlinePanel } from './inline-panels'
 import { isProtectedDocumentFacet } from './protected-document'
+import { endTextWait, textArriving } from '../text-arriving'
 
 // An inline panel (ADR 0147): a block the editor draws beneath one line that is not part of the
 // text. An Agent Chat opened with /Agent sits in one. These rows pin where it sits as the document
@@ -271,6 +272,21 @@ describe('where a panel can open', () => {
         s = s.update({ effects: addInlinePanel.of({ id: 2, lineStart: 0, mode: 'line' }) }).state
         expect(s.field(inlinePanelsField)).toEqual([])
         expect(inlinePanelWidgets(s)).toEqual([])
+    })
+
+    // An editor drawn before its document's text has arrived is read-only until it has (text-arriving.ts),
+    // so that no word typed in the wait is lost. A panel writes nothing as it opens, so it opens in that
+    // wait: the chat a person asked for is there. Nothing it would put in is written until the text is.
+    it('opens in an editor waiting for its text, and puts nothing in until the text is there', () => {
+        let s = EditorState.create({ doc: '', extensions: [editorAnalysis(), inlinePanelsField, isProtectedDocumentFacet.of(() => false), textArriving(true)] })
+        expect(s.readOnly).toBe(true)
+        const anchor = panelAnchorFor(s, 'caret')
+        expect(anchor).toEqual({ lineStart: 0, mode: 'line' })
+        s = s.update({ effects: addInlinePanel.of({ id: 1, ...anchor! }) }).state
+        expect(panelCloseReason(s)).toBe('closed')
+        expect(planPanelInsert(s, 1, '- an answer')).toBeNull()
+        s = s.update(endTextWait()).state
+        expect(planPanelInsert(s, 1, '- an answer')).not.toBeNull()
     })
 
     it('tells the opener of a panel the Client closes why: unavailable where no panel can open now, closed anywhere else', () => {

@@ -12,6 +12,7 @@
  * an optimiser or nothing.
  */
 
+import { explainUploadFailure } from '#lib/storage/upload-failure.js'
 import { runActivity } from '#lib/activity/store.js'
 import type { Activity } from '#lib/activity/types.js'
 import { formatBytes } from '@appsoftwareltd/etherpk-shared'
@@ -90,6 +91,8 @@ export function startAssetUpload(
                 onBytes: (done, remaining) => handle.report({ phase: 0, done, total: remaining }),
                 signal: handle.signal,
                 optimize,
+            }).catch((error: unknown) => {
+                throw explainUploadFailure(error, files.map((file) => file.name))
             })
             if (result.cancelled) {
                 // Not a failure: what landed is real, referenced, and staying.

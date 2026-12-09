@@ -56,7 +56,9 @@ import {
     takeBookmarkReveal,
 } from '../../bookmarks/status'
 import { isApplePlatform, type MenuAnchor } from '../../../surface'
+import { getActiveEditorView } from '../../active-editor'
 import { editorDocument } from '../editor-document'
+import { lineShownIn } from '../shown-range'
 import { placeSelection } from '../view-position'
 import { bookmarkGutter } from './bookmark-gutter'
 import {
@@ -101,8 +103,15 @@ export interface BookmarkOptions {
 /** Every editor that carries this feature, so a Command acting on a menu target can find its editor. */
 const liveViews = new Set<EditorView>()
 
-/** The editor showing `concept` (in `panelId` when given), or null. */
+/**
+ * The editor a menu's rows act on: the one showing `concept` (in `panelId` when given), or null. While
+ * a dialog is open the menu was raised in it, on the editor the person was working in, which is the
+ * active one: a dialog's editor may show the same document as a tab behind it, or a draft held in
+ * memory that no tab shows (Make a Flashcard).
+ */
 export function bookmarkEditorFor(concept: string, panelId?: string): EditorView | null {
+    const active = getActiveEditorView()
+    if (active?.dom.isConnected && active.dom.closest('[aria-modal="true"]')) return active
     for (const view of liveViews) {
         const doc = view.state.facet(editorDocument)
         if (!doc || !sameConcept(doc.concept, concept)) continue
@@ -112,6 +121,8 @@ export function bookmarkEditorFor(concept: string, panelId?: string): EditorView
 }
 
 const optionsField = StateField.define<BookmarkOptions>({ create: () => ({}), update: (v) => v })
+/** The same options, as the line menu reads them: the menu is loaded without the bookmarks in a dialog. */
+const lineMenuField = StateField.define<BookmarkOptions>({ create: () => ({}), update: (v) => v })
 
 const isProtected = (state: EditorState) => state.facet(isProtectedDocumentFacet)()
 
@@ -511,6 +522,17 @@ function paddingLineAt(view: EditorView, event: MouseEvent): number | null {
     return pos === null ? null : view.state.doc.lineAt(pos).number
 }
 
+/**
+ * The 1-based bookmarked lines the editor draws a mark beside: those it shows. A line a part editor
+ * hides (a [[Block View]], the Task Editor's parts) has no row of its own, and drawn it stood on the
+ * first row shown, since the hidden lines before the part are one block at its top.
+ */
+export function drawnBookmarkLines(state: EditorState): number[] {
+    return bookmarkedLines(state)
+        .map((mark) => mark.line)
+        .filter((line) => lineShownIn(state, line))
+}
+
 function markers(view: EditorView): RectangleMarker[] {
     const scroller = view.scrollDOM.getBoundingClientRect()
     const origin = {
@@ -519,7 +541,7 @@ function markers(view: EditorView): RectangleMarker[] {
     }
     const band = paddingBand(view)
     const left = (band.left + band.right) / 2 - ICON_WIDTH / 2 - origin.left
-    const marked = new Set(bookmarkedLines(view.state).map((m) => m.line))
+    const marked = new Set(drawnBookmarkLines(view.state))
     const hovered = view.state.field(hoverField, false) ?? null
     const out: RectangleMarker[] = []
     const draw = (line: number, cls: string) => {
@@ -580,7 +602,7 @@ const touchPointer = new WeakMap<EditorView, boolean>()
  * `rows`. False when the editor has no line menu.
  */
 export function openLineMenuAtCaret(view: EditorView, rows?: string, anchor?: MenuAnchor | null): boolean {
-    const options = view.state.field(optionsField, false)
+    const options = view.state.field(lineMenuField, false)
     if (!options?.lineMenu) return false
     const head = view.state.selection.main.head
     const line = view.state.doc.lineAt(head)
@@ -602,7 +624,7 @@ const handlers = EditorView.domEventHandlers({
         return false
     },
     contextmenu(event, view) {
-        const options = view.state.field(optionsField, false)
+        const options = view.state.field(lineMenuField, false)
         if (!options?.lineMenu || event.shiftKey) return false
         // A touch hold is native text selection on a phone.
         if (touchPointer.get(view)) return false
@@ -615,13 +637,20 @@ const handlers = EditorView.domEventHandlers({
         // Inside any range of the selection: the Text Editor's rectangles are one range to a line.
         if (view.state.selection.ranges.some((range) => !range.empty && range.from <= pos && pos <= range.to)) return false
         event.preventDefault()
-        // As a browser does on a right-click in text: the caret goes where the pointer is, so Paste
-        // lands there.
-        view.dispatch({ selection: { anchor: pos }, userEvent: 'select.pointer' })
+        caretForMenu(view, pos)
         options.lineMenu(view.state.doc.lineAt(pos), event.clientX, event.clientY)
         return true
     },
 })
+
+/**
+ * As a browser does on a right-click in text: the caret goes where the pointer is, so Paste lands
+ * there, and the editor has the keyboard, so it is the active one the menu's rows act on.
+ */
+function caretForMenu(view: EditorView, pos: number): void {
+    if (!view.hasFocus) view.focus()
+    view.dispatch({ selection: { anchor: pos }, userEvent: 'select.pointer' })
+}
 
 function paddingPos(view: EditorView, event: MouseEvent): number | null {
     const line = paddingLineAt(view, event)
@@ -658,7 +687,7 @@ const inPadding: Extension = [hoverField, paddingCursor, bookmarkLayer, paddingH
 
 /** Open the line menu for `line` from the gutter beside it. False when the editor has no line menu. */
 export function openLineMenuFromGutter(view: EditorView, line: number, x: number, y: number): boolean {
-    const options = view.state.field(optionsField, false)
+    const options = view.state.field(lineMenuField, false)
     if (!options?.lineMenu) return false
     const at = view.state.doc.line(line)
     // The caret goes to the line, as it goes under the pointer on a right-click in the text.
@@ -691,14 +720,15 @@ const theme = EditorView.baseTheme({
     '@media (prefers-reduced-motion: reduce)': { '.gk-bookmark-flash': { transition: 'none' } },
 })
 
-/** The bookmarks feature. `options` come from the editor that mounts it. */
-export function bookmarksAugmentation(options: BookmarkOptions = {}): Extension {
+/**
+ * The line menu: a right-click on a line's text, Shift+F10 and the Menu key open the line's Context
+ * Menu. Its own feature, so an editor inside a dialog keeps it, with the rows about the words, while it
+ * draws no bookmarks (Editor Content Rules → Editors inside a dialog). `options` come from the editor
+ * that mounts it, and the bookmarks read them too.
+ */
+export function lineMenuAugmentation(options: BookmarkOptions = {}): Extension {
     return [
-        bookmarkMarks(options.kept),
-        optionsField.init(() => options),
-        options.gutter ? inGutter() : inPadding,
-        flashField,
-        ViewPlugin.fromClass(BookmarkSync),
+        lineMenuField.init(() => options),
         handlers,
         // After the link's and the spelling menu's own bindings for the same keys, which claim them
         // on their targets.
@@ -708,6 +738,14 @@ export function bookmarksAugmentation(options: BookmarkOptions = {}): Extension 
                 { key: 'ContextMenu', run: lineMenuAtCaret },
             ]),
         ),
-        theme,
     ]
+}
+
+/**
+ * The bookmarks feature: the marks, drawn in the padding or a gutter, the faint one under the mouse,
+ * the click that sets one, and the list kept in step. Loaded with {@link lineMenuAugmentation}, whose
+ * options it reads.
+ */
+export function bookmarksAugmentation(options: BookmarkOptions = {}): Extension {
+    return [bookmarkMarks(options.kept), optionsField.init(() => options), options.gutter ? inGutter() : inPadding, flashField, ViewPlugin.fromClass(BookmarkSync), theme]
 }

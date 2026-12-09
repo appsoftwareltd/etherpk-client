@@ -42,6 +42,7 @@
     import { extensionPersonalRecords, memoryPersonalRecords } from '#lib/extensions/personal-records.js'
     import { extensionQuotes } from '#lib/extensions/quotes.svelte.js'
     import { extensionNameFilters } from '#lib/extensions/name-filters.svelte.js'
+    import { extensionEmbeddedEditors } from '#lib/extensions/embedded-editors.svelte.js'
     import { openExtensionPanel } from '#lib/extensions/inline-panel.js'
     import { createDialogs } from '#lib/extensions/dialogs.js'
     import { createExtensionHost } from '#lib/extensions/host.js'
@@ -374,10 +375,13 @@
             layout: {
                 openView: (view) => console.debug('[dev-editor] open view', view),
                 reveal: () => {},
+                closeView: () => {},
                 openDocument: (concept) => console.debug('[dev-editor] open document', concept),
                 activeDocument: () => 'doc-a',
                 activeFile: () => null,
                 isDesktop: () => media.matches,
+                // The harness's documents are in memory, never a Draft.
+                isDraft: () => false,
                 openWindow: (options) => openExtensionWindow(options),
             },
             concepts: { key: conceptKey, canonicalName: (name) => name },
@@ -397,6 +401,7 @@
             records: (extensionId) => graphRecords('dev-editor', extensionId),
             personalRecords: (extensionId) => extensionPersonalRecords(devPersonalRecords, extensionId),
             quotes: extensionQuotes(),
+            embeddedEditors: extensionEmbeddedEditors(),
             nameFilters: extensionNameFilters(
                 { isDesktop: () => media.matches },
                 { allConcepts: () => graphIndex?.allConcepts() ?? [], onUpdated: (listener) => graphIndex?.onUpdated(listener) ?? (() => {}) },

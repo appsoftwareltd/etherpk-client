@@ -40,6 +40,7 @@ import { blockBodyEnd, branchRange, bulletContent, contentColumn, firstChildSpot
 import { analysisFor } from '../analysis/editor-analysis'
 import { panelFencedBlocks } from '../outliner-context'
 import { bodyWritable } from '../body-writable'
+import { waitingForText } from '../text-arriving'
 import { blockInsertableAfter, blockInsertableAt, blockTakesLine, changeKeepsOutline, placeBlock } from '../block-insert'
 import { editorDocument } from '../editor-document'
 import { liveEditorView } from '../editor-succession'
@@ -396,9 +397,21 @@ export function inlinePanelLine(state: EditorState, id: number): number | null {
     return state.doc.lineAt(drawnLineStart(state, spot)).number - 1
 }
 
-/** Whether a document's body can hold a panel at all: written to, and never a Protected Document. */
+/** Whether a document's body can take what a panel puts in: written to, and never a Protected Document. */
 function panelsAllowed(state: EditorState): boolean {
     return !state.readOnly && !state.facet(isProtectedDocumentFacet)() && bodyWritable(state)
+}
+
+/**
+ * Whether a panel can open, or stay open, in the document: as {@link panelsAllowed}, and also in an
+ * editor still waiting for its document's text, which is read-only only so that no word typed in the
+ * wait is lost (`text-arriving.ts`). A panel writes nothing as it opens, so the chat a person asks
+ * for in the wait opens; what it would put in waits for the text, through `panelsAllowed`. A document
+ * the text then shows to be protected closes it (the field's update, above).
+ */
+function panelsHeld(state: EditorState): boolean {
+    if (waitingForText(state)) return !state.facet(isProtectedDocumentFacet)()
+    return panelsAllowed(state)
 }
 
 /**
@@ -413,7 +426,7 @@ export type PanelCloseReason = 'closed' | 'unavailable'
 
 /** Why the editor closes a panel of this document itself: `unavailable` where none could open now. */
 export function panelCloseReason(state: EditorState): PanelCloseReason {
-    return panelsAllowed(state) ? 'closed' : 'unavailable'
+    return panelsHeld(state) ? 'closed' : 'unavailable'
 }
 
 /**
@@ -422,9 +435,10 @@ export function panelCloseReason(state: EditorState): PanelCloseReason {
  * frontmatter, a fenced block or a table.
  */
 export function panelAnchorFor(state: EditorState, at: 'caret' | 'end'): Omit<InlinePanelSpot, 'id'> | null {
-    if (!panelsAllowed(state)) return null
+    if (!panelsHeld(state)) return null
     if (at === 'end') return { lineStart: state.doc.lineAt(state.doc.length).from, mode: 'end' }
-    if (!blockInsertableAt(state, state.selection.main.head)) return null
+    // In the wait the editor shows no text yet, so the caret is on no code, table or frontmatter.
+    if (!waitingForText(state) && !blockInsertableAt(state, state.selection.main.head)) return null
     return { lineStart: state.doc.lineAt(state.selection.main.head).from, mode: 'line' }
 }
 

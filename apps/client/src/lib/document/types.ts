@@ -130,6 +130,14 @@ export interface DocumentStore {
      */
     whenReady?(target: string): Promise<void>
     /**
+     * Read a document again whose first read has not landed, or failed: what Try again does when a
+     * read takes so long the editor says so (`view/text-arriving.ts`). Resolves once this read has
+     * landed or failed; `whenReady` waits on it from then on, and the first read, landing later,
+     * changes nothing. Absent where a store cannot read again (a synced store, whose text comes from
+     * the Sync Server and the Local Cache).
+     */
+    readAgain?(target: string): Promise<void>
+    /**
      * Resolves once the document holds every change the other copies of it have made, as far as
      * can be learned now: what a write from outside an editor (a Kanban move, a tick in the Tasks
      * View, an agent) waits for before it reads the line it rewrites. A synced store catches the

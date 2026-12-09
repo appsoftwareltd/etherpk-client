@@ -62,6 +62,7 @@ export {
 } from './asset-viewer'
 export {
     type AssetContextMenuTarget,
+    type ContextMenuContext,
     type ContextMenuItem,
     type ContextMenuTarget,
     type DocumentContextMenuTarget,

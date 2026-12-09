@@ -9,6 +9,10 @@
  *
  * - {@link hiddenSyntaxPlugin} — inline marks and hidden syntax over the **visible** ranges, from a
  *   ViewPlugin. Right for anything that does not change vertical layout (links, emphasis marks).
+ *   One exception is accepted: Inline HTML's `<br>` (inline-html.ts) breaks its line off the caret's
+ *   line, so that line is a row taller until the caret reaches it. A line out of view is estimated
+ *   without the break; the cost is a small scroll correction when it comes into view, rare enough
+ *   (a `<br>` inside a line) not to need a StateField of its own.
  *   What a declaration returns is split at each later line's text and kept off the code blocks the
  *   editor shows before it is drawn ({@link hiddenSyntaxPieces}).
  * - {@link blockWidgetField} — replace-widgets over whole lines, from a StateField; a block that is

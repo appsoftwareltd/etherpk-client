@@ -3,6 +3,9 @@ title: Watering
 ---
 More nuanced than "pour water on it", but not much. The rule: check the [[Soil]], not the calendar.
 
+- What decides when to water: the soil or the calendar? [[Flashcard]]
+  - The [[Soil]]. Water when it is dry a few centimetres down
+
 ## The decision
 
 ```mermaid

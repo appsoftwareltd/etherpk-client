@@ -348,7 +348,7 @@
             <code class="font-mono">journals/</code>,
             <code class="font-mono">pages/</code> and
             <code class="font-mono">assets/</code>. Agents read a file of that name before they touch anything, and this one tells them how the notes are
-            written (bullets and indenting, <code class="font-mono">[[links]]</code>, tasks and their tags, images and files) and what to leave alone: the
+            written (blocks and indenting, <code class="font-mono">[[links]]</code>, tasks and their tags, images and files) and what to leave alone: the
             scrambled body of a protected document and the <code class="font-mono">etherpk/</code> folder. A <code class="font-mono">CLAUDE.md</code> beside
             it just points Claude Code at the same file.
         </p>

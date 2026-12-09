@@ -8,6 +8,7 @@ import type {
     ExtensionAuth,
     ExtensionConcepts,
     ExtensionDocuments,
+    ExtensionEmbeddedEditors,
     ExtensionGraphRecords,
     ExtensionPersonalRecords,
     ExtensionQuotes,
@@ -59,6 +60,8 @@ export interface GraphServices {
     quotes: ExtensionQuotes
     /** Drawing the Tasks View's concept box (`name-filters.svelte.ts`). */
     nameFilters: ExtensionNameFilters
+    /** Drawing the document editor in an extension's element, on a draft or a task's part (`embedded-editors.svelte.ts`). */
+    embeddedEditors: ExtensionEmbeddedEditors
     /** Images kept as this graph's assets (`extension-assets.ts`). */
     assets: ExtensionAssets
     /** The editor the person is working in, as far as an extension may reach it. */

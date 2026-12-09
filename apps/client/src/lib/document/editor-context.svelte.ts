@@ -16,6 +16,7 @@ import { bodyWritable } from './view/body-writable'
 import { canRedo, canUndo } from './view/editor-history'
 import { misspellingAt } from './view/augmentations/spell-check'
 import { bodyTaskOnLine } from './view/caret-task'
+import { oneBlockEnter } from './view/one-block'
 import { isTextFile } from './view/text-file-facet'
 import { tableAtCaret, tableInsertable } from './view/table-context'
 import { bulletToggleable, bulletToggleOn, indentable, outlinerBulletAtCaret, taskToggleable } from './view/task-toggleable'
@@ -44,6 +45,7 @@ export const editorContext = $state<{
     canRedo: boolean
     misspelling: boolean
     task: boolean
+    wordsOnly: boolean
 }>({
     inOutlinerBlock: false,
     /** The active editor is the Text Editor (text-file.ts): only the buttons that act on lines as text work in it. */
@@ -97,6 +99,11 @@ export const editorContext = $state<{
      * (priority, status, due date and the task's menu) is present exactly while this is true.
      */
     task: false,
+    /**
+     * Whether the active editor holds one Block's words, the Question field (`one-block.ts`, Editor
+     * Content Rules → The Question field): the Command Bar keeps on only the buttons that write words.
+     */
+    wordsOnly: false,
 })
 
 /**
@@ -135,6 +142,7 @@ function clearEditorContext(): void {
     editorContext.canRedo = false
     editorContext.misspelling = false
     editorContext.task = false
+    editorContext.wordsOnly = false
 }
 
 /** Recompute the context from `view`'s caret line, or reset it when there is no editor. */
@@ -151,6 +159,7 @@ export function refreshEditorContext(view: EditorView | null): void {
         return
     }
     editorContext.textFile = false
+    editorContext.wordsOnly = oneBlockEnter(view.state) !== null
     // A bullet of the outline, a form-1 opener included; a bullet-shaped code or YAML line is not one.
     editorContext.inOutlinerBlock = outlinerBulletAtCaret(view.state)
     editorContext.taskToggleable = taskToggleable(view.state)

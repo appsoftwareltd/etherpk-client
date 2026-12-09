@@ -22,13 +22,13 @@ import type { ExtensionContext, PersonalRecordCollection } from '@appsoftwareltd
 import { normaliseWords, removeMarkers } from '../cards/markdown'
 import { matchFlashcards, type FlashcardAnchor } from '../cards/match'
 import { FLASHCARD_MARKER, scanFlashcards, type Flashcard } from '../cards/scan'
-import { currentRecords, FLASHCARD_RECORDS, forgetFlashcard, ReviewSession as HistorySession, settle, writeRecord, type FlashcardRecord } from '../history/review-history'
+import { currentRecords, deleteEveryRecord, FLASHCARD_RECORDS, HISTORY_DELETED, ReviewSession as HistorySession, settle, writeRecord, type FlashcardRecord } from '../history/review-history'
 import { reviewLogCollectionName, reviewsOnDay, type DayTally } from '../history/review-log'
 import { localDay, MS_PER_DAY, MS_PER_HOUR } from '../scheduler/days'
 import { FSRS6_DEFAULT_WEIGHTS, formatInterval, isDue, isFlashcardState, newFlashcardState, previewIntervals, schedule, type FlashcardState, type Rating, type SchedulerOptions } from '../scheduler/fsrs'
 import { buildQueue, comingTomorrow, forecast, isLeech, keepSiblingsApart, type Queue, type QueueEntry, type QueueFlashcard } from '../scheduler/queue'
 import { readSettings, type FlashcardSettings } from '../settings'
-import type { AheadOffer, BulletFlashcards, FlashcardsModel, ListedFlashcard, PreviewReason, ReviewCard, ReviewSession, ScopeCounts } from './model'
+import type { AheadOffer, BulletFlashcards, FlashcardsModel, ListedFlashcard, NextReview, PreviewReason, ReviewCard, ReviewEnd, ReviewNotice, ReviewSession, ScopeCounts } from './model'
 import { WHOLE_GRAPH, type ReviewScope } from './scope'
 import { flashcardSources } from './sources'
 
@@ -48,6 +48,20 @@ interface Known {
     id: string
     /** The bullet: a Cloze's siblings share it. */
     sibling: string
+}
+
+/**
+ * The index of the line of `lines` nearest `from` for which `reads` holds: `from` itself first, then
+ * at each distance the line above before the one below. Null when no line does.
+ */
+export function nearestLine(lines: readonly string[], from: number, reads: (line: string) => boolean): number | null {
+    const farthest = Math.max(from, lines.length - 1 - from)
+    for (let distance = 0; distance <= farthest; distance++) {
+        for (const at of distance === 0 ? [from] : [from - distance, from + distance]) {
+            if (at >= 0 && at < lines.length && reads(lines[at])) return at
+        }
+    }
+    return null
 }
 
 /**
@@ -120,6 +134,10 @@ export class LiveFlashcardsModel implements FlashcardsModel {
     #documentKeys = new Set<string>()
     #scanGeneration = 0
     #generation = 0
+    /** The Reviews open now: a deletion heard from elsewhere ends them, and the next one says so. */
+    #sessions = new Set<LiveReviewSession>()
+    /** The history was deleted elsewhere while a Review was open, and the next Review has not said so yet. */
+    #endedElsewhere = false
     #scanTimer: ReturnType<typeof setTimeout> | undefined
     #ticker: ReturnType<typeof setInterval> | undefined
     #stops: (() => void)[] = []
@@ -165,7 +183,18 @@ export class LiveFlashcardsModel implements FlashcardsModel {
             return
         }
         if (this.#stopped) return this.#teardown()
-        this.#stops.push(this.#records.subscribe(() => this.#touch()))
+        this.#stops.push(
+            this.#records.subscribe((change) => {
+                if (change.remote && change.keys.includes(HISTORY_DELETED)) this.#heardDeletion()
+                this.#touch()
+            }),
+        )
+        // The anchors' removal may arrive after the records': the Flashcards are found again once it does.
+        this.#stops.push(
+            this.#anchors.subscribe((change) => {
+                if (change.remote && change.keys.includes(HISTORY_DELETED)) this.#scheduleScan()
+            }),
+        )
         this.#stops.push(
             context.index.onUpdated((update) => {
                 if (this.#concernsFlashcards(update)) this.#scheduleScan()
@@ -321,16 +350,16 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         this.#scanTimer = setTimeout(() => void this.#scan(), SCAN_DELAY_MS)
     }
 
-    refresh(): void {
-        if (this.#starting) return
+    /** Look again now. Resolves once that look is done, for a test to wait on; the views never wait. */
+    refresh(): Promise<void> {
+        if (this.#starting) return Promise.resolve()
         if (!this.#started) {
             this.#status = 'loading'
             this.#error = null
             this.#touch()
-            void this.start()
-            return
+            return this.start()
         }
-        void this.#scan()
+        return this.#scan()
     }
 
     async #scan(): Promise<void> {
@@ -353,7 +382,7 @@ export class LiveFlashcardsModel implements FlashcardsModel {
                 const id = match.ids.get(flashcard.key)
                 if (id !== undefined && !position.has(id)) position.set(id, index)
             })
-            this.#keepAnchors(anchors, match.write, match.forget, now, position)
+            this.#keepAnchors(anchors, match.write, now, position)
             const known: Known[] = []
             for (const flashcard of found) {
                 const id = match.ids.get(flashcard.key)
@@ -384,12 +413,14 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         return anchors
     }
 
-    /** Write the anchors that changed and forget those orphaned past their time, unless nothing can be kept. */
-    #keepAnchors(held: ReadonlyMap<string, KeptAnchor>, write: ReadonlyMap<string, FlashcardAnchor>, forget: readonly string[], now: number, position: ReadonlyMap<string, number>): void {
+    /**
+     * Write the anchors that changed, unless nothing can be kept. An orphaned anchor, and its
+     * Flashcard's records, are kept however long it has been gone (`cards/match.ts`, "Orphaned").
+     */
+    #keepAnchors(held: ReadonlyMap<string, KeptAnchor>, write: ReadonlyMap<string, FlashcardAnchor>, now: number, position: ReadonlyMap<string, number>): void {
         const anchors = this.#anchors
-        const records = this.#records
-        if (!anchors || !records || this.#context.personalRecords.problem()) return
-        if (write.size === 0 && forget.length === 0) return
+        if (!anchors || this.#context.personalRecords.problem()) return
+        if (write.size === 0) return
         try {
             anchors.transact(() => {
                 for (const [id, anchor] of write) {
@@ -397,9 +428,7 @@ export class LiveFlashcardsModel implements FlashcardsModel {
                     this.#firstSeen.set(id, firstSeen)
                     anchors.set(id, { ...anchor, firstSeen })
                 }
-                for (const id of forget) anchors.remove(id)
             })
-            for (const id of forget) forgetFlashcard(records, id)
         } catch (error) {
             console.error('[flashcards] could not keep where the Flashcards are', error)
         }
@@ -675,6 +704,25 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         })
     }
 
+    placeOf(ids: readonly string[]): { document: string; line: number } | null {
+        const wanted = new Set(ids)
+        const found = this.#found.find((known) => wanted.has(known.id))
+        return found ? { document: found.flashcard.document, line: found.flashcard.line } : null
+    }
+
+    async placeNow(ids: readonly string[]): Promise<{ document: string; line: number } | null> {
+        const wanted = new Set(ids)
+        const found = this.#found.find((known) => wanted.has(known.id))
+        if (!found) return null
+        const { document, line } = found.flashcard
+        // The scan reads the Client's index, which takes in an edit after a pause; the document's own
+        // text has every edit already, so a line typed above the Flashcard since the scan is counted.
+        const now = await this.#context.documents.read(document)
+        if (!now) return null
+        const at = nearestLine(now.text.split('\n'), line, (text) => this.#lineReads(text, found.flashcard))
+        return at === null ? null : { document, line: at }
+    }
+
     flashcardsAt(document: string, line: number, text?: string): BulletFlashcards | null {
         const here = this.#byLine.get(`${this.#context.concepts.key(document)}\n${line}`)
         if (!here || here.length === 0) return null
@@ -684,7 +732,7 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         if (text !== undefined && !this.#lineReads(text, first)) return null
         // A Cloze bullet's title hides every blank, or it would give the answers away above the Question.
         const words = first.kind === 'cloze' ? clozeTitle(first, here.slice(1).map((known) => known.flashcard)) : readableWords(first.revealed)
-        if (first.kind === 'unfinished') return { ids: [], unfinished: true, words, dueNow: false, nextDue: null, suspended: false }
+        if (first.kind === 'unfinished') return { ids: [], unfinished: true, words, dueNow: false, nextDue: null, suspended: false, suspendedIds: [] }
         const unreadable = this.#unreadable
         const ids = here.filter((known) => !unreadable.has(known.id)).map((known) => known.id)
         if (ids.length === 0) return null
@@ -698,6 +746,7 @@ export class LiveFlashcardsModel implements FlashcardsModel {
             dueNow,
             nextDue: dueNow || due.length === 0 ? null : Math.min(...due),
             suspended: reasons.every((reason) => reason?.kind === 'suspended'),
+            suspendedIds: ids.filter((_id, index) => reasons[index]?.kind === 'suspended'),
         }
     }
 
@@ -705,9 +754,12 @@ export class LiveFlashcardsModel implements FlashcardsModel {
     #lineReads(text: string, flashcard: Flashcard): boolean {
         const marker = this.#aliasKey(FLASHCARD_MARKER)
         const content = text.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '')
-        const words = normaliseWords(removeMarkers(content, (concept) => this.#aliasKey(concept) === marker))
+        const bare = removeMarkers(content, (concept) => this.#aliasKey(concept) === marker)
+        const words = normaliseWords(bare)
         // A marker alone on its line starts a Question on the next line, which this line cannot show.
-        return words === '' || words === normaliseWords(flashcard.revealed.split('\n')[0])
+        // A line with no words and no marker (an empty bullet) is no Question at all.
+        if (words === '') return bare !== content
+        return words === normaliseWords(flashcard.revealed.split('\n')[0])
     }
 
     /**
@@ -767,6 +819,11 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         this.#touch()
     }
 
+    /** Whether a Flashcard was skipped and its hour has not run out. */
+    isSkipped(id: string): boolean {
+        return (this.#skips.get(id) ?? 0) > this.#now()
+    }
+
     /** Take back a Skip: an Undo brings the Flashcard back to the front. */
     unskip(id: string): void {
         if (this.#skips.delete(id)) this.#touch()
@@ -797,14 +854,16 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         const intervals = {} as Record<Rating, string>
         for (const rating of [1, 2, 3, 4] as const) intervals[rating] = formatInterval(preview[rating])
         const cloze = flashcard.kind === 'cloze'
+        // A Cloze's Blocks are extra information, shown with the words it hides (ADR 0226).
         return {
             id,
             document: flashcard.document,
             line: flashcard.line,
+            bullet: flashcard.bullet,
             context: flashcard.context.map(readableWords).filter((words) => words !== ''),
             question: [{ text: flashcard.question, depth: 0 }],
             revealed: [{ text: flashcard.revealed, depth: 0 }],
-            answer: cloze ? [] : flashcard.answer.map((block) => ({ text: block.text, depth: Math.max(0, block.depth - 1), ...(block.done !== undefined ? { done: block.done } : {}) })),
+            answer: flashcard.answer.map((block) => ({ text: block.text, depth: Math.max(0, block.depth - 1), ...(block.done !== undefined ? { done: block.done } : {}) })),
             cloze,
             due: state === null || state.phase === 'new' ? null : state.due,
             leech,
@@ -816,20 +875,51 @@ export class LiveFlashcardsModel implements FlashcardsModel {
     }
 
     session(scope: ReviewScope): ReviewSession {
-        return new LiveReviewSession(this, scope)
+        // The first Review after one a deletion elsewhere ended says why that one ended.
+        const ended: ReviewEnd | null = this.#endedElsewhere ? 'deleted-elsewhere' : null
+        this.#endedElsewhere = false
+        const session: LiveReviewSession = new LiveReviewSession(this, scope, ended, () => this.#sessions.delete(session))
+        this.#sessions.add(session)
+        return session
     }
 
     async resume(id: string): Promise<void> {
+        await this.#setSuspended([id], false)
+    }
+
+    async suspend(ids: readonly string[]): Promise<void> {
+        await this.#setSuspended(ids, true)
+    }
+
+    /**
+     * Suspend or resume Flashcards outside a Review (the side bar, the marker's menu, a Preview's
+     * banner), keeping each schedule as it is. There is nothing to undo it with there, so each
+     * change is settled at once.
+     */
+    async #setSuspended(ids: readonly string[], suspended: boolean): Promise<void> {
         const records = this.#requireRecords()
-        const written = writeRecord<FlashcardState>(records, {
-            flashcard: id,
-            device: this.writer,
-            at: this.#now(),
-            next: (current) => ({ state: current?.state ?? newFlashcardState(), suspended: false }),
-        })
-        // Outside a Review there is nothing to undo it with, so it is settled at once.
-        settle(written.token)
+        const at = this.#now()
+        // Each in a transaction of its own, as `writeRecord` writes it.
+        for (const id of ids) {
+            const written = writeRecord<FlashcardState>(records, { flashcard: id, device: this.writer, at, next: (current) => ({ state: current?.state ?? newFlashcardState(), suspended }) })
+            settle(written.token)
+        }
         await records.flush()
+    }
+
+    nextReview(scope: ReviewScope): NextReview | null {
+        const candidates: ReviewScope[] = []
+        if (scope.kind === 'chosen') {
+            const known = this.#reviewable.find((entry) => scope.ids.includes(entry.id))
+            if (known) candidates.push(this.conceptScope(known.flashcard.document))
+        }
+        if (scope.kind !== 'graph') candidates.push(WHOLE_GRAPH)
+        for (const candidate of candidates) {
+            const counts = this.counts(candidate)
+            const count = counts.due + counts.new + counts.learning
+            if (count > 0) return { scope: candidate, count }
+        }
+        return null
     }
 
     /**
@@ -838,6 +928,11 @@ export class LiveFlashcardsModel implements FlashcardsModel {
      * on, so an open Review ends and a new one, with nothing to undo, takes its place. (Found by the
      * random UI run on 2026-12-06: an answer given while the Flashcards were being found again was
      * kept under the old id, and its Undo showed another Flashcard.)
+     *
+     * The anchors and the records are emptied with the deletion's mark (`deleteEveryRecord`), which
+     * ends a Review open in another tab or on another device as it arrives there (`#heardDeletion`):
+     * an Undo there could put back a record the deletion removed (found by the history model on
+     * 2026-12-09). The anchors go first, so a device that hears the records' mark finds them gone.
      */
     async deleteHistory(): Promise<void> {
         const personal = this.#context.personalRecords
@@ -845,12 +940,33 @@ export class LiveFlashcardsModel implements FlashcardsModel {
         this.#generation += 1
         this.#touch()
         try {
-            for (const name of await personal.names()) await personal.delete(name)
+            const mark = { id: this.#newId(), at: this.#now() }
+            const anchors = this.#anchors
+            const records = this.#requireRecords()
+            if (anchors) deleteEveryRecord(anchors, mark)
+            deleteEveryRecord(records, mark)
+            for (const name of await personal.names()) if (name !== ANCHORS && name !== FLASHCARD_RECORDS) await personal.delete(name)
+            await Promise.all([anchors?.flush(), records.flush()])
         } finally {
             this.#firstSeen.clear()
             this.#skips.clear()
             await this.#scan()
         }
+    }
+
+    /**
+     * The Review History was deleted in another tab or on another device: its mark arrived with the
+     * removals. As after a deletion here, the generation moves on, so an open Review ends and none of
+     * its changes can be undone, and the Flashcards are found again. The next Review says why.
+     */
+    #heardDeletion(): void {
+        if (this.#sessions.size > 0) this.#endedElsewhere = true
+        this.#status = 'loading'
+        this.#generation += 1
+        this.#firstSeen.clear()
+        this.#skips.clear()
+        this.#touch()
+        void this.#scan()
     }
 
     /** Moves on when the history is deleted: a Review started before belongs to the history that went. */
@@ -875,7 +991,10 @@ export class LiveFlashcardsModel implements FlashcardsModel {
  *
  * - **A chosen bullet** (the button after its marker in the editor) takes its Flashcards in order,
  *   whatever the queue says: each one new or due is reviewed, and each one not due or suspended is a
- *   Preview, with no answer saved (`model.previewReason`). Each comes once. Which of the two a
+ *   Preview, with no answer saved (`model.previewReason`). Each comes once, except one answered
+ *   Again: it stays in the Review until it is answered Hard, Good or Easy, coming back by itself
+ *   when its step comes (the clock's tick), or at once when the person asks (Review it now), and
+ *   is answered then, never previewed. Which of the two a
  *   Flashcard is, is decided when it is first shown and kept until the person acts on it, so a step
  *   coming due under their eyes never turns Done into four answers; only a change of its record
  *   (an answer in another tab) decides it again.
@@ -907,6 +1026,16 @@ class LiveReviewSession implements ReviewSession {
     readonly #chosen: readonly string[] | null
     /** The chosen Flashcards the person has acted on in this Review: each comes once. */
     #acted = new Set<string>()
+    /**
+     * The chosen Flashcards answered Again in this Review and not answered otherwise since: each
+     * stays in the Review, waiting for its step, until it is answered Hard, Good or Easy.
+     */
+    #again = new Set<string>()
+    /**
+     * What the last action did out of sight (a Suspend) and to which Flashcard, for the tab to confirm
+     * until the next action, or until that Flashcard is no longer suspended (resumed from the side bar).
+     */
+    #notice: { kind: ReviewNotice; id: string } | null = null
     /** Whether each chosen Flashcard shown is a Preview, decided for the record it then had. */
     #decided = new Map<string, { preview: PreviewReason | null; at: number | undefined }>()
     /** The Flashcards asked for ahead of their day, in order, each with the moment of its record when asked. */
@@ -919,11 +1048,38 @@ class LiveReviewSession implements ReviewSession {
     #failure: string | null = null
     #last: ReviewCard | null = null
     #closed = false
+    /** Why the Review before this one ended, until the person starts this one. */
+    #ended: ReviewEnd | null
+    readonly #onClose: () => void
+    /** The model's generation this Review belongs to: a deletion of the history moves it on. */
+    readonly #generation: number
 
-    constructor(model: LiveFlashcardsModel, scope: ReviewScope) {
+    constructor(model: LiveFlashcardsModel, scope: ReviewScope, ended: ReviewEnd | null = null, onClose: () => void = () => {}) {
         this.#model = model
         this.scope = scope
         this.#chosen = scope.kind === 'chosen' ? scope.ids : null
+        this.#ended = ended
+        this.#onClose = onClose
+        this.#generation = model.generation
+    }
+
+    /**
+     * Closed, or of a history deleted since (here or elsewhere): it shows on, until the tab makes the
+     * next Review, but saves and undoes nothing, so no answer is kept under an id about to be dropped
+     * and no Undo puts back a record the deletion removed.
+     */
+    get #inert(): boolean {
+        return this.#closed || this.#model.generation !== this.#generation
+    }
+
+    get ended(): ReviewEnd | null {
+        return this.#ended
+    }
+
+    startAgain(): void {
+        if (this.#ended === null) return
+        this.#ended = null
+        this.#model.touch()
     }
 
     get #queue(): Queue {
@@ -940,9 +1096,22 @@ class LiveReviewSession implements ReviewSession {
         return this.#queue.waiting.filter((entry) => this.#early.has(entry.flashcard.id))
     }
 
-    /** The chosen Flashcards still to come, in order: in the text, readable, and not yet acted on. */
+    /**
+     * The chosen Flashcards to show now, in order: in the text, readable and not yet acted on; one
+     * answered Again only once its step has come, or the person asked for it now.
+     */
     #chosenLeft(): string[] {
-        return (this.#chosen ?? []).filter((id) => !this.#acted.has(id) && this.#model.has(id))
+        return (this.#chosen ?? []).filter((id) => !this.#acted.has(id) && this.#model.has(id) && (!this.#again.has(id) || this.#early.has(id) || this.#stepCome(id)))
+    }
+
+    /** The chosen Flashcards answered Again whose step has not come yet, and which the person has not asked for now. */
+    #chosenWaiting(): string[] {
+        return (this.#chosen ?? []).filter((id) => this.#again.has(id) && !this.#acted.has(id) && this.#model.has(id) && !this.#early.has(id) && !this.#stepCome(id) && !this.#model.isSuspended(id))
+    }
+
+    /** Whether a Flashcard's step has come: it is due now, as `previewReason` counts due. */
+    #stepCome(id: string): boolean {
+        return this.#model.previewReason(id) === null
     }
 
     /**
@@ -970,13 +1139,28 @@ class LiveReviewSession implements ReviewSession {
         return this.#queue.entries.some((entry) => entry.flashcard.id === id) || this.#earlyEntries().some((entry) => entry.flashcard.id === id) || this.#aheadLeft().includes(id)
     }
 
+    /**
+     * The Flashcard on screen in a Review the queue orders is still due by its own record, though the
+     * queue has let it go for something else: a sibling whose skipped hour ran out buries it again,
+     * or another device's Reviews fill the day's limit. It stays until the person acts on it, as a
+     * step coming due never takes its place (found by `review-session-elsewhere.property.test.ts` on
+     * 2026-12-09: a Cloze on screen gave way to another Flashcard at a tick).
+     */
+    #heldOnScreen(id: string): boolean {
+        return this.#chosen === null && !this.previewingAll && this.#model.previewReason(id) === null && !this.#model.isSkipped(id)
+    }
+
     /** The id of the Flashcard to show: the one Undo brought back, else the one on screen, else the next of the Preview all, the queue, the early steps, then those asked for ahead. */
     #currentId(): string | null {
         const model = this.#model
         if (this.#pinned !== null && model.has(this.#pinned)) return this.#pinned
+        // The Flashcard Undo brought back has left the text: it is let go, so that written back later
+        // it waits its turn rather than taking the place of the one on screen (found by
+        // `review-session-elsewhere.property.test.ts` on 2026-12-09).
+        if (this.#pinned !== null) this.#pinned = null
         // A Flashcard previewed stays on screen suspended: nothing is saved for it.
         const previewed = this.#chosen !== null || this.previewingAll
-        if (this.#shown !== null && model.has(this.#shown) && (previewed || !model.isSuspended(this.#shown)) && this.#stillDue(this.#shown)) return this.#shown
+        if (this.#shown !== null && model.has(this.#shown) && (previewed || !model.isSuspended(this.#shown)) && (this.#stillDue(this.#shown) || this.#heldOnScreen(this.#shown))) return this.#shown
         if (this.previewingAll) return this.#allLeft()[0] ?? null
         if (this.#chosen) return this.#chosenLeft()[0] ?? null
         return this.#queue.entries[0]?.flashcard.id ?? this.#earlyEntries()[0]?.flashcard.id ?? this.#aheadLeft()[0] ?? null
@@ -986,18 +1170,29 @@ class LiveReviewSession implements ReviewSession {
      * The person acted on the Flashcard on screen: the next one comes. One only previewed in a
      * Preview all is still to be reviewed, early or ahead, when the person asked for that.
      */
-    #moveOn(id: string, previewedInAll = false): void {
+    #moveOn(id: string, previewedInAll = false, again = false): void {
         this.#pinned = null
         this.#shown = null
         this.#decided.delete(id)
         if (previewedInAll) return
         this.#early.delete(id)
-        if (this.#chosen) this.#acted.add(id)
+        // A chosen Flashcard answered Again stays, waiting for its step; anything else is done with it.
+        if (this.#chosen && again) this.#again.add(id)
+        else if (this.#chosen) {
+            this.#again.delete(id)
+            this.#acted.add(id)
+        }
         if (this.#ahead.some((entry) => entry.id === id)) this.#aheadDone.add(id)
     }
 
     /** Whether a chosen Flashcard is a Preview: decided when first shown, and again only for a new record. */
     #previewOf(id: string): PreviewReason | null {
+        // One answered in this Review (Again, or brought back by an Undo) is answered again, never
+        // previewed for a step that has not come, unless it has been suspended since.
+        if (this.#again.has(id) || this.#pinned === id) {
+            const reason = this.#model.previewReason(id)
+            return reason?.kind === 'suspended' ? reason : null
+        }
         const at = this.#model.recordAt(id)
         const held = this.#decided.get(id)
         if (held && held.at === at) return held.preview
@@ -1012,6 +1207,8 @@ class LiveReviewSession implements ReviewSession {
     }
 
     get current(): ReviewCard | null {
+        // Nothing is shown until the person has read why the last Review ended, and starts this one.
+        if (this.#ended !== null) return null
         const id = this.#currentId()
         this.#shown = id
         const found = id ? this.#model.card(id) : null
@@ -1031,6 +1228,7 @@ class LiveReviewSession implements ReviewSession {
     }
 
     get remaining(): number {
+        if (this.#ended !== null) return 0
         const ids = new Set(
             this.previewingAll ? this.#allLeft() : this.#chosen ? this.#chosenLeft() : [...[...this.#queue.entries, ...this.#earlyEntries()].map((entry) => entry.flashcard.id), ...this.#aheadLeft()],
         )
@@ -1041,15 +1239,35 @@ class LiveReviewSession implements ReviewSession {
     }
 
     get nextAt(): number | null {
-        return this.#chosen ? null : this.#queue.counts.nextAt
+        if (!this.#chosen) return this.#queue.counts.nextAt
+        const dues = this.#chosenWaiting().flatMap((id) => {
+            const reason = this.#model.previewReason(id)
+            return reason?.kind === 'not-due' ? [reason.due] : []
+        })
+        return dues.length === 0 ? null : Math.min(...dues)
     }
 
     get early(): number {
-        return this.#chosen ? 0 : this.#queue.waiting.length
+        return this.#chosen ? this.#chosenWaiting().length : this.#queue.waiting.length
+    }
+
+    get notice(): ReviewNotice | null {
+        const notice = this.#notice
+        if (notice === null) return null
+        // A Suspend is confirmed while that Flashcard stays suspended; resumed from the side bar, there is nothing to confirm.
+        if (notice.kind === 'suspended' && (!this.#model.has(notice.id) || !this.#model.isSuspended(notice.id))) return null
+        return notice.kind
     }
 
     reviewEarly(): void {
-        if (this.#closed || this.#chosen) return
+        if (this.#inert) return
+        this.#notice = null
+        if (this.#chosen) {
+            // Added to those asked for already, so asking twice never takes one off the screen.
+            this.#early = new Set([...this.#early, ...this.#chosenWaiting()])
+            this.#model.touch()
+            return
+        }
         this.#all = null
         this.#early = new Set(this.#queue.waiting.map((entry) => entry.flashcard.id))
         this.#model.touch()
@@ -1060,7 +1278,8 @@ class LiveReviewSession implements ReviewSession {
     }
 
     reviewAhead(): void {
-        if (this.#closed || this.#chosen) return
+        if (this.#inert || this.#chosen) return
+        this.#notice = null
         this.#all = null
         this.#ahead = this.#model.aheadSet(this.scope)
         this.#aheadDone.clear()
@@ -1072,9 +1291,10 @@ class LiveReviewSession implements ReviewSession {
     }
 
     previewAll(): void {
-        if (this.#closed || this.#chosen) return
+        if (this.#inert || this.#chosen) return
         const order = this.#model.previewOrder(this.scope)
         if (order.length === 0) return
+        this.#notice = null
         this.#all = order
         this.#allDone.clear()
         this.#pinned = null
@@ -1084,6 +1304,7 @@ class LiveReviewSession implements ReviewSession {
 
     stopPreviewAll(): void {
         if (this.#all === null) return
+        this.#notice = null
         this.#all = null
         this.#shown = null
         this.#model.touch()
@@ -1095,7 +1316,7 @@ class LiveReviewSession implements ReviewSession {
     }
 
     get lost(): boolean {
-        return this.#chosen !== null && this.#acted.size === 0 && this.#chosenLeft().length === 0
+        return this.#chosen !== null && this.#acted.size === 0 && this.#again.size === 0 && this.#chosenLeft().length === 0
     }
 
     get undoable(): number {
@@ -1109,6 +1330,7 @@ class LiveReviewSession implements ReviewSession {
 
     /** Run a change, telling the person in plain words when it could not be saved. */
     #run(what: string, change: () => void): void {
+        this.#notice = null
         try {
             change()
             this.#failure = null
@@ -1124,7 +1346,7 @@ class LiveReviewSession implements ReviewSession {
     async answer(rating: Rating): Promise<void> {
         const card = this.current
         // A Preview saves no answer.
-        if (!card || this.#closed || card.preview) return
+        if (!card || this.#inert || card.preview) return
         const now = this.#model.now
         this.#run('save an answer', () => {
             this.#session().review({
@@ -1138,12 +1360,12 @@ class LiveReviewSession implements ReviewSession {
                 ahead: card.ahead !== null,
             })
             this.#undoable += 1
-            this.#moveOn(card.id)
+            this.#moveOn(card.id, false, rating === 1)
         })
     }
 
     async undo(): Promise<void> {
-        if (!this.#history || this.#closed) return
+        if (!this.#history || this.#inert) return
         let undone: ReturnType<HistorySession<FlashcardState>['undo']>
         try {
             undone = this.#history.undo()
@@ -1155,15 +1377,27 @@ class LiveReviewSession implements ReviewSession {
             return
         }
         if (!undone) return
+        this.#notice = null
+        if (undone.outcome === 'deleted') {
+            // The deletion's mark reached the records before the model heard of it: nothing was taken
+            // back, and the history ended the session, so nothing more can be.
+            this.#undoable = 0
+            this.#failure = 'Nothing was undone, because your Review History was deleted in another tab or on another device.'
+            this.#model.touch()
+            return
+        }
         this.#undoable = Math.max(0, this.#undoable - 1)
         // The Flashcard whose change was taken back is shown next, a skipped one too.
         this.#pinned = undone.flashcard
         this.#shown = undone.flashcard
         this.#acted.delete(undone.flashcard)
+        this.#again.delete(undone.flashcard)
         this.#aheadDone.delete(undone.flashcard)
         this.#decided.delete(undone.flashcard)
         this.#model.unskip(undone.flashcard)
         this.#failure = undone.outcome === 'superseded' ? this.#supersededWords(undone.flashcard) : null
+        // Taken back, but no longer in the text to be shown: the tab says why another one is shown.
+        if (undone.outcome === 'restored' && !this.#model.has(undone.flashcard)) this.#notice = { kind: 'undone-gone', id: undone.flashcard }
         this.#model.flushHistory()
         this.#model.touch()
     }
@@ -1177,8 +1411,9 @@ class LiveReviewSession implements ReviewSession {
 
     finishPreview(): void {
         const card = this.current
-        if (!card || this.#closed || !card.preview) return
+        if (!card || this.#inert || !card.preview) return
         const inAll = card.preview.kind === 'all'
+        this.#notice = null
         if (inAll) this.#allDone.add(card.id)
         this.#moveOn(card.id, inAll)
         this.#model.touch()
@@ -1188,24 +1423,27 @@ class LiveReviewSession implements ReviewSession {
 
     skip(): void {
         const card = this.current
-        if (!card || this.#closed || card.preview) return
+        if (!card || this.#inert || card.preview) return
+        this.#notice = null
         this.#moveOn(card.id)
         this.#model.skip(card.id)
     }
 
     async suspend(): Promise<void> {
         const card = this.current
-        if (!card || this.#closed || card.preview) return
+        if (!card || this.#inert || card.preview) return
         this.#run('suspend a Flashcard', () => {
             this.#session().change({ flashcard: card.id, device: this.#model.writer, at: this.#model.now, next: (current) => ({ state: current?.state ?? newFlashcardState(), suspended: true }) })
             this.#undoable += 1
             this.#moveOn(card.id)
+            // Out of sight now, so the tab confirms it, with Undo beside the words.
+            this.#notice = { kind: 'suspended', id: card.id }
         })
     }
 
     async reset(): Promise<void> {
         const card = this.current
-        if (!card || this.#closed || card.preview) return
+        if (!card || this.#inert || card.preview) return
         this.#run('reset a Flashcard', () => {
             this.#session().change({ flashcard: card.id, device: this.#model.writer, at: this.#model.now, next: () => ({ state: newFlashcardState(), suspended: false }) })
             this.#undoable += 1
@@ -1216,6 +1454,7 @@ class LiveReviewSession implements ReviewSession {
     close(): void {
         if (this.#closed) return
         this.#closed = true
+        this.#onClose()
         try {
             this.#history?.end()
         } catch (error) {

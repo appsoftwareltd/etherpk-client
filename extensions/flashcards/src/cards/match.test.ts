@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { FORGET_AFTER_MS, SIMILAR_WORDS, flashcardFingerprint, matchFlashcards, sharedWords, similarity, type FlashcardAnchor } from './match'
+import { SIMILAR_WORDS, flashcardFingerprint, matchFlashcards, sharedWords, similarity, type FlashcardAnchor } from './match'
 import { flashcardKey, scanFlashcards } from './scan'
 import { sourcesOf, testAliasKey } from './testing'
 
@@ -9,7 +9,7 @@ const START = Date.UTC(2026, 11, 4)
 
 /**
  * A person's anchors over several scans of a graph: each round scans the documents given, matches,
- * and keeps what the match says to write and forget, as the extension's Personal Records would.
+ * and keeps what the match says to write, as the extension's Personal Records would.
  */
 function history() {
     const store = new Map<string, FlashcardAnchor>()
@@ -21,7 +21,6 @@ function history() {
             const flashcards = Object.entries(documents).flatMap(([name, markdown]) => scanFlashcards(sourcesOf(name, markdown), { aliasKey: testAliasKey, isProtected }))
             const result = await matchFlashcards(flashcards, store, { now, isProtected, newId: () => `id-${++next}` })
             for (const [id, anchor] of result.write) store.set(id, anchor)
-            for (const id of result.forget) store.delete(id)
             return { ...result, id: (document: string, line: number, cloze: number | null = null) => result.ids.get(flashcardKey(document, line, cloze)) }
         },
     }
@@ -43,7 +42,7 @@ describe('matching a scan to Review History', () => {
         const first = await graph.round({ Garden: twoBeans })
         const second = await graph.round({ Garden: twoBeans })
         expect(second.ids).toEqual(first.ids)
-        expect(second).toMatchObject({ write: new Map(), orphaned: [], found: [], forget: [] })
+        expect(second).toMatchObject({ write: new Map(), orphaned: [], found: [] })
     })
 
     it('keeps each id when lines are added above, and writes the new lines', async () => {
@@ -160,6 +159,82 @@ describe('matching a scan to Review History', () => {
     })
 })
 
+/**
+ * The anchor a version before ADR 0226 kept for a Flashcard with Highlights and an Answer: one
+ * question-and-answer card (`cloze: null`, no `hidden`), at the line and with the words the Clozes
+ * it now makes have.
+ */
+async function oldAnswerAnchor(document: string, markdown: string): Promise<FlashcardAnchor> {
+    const [first] = scanFlashcards(sourcesOf(document, markdown), { aliasKey: testAliasKey, isProtected: () => false })
+    return { document, line: first.line, words: first.words, fingerprint: await flashcardFingerprint(first.words, first.parentWords), cloze: null, orphanedSince: null }
+}
+
+describe('a Flashcard with Highlights and an Answer, kept as one card before ADR 0226', () => {
+    const page = ['- Sow', '- Beans need ==water== and ==sun== [[Flashcard]]', '  - daily'].join('\n')
+
+    it('gives its id, and so its schedule, to the first Cloze its Highlights now make, and new ids to the others', async () => {
+        const graph = history()
+        graph.store.set('old', await oldAnswerAnchor('Garden', page))
+        const scan = await graph.round({ Garden: page })
+        expect(scan.id('Garden', 1, 0)).toBe('old')
+        expect(scan.id('Garden', 1, 1)).toBe('id-1')
+        expect(scan.orphaned).toEqual([])
+        expect(scan.write.get('old')).toMatchObject({ line: 1, cloze: 0, hidden: 'water', words: 'beans need water and sun', orphanedSince: null })
+    })
+
+    it('changes nothing on the scan after', async () => {
+        const graph = history()
+        graph.store.set('old', await oldAnswerAnchor('Garden', page))
+        const first = await graph.round({ Garden: page })
+        const second = await graph.round({ Garden: page })
+        expect(second.ids).toEqual(first.ids)
+        expect(second).toMatchObject({ write: new Map(), orphaned: [], found: [] })
+    })
+
+    it('moves only to a Cloze in the same document, with the same words, on the same line', async () => {
+        for (const [where, text] of [
+            ['another line', `- Weed\n${page}`],
+            ['other words', page.replace('need', 'want')],
+            ['another document', page],
+        ] as const) {
+            const graph = history()
+            graph.store.set('old', await oldAnswerAnchor('Garden', page))
+            const scan = await graph.round(where === 'another document' ? { Kitchen: text } : { Garden: text })
+            expect([...scan.ids.values()], where).not.toContain('old')
+        }
+    })
+
+    it('keeps the history of a question and its answer when a word of its question is highlighted', async () => {
+        const graph = history()
+        const plain = '- What do beans need? [[Flashcard]]\n  - Water'
+        const first = await graph.round({ Garden: plain })
+        const highlighted = await graph.round({ Garden: '- What do ==beans== need? [[Flashcard]]\n  - Water' })
+        // Highlighting a word of a question with an answer makes it a Cloze, which keeps its history too.
+        expect(highlighted.id('Garden', 0, 0)).toBe(first.id('Garden', 0))
+    })
+
+    it('gives the same Cloze the old id on two devices that each scan before they meet, and settles on one id for the others', async () => {
+        const old = await oldAnswerAnchor('Garden', page)
+        const scanOn = async (prefix: string, anchors: Map<string, FlashcardAnchor>) => {
+            let next = 0
+            const flashcards = scanFlashcards(sourcesOf('Garden', page), { aliasKey: testAliasKey, isProtected: () => false })
+            return matchFlashcards(flashcards, anchors, { now: START, isProtected: () => false, newId: () => `${prefix}-${++next}` })
+        }
+        const one = await scanOn('one', new Map([['old', old]]))
+        const two = await scanOn('two', new Map([['old', old]]))
+        expect(one.ids.get(flashcardKey('Garden', 1, 0))).toBe('old')
+        expect(two.ids.get(flashcardKey('Garden', 1, 0))).toBe('old')
+        // Both wrote the old id's anchor alike, so the merge holds one.
+        expect(one.write.get('old')).toEqual(two.write.get('old'))
+        const merged = new Map([...one.write, ...two.write])
+        const after = [await scanOn('three', new Map(merged)), await scanOn('four', new Map([...merged].reverse()))]
+        for (const scan of after) {
+            expect(scan.ids.get(flashcardKey('Garden', 1, 0))).toBe('old')
+            expect(scan.ids.get(flashcardKey('Garden', 1, 1))).toBe('one-1')
+        }
+    })
+})
+
 describe('orphans', () => {
     it('are found again, and say so, when their Flashcard comes back', async () => {
         const graph = history()
@@ -182,15 +257,18 @@ describe('orphans', () => {
         expect(back.id('Garden', 1)).toBe(first.id('Garden', 1))
     })
 
-    it('keep their first date while still missing, and are forgotten 30 days after it', async () => {
+    // A device whose copy of the text is behind cannot tell a Flashcard gone from one written back
+    // elsewhere, so an orphan is never deleted (spec/flashcard-review-history, broken/SweepOnStaleText.cfg).
+    it('keep their first date while still missing, however long, and the words written back find them', async () => {
         const graph = history()
-        await graph.round({ Garden: twoBeans })
+        const first = await graph.round({ Garden: twoBeans })
         await graph.round({ Garden: '- Weed' }, { now: START + DAY })
-        const later = await graph.round({ Garden: '- Weed' }, { now: START + DAY + FORGET_AFTER_MS })
-        expect(later).toMatchObject({ write: new Map(), orphaned: [], forget: [] })
-        const gone = await graph.round({ Garden: '- Weed' }, { now: START + DAY + FORGET_AFTER_MS + 1 })
-        expect(gone.forget.sort()).toEqual(['id-1', 'id-2'])
-        expect(graph.store.size).toBe(0)
+        const later = await graph.round({ Garden: '- Weed' }, { now: START + 400 * DAY })
+        expect(later).toMatchObject({ write: new Map(), orphaned: [] })
+        expect([...graph.store.values()].map((anchor) => anchor.orphanedSince)).toEqual([START + DAY, START + DAY])
+        const back = await graph.round({ Garden: twoBeans }, { now: START + 401 * DAY })
+        expect([back.id('Garden', 0), back.id('Garden', 2)]).toEqual([first.id('Garden', 0), first.id('Garden', 2)])
+        expect(back.found.sort()).toEqual(['id-1', 'id-2'])
     })
 })
 
@@ -222,7 +300,7 @@ describe('a Protected Document', () => {
         const graph = history()
         await graph.round({ Diary: twoBeans })
         const later = await graph.round({ Diary: twoBeans }, { now: START + 90 * DAY, protectedDocuments: ['Diary'] })
-        expect(later.forget).toEqual([])
+        expect(later.orphaned).toEqual([])
     })
 })
 

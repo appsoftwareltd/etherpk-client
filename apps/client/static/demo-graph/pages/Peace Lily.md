@@ -14,5 +14,9 @@ Not a lily. The white "flower" is a hooded leaf called a spathe, wrapped around 
 
 - Light: medium, indirect. Copes with shade but flowers less
 - Water: when it starts to droop, or just before
+- What is the white "flower" of a peace lily? [[Flashcard]]
+  - A hooded leaf called a spathe
+    - The real flowers are on the spike it wraps around
+- A peace lily ==droops== when it is thirsty, and stands back up within an hour of [[Watering]] [[Flashcard]]
 
 See also [[Anthurium]] and [[Nerve Plant]].

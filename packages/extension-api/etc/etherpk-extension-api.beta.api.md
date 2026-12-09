@@ -15,6 +15,7 @@ export interface ActiveFile {
 export interface AnnotationAction {
     appliesTo?(annotation: AnnotationSnapshot): boolean;
     done: string | ((annotation: AnnotationSnapshot, lines: readonly string[]) => string);
+    forPage?: boolean;
     icon?: string;
     id: string;
     lines(annotation: AnnotationSnapshot): string[] | null | Promise<string[] | null>;
@@ -23,11 +24,15 @@ export interface AnnotationAction {
 
 // @beta
 export interface AnnotationSnapshot {
+    chapter: string | null;
     file: string;
     kind: 'pdf' | 'ebook';
     line: string;
+    link: string;
     note: string | null;
+    page: number | null;
     quote: string;
+    subject: 'annotation' | 'page';
 }
 
 // @public
@@ -40,6 +45,33 @@ export interface AssetDescription {
 // @public
 export interface AuthorizeOptions {
     signal?: AbortSignal;
+}
+
+// @beta
+export interface BlockEditorClosed {
+    // (undocumented)
+    openAt: number;
+}
+
+// @beta
+export interface BlockEditorField {
+    addFile?: boolean;
+    hiddenLink?: string;
+    hint?: string;
+    id: string;
+    label: string;
+    part: 'own' | 'nested';
+    placeholder?: string;
+}
+
+// @beta
+export interface BlockEditorOptions {
+    document: string;
+    fields: BlockEditorField[];
+    intro?: string;
+    line: number;
+    note?: string;
+    title: string;
 }
 
 // @public
@@ -124,6 +156,25 @@ export interface ContextMenuItem {
     when?: (target: MenuTarget) => boolean;
 }
 
+// @beta
+export interface DialogFrameChanges {
+    busy?: boolean;
+    busyReason?: string;
+    title?: string;
+}
+
+// @beta
+export interface DialogFrameOptions {
+    body: HTMLElement;
+    busy?: boolean;
+    busyReason?: string;
+    footer?: HTMLElement;
+    onClose(): void;
+    onSubmit?(): void;
+    testId?: string;
+    title: string;
+}
+
 // @public
 export interface DocumentBacklink extends Omit<DocumentSummary, 'aliases'> {
     // (undocumented)
@@ -183,6 +234,35 @@ export interface DocumentText extends DocumentSummary {
     text: string;
     truncated: boolean;
 }
+
+// @beta
+export interface EmbeddedEditorOptions {
+    heightKey: string;
+    hidden?: boolean;
+    label: string;
+    minRem?: number;
+    onDraftChange?(text: string): void;
+    onInput?(): void;
+    onOpenDocument?(): void;
+    panelId?: string;
+    source: EmbeddedEditorSource;
+    testId?: string;
+    visibility?: ViewVisibility;
+}
+
+// @beta
+export type EmbeddedEditorSource = {
+    kind: 'draft';
+    text: string;
+} | {
+    kind: 'task';
+    document: string;
+    line: number;
+    part: EmbeddedTaskPart;
+};
+
+// @beta
+export type EmbeddedTaskPart = 'description' | 'comments' | 'additionalContext';
 
 // @beta
 export interface ExtensionAnnotations {
@@ -247,6 +327,8 @@ export interface ExtensionContext {
     readonly dialogs: ExtensionDialogs;
     readonly documents: ExtensionDocuments;
     readonly editor: ExtensionEditor;
+    // @beta
+    readonly embeddedEditors: ExtensionEmbeddedEditors;
     readonly embeds: ExtensionEmbeds;
     readonly events: ExtensionEvents;
     readonly extensionId: string;
@@ -293,6 +375,12 @@ export interface ExtensionContributions {
 // @public
 export interface ExtensionDialogs {
     choose(options: ChooseOptions): Promise<string | undefined>;
+    // @beta
+    editBlock(options: BlockEditorOptions): Promise<BlockEditorClosed | undefined>;
+    // @beta
+    form(options: FormOptions): Promise<Record<string, string> | undefined>;
+    // @beta
+    frame(options: DialogFrameOptions): MountedDialogFrame;
     pickDate(options: PickDateOptions): Promise<string | undefined>;
     prompt(options: PromptOptions): Promise<string | undefined>;
 }
@@ -343,6 +431,11 @@ export interface ExtensionEditor {
     registerFence(info: string, widget: FenceWidget, options?: FenceOptions): () => void;
     // @beta
     registerLinkActions(actions: LinkActions): () => void;
+}
+
+// @beta
+export interface ExtensionEmbeddedEditors {
+    mount(element: HTMLElement, options: EmbeddedEditorOptions): MountedEmbeddedEditor;
 }
 
 // @public
@@ -429,7 +522,11 @@ export interface ExtensionKeybindings {
 export interface ExtensionLayout {
     activeDocument(): string | null;
     activeFile(): ActiveFile | null;
+    // @beta
+    closeView(view: ViewRef): void;
     isDesktop(): boolean;
+    // @beta
+    isDraft(concept: string): boolean;
     openDocument(concept: string, options?: {
         line?: number;
         inPaneOf?: string;
@@ -632,6 +729,35 @@ export interface FenceWidget {
     mount(host: HTMLElement, context: FenceContext): MountedFence;
 }
 
+// @beta
+export interface FormField {
+    addFile?: boolean;
+    fill?: {
+        label: string;
+        value: string;
+    };
+    hint?: string;
+    id: string;
+    kind?: 'text' | 'blocks';
+    label: string;
+    multiline?: boolean;
+    oneBlock?: boolean;
+    placeholder?: string;
+    required?: string;
+    value?: string;
+}
+
+// @beta
+export interface FormOptions {
+    discardQuestion?: string;
+    fields: FormField[];
+    intro?: string;
+    keepOnClose?: boolean;
+    note?: string;
+    submitLabel?: string;
+    title: string;
+}
+
 // @public
 export interface FrameOptions {
     src: string;
@@ -714,6 +840,7 @@ export interface LinkAction {
     icon: string;
     id: string;
     label: string;
+    menuOnly?: boolean;
     run(target: LinkActionTarget, editor: LinkActionEditor): void;
 }
 
@@ -726,6 +853,7 @@ export interface LinkActionEditor {
 export interface LinkActions {
     actions(target: LinkActionTarget): readonly LinkAction[];
     concept: string;
+    forLine?: boolean;
     subscribe?(listener: () => void): () => void;
 }
 
@@ -769,6 +897,27 @@ export interface MenuTask {
     document: string;
     label: string;
     line: number;
+}
+
+// @beta
+export interface MountedDialogFrame {
+    destroy(): void;
+    set(changes: DialogFrameChanges): void;
+}
+
+// @beta
+export interface MountedEmbeddedEditor {
+    addFile(): Promise<void>;
+    destroy(): void;
+    focus(): boolean;
+    set(changes: {
+        hidden?: boolean;
+    }): void;
+    shownLine(): {
+        line: number;
+        text: string;
+    } | null;
+    text(): string;
 }
 
 // @public

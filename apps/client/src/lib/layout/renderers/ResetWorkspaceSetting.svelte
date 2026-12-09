@@ -9,14 +9,7 @@
 
     import { RESET_WORKSPACE_PROMPT } from '#lib/workspace/workspace-reset.js'
 
-    let {
-        onreset,
-        unsaved = false,
-    }: {
-        onreset: () => void
-        /** The form around this has a Save, so what is not saved goes when the reset closes it. */
-        unsaved?: boolean
-    } = $props()
+    let { onreset }: { onreset: () => void } = $props()
 
     let asking = $state(false)
     let trigger = $state<HTMLButtonElement>()
@@ -41,7 +34,6 @@
             <p class="gk-hint" id="reset-workspace-question">
                 {RESET_WORKSPACE_PROMPT.title}
                 {RESET_WORKSPACE_PROMPT.message}
-                {#if unsaved}Changes to these settings that you have not saved are not kept.{/if}
             </p>
             <div class="mt-2 flex flex-wrap gap-2">
                 <button type="button" class="gk-button" bind:this={cancel} onclick={stop} data-testid="reset-workspace-cancel">Cancel</button>

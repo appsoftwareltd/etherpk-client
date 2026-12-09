@@ -30,7 +30,7 @@
  * → `revealOnlyWhileFocused`): the caret is on a shown line from the start, and the part must open
  * drawn, not as source.
  */
-import { EditorSelection, EditorState, type Extension, Facet, Prec, type Transaction, type TransactionSpec } from '@codemirror/state'
+import { EditorSelection, EditorState, type Extension, Facet, Prec, type SelectionRange, type Transaction, type TransactionSpec } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view'
 
 import { INDENT_UNIT } from '../indent-unit'
@@ -38,8 +38,10 @@ import { lineIndent } from '../outliner'
 import { analysisFor, editorAnalysisField } from './analysis/editor-analysis'
 import { type OutlineBase, outlineBaseFacet } from './augmentations/outline-base'
 import { revealOnlyWhileFocused } from './augmentations/reveal-policy'
+import { isBlockRange } from './block-select'
 import { clampedCaret } from './caret-clamp'
 import { EXTERNAL } from './cm-document'
+import { aroundHidden } from './around-hidden'
 import { refuseEdit, type ShownPartNames, type ShownRangeEdge } from './edit-refused'
 import { lineAnchorField } from './line-anchor'
 import { isOwnEditing } from './own-editing'
@@ -61,6 +63,36 @@ export interface ShownRange {
      * the hidden lines is not this editor's to change.
      */
     wholeBlock?: boolean
+    /**
+     * The run is a Block's own lines (`block-part-range.ts`, ADR 0224): it may never be emptied, since
+     * that would delete the Block and leave whatever is nested under it with no parent. The person's
+     * edit that would delete everything shown, or leave no bullet on the run's first line, is refused.
+     * It is drawn as the Block's text alone (the amendment of 2026-12-08): from the editor's left edge,
+     * with no dot and no guide, its bullet among the `hidden` text.
+     */
+    ownLines?: boolean
+    /**
+     * Text inside the run that the editor keeps in the document and does not draw: a Block's bullet in
+     * its own lines, and a link the field hides (`hidden-link.ts`, Flashcards' marker). The caret steps
+     * over it, and the person's keys go around it (`around-hidden.ts`): they can neither see it nor be told
+     * about it, so no key of theirs deletes, changes or splits it, and none is refused because of it.
+     * In document order, never overlapping.
+     */
+    hidden?: readonly HiddenSpan[]
+}
+
+/** Text a run keeps and does not draw, `[from, to)` in the document; `link` for a hidden link, which the dialog moves on close. */
+export interface HiddenSpan {
+    from: number
+    to: number
+    link?: boolean
+}
+
+/** Whether two runs hide the same text. */
+function sameHidden(a: readonly HiddenSpan[] | undefined, b: readonly HiddenSpan[] | undefined): boolean {
+    if (a === b) return true
+    if (!a || !b || a.length !== b.length) return false
+    return a.every((span, i) => span.from === b[i].from && span.to === b[i].to && span.link === b[i].link)
 }
 
 /**
@@ -83,7 +115,9 @@ const rangeOfFacet = Facet.define<ShownRangeOf, ShownRangeOf | null>({ combine: 
 const shownRangeFacet = Facet.define<ShownRange | null, ShownRange | null | undefined>({
     combine: (values) => (values.length === 0 ? undefined : values[0]),
     // The same run worked out again is no change to what reads it.
-    compare: (a, b) => a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.nestedUnder === b.nestedUnder && a.wholeBlock === b.wholeBlock),
+    compare: (a, b) =>
+        a === b ||
+        (!!a && !!b && a.from === b.from && a.to === b.to && a.nestedUnder === b.nestedUnder && a.wholeBlock === b.wholeBlock && a.ownLines === b.ownLines && sameHidden(a.hidden, b.hidden)),
 })
 
 /** The editor's shown run: null when nothing is shown, undefined in an editor that shows everything. */
@@ -111,9 +145,14 @@ function hide(state: EditorState): DecorationSet {
     const hidden = []
     // `from` starts a line, so the line before it ends one character earlier, at its break.
     if (range.from > 0) hidden.push(replace.range(0, range.from - 1))
+    // Text kept inside the run and not drawn: a bullet, a hidden link.
+    for (const span of range.hidden ?? []) if (span.to > span.from) hidden.push(HIDE_TEXT.range(span.from, span.to))
     if (range.to < length) hidden.push(replace.range(range.to + 1, length))
-    return Decoration.set(hidden)
+    return Decoration.set(hidden, true)
 }
+
+/** Text inside a line that is kept and not drawn. */
+const HIDE_TEXT = Decoration.replace({})
 
 /** `pos` kept within the run. */
 function clamp(pos: number, range: ShownRange): number {
@@ -121,17 +160,53 @@ function clamp(pos: number, range: ShownRange): number {
 }
 
 /**
+ * What the run draws at its ends: the run less the hidden text that starts or ends it, such as a
+ * Block's bullet before its words and a hidden link after them. A selection of text ends here.
+ */
+function drawnEdges(range: ShownRange): { from: number; to: number } {
+    let from = range.from
+    let to = range.to
+    for (const span of range.hidden ?? []) if (span.from <= from && span.to > from) from = span.to
+    for (const span of [...(range.hidden ?? [])].reverse()) if (span.to >= to && span.from < to) to = span.from
+    return from <= to ? { from, to } : { from: range.from, to: range.to }
+}
+
+/**
+ * One text range of a selection kept inside the run. Each end stays among what the run draws, so
+ * Select All selects the whole run less the hidden bullet or link at its ends (in a Question, its
+ * words). A range with one end in the run and the other carried in from a hidden line above it (a
+ * drag past the top of the part, the owner's report of 2026-12-08) has that end rest where the caret
+ * clamp would put it on the line it lands on, unless the range reaches another Block, where the block
+ * snap's whole lines start at the line's first column.
+ */
+function keptRange(state: EditorState, r: SelectionRange, range: ShownRange): SelectionRange {
+    const drawn = drawnEdges(range)
+    const inside = (pos: number) => Math.min(Math.max(pos, drawn.from), drawn.to)
+    const inRun = (pos: number) => pos >= range.from && pos <= range.to
+    let anchor = inside(r.anchor)
+    let head = inside(r.head)
+    if (anchor === head) return EditorSelection.cursor(head)
+    if (!isBlockRange(state, EditorSelection.range(anchor, head))) {
+        if (r.anchor < range.from && inRun(r.head)) anchor = Math.min(clampedCaret(state, anchor), drawn.to)
+        if (r.head < range.from && inRun(r.anchor)) head = Math.min(clampedCaret(state, head), drawn.to)
+    }
+    return EditorSelection.range(anchor, head)
+}
+
+/**
  * A selection spec keeping `tr`'s selection inside the run, or null when it already is. A caret
  * brought in from a hidden line rests at its line's content column, never in the margin (the caret
- * clamp's rule, which has run by now).
+ * clamp's rule, which has run by now). A text range keeps to what the run draws ({@link keptRange}).
  */
 function clampedSelection(tr: Transaction, range: ShownRange | null | undefined): TransactionSpec | null {
     if (!range) return null
     const selection = tr.newSelection
-    if (selection.ranges.every((r) => r.from >= range.from && r.to <= range.to)) return null
+    const drawn = drawnEdges(range)
+    const kept = (r: SelectionRange) => (r.empty ? r.from >= range.from && r.to <= range.to : r.from >= drawn.from && r.to <= drawn.to)
+    if (selection.ranges.every(kept)) return null
     const state = tr.state
     const ranges = selection.ranges.map((r) =>
-        r.empty ? EditorSelection.cursor(Math.min(clampedCaret(state, clamp(r.head, range)), range.to)) : EditorSelection.range(clamp(r.anchor, range), clamp(r.head, range)),
+        r.empty ? EditorSelection.cursor(Math.min(clampedCaret(state, clamp(r.head, range)), range.to)) : keptRange(state, r, range),
     )
     return { selection: EditorSelection.create(ranges, selection.mainIndex), sequential: true }
 }
@@ -189,10 +264,10 @@ function refuse(tr: Transaction, edge: ShownRangeEdge): readonly TransactionSpec
  */
 function judgeOwnEdit(tr: Transaction, before: ShownRange | null): Transaction | readonly TransactionSpec[] {
     if (before === null) return refuse(tr, 'nothing-shown')
-    if (emptiesRun(tr, before)) return tr
+    if (emptiesRun(tr, before)) return before.ownLines ? refuse(tr, 'delete-block') : tr
     if (!changesWithin(tr, before)) return refuse(tr, crossedEdge(tr, before))
     const { from, to } = mappedEdges(tr, before)
-    if (from === to) return emptied(tr, from)
+    if (from === to) return before.ownLines ? refuse(tr, 'delete-block') : emptied(tr, from)
     const after = shownRangeIn(tr.state)
     if (!after || takesShownOut(tr, before, after, from, to)) return refuse(tr, 'move-out')
     const selection = clampedSelection(tr, after)
@@ -261,7 +336,10 @@ const keepEditsInside = Prec.highest(
     EditorState.transactionFilter.of((tr) => {
         const before = shownRangeIn(tr.startState)
         if (before === undefined) return tr
-        if (tr.docChanged && !tr.annotation(EXTERNAL) && isOwnEditing(tr)) return judgeOwnEdit(tr, before)
+        if (tr.docChanged && !tr.annotation(EXTERNAL) && isOwnEditing(tr)) {
+            const around = before ? aroundHidden(tr, before) : tr
+            return around === 'drop' ? [] : judgeOwnEdit(around, before)
+        }
         // Not the person's edit, or no edit at all: it stands, and only the selection is kept in.
         const selection = clampedSelection(tr, tr.docChanged ? shownRangeIn(tr.state) : before)
         return selection ? [tr, selection] : tr
@@ -284,6 +362,8 @@ function runBase(state: EditorState): OutlineBase | null {
         depth: (outline[parent]?.depth ?? 0) + below,
         indent: lineIndent(lines[parent]) + below * INDENT_UNIT,
         shown: { first: state.doc.lineAt(range.from).number - 1, last: state.doc.lineAt(range.to).number - 1 },
+        // A Block's own lines are drawn as its text alone: from the left edge, with no dot or guide.
+        ...(range.ownLines ? { plain: true } : {}),
     }
 }
 

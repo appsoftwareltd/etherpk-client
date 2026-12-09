@@ -1,19 +1,21 @@
 <script lang="ts">
     /**
-     * The box one of the [[Task Editor]]'s part editors is drawn in (the description, the comments,
-     * the additional context), with a handle under it that makes it taller (ADR 0170), like a
-     * textarea's: drag it, or give it the keyboard and press ↓ and ↑ (Home and End for the smallest
+     * The box a part editor is drawn in, with a handle under it that makes it taller (ADR 0170), like
+     * a textarea's: drag it, or give it the keyboard and press ↓ and ↑ (Home and End for the smallest
      * and the largest). The box is never smaller than its own height and never taller than three
-     * quarters of the window; the dialog's body scrolls when the parts outgrow it.
+     * quarters of the window; the dialog's body scrolls when the parts outgrow it. The [[Task
+     * Editor]]'s description, comments and additional context are drawn in one, and so is each
+     * `blocks` field of an extension's form or Block Editor (`FormDialog.svelte`, ADR 0224), which is
+     * why it is the Client's and the Kanban extension reaches it through `#lib`.
      *
      * The handle is the board's divider again (`separator.ts`): the same gesture and the same keys.
-     * The height a person chose is kept on this device for every Task Editor
-     * (`task-editor-part-heights.ts`), so the part opens at it next time.
+     * The height a person chose is kept on this device for every dialog (`part-heights.ts`), so the
+     * part opens at it next time.
      */
     import { type Snippet, untrack } from "svelte";
 
+    import { createPartHeights, type EditorPart } from "./part-heights";
     import { dragSeparator, separatorKeyValue } from "./separator";
-    import { createPartHeights, type TaskEditorPart } from "./task-editor-part-heights";
 
     const {
         part,
@@ -24,7 +26,8 @@
         testId,
         children,
     }: {
-        part: TaskEditorPart;
+        /** Whose height is kept: `description`, or a dialog field's own name. */
+        part: EditorPart;
         /** What the part is called, for the handle's name ("Description" → "Description height"). */
         label: string;
         /** The box's own height, in rem: the smallest it is drawn at. */

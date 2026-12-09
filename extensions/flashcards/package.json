@@ -2,7 +2,7 @@
     "name": "@appsoftwareltd/etherpk-extension-flashcards",
     "version": "1.12.0",
     "license": "Elastic-2.0",
-    "description": "Spaced repetition over your own notes: a bullet marked [[Flashcard]] is a question, the bullets under it are its answer, and FSRS-6 decides when you see it again.",
+    "description": "Spaced repetition over your own notes: a block marked [[Flashcard]] is a question, the blocks nested under it are its answer, and FSRS-6 decides when you see it again.",
     "private": true,
     "type": "module",
     "etherpk": {
@@ -29,7 +29,7 @@
             {
                 "kind": "flashcards.review",
                 "target": "review",
-                "title": "Review",
+                "title": "Flashcard Review",
                 "icon": "flashcards",
                 "region": "main",
                 "address": {
@@ -62,8 +62,8 @@
             {
                 "id": "bury-related",
                 "type": "boolean",
-                "title": "Leave a bullet's other Flashcards until tomorrow",
-                "description": "After you review one highlighted part of a bullet, its other highlights wait until the next day, so one does not give away another.",
+                "title": "Leave a block's other Flashcards until tomorrow",
+                "description": "After you review one highlighted part of a block, its other highlights wait until the next day, so one does not give away another.",
                 "default": true
             }
         ]

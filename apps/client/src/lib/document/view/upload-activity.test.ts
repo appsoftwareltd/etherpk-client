@@ -8,6 +8,7 @@ import type { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AssetStore, SavedAsset } from '#lib/storage/fs/asset-store.js'
+import { HttpFailure } from '#lib/storage/synced/server-asset-store.js'
 
 import { type ProtectionStatus, setActiveProtectionStatus } from '../protection/active-protection'
 
@@ -127,6 +128,21 @@ describe('startAssetUpload on a Protected Document', () => {
 
         expect(activity.state).toBe('done')
         expect(save).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('startAssetUpload when the Sync Server refuses', () => {
+    it('fails with a sentence a person can act on, not the request that failed', async () => {
+        const { view } = fakeView(false)
+        const { store: s, save } = store()
+        save.mockRejectedValueOnce(new HttpFailure(400, 'asset begin failed: 400'))
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+        const activity = await startAssetUpload(view, s, [pdf()], 4)
+
+        expect(activity.state).toBe('failed')
+        expect(activity.detail).toBe('The Sync Server refused to store doc.pdf. Try again in a moment. If it is refused again, the server needs attention.')
+        warn.mockRestore()
     })
 })
 

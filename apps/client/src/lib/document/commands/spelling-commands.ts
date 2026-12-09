@@ -65,6 +65,8 @@ export function registerSpellingCommands(commands: CommandRegistry, contribution
                 order: index,
                 command: suggestionCommand(index),
                 noIcon: 'The label is the suggested word, which is what the person reads down the list for.',
+                // It replaces the word where it is, so it works in an editor inside a dialog too.
+                inDialog: true,
                 when: (target) => isMisspellingTarget(target) && target.suggestions.length > index,
             }),
         )
@@ -101,6 +103,7 @@ export function registerSpellingCommands(commands: CommandRegistry, contribution
             separatorBefore: true,
             command: 'spelling.addToDictionary',
             icon: 'plus',
+            inDialog: true,
             when: isMisspellingTarget,
         }),
     )
@@ -130,6 +133,8 @@ export function registerSpellingCommands(commands: CommandRegistry, contribution
             order: 0,
             command: 'spelling.openMenuAtCaret',
             contextualGroup: 'spelling',
+            // The menu of the word at the caret: it stays on in the Question field.
+            writesWords: true,
         }),
     )
 

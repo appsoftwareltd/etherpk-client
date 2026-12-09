@@ -33,6 +33,7 @@ import { analysisFor } from '../analysis/editor-analysis'
 import { bodyWritable } from '../body-writable'
 import { caretTask } from '../caret-task'
 import { editorDocument } from '../editor-document'
+import { oneBlockEnter } from '../one-block'
 import { showsPartOfDocument } from '../shown-range'
 import { documentStateOf } from '../table-cell'
 import { isProtectedDocumentFacet } from './protected-document'
@@ -147,6 +148,8 @@ export function slashCompletion(): Extension {
             protectedDocument: document.facet(isProtectedDocumentFacet)(),
             // The Task Editor's description and comments, and a table's cell: only rows that act on the text (ADR 0170).
             partOfDocument: showsPartOfDocument(state) || showsPartOfDocument(document),
+            // The Question field: only rows that write words (Editor Content Rules → The Question field).
+            wordsOnly: oneBlockEnter(state) !== null,
             get conceptsAtCaret() {
                 const caretLine = document.doc.lineAt(document.selection.main.head).number
                 concepts ??= caretConcepts(document.doc.toString(), caretLine - 1, document.facet(editorDocument)?.concept ?? null).map((found) => found.concept)

@@ -23,7 +23,7 @@ const find = (text: string) => blankLineAfterList.find(checkedText(text))
 
 const publisher = createDocumentRenderer({ resolve: () => ({ href: '404.html', missing: true }), assetHref: () => null })
 
-const ONE = 'a line other apps read as part of the bullet above it'
+const ONE = 'a line other apps read as part of the block above it'
 
 describe('missing blank lines after a list', () => {
     it.each([
@@ -40,7 +40,7 @@ describe('missing blank lines after a list', () => {
     it("puts an indented blank line before a paragraph after a bullet's children, which the editor keeps in the bullet", () => {
         const text = '- a\n  - b\n  c\nd'
         const finding = find(text)
-        expect(finding).toEqual({ lines: [2, 3], fixed: '- a\n  - b\n  \n  c\n\nd', reason: '2 lines other apps read as part of the bullets above them' })
+        expect(finding).toEqual({ lines: [2, 3], fixed: '- a\n  - b\n  \n  c\n\nd', reason: '2 lines other apps read as part of the blocks above them' })
         // The editor reads each line as it did: `c` in the block of `a`, `d` in no block.
         const was = text.split('\n')
         const now = finding!.fixed!.split('\n')

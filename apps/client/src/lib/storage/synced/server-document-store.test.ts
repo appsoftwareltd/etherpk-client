@@ -673,6 +673,38 @@ describe('ServerDocumentStore', () => {
         await b.dispose()
     })
 
+    it('keeps words typed into a document before its text arrived, beside the text, on both devices', async () => {
+        // An editor on a synced document binds the shared text at once, before this device has
+        // read the document's history: typing then writes into the empty text. The history, when it
+        // lands, merges with it rather than replacing it, so nothing typed is lost (2026-12-08; a
+        // folder graph's buffer is replaced by its file's text, which is why its editor waits).
+        // Where the words land is the merge's choice between two inserts at the start: before the
+        // text, or after its last character, joined onto its last line ("- the bread bin- carrot").
+        const keyring = createGraphKeyring('g1')
+        const relay = createLoopbackRelay()
+        const a = await store(relay, keyring)
+        const b = await store(relay, keyring)
+        await a.createPage('Remote', '- the bread bin')
+        await vi.waitFor(() => expect(b.listDocuments().map((entry) => entry.concept)).toContain('Remote'), { timeout: 2000 })
+
+        const text = b.getYText('Remote')!
+        expect(text.toString()).toBe('')
+        text.insert(0, '- carrot\n')
+        const releaseB = b.retainDocument('Remote')
+        await vi.waitFor(() => {
+            expect(b.open('Remote').getText()).toContain('- the bread bin')
+            expect(b.open('Remote').getText()).toContain('- carrot')
+        }, { timeout: 2000 })
+        const releaseA = a.retainDocument('Remote')
+        await vi.waitFor(() => expect(a.open('Remote').getText()).toContain('- carrot'), { timeout: 2000 })
+        expect(a.open('Remote').getText()).toBe(b.open('Remote').getText())
+
+        releaseA()
+        releaseB()
+        await a.dispose()
+        await b.dispose()
+    })
+
     it('a rename made on another device is reported as a rename, not a removal', async () => {
         const keyring = createGraphKeyring('g1')
         const relay = createLoopbackRelay()

@@ -20,7 +20,7 @@ function marked(text: string): InlinePart[] {
 /** The rendered reading of a line: what a reader would see, with syntax dropped. */
 function rendered(text: string): string {
     return inlineParts(text)
-        .map((part) => (part.kind === 'image' ? `[image ${part.url}]` : part.kind === 'text' ? part.text : part.text))
+        .map((part) => (part.kind === 'image' ? `[image ${part.url}]` : part.kind === 'break' ? '\n' : part.text))
         .join('')
 }
 
@@ -248,5 +248,34 @@ describe('inline math', () => {
 
     it('leaves a lone price as text', () => {
         expect(inlineParts('costs $5 today')).toEqual([{ kind: 'text', text: 'costs $5 today' }])
+    })
+})
+
+describe('Inline HTML (Editor Content Rules → Inline HTML)', () => {
+    it('draws an element\'s text under the element and its kept style, and drops the tags', () => {
+        expect(inlineParts('a <span style="color: red; position: fixed">red</span> b')).toEqual([
+            { kind: 'text', text: 'a ' },
+            { kind: 'text', text: 'red', html: [{ tag: 'span', style: 'color: red' }] },
+            { kind: 'text', text: ' b' },
+        ])
+    })
+
+    it('nests elements outermost first, under the marks the editor styles', () => {
+        expect(inlineParts('<b>x **<u>y</u>**</b>')).toEqual([
+            { kind: 'text', text: 'x ', html: [{ tag: 'b', style: '' }] },
+            { kind: 'text', text: 'y', marks: ['strong'], html: [{ tag: 'b', style: '' }, { tag: 'u', style: '' }] },
+        ])
+    })
+
+    it('puts a wikilink inside an element under it', () => {
+        expect(marked('<mark>[[Garden]]</mark>')).toEqual([{ kind: 'wikilink', text: '[[Garden]]', concept: 'Garden', html: [{ tag: 'mark', style: '' }] }])
+    })
+
+    it('breaks the line at a <br>', () => {
+        expect(rendered('one<br>two')).toBe('one\ntwo')
+    })
+
+    it('leaves HTML that is not drawn as the text it is', () => {
+        expect(rendered('<abbr>x</abbr> and <b>open')).toBe('<abbr>x</abbr> and <b>open')
     })
 })

@@ -181,7 +181,7 @@ describe('the MCP server', () => {
         expect(instructions).toContain('read each with read_asset')
         expect(instructions).toContain('Leave its status as it is unless the user asks')
         // A Flashcard is a convention an agent can write, and its Review History is never in a document.
-        expect(instructions).toContain('a bullet with [[Flashcard]] on its first line is a Flashcard')
+        expect(instructions).toContain('a block with [[Flashcard]] on its first line is a Flashcard')
         expect(instructions).toContain('never write review dates or scores into a document')
     })
 

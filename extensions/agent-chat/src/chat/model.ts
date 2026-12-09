@@ -30,7 +30,7 @@ export const GRANT_LABELS: Record<GrantLevel, string> = {
 /** A line that says what each grant sends, for the picker. */
 export const GRANT_HINTS: Record<GrantLevel, string> = {
     nothing: 'Only this chat is sent.',
-    block: "This bullet's siblings and ancestors are sent with each message.",
+    block: "This block's siblings and ancestors are sent with each message.",
     document: "The document's text is sent with each message.",
     links: 'The document and the documents it links to directly are sent with each message.',
     graph: 'The document and its links are sent, and the model can search and read any other document. Each one it reads is shown.',

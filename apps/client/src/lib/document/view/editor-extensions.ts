@@ -31,7 +31,7 @@ import { frontmatterCompletion } from './augmentations/frontmatter-complete'
 import { frontmatterKeys } from './frontmatter-keys'
 import { frontmatterBoundaryGuard } from './frontmatter-boundary'
 import { assetPasteAugmentation } from './augmentations/asset-paste'
-import { type BookmarkOptions, bookmarksAugmentation, openLineMenuFromGutter, toggleBookmarkAtLine } from './augmentations/bookmarks'
+import { type BookmarkOptions, bookmarksAugmentation, lineMenuAugmentation, openLineMenuFromGutter, toggleBookmarkAtLine } from './augmentations/bookmarks'
 import { pasteCaretGuard } from './augmentations/paste-caret-guard'
 import { pasteToFenceAugmentation } from './augmentations/paste-to-fence'
 import { plainPasteAugmentation } from './augmentations/plain-paste'
@@ -55,12 +55,13 @@ import { imageEmbedAugmentation } from './augmentations/image-embed'
 import { followKeyboard } from './augmentations/reveal-policy'
 import { mediaEmbedAugmentation } from './augmentations/media-embed'
 import { lineNumberGutter } from './augmentations/line-numbers'
-import { linkActionsAugmentation, linkMenuActions } from './augmentations/link-actions'
+import { linkActionsAugmentation, wikilinkMenuRows } from './augmentations/link-actions'
 import { linkCursorAugmentation } from './augmentations/link-cursor'
 import { conceptPageKey } from '../concept-keys'
 import { showNotice } from '#lib/activity/notices.js'
 import { tryGetActiveContributionRegistry } from '#lib/surface/active-contributions.js'
 import type { WikilinkMenuAction } from '#lib/surface/context-menu.js'
+import { inlineHtmlAugmentation } from './augmentations/inline-html'
 import { markdownFormatAugmentation } from './augmentations/markdown-format'
 import { markdownLinkAugmentation } from './augmentations/markdown-link'
 import { type GridMenuAbout, markdownTableAugmentation, type MarkdownTableOptions } from './augmentations/markdown-table'
@@ -87,16 +88,20 @@ import { endOfDocument } from './end-of-document'
 import { columnShift } from './column-shift'
 import { keepCaretVisible } from './keep-caret-visible'
 import { lineAnchor } from './line-anchor'
+import { inDialog } from './in-dialog'
+import { oneBlock } from './one-block'
 import { shownRange, type ShownRangeOf, showsPart } from './shown-range'
+import { textArriving } from './text-arriving'
 import { editorOnScreen } from './editor-on-screen'
 import { wrapSelectionInput } from './wrap-selection'
 
 /**
- * A link's menu, opened with the buttons extensions draw after the link as its rows
- * (`link-actions.ts`), read from the editor as the menu opens. Absent where the host raises no menu.
+ * A link's menu, opened with the buttons extensions draw after the link as its rows, and those of the
+ * line's other links that are about the whole line (`link-actions.ts`), read from the editor as the
+ * menu opens. Absent where the host raises no menu.
  */
 function withLinkActions(open: EditorExtensionServices['wikilinkContextMenu']): ((concept: string, x: number, y: number, view: EditorView, near: number) => void) | undefined {
-    return open && ((concept, x, y, view, near) => open(concept, x, y, linkMenuActions(view, near, concept)))
+    return open && ((concept, x, y, view, near) => open(concept, x, y, wikilinkMenuRows(view, near, concept)))
 }
 
 export interface EditorExtensionServices {
@@ -181,11 +186,26 @@ export interface EditorExtensionServices {
      */
     shownRange?: ShownRangeOf
     /**
+     * The document's text has not arrived yet: the editor takes no edits until the View ends the
+     * wait (`text-arriving.ts`). Absent or false, it never waits.
+     */
+    textArriving?: boolean
+    /**
      * The editor shows one part of a document without a `shownRange`: a new task's description, held
      * in memory until the task is written (ADR 0170). The Command Menu then offers only the rows that
      * act on the text, as in an editor with a `shownRange`.
      */
     partOfDocument?: boolean
+    /**
+     * The editor is in a dialog (the Flashcard Editor, the Task Editor). It draws no buttons after
+     * links: what one opens would be behind the dialog, and the dialog is where the Block is edited.
+     */
+    inDialog?: boolean
+    /**
+     * The editor holds one Block (`one-block.ts`, ADR 0224): Enter calls this, the host's move to its
+     * next field, rather than starting a second Block. Absent, Enter is the outliner's.
+     */
+    oneBlock?: () => void
     /**
      * The file is one of a [[Plain Folder]] (ADR 0194): the graph's features are left out, and
      * links and picture lines are resolved by path through this. Needs `document`, whose `concept`
@@ -257,9 +277,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
     /** The one notice a link's button speaks through: a later one replaces an earlier. */
     const LINK_ACTIONS_NOTICE = 'link-actions'
 
-    /** The buttons after links, in an editor holding a whole document of a graph. */
+    /** The buttons after links, in an editor holding a whole document of a graph, outside a dialog. */
     function linkActionsFeature(): Extension {
-        if (services.partOfDocument) return []
+        if (services.partOfDocument || services.inDialog) return []
         return graphOnly(
             linkActionsAugmentation({
                 registry: tryGetActiveContributionRegistry,
@@ -275,7 +295,11 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // An editor showing part of its document (the Task Editor, ADR 0170) first of all: its filter
         // and its hidden lines are `Prec.highest`, and first in that bucket its filter runs after every
         // other (the Extension Fence's caret among them) and its hidden lines draw over any widget.
-        { name: 'shown-range', extension: services.shownRange ? shownRange(services.shownRange) : services.partOfDocument ? showsPart() : [] },
+        { name: 'shown-range', extension: shownPart(services) },
+        // An editor whose document's text is still arriving takes no edits (`text-arriving.ts`).
+        // After `shown-range`, so its filter runs before that one's and drops an edit made in the wait
+        // before a part with no lines yet would refuse it.
+        { name: 'text-arriving', extension: textArriving(services.textArriving ?? false) },
         // Whether the editor has the keyboard, kept in its state: an image line shows its markdown only
         // while it does, so a click outside the document or Escape draws the picture again
         // (reveal-policy.ts → drawnWithoutKeyboard). A part editor's gate follows it as well; one field.
@@ -314,6 +338,8 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         { name: 'find-matches', extension: findHighlight() },
         // Inline formatting marks, then the outliner chrome drawn over the same lines.
         { name: 'markdown-format', extension: markdownFormatAugmentation() },
+        // Inline HTML (inline-html.ts): its tags hidden like the marks above, its text drawn as the element.
+        { name: 'inline-html', extension: inlineHtmlAugmentation() },
         // A Template's variables, marked as they are written (ADR 0144). A mark inside a code line,
         // so before the code line's scroll container, which must stay one box around it.
         { name: 'template-variables', extension: graphOnly(templateVariablesAugmentation()) },
@@ -469,6 +495,10 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // Which document this editor shows and where, for a Command holding only the view
         // (`/kanban`), and the line a Task Detail was asked to show, followed through edits.
         { name: 'editor-document', extension: services.document ? editorDocument.of(services.document) : [] },
+        // An editor inside a dialog: popups bounded by the window, no fold column, and a Question's
+        // words at its box's edge; and the facet that tells a file link to leave out Open and Delete
+        // (`in-dialog.ts`). A facet and themes, so its place in the list is free.
+        { name: 'in-dialog', extension: inDialogFeature(services) },
         // Read by the interactive fences, so a widget behind another tab lets go of what it holds.
         { name: 'on-screen', extension: editorOnScreen.init(() => services.onScreen?.() ?? true) },
         { name: 'line-anchor', extension: lineAnchor() },
@@ -479,11 +509,10 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // file's path as it is spelled.
         { name: 'fold-persistence', extension: keepsFolds(services) ? foldPersistence(profile.foldKey) : [] },
         // After `wikilink`, `asset-link` and `spell-check`: their right-click menus claim the event on
-        // their own targets, and the line menu takes the rest of the line.
-        {
-            name: 'bookmarks',
-            extension: services.bookmarks && services.document ? bookmarksAugmentation({ ...services.bookmarks, gutter: profile.textOnly }) : [],
-        },
+        // their own targets, and the line menu takes the rest of the line. An editor inside a dialog
+        // keeps the menu, whose rows there are about the words (`surface/context-menu.ts`).
+        { name: 'line-menu', extension: services.bookmarks ? lineMenuAugmentation({ ...services.bookmarks, gutter: profile.textOnly }) : [] },
+        { name: 'bookmarks', extension: bookmarksFeature(services, profile.textOnly) },
         // The Text Editor's line numbers, after the bookmarks, whose column stands before them.
         { name: 'line-numbers', extension: profile.lineNumbers },
         // A shown caret stays shown when the editor shrinks: a phone's soft keyboard opening. It
@@ -510,7 +539,87 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
             ],
         },
     ]
-    return profile.kept(features)
+    return wordsOnly(services, profile.kept(features))
+}
+
+/**
+ * The features of the Question field, an editor of one Block's words (`oneBlock`, the Flashcard
+ * Editor's Question and Make a Flashcard's): the words and what writes them, drawn, and nothing that
+ * acts on a line or a Block (Editor Content Rules → The Question field, 2026-12-08). An allow-list, so
+ * a feature added to the stack later stays out of the Question until it is named here, with why.
+ */
+export const QUESTION_FEATURES: ReadonlySet<string> = new Set([
+    // The Block's own lines, its bullet and a hidden link kept and not drawn, and Enter moving on.
+    'shown-range',
+    // No edit before the document's text has arrived.
+    'text-arriving',
+    // A picture's line shows its markdown only while the field has the keyboard.
+    'follow-keyboard',
+    // The caret never rests in the columns of the hidden bullet.
+    'caret-clamp',
+    // A wrap key over selected words encloses them: `**`, `==`, `[[`.
+    'wrap-selection',
+    // The words' spelling, with its menu.
+    'spell-check',
+    // Bold, italic, highlights and code in the words.
+    'markdown-format',
+    // Lays the words out from the field's edge, a Continuation Line hung under the first line.
+    'content-clamp',
+    // The selection drawn over the words.
+    'selection-layer',
+    // Maths written in the words.
+    'math-inline',
+    // A picture, with its resize and rotate controls (no Open or Delete in a dialog).
+    'image-embed',
+    // A link to a file in the words, with Copy and Download.
+    'asset-link',
+    // A recording's player, a picture's kin.
+    'media-embed',
+    // A markdown link in the words.
+    'markdown-link',
+    // A file dropped or pasted is a link at the caret, as in the words of a line.
+    'asset-drop',
+    'asset-paste',
+    // Pasted words, plain or from a page, and the caret left where the paste put it.
+    'plain-paste',
+    'rich-paste',
+    'paste-caret-guard',
+    // Wikilinks: drawn, opened, and completed as they are typed.
+    'wikilink',
+    'link-cursor',
+    'wikilink-completion',
+    'path-completion',
+    // Tags in the words, completed after `#`.
+    'task-tag-completion',
+    // The `/` menu, offering only the rows that write words (`surface/command-menu.ts`).
+    'slash-completion',
+    // The Date Picker, which writes a date.
+    'date-calendar',
+    // A refused edit is said.
+    'edit-refusal',
+    // Which document the field shows, for the Commands and the menus.
+    'editor-document',
+    // Popups at full size, and the words at the box's edge.
+    'in-dialog',
+    // Whether the field is on screen, read by what lets go of resources behind another tab.
+    'on-screen',
+    // The Block followed through lines added above it.
+    'line-anchor',
+    // The menu of a right-click on the words: Paste, and spelling.
+    'line-menu',
+    // A caret kept in sight as the field shrinks.
+    'keep-caret-visible',
+    'column-shift',
+    // A backwards range made forwards before the other filters read it.
+    'selection-order',
+    // The View's focus and update hooks.
+    'view-hooks',
+])
+
+/** In the Question field, every feature not in {@link QUESTION_FEATURES} contributes nothing, under its own name. */
+function wordsOnly(services: EditorExtensionServices, features: EditorFeature[]): EditorFeature[] {
+    if (!services.oneBlock) return features
+    return features.map((feature) => (QUESTION_FEATURES.has(feature.name) ? feature : { name: feature.name, extension: [] }))
 }
 
 /**
@@ -551,6 +660,7 @@ const TEXT_FILE_FEATURES = new Set([
     'editor-document',
     'on-screen',
     'line-anchor',
+    'line-menu',
     'bookmarks',
     'line-numbers',
     'keep-caret-visible',
@@ -618,9 +728,33 @@ function tableGridOptions(services: EditorExtensionServices): MarkdownTableOptio
     return options
 }
 
+/** What an editor inside a dialog draws differently (`in-dialog.ts`); nothing elsewhere. */
+function inDialogFeature(services: EditorExtensionServices): Extension {
+    return services.inDialog ? inDialog(services.oneBlock !== undefined) : []
+}
+
+/**
+ * The bookmarks, in an editor of a document's lines. None in a dialog: a bookmark names a line of the
+ * document, which the dialog's editor shows only part of, and the Sidebar it opens is behind the dialog
+ * (2026-12-08).
+ */
+function bookmarksFeature(services: EditorExtensionServices, gutter: boolean): Extension {
+    if (!services.bookmarks || !services.document || services.inDialog) return []
+    return bookmarksAugmentation({ ...services.bookmarks, gutter })
+}
+
 /** Whether an editor keeps its folds on the device: one showing a whole document, not a part of one. */
 function keepsFolds(services: EditorExtensionServices): boolean {
     return services.document !== undefined && !services.shownRange && !services.partOfDocument
+}
+
+/**
+ * What part of a document the editor shows: a run (`shownRange`), a part held until it is written
+ * (`partOfDocument`), or the whole; with a field of one Block (ADR 0224), whose Enter moves on.
+ */
+function shownPart(services: EditorExtensionServices): Extension {
+    const part = services.shownRange ? [shownRange(services.shownRange)] : services.partOfDocument ? [showsPart()] : []
+    return services.oneBlock ? [...part, oneBlock(services.oneBlock)] : part
 }
 
 /** The flat extension list `createDocumentEditor` loads. */

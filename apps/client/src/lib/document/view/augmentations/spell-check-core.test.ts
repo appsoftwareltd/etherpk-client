@@ -144,6 +144,11 @@ describe('spellingCandidates', () => {
         expect(candidates('Text\n```js\nconst mispeled = 1\n```\nMore')).toEqual(['Text', 'More'])
     })
 
+    it('skips the inside of an HTML tag, and reads the words between two tags', () => {
+        // The style's words are markup, not prose: `colr` would otherwise be underlined.
+        expect(candidates('- <span style="colr: red">the wrod</span> here')).toEqual(['the', 'wrod', 'here'])
+    })
+
     it('skips an HTML entity: it is syntax, not a word', () => {
         expect(candidates('a&nbsp;wrod &amp; more')).toEqual(['wrod', 'more'])
     })

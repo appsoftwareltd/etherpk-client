@@ -21,6 +21,7 @@ import { conceptRenamed, documentRemoved, setConceptRules } from './board-action
 import { KANBAN_VIEW_KIND, KANBAN_WHOLE_KIND } from './board-model'
 import { type KanbanCommandDeps, registerKanbanCommands } from './kanban-commands'
 import { setTaskEditorAssets } from './task-editor-assets'
+import { setTaskEditorClient } from './task-editor-client'
 import { setTaskEditorDialogs } from './task-editor-dates'
 
 export function registerKanban(context: ExtensionContext, board: ViewContribution, commandDeps: KanbanCommandDeps): void {
@@ -30,6 +31,9 @@ export function registerKanban(context: ExtensionContext, board: ViewContributio
     setTaskEditorAssets(context.assets)
     // Its Due and Scheduled fields open the Client's own Date Picker.
     setTaskEditorDialogs(context.dialogs)
+    // It is drawn in the Client's dialog frame, its description, comments and additional context in
+    // the Client's embedded editors.
+    setTaskEditorClient({ frame: (options) => context.dialogs.frame(options), editors: context.embeddedEditors, isDraft: (concept) => context.layout.isDraft(concept) })
     context.views.register(KANBAN_VIEW_KIND, board)
     context.views.register(KANBAN_WHOLE_KIND, board)
     registerKanbanCommands(context, commandDeps)

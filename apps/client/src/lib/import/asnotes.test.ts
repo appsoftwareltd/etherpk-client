@@ -234,7 +234,7 @@ describe('convertAsNotes', () => {
             expect(doc(graph, 'todo').text).toBe(
                 '---\ntitle: todo\n---\n- [ ] #P1 #W #D-2026-10-01 ship it\n- [x] #C-2026-09-01 done\n  - [ ] child\n* plain bullet',
             )
-            expect(details(graph, 'degradation')).toContain('2 tasks written with a * bullet now use -, which EtherPK needs to read them as tasks')
+            expect(details(graph, 'degradation')).toContain('2 tasks that started with * now start with -, which EtherPK needs to read them as tasks')
         })
 
         it('reports a task tag after a free tag, which AS Notes reads as text and EtherPK reads past the free tag to', async () => {

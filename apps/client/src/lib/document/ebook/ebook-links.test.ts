@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ebookHighlightLabel, ebookHighlightSnapshot, ebookLinkMarkdown, ebookQuoteMarkdown, cfiFromReference, requestEbookPlace, requestedEbookPlace } from './ebook-links'
+import { ebookHighlightLabel, ebookHighlightSnapshot, ebookLinkMarkdown, ebookPlaceSnapshot, ebookQuoteMarkdown, cfiFromReference, requestEbookPlace, requestedEbookPlace } from './ebook-links'
 import type { EbookHighlight } from './ebook-state'
 
 const CFI = 'epubcfi(/6/4!/4/2,/1:0,/1:5)'
@@ -59,6 +59,24 @@ describe('an EBook highlight as an extension is told of it', () => {
         expect(told).toMatchObject({ kind: 'ebook', quote: 'water the beans', note: 'do this first', file: 'Garden Notes' })
         // The first bullet, without its "- ": the note is the bullet under it, and is the snapshot's own.
         expect(told.line).toBe(copied.split('\n')[0].slice(2))
+        // The link alone, and the chapter it is in, for an action that writes words of its own before the link.
+        expect(told).toMatchObject({ subject: 'annotation', link: ebookLinkMarkdown('Garden Notes, Beans', REF, CFI), chapter: 'Beans', page: null })
+        expect(told.line).toBe(`water the beans ${told.link}`)
+    })
+
+    it('gives the place in view no words, the link to it as its line, and its chapter when the EBook names one', () => {
+        expect(ebookPlaceSnapshot({ cfi: CFI, chapter: 'Beans' }, 'Garden Notes', REF)).toEqual({
+            kind: 'ebook',
+            subject: 'page',
+            quote: '',
+            note: null,
+            file: 'Garden Notes',
+            line: ebookLinkMarkdown('Garden Notes, Beans', REF, CFI),
+            link: ebookLinkMarkdown('Garden Notes, Beans', REF, CFI),
+            page: null,
+            chapter: 'Beans',
+        })
+        expect(ebookPlaceSnapshot({ cfi: CFI, chapter: null }, 'Garden Notes', REF)).toMatchObject({ chapter: null, link: ebookLinkMarkdown('Garden Notes', REF, CFI) })
     })
 
     it('gives a highlight with no note a null note', () => {

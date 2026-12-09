@@ -45,8 +45,8 @@ describe('bullets written with * or +', () => {
     })
 
     it('says which markers it found', () => {
-        expect(find('* a')?.reason).toBe('bullets written with *')
-        expect(find('+ a')?.reason).toBe('bullets written with +')
-        expect(find('* a\n\n+ b')?.reason).toBe('bullets written with * and +')
+        expect(find('* a')?.reason).toBe('list items written with *')
+        expect(find('+ a')?.reason).toBe('list items written with +')
+        expect(find('* a\n\n+ b')?.reason).toBe('list items written with * and +')
     })
 })

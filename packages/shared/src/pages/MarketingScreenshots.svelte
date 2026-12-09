@@ -49,7 +49,7 @@
             id: "editor",
             label: "Editor",
             src: "/marketing/editor-dark.webp",
-            alt: "The EtherPK Client in the dark theme, showing the Plant page of the demo graph in the editor: its frontmatter, paragraphs of prose under a heading, then an outline of nested bullets full of wikilinks. The Backlinks pane on the right lists the journal entries that mention the page.",
+            alt: "The EtherPK Client in the dark theme, showing the Plant page of the demo graph in the editor: its frontmatter, paragraphs of prose under a heading, then an outline of nested blocks full of wikilinks. The Backlinks pane on the right lists the journal entries that mention the page.",
             caption:
                 "The editor: prose and outliner blocks in one document, with the page's backlinks beside it.",
         },

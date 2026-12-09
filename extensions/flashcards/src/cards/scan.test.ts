@@ -18,6 +18,7 @@ describe('a Flashcard', () => {
         expect(flashcard).toMatchObject({
             kind: 'answer',
             line: 0,
+            bullet: true,
             cloze: null,
             question: 'What do beans need?',
             revealed: 'What do beans need?',
@@ -86,6 +87,8 @@ describe('not a Flashcard', () => {
         expect(scanFlashcards([paragraph('Beans ==tall== [[Flashcard]]\n======')], options)).toEqual([])
         expect(scanFlashcards([paragraph('Beans ==tall== [[Flashcard]]\n---')], options)).toEqual([])
         expect(scanFlashcards([paragraph('Beans ==tall== [[Flashcard]]\nand sun')], options)).toHaveLength(1)
+        // A paragraph's Flashcard is no bullet: the Flashcard Editor opens its document instead.
+        expect(scanFlashcards([paragraph('Beans ==tall== [[Flashcard]]\nand sun')], options)[0].bullet).toBe(false)
         // A hash that is not a heading's is only a word.
         expect(scan('- #2 pencils are ==soft== [[Flashcard]]')).toHaveLength(1)
     })
@@ -166,9 +169,31 @@ describe('a Cloze', () => {
         expect(clozes.map((c) => c.question)).toEqual([`${CLOZE_BLANK} is the capital of France, and ${CLOZE_BLANK} has parks`])
     })
 
-    it('is not made on a Flashcard with an Answer: its Highlights stay highlights', () => {
-        const [flashcard] = scan(['- Beans need ==water== [[Flashcard]]', '  - daily'].join('\n'))
-        expect(flashcard).toMatchObject({ kind: 'answer', question: 'Beans need ==water==' })
+    it('is made on a Flashcard with an Answer too, whose Blocks come with the hidden words as extra information', () => {
+        const clozes = scan(['- Beans need ==water== and ==sun== [[Flashcard]]', '  - daily, at the roots', '    - more in summer'].join('\n'))
+        expect(clozes.map((c) => [c.kind, c.cloze, c.question, c.revealed])).toEqual([
+            ['cloze', 0, `Beans need ${CLOZE_BLANK} and sun`, 'Beans need ==water== and sun'],
+            ['cloze', 1, `Beans need water and ${CLOZE_BLANK}`, 'Beans need water and ==sun=='],
+        ])
+        for (const cloze of clozes) {
+            expect(cloze.answer).toEqual([
+                { text: 'daily, at the roots', depth: 1 },
+                { text: 'more in summer', depth: 2 },
+            ])
+        }
+    })
+
+    it('keeps a parent in its context that only the extra information holds, since that gives no blank away', () => {
+        const [cloze] = scan(['- Watering', '  - Beans need ==water== [[Flashcard]]', '    - Watering at dawn'].join('\n'))
+        expect(cloze.context).toEqual(['Watering'])
+    })
+})
+
+describe('a Flashcard with an Answer and no Highlight', () => {
+    it('is still a question and its answer', () => {
+        const [flashcard, ...rest] = scan(['- What do beans need? [[Flashcard]]', '  - ==Water== daily'].join('\n'))
+        expect(rest).toEqual([])
+        expect(flashcard).toMatchObject({ kind: 'answer', cloze: null, question: 'What do beans need?', answer: [{ text: '==Water== daily', depth: 1 }] })
     })
 })
 
@@ -180,6 +205,12 @@ describe('an Unfinished Flashcard', () => {
 
     it('includes one whose only Highlight has spaces inside its marks', () => {
         expect(scan('- Beans need == water == [[Flashcard]]')[0].kind).toBe('unfinished')
+    })
+
+    it('is never one with a Highlight, answer or not', () => {
+        expect(scan('- Beans need ==water== [[Flashcard]]').map((f) => f.kind)).toEqual(['cloze'])
+        expect(scan(['- Beans need ==water== [[Flashcard]]', '  - '].join('\n')).map((f) => f.kind)).toEqual(['cloze'])
+        expect(scan(['- Beans need ==water== [[Flashcard]]', '  - at dawn'].join('\n')).map((f) => f.kind)).toEqual(['cloze'])
     })
 })
 

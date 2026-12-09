@@ -15,6 +15,11 @@ function passages(concept: string, text: string) {
 }
 
 describe('derivePassages', () => {
+    it('embeds Inline HTML by its words, without its tags', () => {
+        const [passage] = passages('Garden', '- <b>Beds</b>\n  - <span style="color: red">water</span> the beans')
+        expect(passageBody(passage.text)).toBe('Beds\nwater the beans')
+    })
+
     it('prefixes every passage with the document name and its ancestor labels', () => {
         const [p] = passages('Sync Reliability', ['# Relay reconnect', '- retry with backoff', '  - cap at 30s'].join('\n'))
         expect(p.text).toBe('Sync Reliability\nRelay reconnect\nretry with backoff\ncap at 30s')

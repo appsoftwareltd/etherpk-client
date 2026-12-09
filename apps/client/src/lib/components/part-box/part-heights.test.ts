@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { createPartHeights } from './task-editor-part-heights'
+import { createPartHeights } from './part-heights'
 
-// How tall a person has made each of the Task Editor's part editors, kept on this device.
+// How tall a person has made each part editor (the Task Editor's, a form's), kept on this device.
 
 function memoryStorage(): Storage {
     const values = new Map<string, string>()
@@ -18,7 +18,7 @@ function memoryStorage(): Storage {
     }
 }
 
-describe("the Task Editor's part heights", () => {
+describe('the part heights', () => {
     it('are none until a part is resized, then that part keeps its height', () => {
         const storage = memoryStorage()
         const heights = createPartHeights(storage)
@@ -35,6 +35,14 @@ describe("the Task Editor's part heights", () => {
         heights.set('comments', 240)
         heights.set('additionalContext', 400)
         expect([heights.get('description'), heights.get('comments'), heights.get('additionalContext')]).toEqual([null, 240, 400])
+    })
+
+    it("keep a form field's height beside the Task Editor's, under the key the Task Editor's were kept", () => {
+        const storage = memoryStorage()
+        storage.setItem('etherpk-kanban-task-editor-part-heights', '{"description":320}')
+        const heights = createPartHeights(storage)
+        heights.set('form-answer', 280)
+        expect([heights.get('description'), heights.get('form-answer')]).toEqual([320, 280])
     })
 
     it('ignore what cannot be read, and never throw when storage does', () => {

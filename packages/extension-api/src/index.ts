@@ -44,7 +44,22 @@ export type {
 export type { AnnotationAction, AnnotationSnapshot, ExtensionAnnotations } from './annotations'
 export type { AssetDescription, ExtensionAssets, StoredImage, ViewImagesOptions } from './assets'
 export type { AuthorizeOptions, ExtensionAuth } from './auth'
-export type { ChooseChoice, ChooseOptions, ExtensionDialogs, PickDateOptions, PromptOptions } from './dialogs'
+export type {
+    BlockEditorClosed,
+    BlockEditorField,
+    BlockEditorOptions,
+    ChooseChoice,
+    ChooseOptions,
+    DialogFrameChanges,
+    DialogFrameOptions,
+    ExtensionDialogs,
+    FormField,
+    FormOptions,
+    MountedDialogFrame,
+    PickDateOptions,
+    PromptOptions,
+} from './dialogs'
+export type { EmbeddedEditorOptions, EmbeddedEditorSource, EmbeddedTaskPart, ExtensionEmbeddedEditors, MountedEmbeddedEditor } from './embedded-editors'
 export type { DocumentBacklink, DocumentSearchResult, DocumentSummary, DocumentTask, DocumentText, ExtensionDocuments } from './documents'
 export type {
     ExtensionEditor,

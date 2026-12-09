@@ -56,7 +56,7 @@ listItemEndRule(parser)
 const PASSES = 8
 
 function reason(count: number): string {
-    return count === 1 ? 'a line other apps read as part of the bullet above it' : `${count} lines other apps read as part of the bullets above them`
+    return count === 1 ? 'a line other apps read as part of the block above it' : `${count} lines other apps read as part of the blocks above them`
 }
 
 /**
@@ -230,7 +230,7 @@ function readWith(source: CheckedText, blanks: ReadonlyMap<number, SourceLine>):
 export const blankLineAfterList: FormattingCheck = {
     id: 'blank-line-after-list',
     label: 'Missing blank line after a list',
-    help: 'A line directly under a bullet and left of its text is a line of its own in the editor and on a published page. Other markdown apps read it as part of the bullet unless a blank line comes before it.',
+    help: 'A line directly under a block and left of its text is a line of its own in the editor and on a published page. Other markdown apps read such a line as part of the block unless a blank line comes before the line.',
     find(source) {
         const top = source.frontmatter
         const body = source.texts.slice(top).join('\n')

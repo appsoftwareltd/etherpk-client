@@ -12,19 +12,30 @@
  *    none to another's history.
  * 2. **Back from a Protected Document**: an anchor kept without its words while its document was
  *    protected, matched by its exact fingerprint in the same document and the same Cloze.
- * 3. **Edited**: the same document and Cloze number, an anchor still found in the scan before (an
+ * 3. **A question and answer now Clozes**: the history of a card with no Cloze goes to Cloze 0 of
+ *    the same document, words and line, once (ADR 0226, {@link matchAnswerToFirstCloze}).
+ * 4. **Edited**: the same document and Cloze number, an anchor still found in the scan before (an
  *    orphaned one waits only for its exact words, so a new Question written where a deleted one was
  *    starts as new), and either words similar enough ({@link SIMILAR_WORDS})
  *    near where it is expected, or at least half its words kept ({@link KEPT_WORDS}) exactly where it
  *    is expected under the same parent (edited in place, as a block link's third step finds its
  *    Block). Where it is expected is its old line moved by as much as the Flashcards matched just
  *    above and below it moved. A Question rewritten is neither, and starts again (ADR 0222).
- * 4. **Moved to another document**: exactly the same words and Cloze, when exactly one anchor and
+ * 5. **Moved to another document**: exactly the same words and Cloze, when exactly one anchor and
  *    exactly one Flashcard have them.
  *
- * Any Flashcard still without one gets a new id. An anchor nobody took is orphaned, and forgotten 30
- * days after. Nothing of a Protected Document is kept: its anchors lose their words, and keep only
- * their line and fingerprint, to be found again when it is unprotected.
+ * Any Flashcard still without one gets a new id. An anchor nobody took is orphaned. Nothing of a
+ * Protected Document is kept: its anchors lose their words, and keep only their line and
+ * fingerprint, to be found again when it is unprotected.
+ *
+ * **Orphaned** anchors are kept, with their Flashcards' records, however long they have been
+ * orphaned: a Block written back with the same words finds its history again in the first pass. The
+ * history once deleted an orphan 30 days after it was first not found. A device decides that from
+ * its own copy of the text, which may be behind: one back after a month away, or whose first scan
+ * reads its old copy before the graph has caught up, removed the history of a Flashcard another
+ * device or another Member had written back, and nothing it holds could tell it so (the model in
+ * spec/flashcard-review-history, broken/SweepOnStaleText.cfg). An orphan costs one anchor and one
+ * record, which is less than the Review log its Reviews keep.
  *
  * Pure apart from Web Crypto's SHA-256 (the fingerprint) and its random ids. Indexed by document and
  * words, so 10,000 Flashcards against 10,000 anchors never compares every pair.
@@ -72,12 +83,7 @@ export interface FlashcardMatch {
     orphaned: string[]
     /** Ids found again after being orphaned; their anchors in `write` no longer carry it. */
     found: string[]
-    /** Ids orphaned for more than {@link FORGET_AFTER_MS}: their history is to be deleted. */
-    forget: string[]
 }
-
-/** How long an orphaned Flashcard's history is kept, in case it comes back: 30 days. */
-export const FORGET_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
 /**
  * The lowest {@link similarity} at which an edited Question is still the same Flashcard. The measure
@@ -169,6 +175,7 @@ export async function matchFlashcards(flashcards: readonly MatchableFlashcard[],
         (card) => `${card.doc}\n${clozeOf(card.flashcard.cloze)}\n${card.fingerprint}`,
         (entry) => `${entry.doc}\n${clozeOf(entry.anchor.cloze)}\n${entry.anchor.fingerprint}`,
     )
+    matchAnswerToFirstCloze(cards, held)
     matchEdits(cards, held)
     matchMoves(cards, held)
     giveNewIds(cards, anchors, newId)
@@ -445,6 +452,30 @@ function groupBy<T>(items: Iterable<T>, keyOf: (item: T) => string | null): Map<
 }
 
 /**
+ * The pass that moves a question-and-answer card's history to a Cloze (ADR 0226). Before it,
+ * Highlights were hidden only on a Flashcard with no Answer, so one with both was a single card;
+ * now its Highlights are Clozes, and its history goes to the first of them: the anchor of a card
+ * with no Cloze, not taken by the exact passes, and Cloze 0 of the same document, with the same
+ * words (`normaliseWords` drops the `==`, so the words are the same) on the same line. The id is
+ * kept, so two devices that each run it give the Cloze the same id; with two such anchors (two
+ * devices made one each before they met) the smaller id is taken, as `pairInOrder` takes it. Once
+ * taken, the anchor is a Cloze's, which the exact pass finds from then on, so it runs once. It
+ * runs before the edit pass, so no other Cloze is paired with the anchor first; and it also keeps
+ * the history of a question and answer whose question gains a Highlight.
+ */
+function matchAnswerToFirstCloze(cards: readonly Card[], held: readonly Held[]): void {
+    const keyOf = (doc: string, line: number, words: string) => `${doc}\n${line}\n${words}`
+    const anchorsByKey = groupBy(held, (entry) => (entry.card || entry.anchor.words === '' || (entry.anchor.cloze ?? null) !== null ? null : keyOf(entry.doc, entry.anchor.line, entry.anchor.words)))
+    for (const card of cards) {
+        if (card.held || card.flashcard.cloze !== 0) continue
+        const entries = anchorsByKey.get(keyOf(card.doc, card.flashcard.line, card.flashcard.words))?.filter((entry) => !entry.card)
+        if (!entries || entries.length === 0) continue
+        entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        link(card, entries[0])
+    }
+}
+
+/**
  * The move pass: a Flashcard with exactly the words and Cloze of an anchor in another document, when
  * it is the only Flashcard left with them and the anchor the only anchor. Two of either could be a
  * copy rather than a move, so neither is taken.
@@ -474,7 +505,7 @@ function giveNewIds(cards: readonly Card[], anchors: ReadonlyMap<string, Flashca
 
 /** What the passes decided, as ids, anchors to write and lists of what changed. */
 function outcome(cards: readonly Card[], held: readonly Held[], hidden: readonly Held[], now: number): FlashcardMatch {
-    const result: FlashcardMatch = { ids: new Map(), write: new Map(), orphaned: [], found: [], forget: [] }
+    const result: FlashcardMatch = { ids: new Map(), write: new Map(), orphaned: [], found: [] }
     for (const card of cards) recordFound(result, card)
     for (const entry of held) if (!entry.card) recordMissing(result, entry, now)
     // A protected document's anchors keep no words. They are neither orphaned nor forgotten: the
@@ -494,15 +525,11 @@ function recordFound(result: FlashcardMatch, card: Card): void {
     if ((previous?.orphanedSince ?? null) !== null) result.found.push(id)
 }
 
-/** An anchor nobody took: orphaned now, or forgotten once it has been for long enough. */
+/** An anchor nobody took: orphaned now, when it was found until now. It is kept however long it stays orphaned (see the top). */
 function recordMissing(result: FlashcardMatch, entry: Held, now: number): void {
-    const since = entry.anchor.orphanedSince ?? null
-    if (since === null) {
-        result.write.set(entry.id, { ...entry.anchor, orphanedSince: now })
-        result.orphaned.push(entry.id)
-    } else if (now - since > FORGET_AFTER_MS) {
-        result.forget.push(entry.id)
-    }
+    if ((entry.anchor.orphanedSince ?? null) !== null) return
+    result.write.set(entry.id, { ...entry.anchor, orphanedSince: now })
+    result.orphaned.push(entry.id)
 }
 
 function sameAnchor(a: FlashcardAnchor, b: FlashcardAnchor): boolean {

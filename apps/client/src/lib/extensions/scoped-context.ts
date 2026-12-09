@@ -290,6 +290,7 @@ export function createScopedContext(
                         title: action.title,
                         icon: icon(action.icon) ?? 'default',
                         extensionName: manifest.displayName,
+                        forPage: action.forPage === true,
                         appliesTo: (annotation) => action.appliesTo?.(annotation) ?? true,
                         lines: (annotation) => action.lines(annotation),
                         done: (annotation, lines) => (typeof action.done === 'function' ? action.done(annotation, lines) : action.done),
@@ -329,12 +330,32 @@ export function createScopedContext(
         personalRecords: graph.personalRecords(id),
         quotes: graph.quotes,
         nameFilters: graph.nameFilters,
+        // The document editor in the extension's element (Proposed): taken back as the extension
+        // stops, so an editor it forgot holds no document open.
+        embeddedEditors: {
+            mount(element, options) {
+                const mounted = graph.embeddedEditors.mount(element, options)
+                const destroy = keep(() => mounted.destroy())
+                return {
+                    set: (changes) => mounted.set(changes),
+                    focus: () => mounted.focus(),
+                    text: () => mounted.text(),
+                    shownLine: () => mounted.shownLine(),
+                    addFile: () => mounted.addFile(),
+                    destroy,
+                }
+            },
+        },
         assets: graph.assets,
         layout: {
             ...graph.layout,
             // Only the extension's own Sidebar residents: another's is theirs to bring forward.
             reveal: (kind) => {
                 if (declaredKinds.has(kind)) graph.layout.reveal(kind)
+            },
+            // Only the extension's own Views: another's tab is theirs, and the person's, to close.
+            closeView: (view) => {
+                if (declaredKinds.has(view.kind)) graph.layout.closeView(view)
             },
             // A window the extension opened closes with its context, as its other registrations go.
             openWindow(options) {
@@ -417,11 +438,13 @@ export function createScopedContext(
                 return keep(
                     registerLinkActions(graph.contributions, `${id}.link-actions-${linkActionRegistrations}`, {
                         concept: actions.concept,
+                        // Offered on the menu of the link's whole line too (Proposed).
+                        ...(actions.forLine === true ? { forLine: true } : {}),
                         extensionName: manifest.displayName,
                         actions(target) {
                             return actions.actions(target).map((action) => {
                                 own('Link action', action.id)
-                                return { id: action.id, icon: icon(action.icon) ?? 'default', label: action.label, run: (at, editor) => action.run(at, editor) }
+                                return { id: action.id, icon: icon(action.icon) ?? 'default', label: action.label, run: (at, editor) => action.run(at, editor), ...(action.menuOnly === true ? { menuOnly: true } : {}) }
                             })
                         },
                         // An extension whose `subscribe` throws is heard no more than one with none:
@@ -444,6 +467,16 @@ export function createScopedContext(
             choose: (options) => client.dialogs.choose(options, manifest.displayName),
             // Drawn beside the extension's own element, so it needs no name to say whose it is.
             pickDate: (options) => client.dialogs.pickDate(options),
+            // Several fields at once (Proposed), drawn and named as the prompt is.
+            form: (options) => client.dialogs.form(options, manifest.displayName),
+            editBlock: (options) => client.dialogs.editBlock(options, manifest.displayName),
+            // A frame around the extension's own elements (Proposed), which names nobody: the extension
+            // draws everything in it. Taken away as the extension stops, as a window it opened is.
+            frame(options) {
+                const framed = client.dialogs.frame(options)
+                const destroy = keep(() => framed.destroy())
+                return { set: (changes) => framed.set(changes), destroy }
+            },
         },
         embeds: {
             frameHosts: PLAYER_FRAME_HOSTS,
@@ -523,6 +556,7 @@ function stableOnly(context: ExtensionContext): ExtensionContext {
             registerLinkActions: refuse('editor.registerLinkActions'),
         },
         views: { ...context.views, setBadge: refuse('views.setBadge') },
+        layout: { ...context.layout, closeView: refuse('layout.closeView'), isDraft: refuse('layout.isDraft') },
         personalRecords: {
             problem: refuse('personalRecords.problem'),
             open: refuse('personalRecords.open'),
@@ -531,7 +565,9 @@ function stableOnly(context: ExtensionContext): ExtensionContext {
         },
         quotes: { mount: refuse('quotes.mount') },
         nameFilters: { mount: refuse('nameFilters.mount') },
+        embeddedEditors: { mount: refuse('embeddedEditors.mount') },
         annotations: { registerAction: refuse('annotations.registerAction') },
+        dialogs: { ...context.dialogs, form: refuse('dialogs.form'), editBlock: refuse('dialogs.editBlock'), frame: refuse('dialogs.frame') },
         contributions: {
             register: refuse('contributions.register'),
             unregister: refuse('contributions.unregister'),

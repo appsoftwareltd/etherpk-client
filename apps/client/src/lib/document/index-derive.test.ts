@@ -232,6 +232,19 @@ describe('protected content contributes nothing to the index', () => {
     })
 })
 
+describe('Inline HTML is searched by its words, not its tags', () => {
+    it('leaves the tags of a drawn element out of what search reads, and keeps the words', () => {
+        const { blocks, searchText } = deriveDoc('- <span style="color: red">water</span> the beans\n- plain line')
+        expect(searchText.get(blocks[0].localId)).toBe('- water the beans')
+        expect(searchText.get(blocks[1].localId)).toBeUndefined()
+    })
+
+    it('reads HTML the editor shows as text as written', () => {
+        const { blocks, searchText } = deriveDoc('- <abbr>HTML</abbr> and `<b>code</b>`')
+        expect(searchText.get(blocks[0].localId)).toBeUndefined()
+    })
+})
+
 describe('an Extension Fence is never read as writing (ADR 0138)', () => {
     const doc = ['- Garden plan', '  ```garden.plan', '  {"id":"k1"}', '  {"type":"text","text":"Raised beds"}', '  ```', '- Water the beans'].join('\n')
 

@@ -10,8 +10,10 @@
      *   the encrypted root-doc meta map: the name is canonical (any member may rename — it renames
      *   for everyone), the settings are graph-scoped, mirroring the filesystem settings page. The
      *   graph id is shown because names are user-chosen and not unique. At its foot, where the
-     *   deployment counts usage statistics, the person's own switch for them (ADR 0187), which
-     *   applies at once rather than on Save.
+     *   deployment counts usage statistics, the person's own switch for them (ADR 0187). Every
+     *   setting here applies as it changes: a text field when it is left or Enter is pressed in it,
+     *   anything else at once. A line under the tab says how the last change went, and a value
+     *   that is not one is refused at its field (`general-settings.ts`).
      * - **Spelling** — whether this device checks spelling, the graph's Spelling Languages on this
      *   device, and its shared Graph Dictionary (ADR 0095). Applied as changed, like the next tab.
      * - **Protected Documents** — the per-device lock timings and this device's key affordances.
@@ -30,23 +32,12 @@
      */
     import { ANOTHER_TAB, THIS_PLACE } from "#lib/native/place.js";
     import { onMount } from "svelte";
-    import { normalizeDisplaySize } from "#lib/document/index.js";
     import { formatBytes } from "@appsoftwareltd/etherpk-shared";
     import { type GraphSettings } from "#lib/storage/index.js";
     import InstallSteps from "#lib/install/InstallSteps.svelte";
-    import {
-        CONTENT_WIDTH_HIGHEST,
-        CONTENT_WIDTH_LOWEST,
-        CONTENT_WIDTH_OFF,
-        DEFAULT_CONTENT_WIDTH,
-        DEFAULT_IMAGE_DISPLAY_SIZE,
-        DEFAULT_RECENT_COUNT,
-        parseContentWidthField,
-        IMAGE_DISPLAY_SIZE_OFF,
-        MAX_RECENT_COUNT,
-        MIN_RECENT_COUNT,
-        normalizeHexColor,
-    } from "#lib/storage/fs/graph-settings.js";
+    import { DEFAULT_CONTENT_WIDTH, DEFAULT_IMAGE_DISPLAY_SIZE, MAX_RECENT_COUNT, MIN_RECENT_COUNT } from "#lib/storage/fs/graph-settings.js";
+    import { generalFields, readGeneralFields, sameGeneral, type GeneralField, type GeneralFields, type GeneralSaved } from "./general-settings";
+    import { oneAtATime } from "./one-at-a-time";
     import VersionHistorySettings from "./VersionHistorySettings.svelte";
     import type { VersionHistory } from "#lib/sync/version-history/version-history.js";
     import FormattingSection from "#lib/document/formatting/ui/FormattingSection.svelte";
@@ -211,7 +202,12 @@
         onchangetab?: (tab: "general" | "share" | "spelling" | "protection" | "mirror" | "agents" | "publish" | "extensions" | "install" | "maintenance") => void;
         /** Reset workspace, already confirmed; null hides it (the dialog opened outside an open graph). */
         onresetworkspace?: (() => void) | null;
-        onsave: (result: { name: string; settings: GraphSettings; folderPath?: string }) => void;
+        /**
+         * Save the General tab, after each change. The dialog stays open. Resolves once written, or
+         * rejects, which the tab says under its fields. Called one at a time, in the order of the
+         * changes, so a later change is never written under an earlier one.
+         */
+        onsave: (result: { name: string; settings: GraphSettings; folderPath?: string }) => Promise<void> | void;
         onclose: () => void;
     } = $props();
 
@@ -381,39 +377,33 @@
     }
 
     let open = $state(true);
-    // The dialog is mounted fresh per open; initial values are the whole story.
+    /**
+     * The General tab as last written (or being written): what each change is read over, so a field
+     * left as it was keeps its saved value. The dialog is mounted fresh per open, so its props are
+     * where it starts.
+     */
     // svelte-ignore state_referenced_locally
-    let draftName = $state(name);
+    let saved = $state.raw<GeneralSaved>({ name, settings, ...(folderPath ? { folderPath: folderPath.path } : {}) });
     // svelte-ignore state_referenced_locally
-    // Seeded with the effective value, so an untouched graph shows the 800 it actually uploads at.
-    let displaySize = $state(
-        settings.defaultMaxImageDisplaySize ?? DEFAULT_IMAGE_DISPLAY_SIZE,
-    );
-    // svelte-ignore state_referenced_locally
-    // Seeded with the effective value too, so an untouched graph shows the width its text keeps to.
-    let contentWidth = $state(String(settings.maxContentWidth ?? DEFAULT_CONTENT_WIDTH));
-    /** Set when the width typed is no width, so the field says so as well as the message. */
-    let contentWidthInvalid = $state(false);
-    let contentWidthInput = $state<HTMLInputElement>();
-    // svelte-ignore state_referenced_locally
-    let codeLanguage = $state(settings.defaultCodeLanguage ?? "");
-    // svelte-ignore state_referenced_locally
-    let recentCount = $state<number>(
-        settings.recentDocumentCount ?? DEFAULT_RECENT_COUNT,
-    );
+    const initial = generalFields(saved);
+    let draftName = $state(initial.name);
+    // Seeded with the effective values, so an untouched graph shows the 800 it actually uploads at
+    // and the width its text keeps to.
+    let displaySize = $state(initial.displaySize);
+    let contentWidth = $state(initial.contentWidth);
+    let codeLanguage = $state(initial.codeLanguage);
+    /** A number field's value: a number, or nothing (null or undefined) while it is empty. */
+    let recentCount = $state<number | null | undefined>(typeof initial.recentCount === "number" ? initial.recentCount : null);
     /**
      * The toolbar colour, or null for the theme's own surface. A colour input cannot be blank,
      * so "no colour" is a state of its own rather than a value of the input: the input shows a
      * neutral stand-in while null, and picking anything sets it. The stand-in is deliberately
      * not the theme colour (the dialog does not know which theme is on) - it is never saved.
      */
-    // svelte-ignore state_referenced_locally
-    let toolbarColor = $state<string | null>(settings.toolbarColor ?? null);
+    let toolbarColor = $state<string | null>(initial.toolbarColor);
     const TOOLBAR_COLOR_STAND_IN = "#e5e5e5";
-    // svelte-ignore state_referenced_locally
-    let draftFolderPath = $state(folderPath?.path ?? "");
-    // svelte-ignore state_referenced_locally
-    let journalTemplate = $state(settings.journalTemplate ?? "");
+    let draftFolderPath = $state(initial.folderPath ?? "");
+    let journalTemplate = $state(initial.journalTemplate);
     /** The graph's Templates once the index has answered; null until then. */
     let templateList = $state.raw<readonly TemplateEntry[] | null>(null);
     /** The setting names a page that is not among the graph's Templates: new days open empty. */
@@ -434,91 +424,104 @@
             () => (templateList = []),
         );
     });
-    let error = $state<string | null>(null);
 
-    /**
-     * The image size field onto `next`: blank ⇒ back to the default; `0` ⇒ no hint at all (natural
-     * size); else a real size. False, with the message set, when the field holds no size.
-     */
-    function applyDisplaySize(next: GraphSettings): boolean {
-        delete next.defaultMaxImageDisplaySize;
-        const trimmedSize = displaySize.trim();
-        if (trimmedSize === IMAGE_DISPLAY_SIZE_OFF) {
-            next.defaultMaxImageDisplaySize = IMAGE_DISPLAY_SIZE_OFF;
-        } else if (trimmedSize !== "") {
-            const normalized = normalizeDisplaySize(trimmedSize);
-            if (!normalized) {
-                error =
-                    "Image size: enter a width like 800, width×height like 800x600, or 0 for natural size.";
-                return false;
-            }
-            next.defaultMaxImageDisplaySize = normalized;
-        }
-        return true;
+    /** The message for each field that holds no value, said under it. */
+    let fieldErrors = $state<Partial<Record<GeneralField, string>>>({});
+
+    /** The fields as they stand. */
+    function currentFields(): GeneralFields {
+        return {
+            name: draftName,
+            displaySize,
+            contentWidth,
+            codeLanguage,
+            recentCount: typeof recentCount === "number" ? recentCount : "",
+            journalTemplate,
+            toolbarColor,
+            ...(folderPath ? { folderPath: draftFolderPath } : {}),
+        };
+    }
+
+    /** Show `value` in `field`. */
+    function setField(field: keyof GeneralFields, value: GeneralFields[keyof GeneralFields]): void {
+        if (field === "name") draftName = String(value);
+        else if (field === "displaySize") displaySize = String(value);
+        else if (field === "contentWidth") contentWidth = String(value);
+        else if (field === "codeLanguage") codeLanguage = String(value);
+        else if (field === "recentCount") recentCount = typeof value === "number" ? value : null;
+        else if (field === "journalTemplate") journalTemplate = String(value);
+        else if (field === "toolbarColor") toolbarColor = value === null ? null : String(value);
+        else draftFolderPath = String(value);
     }
 
     /**
-     * The Document width field onto `next`: blank ⇒ back to the default; `0` ⇒ the text fills the
-     * pane; else a width within bounds. False when it is none of those: the field is marked
-     * invalid, takes the focus, and the message says what it accepts.
+     * Read the fields after a change and save what they now hold. A field that holds a value shows it
+     * as saved (`640X480` becomes `640x480`); one that does not keeps what was typed, to be put
+     * right, and says why under it.
      */
-    function applyContentWidth(next: GraphSettings): boolean {
-        delete next.maxContentWidth;
-        const width = parseContentWidthField(contentWidth);
-        contentWidthInvalid = width === null;
-        if (width === null) {
-            error = `Document width: enter a width between ${CONTENT_WIDTH_LOWEST} and ${CONTENT_WIDTH_HIGHEST}, or ${CONTENT_WIDTH_OFF} to fill the pane.`;
-            contentWidthInput?.focus();
-            return false;
+    function commit(): void {
+        const read = readGeneralFields(currentFields(), saved);
+        fieldErrors = read.errors;
+        const shown = generalFields(read.saved);
+        for (const field of Object.keys(shown) as (keyof GeneralFields)[]) {
+            if (!(field in read.errors)) setField(field, shown[field]);
         }
-        if (width !== undefined) next.maxContentWidth = width;
-        return true;
+        if (sameGeneral(read.saved, saved)) return;
+        saved = read.saved;
+        void persist(read.saved);
     }
 
-    function save() {
-        // The shell runs this on Enter in ANY field, and the other tabs have fields of their own —
-        // pressing Enter in "New passphrase" would otherwise save the General tab and close the
-        // whole modal out from under a half-finished passphrase change.
-        if (activeTab !== "general") return;
-        error = null;
-        if (!draftName.trim()) {
-            error = "Give the graph a name.";
-            return;
-        }
-        // Seeded from the current settings, NOT from {}: this dialog does not edit every
-        // field it persists. Favourites are Graph Settings too (ADR 0036) and are changed
-        // from the Sidebar, so building a fresh object here would silently wipe them.
-        const next: GraphSettings = { ...settings };
-        delete next.defaultCodeLanguage;
-        if (!applyDisplaySize(next) || !applyContentWidth(next)) return;
-        const lang = codeLanguage.trim();
-        if (lang !== "") next.defaultCodeLanguage = lang;
-        if (
-            !Number.isInteger(recentCount) ||
-            recentCount < MIN_RECENT_COUNT ||
-            recentCount > MAX_RECENT_COUNT
-        ) {
-            error = `Recent documents: enter a whole number between ${MIN_RECENT_COUNT} and ${MAX_RECENT_COUNT}.`;
-            return;
-        }
-        next.recentDocumentCount = recentCount;
-        delete next.journalTemplate;
-        if (journalTemplate !== "") next.journalTemplate = journalTemplate;
-        delete next.toolbarColor;
-        if (toolbarColor !== null) {
-            const hex = normalizeHexColor(toolbarColor);
-            if (!hex) {
-                error = "Toolbar colour: pick a colour, or use the theme colour.";
-                return;
-            }
-            next.toolbarColor = hex;
-        }
-        open = false;
-        onsave({
-            name: draftName.trim(),
-            settings: next,
-            ...(folderPath ? { folderPath: draftFolderPath.trim() } : {}),
-        });
+    /**
+     * A field once refused is checked again as it is typed in, so its message goes as soon as what
+     * it holds is a value. Nothing is saved until the field is left.
+     */
+    function recheck(): void {
+        if (Object.keys(fieldErrors).length > 0) fieldErrors = readGeneralFields(currentFields(), saved).errors;
+    }
+
+    /**
+     * Escape in a field that differs from what is saved puts the saved value back, and the dialog
+     * stays open; with nothing to put back, Escape closes the dialog as it always does.
+     */
+    function revertOnEscape(field: keyof GeneralFields) {
+        return (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            const was = generalFields(saved)[field];
+            if (currentFields()[field] === was && !(field in fieldErrors)) return;
+            event.preventDefault();
+            setField(field, was);
+            const { [field as GeneralField]: _gone, ...rest } = fieldErrors;
+            fieldErrors = rest;
+        };
+    }
+
+    /** How the last change went. "Saving…" shows only once a write has taken a moment, so a quick one never flashes it. */
+    let saveState = $state<"idle" | "saving" | "saved" | "failed">("idle");
+    let savingShown = $state(false);
+    const SAVING_DELAY_MS = 300;
+    /** The writes, one after another in the order the changes were made, so the last change is the last written. */
+    const write = oneAtATime((next: GeneralSaved) =>
+        onsave({ name: next.name, settings: next.settings, ...(next.folderPath !== undefined ? { folderPath: next.folderPath } : {}) }),
+    );
+    let lastWrite = 0;
+
+    function persist(next: GeneralSaved): Promise<void> {
+        const mine = ++lastWrite;
+        saveState = "saving";
+        savingShown = false;
+        const timer = setTimeout(() => (savingShown = mine === lastWrite), SAVING_DELAY_MS);
+        return write(next).then(
+            () => {
+                clearTimeout(timer);
+                // Only the latest change speaks: it holds every field, so it is the one that counts.
+                if (mine === lastWrite) saveState = "saved";
+            },
+            (cause: unknown) => {
+                clearTimeout(timer);
+                console.warn("[settings] could not save the graph settings", cause);
+                if (mine === lastWrite) saveState = "failed";
+            },
+        );
     }
 
     function close() {
@@ -535,7 +538,7 @@
     size="xl"
     placement="top"
     onclose={close}
-    onsubmit={save}
+    onsubmit={commit}
     closeOnBack={false}
 >
     {#snippet body()}
@@ -672,7 +675,7 @@
             {:else if activeTab === "protection" && protection}
                 <ProtectionSettingsTab {...protection} />
             {:else if activeTab === "extensions" && extensions}
-                <!-- Each switch applies at once and is per device: nothing for Save to apply. -->
+                <!-- Each switch applies at once and is per device. -->
                 <ExtensionsSettingsTab host={extensions} directory={extensionDirectory} {installedSync} />
             {:else if activeTab === "share" && onshare}
                 <!-- One action, which opens the invite dialog the Graphs page opens. The roster
@@ -706,13 +709,12 @@
                     <InstallSteps />
                 </div>
             {:else if activeTab === "publish" && publish}
-                <!-- Nothing here is a setting the footer saves: each publication card has a Save of
-                 its own (it writes a page), and the folder is per device. -->
+                <!-- Each publication card has a Save of its own: its fields only make sense together,
+                 and it writes a page. The folder is per device. -->
                 <PublishSettingsTab {...publish} />
             {:else if activeTab === "mirror" && mirror}
                 {@const exportGraph = mirror.exportGraph}
-                <!-- Nothing here is a setting either: choosing a folder starts the mirror at once,
-                 and there is nothing for Save to apply, so the footer offers Done. -->
+                <!-- Nothing here is a setting: choosing a folder starts the mirror at once. -->
                 <div class="space-y-3" data-testid="mirror-tab">
                     <p class="text-sm text-neutral-600 dark:text-neutral-400">
                         A Local Mirror keeps a plain Markdown copy of this graph
@@ -1071,9 +1073,8 @@
                     {/snippet}
                 </AgentsSettingsTabs>
             {:else if activeTab === "maintenance"}
-                <!-- The tools sit in the body, above the footer: this tab has no Save for them to be
-                 mistaken for, only Done, and below the footer they read as an empty tab until
-                 scrolled to. Each acts the moment it is pressed, and every button in them is
+                <!-- The tools sit in the body, above the footer: below it they read as an empty tab
+                 until scrolled to. Each acts the moment it is pressed, and every button in them is
                  `type="button"`, so none submits the form. -->
                 <p class="text-sm text-neutral-600 dark:text-neutral-400">
                     Housekeeping for this graph. Nothing here is a setting -
@@ -1107,9 +1108,15 @@
                         id="graph-name"
                         data-testid="graph-name"
                         bind:value={draftName}
+                        onchange={commit}
+                        oninput={recheck}
+                        onkeydown={revertOnEscape("name")}
+                        aria-invalid={"name" in fieldErrors}
+                        aria-describedby="graph-name-help{'name' in fieldErrors ? ' graph-name-error' : ''}"
                         class="gk-input"
                     />
-                    <p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+                    {@render fieldError("name", "graph-name-error")}
+                    <p id="graph-name-help" class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
                         {nameHelp}
                     </p>
                 </div>
@@ -1123,11 +1130,17 @@
                         id="graph-display-size"
                         data-testid="graph-display-size"
                         bind:value={displaySize}
+                        onchange={commit}
+                        oninput={recheck}
+                        onkeydown={revertOnEscape("displaySize")}
                         placeholder={DEFAULT_IMAGE_DISPLAY_SIZE}
                         inputmode="numeric"
+                        aria-invalid={"displaySize" in fieldErrors}
+                        aria-describedby="graph-display-size-help{'displaySize' in fieldErrors ? ' graph-display-size-error' : ''}"
                         class="gk-input"
                     />
-                    <p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+                    {@render fieldError("displaySize", "graph-display-size-error")}
+                    <p id="graph-display-size-help" class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
                         Uploaded images get this added to their description, e.g.
                         <code>![photo|{DEFAULT_IMAGE_DISPLAY_SIZE}]</code>. A width like
                         800 or width×height like 800x600, or 0 for natural size.
@@ -1143,14 +1156,16 @@
                         id="graph-content-width"
                         data-testid="graph-content-width"
                         bind:value={contentWidth}
-                        bind:this={contentWidthInput}
-                        oninput={() => (contentWidthInvalid = false)}
+                        onchange={commit}
+                        oninput={recheck}
+                        onkeydown={revertOnEscape("contentWidth")}
                         placeholder={String(DEFAULT_CONTENT_WIDTH)}
                         inputmode="numeric"
-                        aria-describedby="graph-content-width-help{contentWidthInvalid ? ' graph-settings-error' : ''}"
-                        aria-invalid={contentWidthInvalid}
+                        aria-describedby="graph-content-width-help{'contentWidth' in fieldErrors ? ' graph-content-width-error' : ''}"
+                        aria-invalid={"contentWidth" in fieldErrors}
                         class="gk-input"
                     />
+                    {@render fieldError("contentWidth", "graph-content-width-error")}
                     <p id="graph-content-width-help" class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
                         In a wider pane, a document's text stays this many pixels wide
                         and is centred, so lines stay easy to read. It grows with the
@@ -1168,6 +1183,8 @@
                         id="graph-code-language"
                         data-testid="graph-code-language"
                         bind:value={codeLanguage}
+                        onchange={commit}
+                        onkeydown={revertOnEscape("codeLanguage")}
                         placeholder="e.g. text, ts, python"
                         class="gk-input"
                     />
@@ -1185,9 +1202,15 @@
                         min={MIN_RECENT_COUNT}
                         max={MAX_RECENT_COUNT}
                         bind:value={recentCount}
+                        onchange={commit}
+                        oninput={recheck}
+                        onkeydown={revertOnEscape("recentCount")}
+                        aria-invalid={"recentCount" in fieldErrors}
+                        aria-describedby="graph-recent-count-help{'recentCount' in fieldErrors ? ' graph-recent-count-error' : ''}"
                         class="gk-input"
                     />
-                    <p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+                    {@render fieldError("recentCount", "graph-recent-count-error")}
+                    <p id="graph-recent-count-help" class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
                         Which documents are recent is remembered per device - how
                         many are listed is shared.
                     </p>
@@ -1203,6 +1226,7 @@
                             id="graph-journal-template"
                             data-testid="graph-journal-template"
                             bind:value={journalTemplate}
+                            onchange={commit}
                             aria-describedby="graph-journal-template-help{journalTemplateMissing ? ' graph-journal-template-missing' : ''}"
                             aria-invalid={journalTemplateMissing}
                             class="gk-select w-full"
@@ -1258,7 +1282,10 @@
                                 aria-pressed={toolbarColor === swatch.color}
                                 data-testid="graph-toolbar-color-swatch"
                                 data-color={swatch.color}
-                                onclick={() => (toolbarColor = swatch.color)}
+                                onclick={() => {
+                                    toolbarColor = swatch.color;
+                                    commit();
+                                }}
                                 style="background-color: {swatch.color}"
                                 class="h-8 w-8 rounded-full border border-neutral-900/15 dark:border-white/20 ring-offset-2 ring-offset-white dark:ring-offset-neutral-900 transition-shadow hover:ring-2 hover:ring-neutral-400 dark:hover:ring-neutral-500 {toolbarColor ===
                                 swatch.color
@@ -1276,10 +1303,8 @@
                             data-testid="graph-toolbar-color"
                             type="color"
                             value={toolbarColor ?? TOOLBAR_COLOR_STAND_IN}
-                            oninput={(event) =>
-                                (toolbarColor = (
-                                    event.currentTarget as HTMLInputElement
-                                ).value)}
+                            oninput={(event) => (toolbarColor = event.currentTarget.value)}
+                            onchange={commit}
                             class="h-9 w-14 cursor-pointer rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-white/10 p-1"
                         />
                         {#if toolbarColor !== null}
@@ -1289,7 +1314,10 @@
                             >
                             <button
                                 type="button"
-                                onclick={() => (toolbarColor = null)}
+                                onclick={() => {
+                                    toolbarColor = null;
+                                    commit();
+                                }}
                                 data-testid="graph-toolbar-color-clear"
                                 class="gk-button"
                                 >Use theme colour</button
@@ -1302,6 +1330,7 @@
                             >
                         {/if}
                     </div>
+                    {@render fieldError("toolbarColor", "graph-toolbar-color-error")}
                     <p class="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
                         Colours the bar of buttons above the panes (the tab strip on
                         a phone), so this graph is easy to tell apart. Pick one of
@@ -1320,6 +1349,8 @@
                             id="graph-folder-path-setting"
                             data-testid="graph-folder-path"
                             bind:value={draftFolderPath}
+                            onchange={commit}
+                            onkeydown={revertOnEscape("folderPath")}
                             autocomplete="off"
                             spellcheck="false"
                             placeholder={`e.g. /home/you/notes/${folderPath.folderName}`}
@@ -1342,57 +1373,57 @@
                         class="font-mono select-all">{graphId}</code
                     >
                 </p>
-                <!-- The person's own and applied at once, as usage statistics below: nothing for
-                     Save to commit (ADR 0199). -->
+                <!-- The person's own, kept on this device and in their account rather than in the
+                     graph's settings (ADR 0199). -->
                 <div class="border-t border-neutral-100 dark:border-neutral-800 pt-4">
                     <PrimarySidebarSetting />
                 </div>
                 <TabLimitSetting />
                 {#if onresetworkspace}
-                    <ResetWorkspaceSetting unsaved onreset={onresetworkspace} />
+                    <ResetWorkspaceSetting onreset={onresetworkspace} />
                 {/if}
                 {#if usageStatistics().available}
-                    <!-- The person's own and applied at once: nothing for Save to commit. Absent
-                         where the deployment counts nothing. -->
+                    <!-- The person's own. Absent where the deployment counts nothing. -->
                     <UsageStatisticsSetting />
                 {/if}
-                {#if error}<p
-                        id="graph-settings-error"
-                        class="text-sm text-red-600"
-                        data-testid="graph-settings-error"
-                    >
-                        {error}
-                    </p>{/if}
             {/if}
         </div>
         </div>
     {/snippet}
 
-    <!-- Save belongs to the General tab alone. The others have nothing for it to apply: the
-         protection timings save as they change (per device), the mirror starts when its folder is
-         chosen, and Maintenance is all actions. A Save sitting under them would imply otherwise. -->
+    <!-- No Save: every setting applies as it changes. On the General tab, whose settings are the
+         graph's and written to its storage, a line says how the last change went. -->
     {#snippet footer()}
+        {#if activeTab === "general"}
+            <div class="mr-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-center" role="status" data-testid="graph-settings-status-region">
+                {#if saveState === "failed"}
+                    <p class="gk-error m-0" data-testid="graph-settings-status">Your last change was not saved. It is still in the fields above, so you can try again.</p>
+                    <button type="button" class="gk-button" onclick={() => void persist(saved)} data-testid="graph-settings-retry">Try again</button>
+                {:else if saveState === "saved"}
+                    <p class="gk-hint m-0" data-testid="graph-settings-status">Saved</p>
+                {:else if saveState === "saving" && savingShown}
+                    <p class="gk-hint m-0" data-testid="graph-settings-status">Saving…</p>
+                {/if}
+            </div>
+        {/if}
         <button
             type="button"
             onclick={close}
             data-testid="settings-dismiss"
             class="gk-button"
         >
-            {activeTab === "general" ? "Cancel" : "Done"}
+            Done
         </button>
-        {#if activeTab === "general"}
-            <button
-                type="submit"
-                data-testid="graph-settings-save"
-                class="gk-button gk-button--primary"
-                >Save</button
-            >
-        {/if}
     {/snippet}
 </Modal>
 
-<!-- Below Save, outside the form: installing acts at once and is per device, so it must not read
-     as one of the shared settings the General tab's Save commits. -->
+<!-- A field's refusal, under it, named by its aria-describedby. -->
+{#snippet fieldError(field: GeneralField, id: string)}
+    {#if fieldErrors[field]}
+        <p {id} class="gk-error mt-1.5" data-testid={id}>{fieldErrors[field]}</p>
+    {/if}
+{/snippet}
+
 {#snippet storageTools()}
     <div class="space-y-2">
         <p class="text-sm font-medium text-neutral-500 dark:text-neutral-400">

@@ -72,16 +72,16 @@ export interface DocumentBacklink extends Omit<DocumentSummary, 'aliases'> {
         /** The block holding the link with its children, or the prose around it. */
         text: string
         /**
-         * What holds the link: a bullet, a task, a paragraph, a heading, or the source's own title,
-         * which names the concept as a Scope.
+         * What holds the link: a block (`'bullet'`), a task, a paragraph, a heading, or the source's
+         * own title, which names the concept as a Scope.
          *
          * @beta
          */
         shape?: 'bullet' | 'task' | 'paragraph' | 'heading' | 'title'
         /**
-         * For a bullet or a task: the block holding the link, then each block nested under it, with
+         * For a block or a task: the block holding the link, then each block nested under it, with
          * how deep it sits below the first (0 for the first). Each block's text is its content: its
-         * first line without the bullet marker or checkbox, then its continuation lines and any fenced
+         * first line without its "- " or checkbox, then its continuation lines and any fenced
          * code, indentation trimmed. `task` says whether it is a task, and `done` whether a task is
          * ticked (absent for a block that is not a task). Absent for the other shapes.
          *

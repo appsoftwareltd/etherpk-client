@@ -2,7 +2,7 @@ import { EditorState, type TransactionSpec } from '@codemirror/state'
 import { type KeyBinding, keymap, showTooltip } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 
-import { type PopoverRow, popoverMenu, popoverSections, refreshOpenPopovers, refreshPopovers } from './popover-menu'
+import { type PopoverRow, popoverMenu, popoverSections, popoverSpace, refreshOpenPopovers, refreshPopovers, tooltipsOverWindow } from './popover-menu'
 
 /** An open menu over `rowCount()` rows, driven through its own keymap, without a DOM. */
 function openMenu(rowCount: () => number, computed: () => number = () => 0) {
@@ -119,5 +119,26 @@ describe('the sections a menu’s rows are drawn in', () => {
 
     it('is a single section with no heading for rows that name none, as a wikilink completion’s are', () => {
         expect(shape([row('Garden'), row('Kitchen')])).toEqual([{ group: undefined, start: 0, labels: ['Garden', 'Kitchen'] }])
+    })
+})
+
+// An editor inside a dialog (Editor Content Rules → Editors inside a dialog, 2026-12-08): its field may
+// be a line tall, and a popover bounded by it was cut to a few rows (40px in the Question). Every
+// popover there is bounded by the visible window instead, where CodeMirror still flips and places it.
+describe('the room a popover is drawn in', () => {
+    it('is the visible window in an editor that says so, a dialog’s, whatever the size of its own box', () => {
+        const visual = { offsetTop: 0, offsetLeft: 0, width: 1280, height: 800 }
+        const previous = (globalThis as { window?: unknown }).window
+        ;(globalThis as { window?: unknown }).window = { visualViewport: visual, innerWidth: 1280, innerHeight: 800 }
+        try {
+            const state = EditorState.create({ extensions: [tooltipsOverWindow.of(true)] })
+            expect(popoverSpace({ state } as never)).toEqual({ left: 0, top: 0, right: 1280, bottom: 800 })
+            // A phone's keyboard shortens what can be seen, and the popover keeps to the rest.
+            visual.height = 420
+            visual.offsetTop = 30
+            expect(popoverSpace({ state } as never)).toEqual({ left: 0, top: 30, right: 1280, bottom: 450 })
+        } finally {
+            ;(globalThis as { window?: unknown }).window = previous
+        }
     })
 })

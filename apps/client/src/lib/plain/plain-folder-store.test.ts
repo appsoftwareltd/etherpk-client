@@ -300,3 +300,44 @@ describe('PlainFolderStore: the tree moves and removes files', () => {
         expect(store.stateOf('notes.md')).toBeNull()
     })
 })
+
+// A read that never settles leaves an editor waiting for its text (`text-arriving.ts`); Try again
+// reads the file once more, as in a graph's folder (`filesystem-store.ts`, `readAgain`).
+describe('PlainFolderStore: reading a file again', () => {
+    /** Reads of `path` held until `release`, from the moment `hold` is called. */
+    function heldReads(path: string) {
+        const waiting: (() => void)[] = []
+        let holding = false
+        const wrap = (tree: FolderTreeAdapter): FolderTreeAdapter => ({
+            ...tree,
+            read: async (at) => {
+                if (holding && at === path) await new Promise<void>((resolve) => waiting.push(resolve))
+                return tree.read(at)
+            },
+        })
+        return { wrap, hold: () => (holding = true), free: () => (holding = false), release: () => waiting.splice(0).forEach((go) => go()) }
+    }
+
+    it('reads a file whose first read never settled, and the first, landing late, replaces nothing typed since', async () => {
+        const reads = heldReads('notes.md')
+        const { store } = await folder({ 'notes.md': 'the bread bin' }, reads.wrap)
+        reads.hold()
+        const doc = store.open('notes.md')
+        reads.free()
+        await store.readAgain('notes.md')
+        expect(doc.getText()).toBe('the bread bin')
+        await expect(store.whenReady('notes.md')).resolves.toBeUndefined()
+        doc.applyChange({ from: doc.getText().length, to: doc.getText().length, insert: ' and the jar' }, 'editor')
+        reads.release()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(doc.getText()).toBe('the bread bin and the jar')
+    })
+
+    it('does nothing for a file already read', async () => {
+        const { store, openReady } = await folder({ 'notes.md': 'a' })
+        const doc = await openReady('notes.md')
+        doc.applyChange({ from: 1, to: 1, insert: 'b' }, 'editor')
+        await store.readAgain('notes.md')
+        expect(doc.getText()).toBe('ab')
+    })
+})

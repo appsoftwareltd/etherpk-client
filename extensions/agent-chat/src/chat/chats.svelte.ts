@@ -375,7 +375,7 @@ export class AgentChats {
         if (!connection) return 'Choose a model for this chat.'
         if (!chat.modelId) return 'Choose a model for this chat.'
         if (chat.grant === 'block' && !this.withoutDocument(chat) && this.blockOutline(chat.id) === null) {
-            return 'Block siblings and ancestors is read from the bullet this chat is open on. Open the chat there with /Agent, or choose another context.'
+            return 'Block siblings and ancestors is read from the block this chat is open on. Open the chat there with /Agent, or choose another context.'
         }
         return null
     }

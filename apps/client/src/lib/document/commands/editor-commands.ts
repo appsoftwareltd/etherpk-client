@@ -294,7 +294,9 @@ export function registerEditorCommands(
     // button is one of them - it types a `/` to open the menu, and on a locked document the
     // menu would offer only Search, which the sidebar already does. Zoom buttons float to the
     // right (align:'end', always enabled); the fold button stays live, a fold being view state.
-    barItem({ id: 'editor.openCommandMenu', icon: 'slash', label: 'Commands', order: 0, command: 'editor.openCommandMenu', writableOnly: true, markdownOnly: true })
+    // `writesWords` marks the buttons that stay on in the Question field, an editor of one Block's
+    // words (Editor Content Rules → The Question field): the rest act on a line or a Block, and are off there.
+    barItem({ id: 'editor.openCommandMenu', icon: 'slash', label: 'Commands', order: 0, command: 'editor.openCommandMenu', writableOnly: true, markdownOnly: true, writesWords: true })
     // The table group is a Contextual Group (CONTEXT.md → Command Bar): present only while the
     // caret is in a table, absent otherwise, and placed right after the slash button so it is on
     // screen without scrolling. Its remove buttons grey where their Command would refuse - the
@@ -330,7 +332,7 @@ export function registerEditorCommands(
     // becomes a bullet and a bullet at column 0 becomes prose. A nested bullet greys it, since as
     // prose it would split its tree. It shows pressed on a bullet, so the button says which way a
     // tap goes. Inside a table the table group comes first (order 0) and this is greyed.
-    barItem({ id: 'editor.toggleBullet', icon: 'bullet', label: 'Bullet', order: 1, command: 'editor.toggleBullet', bulletToggleOnly: true, pressed: 'bullet', writableOnly: true })
+    barItem({ id: 'editor.toggleBullet', icon: 'bullet', label: 'Block', order: 1, command: 'editor.toggleBullet', bulletToggleOnly: true, pressed: 'bullet', writableOnly: true })
     barItem({
         id: 'editor.insertWikilinkOpen',
         icon: 'wikilink-open',
@@ -338,6 +340,7 @@ export function registerEditorCommands(
         order: 2,
         command: 'editor.insertWikilinkOpen',
         writableOnly: true,
+        writesWords: true,
     })
     barItem({
         id: 'editor.insertWikilinkClose',
@@ -346,6 +349,7 @@ export function registerEditorCommands(
         order: 3,
         command: 'editor.insertWikilinkClose',
         writableOnly: true,
+        writesWords: true,
     })
     barItem({ id: 'asset.upload', icon: 'image', label: 'Upload', order: 8, command: 'asset.upload', writableOnly: true })
     // Insert is never dead the way the edits are, so it is a fixed button: greyed only where no
@@ -368,13 +372,13 @@ export function registerEditorCommands(
     // Order 7, at the edge of the strip's first screenful: undo is the button reached for in a hurry, and a
     // soft keyboard has no Mod-z. Greyed on an empty stack (`undoOnly` / `redoOnly` ←
     // `editorContext.canUndo` / `canRedo`), so the pair also shows whether there is anything to undo.
-    barItem({ id: 'editor.undo', icon: 'undo', label: 'Undo', order: 7, command: 'editor.undo', undoOnly: true, writableOnly: true })
-    barItem({ id: 'editor.redo', icon: 'redo', label: 'Redo', order: 7, command: 'editor.redo', redoOnly: true, writableOnly: true })
+    barItem({ id: 'editor.undo', icon: 'undo', label: 'Undo', order: 7, command: 'editor.undo', undoOnly: true, writableOnly: true, writesWords: true })
+    barItem({ id: 'editor.redo', icon: 'redo', label: 'Redo', order: 7, command: 'editor.redo', redoOnly: true, writableOnly: true, writesWords: true })
     barItem({ id: 'editor.toggleFold', icon: 'fold', label: 'Fold', order: 60, command: 'editor.toggleFold', outlinerOnly: true })
     // Last of the scrolling buttons: the pinned group at the bar's right end is for the buttons
     // extensions pin there, and zoom is set once and left.
-    barItem({ id: 'editor.zoomOut', icon: 'zoom-out', label: 'Decrease font size', order: 100, command: 'editor.zoomOut' })
-    barItem({ id: 'editor.zoomIn', icon: 'zoom-in', label: 'Increase font size', order: 110, command: 'editor.zoomIn' })
+    barItem({ id: 'editor.zoomOut', icon: 'zoom-out', label: 'Decrease font size', order: 100, command: 'editor.zoomOut', writesWords: true })
+    barItem({ id: 'editor.zoomIn', icon: 'zoom-in', label: 'Increase font size', order: 110, command: 'editor.zoomIn', writesWords: true })
 
     // ── Command Menu descriptors ──────────────────────────────────────────────
     // Every row that writes to the body is hidden on a locked Protected Document (the menu's
@@ -402,15 +406,15 @@ export function registerEditorCommands(
     item({ id: 'editor.spellCheckOff', title: 'Spell check: turn off', detail: 'Stop underlining misspellings on this device', icon: 'spell-check', group: 'Settings', order: 180, keywords: ['spelling', 'spellcheck', 'dictionary'], when: () => isSpellCheckEnabled(), command: 'editor.toggleSpellCheck', args: { enabled: false } })
     item({ id: 'editor.spellCheckOn', title: 'Spell check: turn on', detail: 'Underline misspellings on this device', icon: 'spell-check', group: 'Settings', order: 180, keywords: ['spelling', 'spellcheck', 'dictionary'], when: () => !isSpellCheckEnabled(), command: 'editor.toggleSpellCheck', args: { enabled: true } })
     item({ id: 'asset.upload', title: 'Upload asset', detail: 'Insert an image or file', icon: 'image', group: 'Insert', order: 30, keywords: ['image', 'file', 'attach', 'upload', 'photo'], when: writable, command: 'asset.upload', actsOnText: true })
-    item({ id: 'date.today', title: 'Today', detail: 'Insert today as a wikilink', icon: 'todays-journal', group: 'Insert', order: 20, keywords: ['now'], when: writable, command: 'date.today', actsOnText: true })
-    item({ id: 'date.yesterday', title: 'Yesterday', detail: 'Insert yesterday as a wikilink', icon: 'yesterday', group: 'Insert', order: 60, keywords: ['previous', 'last'], when: writable, command: 'date.yesterday', actsOnText: true })
-    item({ id: 'date.tomorrow', title: 'Tomorrow', detail: 'Insert tomorrow as a wikilink', icon: 'tomorrow', group: 'Insert', order: 61, keywords: ['next'], when: writable, command: 'date.tomorrow', actsOnText: true })
-    item({ id: 'date.pick', title: 'Date Picker', detail: 'Pick a date to insert', icon: 'calendar', group: 'Insert', order: 50, keywords: ['date', 'calendar'], when: writable, command: 'date.pick', actsOnText: true })
+    item({ id: 'date.today', title: 'Today', detail: 'Insert today as a wikilink', icon: 'todays-journal', group: 'Insert', order: 20, keywords: ['now'], when: writable, command: 'date.today', actsOnText: true, writesWords: true })
+    item({ id: 'date.yesterday', title: 'Yesterday', detail: 'Insert yesterday as a wikilink', icon: 'yesterday', group: 'Insert', order: 60, keywords: ['previous', 'last'], when: writable, command: 'date.yesterday', actsOnText: true, writesWords: true })
+    item({ id: 'date.tomorrow', title: 'Tomorrow', detail: 'Insert tomorrow as a wikilink', icon: 'tomorrow', group: 'Insert', order: 61, keywords: ['next'], when: writable, command: 'date.tomorrow', actsOnText: true, writesWords: true })
+    item({ id: 'date.pick', title: 'Date Picker', detail: 'Pick a date to insert', icon: 'calendar', group: 'Insert', order: 50, keywords: ['date', 'calendar'], when: writable, command: 'date.pick', actsOnText: true, writesWords: true })
     // The menu's `/` has replaced any selection by the time a row runs, so from here a toggle
     // opens an empty pair with the caret inside; the wrap keys and chords are the selection path.
-    item({ id: 'editor.bold', title: 'Bold', detail: 'Wrap in **, or open an empty pair', icon: 'bold', group: 'Insert', order: 120, keywords: ['strong', 'format'], when: writable, command: 'editor.bold', actsOnText: true })
-    item({ id: 'editor.italic', title: 'Italic', detail: 'Wrap in *, or open an empty pair', icon: 'italic', group: 'Insert', order: 121, keywords: ['emphasis', 'format'], when: writable, command: 'editor.italic', actsOnText: true })
-    item({ id: 'editor.highlight', title: 'Highlight', detail: 'Wrap in ==, or open an empty pair', icon: 'highlight', group: 'Insert', order: 122, keywords: ['mark', 'marker', 'format'], when: writable, command: 'editor.highlight', actsOnText: true })
+    item({ id: 'editor.bold', title: 'Bold', detail: 'Wrap in **, or open an empty pair', icon: 'bold', group: 'Insert', order: 120, keywords: ['strong', 'format'], when: writable, command: 'editor.bold', actsOnText: true, writesWords: true })
+    item({ id: 'editor.italic', title: 'Italic', detail: 'Wrap in *, or open an empty pair', icon: 'italic', group: 'Insert', order: 121, keywords: ['emphasis', 'format'], when: writable, command: 'editor.italic', actsOnText: true, writesWords: true })
+    item({ id: 'editor.highlight', title: 'Highlight', detail: 'Wrap in ==, or open an empty pair', icon: 'highlight', group: 'Insert', order: 122, keywords: ['mark', 'marker', 'format'], when: writable, command: 'editor.highlight', actsOnText: true, writesWords: true })
     item({ id: 'editor.insertCodeBlock', title: 'Code block', detail: 'Insert a fenced code block', icon: 'code', group: 'Insert', order: 40, keywords: ['code', 'fence', 'snippet', 'pre'], when: writable, command: 'editor.insertCodeBlock', actsOnText: true })
     item({ id: 'table.insert', title: 'Table', detail: 'Insert a table (choose its size)', icon: 'table', group: 'Insert', order: 10, keywords: ['grid'], when: insertable, command: 'table.insert', actsOnText: true })
     item({ id: 'table.addColumn', title: 'Table: Add column', detail: 'Add a column after this one', icon: 'table-add-column', group: 'Insert', order: 12, when: inTable, command: 'table.addColumn', actsOnText: true })

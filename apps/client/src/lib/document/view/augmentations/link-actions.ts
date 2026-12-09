@@ -27,7 +27,9 @@
  *   then, and refuses when its line has changed. A button that fails, at once or later, is told to
  *   the person in a notice and to the console with its extension's name.
  * - **From the keyboard**, the same buttons are rows of the link's Context Menu
- *   (`linkMenuActions`), since Tab indents in the editor and never reaches them.
+ *   (`linkMenuActions`), since Tab indents in the editor and never reaches them. A registration
+ *   about the whole line (`forLine`) has them on the line's menu too (`lineMenuActions`), raised by
+ *   a right-click anywhere on its words or on another link in it, as a task's rows are.
  *
  * A hand-written ViewPlugin, not a base-renderer spec: it hides no syntax and reveals nothing, and
  * only adds a widget after a link, as the asset link's cluster does.
@@ -70,16 +72,16 @@ export interface LinkActionsOptions {
 }
 
 /** The line a button was pressed on is not the line there now. */
-export const LINE_CHANGED_NOTICE = 'The line changed before the new bullet could be added, so nothing was written. Press the button on the line again.'
+export const LINE_CHANGED_NOTICE = 'The line changed before the new block could be added, so nothing was written. Press the button on the line again.'
 
 /** The line a menu row was opened on is not the line there now. */
 export const MENU_LINE_CHANGED_NOTICE = 'That line changed or moved while the menu was open, so nothing was done. Open the menu again.'
 
 /** A bullet under the line would not be its child, or would move the lines after it. */
-export const OUTLINE_NOTICE = 'A bullet could not be added under this line without rearranging the lines that follow, so nothing was written. Add the bullet yourself.'
+export const OUTLINE_NOTICE = 'A block could not be added under this line without rearranging the lines that follow, so nothing was written. Add the block yourself.'
 
 /** The editor takes no edit, so no bullet went in. */
-export const READ_ONLY_NOTICE = 'This document cannot be edited, so no bullet was added.'
+export const READ_ONLY_NOTICE = 'This document cannot be edited, so no block was added.'
 
 /**
  * What the person is told when a button's own code fails. A label says what the button does and
@@ -376,7 +378,8 @@ function linkActionsAtWidget(view: EditorView, wrap: HTMLElement): PlacedLinkAct
 /** Run the button of `placed`, the link the row `wrap` follows now, that its `index`th button drawn with `id` is for. */
 function runPressed(view: EditorView, wrap: HTMLElement, placed: PlacedLinkActions, id: string, index: number): boolean {
     const options = view.state.facet(linkActionsConfig)
-    const entry = pressedAction(placed, id, index)
+    // The row counts the buttons it drew: an action offered only in the menu is not among them.
+    const entry = pressedAction(drawnOf(placed), id, index)
     if (!options || !entry) return false
     return runLinkAction(view, options, placed, entry, () => linkActionsAtWidget(view, wrap))
 }
@@ -416,15 +419,59 @@ export function linkMenuActions(view: EditorView, near: number, concept: string)
     const pos = options ? linkEndNear(view.state, near, concept) : null
     const opened = options && pos !== null ? placedAt(view.state, options, pos) : null
     if (!options || pos === null || !opened) return []
-    return opened.actions.map(({ action }, index) => ({
+    return menuRows(view, options, opened)
+}
+
+/**
+ * The buttons of every link on 1-based `line` whose registration is about the whole line
+ * (`forLine`, Flashcards'), as rows of the line's own menu: what a right-click anywhere on the
+ * line's words offers, as a task's rows are offered there. `except` is the end of a link whose own
+ * menu the rows are added to, whose buttons are its rows already. A row runs as the link's own row
+ * does. None in an editor that draws no buttons.
+ */
+export function lineMenuActions(view: EditorView, line: number, except?: number): WikilinkMenuAction[] {
+    const options = view.state.facet(linkActionsConfig)
+    const registry = options?.registry()
+    if (!options || !registry || line < 1 || line > view.state.doc.lines) return []
+    const forLine = listLinkActions(registry).filter((registration) => registration.forLine === true)
+    if (forLine.length === 0) return []
+    const { from, to } = view.state.doc.line(line)
+    return placeLinkActions(view.state, forLine, options.pageOf, [{ from, to }])
+        .filter((placed) => placed.pos !== except && placed.pos >= from && placed.pos <= to)
+        .flatMap((placed) => menuRows(view, options, placed, (registration) => registration.forLine === true))
+}
+
+/**
+ * The rows of a link's menu raised at `near`: its own buttons (`linkMenuActions`), then those of the
+ * other links on its line that are about the whole line (`lineMenuActions`), so a right-click on
+ * another link in a Flashcard's Question still offers the Flashcard's rows.
+ */
+export function wikilinkMenuRows(view: EditorView, near: number, concept: string): WikilinkMenuAction[] {
+    const options = view.state.facet(linkActionsConfig)
+    if (!options) return []
+    const own = linkEndNear(view.state, near, concept)
+    return [...linkMenuActions(view, near, concept), ...lineMenuActions(view, view.state.doc.lineAt(near).number, own ?? undefined)]
+}
+
+/**
+ * The rows for the buttons of `opened`, a link as its menu opened. Each row looks for the link where it
+ * stood then, and does nothing but say so when the line there is not the one the menu was opened on:
+ * the line was changed, or lines above it came or went, while the menu was open. `only` keeps the
+ * registrations whose buttons are asked for, again when the row is pressed.
+ */
+function menuRows(view: EditorView, options: LinkActionsOptions, opened: PlacedLinkActions, only?: (registration: ClientLinkActions) => boolean): WikilinkMenuAction[] {
+    const pos = opened.pos
+    const kept = (placed: PlacedLinkActions | null): PlacedLinkActions | null => (placed && only ? { ...placed, actions: placed.actions.filter((one) => only(one.registration)) } : placed)
+    const shown = kept(opened)!
+    return shown.actions.map(({ action }, index) => ({
         id: action.id,
         icon: action.icon,
         label: action.label,
         run: () => {
             // The editor the menu was opened in has gone: its tab was closed under the menu.
             if (!view.dom.isConnected) return
-            const now = placedAt(view.state, options, pos)
-            const entry = onPressedLine(opened, now) ? pressedAction(now, action.id, index) : null
+            const now = kept(placedAt(view.state, options, pos))
+            const entry = now && onPressedLine(shown, now) ? pressedAction(now, action.id, index) : null
             if (!now || !entry) return options.notify(MENU_LINE_CHANGED_NOTICE, 'info')
             // As a press on the button does: the editor takes the keyboard before the button runs.
             view.focus()
@@ -480,15 +527,23 @@ export class LinkActionsWidget extends WidgetType {
 }
 
 /**
- * The widget of one link's buttons. Before the caret at the link's end (`side: 0`), as the link's
- * indicators are (`wikilink.ts`, `side: -1`, so the buttons come after them): text typed there
- * goes after the buttons, which stay with their link, so the caret must be drawn after them too,
- * or it would jump over them on the first key. A composition at the link's end starts after the
- * buttons for the same reason, in text of its own and not inside the link's.
+ * The widget of one link's buttons, after the caret at the link's end (`side: 1`), as an asset's
+ * and a file link's buttons are (Style Guide, Inline action buttons): a caret placed at the end of
+ * the link is drawn between the link and its buttons. The link's indicators stand before the caret
+ * (`wikilink.ts`, `side: -1`), so the buttons still come after them. Text typed there is drawn
+ * after the buttons once the line is drawn again, which happens in the same update.
  */
 function widgetOf(placed: PlacedLinkActions): Range<Decoration> {
-    return Decoration.widget({ widget: new LinkActionsWidget(placed.actions.map((one) => one.action)), side: 0 }).range(placed.pos)
+    return Decoration.widget({ widget: new LinkActionsWidget(drawnOf(placed).actions.map((one) => one.action)), side: 1 }).range(placed.pos)
 }
+
+/** A link's buttons as its row draws them: every action but those offered only in its menu (`menuOnly`). */
+function drawnOf(placed: PlacedLinkActions): PlacedLinkActions {
+    return placed.actions.some((one) => one.action.menuOnly) ? { ...placed, actions: placed.actions.filter((one) => !one.action.menuOnly) } : placed
+}
+
+/** Whether a link has a button to draw, rather than only rows of its menu. */
+const drawsButtons = (placed: PlacedLinkActions) => placed.actions.some((one) => !one.action.menuOnly)
 
 /** What a build drew: the decorations, and the links they follow. */
 export interface DrawnLinkActions {
@@ -499,7 +554,7 @@ export interface DrawnLinkActions {
 /** The buttons of every link in `ranges`, built from nothing. Exported for the tests, which read what is drawn without a view. */
 export function buildLinkActionDecorations(state: EditorState, registrations: readonly ClientLinkActions[], pageOf: (concept: string) => string, ranges: readonly Span[]): DrawnLinkActions {
     const placed = placeLinkActions(state, registrations, pageOf, ranges)
-    return { decorations: Decoration.set(placed.map(widgetOf), true), placed }
+    return { decorations: Decoration.set(placed.filter(drawsButtons).map(widgetOf), true), placed }
 }
 
 /**
@@ -525,7 +580,8 @@ export function nextLinkActionDecorations(
     const others = current.update({ filterFrom: change.oldFrom, filterTo: change.oldTo, filter: () => false }).map(changes)
     const line = ranges.flatMap((range) => (range.from <= change.newTo && range.to >= change.newFrom ? [{ from: Math.max(range.from, change.newFrom), to: Math.min(range.to, change.newTo) }] : []))
     const placed = placeLinkActions(state, registrations, pageOf, line)
-    return { decorations: placed.length > 0 ? others.update({ add: placed.map(widgetOf), sort: true }) : others, placed, lineLocal: true }
+    const drawn = placed.filter(drawsButtons)
+    return { decorations: drawn.length > 0 ? others.update({ add: drawn.map(widgetOf), sort: true }) : others, placed, lineLocal: true }
 }
 
 /**
