@@ -225,3 +225,21 @@ describe.each(bundledThemeNames())('bundled theme %s', (name) => {
         for (const path of theme.files.keys()) expect(listed.has(path), `${path} is listed in theme.json files`).toBe(true)
     })
 })
+
+// A theme that keeps a link whole on a row draws the publisher's box (`span.wikilink-whole`) as an
+// inline-block, never the anchors themselves: a scoped concept is two anchors, and a box each would
+// drop the space the second starts with and let a row break between them. A decoration is not drawn
+// into an inline-block, so the theme carries a strike or an underline around the box into it.
+describe.each(['etherpk-docs', 'etherpk-blog'])('the %s theme keeps a link whole', (name) => {
+    const css = readFileSync(new URL(`../../../../../../packages/themes/${name}/assets/theme.css`, import.meta.url), 'utf8')
+
+    it('draws the box around a link as an inline-block, and no anchor as one', () => {
+        expect(css).toMatch(/(^|\n)\.wikilink-whole\s*\{[^}]*display:\s*inline-block/)
+        expect(css).not.toMatch(/a\.wikilink[^{]*\{[^}]*display:\s*inline-block/)
+    })
+
+    it('carries a strike and an underline around the box into it', () => {
+        expect(css).toMatch(/:is\(del, s, strike\) \.wikilink-whole\s*\{[^}]*text-decoration:\s*line-through/)
+        expect(css).toMatch(/:is\(u, ins\) \.wikilink-whole\s*\{[^}]*text-decoration:\s*underline/)
+    })
+})

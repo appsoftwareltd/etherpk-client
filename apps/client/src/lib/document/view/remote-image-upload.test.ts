@@ -9,6 +9,7 @@ import type { EditorView } from '@codemirror/view'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { AssetStore, SavedAsset } from '#lib/storage/fs/asset-store.js'
+import { AssetRefusedError } from '#lib/storage/synced/server-asset-store.js'
 
 import { RICH_PASTE_USER_EVENT } from './editor-history'
 import {
@@ -18,6 +19,8 @@ import {
     imageReferenceSpans,
     pastedRange,
     pastedRangesField,
+    settleStandInReferences,
+    standInSettler,
     referencePresent,
     rewriteImageReferences,
     startRemoteImageUpload,
@@ -44,7 +47,7 @@ function fakeFetch(answers: Record<string, { type: string; bytes?: ArrayBuffer }
  * Rich Paste augmentation pastes it (opening the joinable step and recording the range as paste 1).
  */
 function pasted(before: string, text: string): HeadlessEditor {
-    const editor = editorFixture(before, { extensions: [uploadingImagesField, pastedRangesField] })
+    const editor = editorFixture(before, { extensions: [uploadingImagesField, pastedRangesField, standInSettler] })
     const tr = editor.state.update(editor.state.replaceSelection(text), { userEvent: RICH_PASTE_USER_EVENT })
     let from = Number.POSITIVE_INFINITY
     let to = 0
@@ -74,9 +77,18 @@ describe('fetchImageFile', () => {
         expect(file).toMatchObject({ name: 'a.png', type: 'image/png', size: 4 })
     })
 
-    it('reads a data: source through fetch as well', async () => {
-        const file = await fetchImageFile('data:image/png;base64,iVBORw0KGgo=', undefined, NOW)
-        expect(file).toMatchObject({ name: 'image-2026-09-22-10-30-05.png', type: 'image/png' })
+    it('decodes a data: source in place, never through fetch, which the Content Security Policy refuses a data: url', async () => {
+        const refusing = vi.fn(async () => {
+            throw new TypeError('Refused to connect because it violates the document’s Content Security Policy.')
+        }) as unknown as typeof fetch
+        const file = await fetchImageFile('data:image/png;base64,iVBORw0KGgo=', refusing, NOW)
+        expect(file).toMatchObject({ name: 'image-2026-09-22-10-30-05.png', type: 'image/png', size: 8 })
+        expect(refusing).not.toHaveBeenCalled()
+    })
+
+    it('is null for a data: source that is not an image or will not decode', async () => {
+        expect(await fetchImageFile('data:text/plain;base64,QQ==', undefined, NOW)).toBeNull()
+        expect(await fetchImageFile('data:image/png;base64,%%%', undefined, NOW)).toBeNull()
     })
 
     it('is null for a host that refuses, a missing image, or a response that is not an image', async () => {
@@ -95,6 +107,15 @@ describe('the paste’s references', () => {
         expect(spans.map((s) => editor.state.doc.lineAt(s.from).number)).toEqual([6, 7])
         expect(referencePresent(editor.state, 1, 'https://x.test/a.png')).toBe(true)
         expect(referencePresent(editor.state, 1, 'https://x.test/other.png')).toBe(false)
+    })
+
+    it('finds a reference whose source is a data: url of any length, the source compared as text', () => {
+        // ~120 KB, inside the range (32 KB to 256 KB) that once built a regular expression too large to compile.
+        const src = `data:image/png;base64,${'iVBORw0KGgo/+'.repeat(9_300)}`
+        const editor = pasted('- a|', `\n- ![Beds|800](${src})\n  ![Beds](${src}x)\n- ![Beds](${src}) and text`)
+        const spans = imageReferenceSpans(editor.state, pastedRange(editor.state, 1)!, src)
+        expect(spans.map((s) => editor.state.doc.lineAt(s.from).number)).toEqual([2])
+        expect(editor.state.sliceDoc(spans[0].from, spans[0].to)).toBe(src)
     })
 
     it('the range follows the text through edits and is gone once the paste is undone', () => {
@@ -197,6 +218,131 @@ describe('startRemoteImageUpload', () => {
         expect(pastedRange(fixture.state, 1)).toBeNull()
         fixture.key('Mod-z')
         expect(fixture.text()).toBe('- x')
+    })
+
+    it('stores a 120 KB data: image and rewrites its reference, never fetching it', async () => {
+        const src = `data:image/png;base64,${Buffer.from(new Uint8Array(90_000).map((_, i) => (i * 7) & 0xff)).toString('base64')}`
+        expect(src.length).toBeGreaterThan(100_000)
+        const { view, text } = fakeView('- x|', `\n- ![Beds](${src})`)
+        const { store, saved } = fakeStore()
+        const refusing = fakeFetch({})
+        const activity = await startRemoteImageUpload(view, store, [{ src, alt: 'Beds' }], { pasteId: 1, fetch: refusing, optimizer: passthrough, now: () => NOW })
+        expect(activity.state).toBe('done')
+        expect(activity.detail).toBe('1 asset uploaded')
+        expect(saved).toEqual(['image-2026-09-22-10-30-05.png'])
+        expect(text()).toBe('- x\n  - ![Beds](../assets/image-2026-09-22-10-30-05.deadbeef.png)')
+        expect(refusing).not.toHaveBeenCalled()
+    })
+
+    it('a stand-in source that is not stored becomes its alt text, and its notice clears', async () => {
+        // A data: image too large for the text is written with a blob: stand-in (html-blocks.ts), which
+        // shows only in this tab while it lasts: a reference left holding one would show nothing later.
+        const { view, text, uploading } = fakeView('- x|', '\n- ![Beds](blob:https://app.test/1)\n- ![Peas](blob:https://app.test/2)')
+        const refusing: AssetStore = {
+            ...fakeStore().store,
+            async save() {
+                throw new AssetRefusedError('asset_size_limit')
+            },
+        }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const activity = await startRemoteImageUpload(
+            view,
+            refusing,
+            [
+                { src: 'blob:https://app.test/1', alt: 'Beds', standIn: true },
+                { src: 'blob:https://app.test/2', alt: 'Peas', standIn: true },
+            ],
+            { pasteId: 1, fetch: fakeFetch({ 'blob:https://app.test/1': { type: 'image/png' }, 'blob:https://app.test/2': 'refused' }), optimizer: passthrough, now: () => NOW },
+        )
+        warn.mockRestore()
+        expect(activity.state).toBe('failed')
+        expect(activity.detail).toBe("image-2026-09-22-10-30-05.png was not uploaded, because it is larger than your plan's limit for a single file.")
+        expect(text()).toBe('- x\n  - Beds\n  - Peas')
+        expect(uploading('blob:https://app.test/1')).toBe(false)
+    })
+
+    /** A store that holds each save until `release`, so the paste can be edited while the bytes are in flight. */
+    function heldStore() {
+        const { store } = fakeStore()
+        let release!: () => void
+        const held = new Promise<void>((resolve) => (release = resolve))
+        let saving!: () => void
+        const started = new Promise<void>((resolve) => (saving = resolve))
+        const save: AssetStore['save'] = async (file) => {
+            saving()
+            await held
+            return store.save(file)
+        }
+        return { store: { ...store, save }, started, release }
+    }
+    // Each its own address, as every stand-in is: what one came to is kept for the tab's life.
+    const standIn = (n: number) => ({ src: `blob:https://app.test/${n}`, alt: 'Beds', standIn: true as const })
+    const standInFetch = (n: number) => fakeFetch({ [`blob:https://app.test/${n}`]: { type: 'image/png' } })
+
+    it('a stand-in whose paste was undone before it landed comes back, on Redo, as the stored image', async () => {
+        const { view, fixture, text } = fakeView('- x|', '\n- ![Beds](blob:https://app.test/11)')
+        const { store, started, release } = heldStore()
+        const activity = startRemoteImageUpload(view, store, [standIn(11)], { pasteId: 1, fetch: standInFetch(11), optimizer: passthrough, now: () => NOW })
+        await started
+        fixture.key('Mod-z')
+        expect(text()).toBe('- x')
+        release()
+        await activity
+        fixture.key('Mod-y')
+        // The history's Redo passes every filter: the editor settles it just after (standInSettler).
+        const settle = settleStandInReferences(fixture.state)
+        if (settle) fixture.dispatch(fixture.state.update(settle))
+        expect(text()).toBe('- x\n  - ![Beds](../assets/image-2026-09-22-10-30-05.deadbeef.png)')
+    })
+
+    it('a stand-in whose line was edited while it uploaded is written as the stored image all the same', async () => {
+        const { view, fixture, text } = fakeView('- x|', '\n- ![Beds](blob:https://app.test/12)')
+        const { store, started, release } = heldStore()
+        const activity = startRemoteImageUpload(view, store, [standIn(12)], { pasteId: 1, fetch: standInFetch(12), optimizer: passthrough, now: () => NOW })
+        await started
+        fixture.dispatch(fixture.state.update({ changes: { from: fixture.state.doc.length, insert: ' and the peas' } }))
+        release()
+        await activity
+        expect(text()).toBe('- x\n  - ![Beds](../assets/image-2026-09-22-10-30-05.deadbeef.png) and the peas')
+    })
+
+    it('a stand-in that came to a stored image is written as that image wherever it comes back, as in a paste of copied text', async () => {
+        const { view, text } = fakeView('- x|', '\n- ![Beds](blob:https://app.test/14)')
+        await startRemoteImageUpload(view, fakeStore().store, [standIn(14)], { pasteId: 1, fetch: standInFetch(14), optimizer: passthrough, now: () => NOW })
+        expect(text()).toBe('- x\n  - ![Beds](../assets/image-2026-09-22-10-30-05.deadbeef.png)')
+        const elsewhere = pasted('- y|', '\n- ![Beds](blob:https://app.test/14) again')
+        expect(elsewhere.text()).toBe('- y\n  - ![Beds](../assets/image-2026-09-22-10-30-05.deadbeef.png) again')
+    })
+
+    it('lets a stand-in’s address go when the body cannot be written, as on every other way out', async () => {
+        const state = EditorState.create({ doc: '- ![Beds](blob:https://app.test/13)', extensions: [EditorState.readOnly.of(true), uploadingImagesField, pastedRangesField] })
+        const view = { state, dispatch() {} } as unknown as EditorView
+        const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        await startRemoteImageUpload(view, fakeStore().store, [standIn(13)], { pasteId: 1, fetch: standInFetch(13), optimizer: passthrough, now: () => NOW }).catch(() => undefined)
+        warn.mockRestore()
+        expect(revoke).toHaveBeenCalledWith('blob:https://app.test/13')
+        revoke.mockRestore()
+    })
+
+    it('an unexpected error is told in plain words, never the engine’s message', async () => {
+        const { view } = fakeView('- x|', '\n- ![A](https://x.test/a.png)')
+        const faulty: AssetStore = {
+            ...fakeStore().store,
+            async save() {
+                throw new SyntaxError('Invalid regular expression: /^x/: Regular expression too large')
+            },
+        }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const activity = await startRemoteImageUpload(view, faulty, [{ src: 'https://x.test/a.png', alt: 'A' }], {
+            pasteId: 1,
+            fetch: fakeFetch({ 'https://x.test/a.png': { type: 'image/png' } }),
+            optimizer: passthrough,
+        })
+        warn.mockRestore()
+        expect(activity.state).toBe('failed')
+        expect(activity.detail).not.toMatch(/regular expression/i)
+        expect(activity.detail).toBe('a.png was not uploaded, because of an unexpected error. Try again. If it fails again, the details are in the browser console.')
     })
 
     it('uploads nothing into a paste that was undone, and says so when nothing could be read', async () => {

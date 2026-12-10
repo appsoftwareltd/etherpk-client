@@ -8,6 +8,7 @@ import {
     NAME_PAGE_SIZE,
     pageTurnFor,
     stepSearchHighlight,
+    enterRowIndex,
     type SearchController,
     type SearchSources,
     type SearchState,
@@ -503,6 +504,22 @@ describe('stepSearchHighlight', () => {
 
     it('stays in the box when there is nothing to highlight', () => {
         expect(stepSearchHighlight(null, 0, 1)).toBeNull()
+    })
+})
+
+describe('enterRowIndex', () => {
+    // The row Enter opens is the row that wears the Enter hint: the same answer for both.
+    it('is the top result from the box', () => {
+        expect(enterRowIndex(null, 3)).toBe(0)
+    })
+
+    it('is the highlighted row, however the highlight got there (the arrows or the pointer)', () => {
+        expect(enterRowIndex(0, 3)).toBe(0)
+        expect(enterRowIndex(2, 3)).toBe(2)
+    })
+
+    it('is no row when there are none', () => {
+        expect(enterRowIndex(null, 0)).toBeNull()
     })
 })
 

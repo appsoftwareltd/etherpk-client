@@ -9,6 +9,7 @@
     import { page } from "$app/state";
     import { SESSION_ENDED_MESSAGE, signInPath } from "../navigation/sign-in-path";
     import { socialFailureMessage } from "../auth/social-failure";
+    import { accountFailureMessage, authenticatorCodeFailure } from "../auth/account-failure";
     import { CURRENT_PASSWORD_REQUIRED_CODE, PASSWORD_HELP, WEAK_PASSWORD_CODE } from "../auth/password-strength";
     import { describeDevice } from "../auth/device-name";
 
@@ -56,13 +57,8 @@
             .toUpperCase(),
     );
 
-    /**
-     * The message for a failed request. A 401 means the session behind this page has ended, signed
-     * out in another tab or expired: no retry here can succeed, so the banner offers sign-in instead.
-     */
-    function failureMessage(error: { status?: number; message?: string } | null | undefined, fallback: string): string {
-        return error?.status === 401 ? SESSION_ENDED_MESSAGE : (error?.message ?? fallback);
-    }
+    /** The message for a failed request: an ended session, or the server's reason (account-failure.ts). */
+    const failureMessage = accountFailureMessage;
 
     // ── Keyboard: a step takes focus when it opens and gives it back when it closes ──
     /** Attach to the control a step starts on, so its caret is there as soon as it opens. */
@@ -212,6 +208,7 @@
     let backupCodesCopied = $state(false);
     let enableButton = $state<HTMLButtonElement>();
     let disableButton = $state<HTMLButtonElement>();
+    let mfaCodeInput = $state<HTMLInputElement>();
 
     async function copyBackupCodes() {
         try {
@@ -290,8 +287,18 @@
         mfaError = null;
         const result = await authClient.twoFactor.verifyTotp({ code: mfaCode });
         if (result.error) {
-            mfaError = failureMessage(result.error, "Invalid code. Please try again.");
+            const failure = authenticatorCodeFailure(result.error);
             mfaLoading = false;
+            if (failure.at === "banner") {
+                mfaError = failure.message;
+                return;
+            }
+            // A wrong code: said at the field, which keeps the code selected so the next one
+            // typed replaces it.
+            mfaFieldError = failure.message;
+            await tick();
+            mfaCodeInput?.focus();
+            mfaCodeInput?.select();
             return;
         }
         mfaEnabled = true;
@@ -1108,6 +1115,7 @@
                         {/if}
                         <input
                             id="account-mfa-code"
+                            bind:this={mfaCodeInput}
                             type="text"
                             inputmode="numeric"
                             pattern="[0-9]*"
@@ -1123,7 +1131,7 @@
                             class="gk-input font-mono tracking-widest"
                         />
                         {#if mfaFieldError}
-                            <p id="account-mfa-code-error" class="mt-1 text-sm text-red-600">{mfaFieldError}</p>
+                            <p id="account-mfa-code-error" data-testid="mfa-code-error" class="mt-1 text-sm text-red-600">{mfaFieldError}</p>
                         {/if}
                     </div>
                     <div class="flex gap-2">

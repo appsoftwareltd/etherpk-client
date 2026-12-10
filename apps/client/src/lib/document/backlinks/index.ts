@@ -26,6 +26,12 @@ export {
     linksToConcept,
     updateNamesConcept,
 } from './backlinks-loader'
+export {
+    BACKLINK_PAGE,
+    type BacklinksWindow,
+    type BacklinksWindowState,
+    createBacklinksWindow,
+} from './backlinks-window'
 export { nestSubtree, type SubtreeBranch } from './subtree'
 export { type GraphIndex, type IndexSource, createGraphIndex } from './live-index'
 export {

@@ -19,7 +19,7 @@ import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 
 import { defaultMaxImageDisplaySize } from '../asset-upload'
 import { RICH_PASTE_USER_EVENT } from '../editor-history'
-import { addPastedRange, pastedRangesField, startRemoteImageUpload } from '../remote-image-upload'
+import { addPastedRange, dataUrlStandIn, pastedRangesField, standInSettler, startRemoteImageUpload } from '../remote-image-upload'
 import { planRichPaste } from '../rich-paste'
 
 /** Each paste's range gets its own id, so its uploads find their own references and no other. */
@@ -48,7 +48,10 @@ export function richPasteAugmentation(options: RichPasteOptions): Extension {
         paste(event, view) {
             const html = event.clipboardData?.getData('text/html') ?? ''
             if (html.trim() === '') return false
-            const plan = planRichPaste(view.state, html, options.parse ?? parseInertHtml, defaultMaxImageDisplaySize())
+            const store = options.store()
+            // A data: image too large to write into the text is written as a short blob: address of
+            // its bytes, and stored like any other; with no graph to store it in, it is left out.
+            const plan = planRichPaste(view.state, html, options.parse ?? parseInertHtml, defaultMaxImageDisplaySize(), store ? dataUrlStandIn : undefined)
             if (!plan) return false
             event.preventDefault()
             const id = nextPasteId++
@@ -58,11 +61,10 @@ export function richPasteAugmentation(options: RichPasteOptions): Extension {
             const tr = view.state.update(view.state.replaceSelection(plan.text), { userEvent: RICH_PASTE_USER_EVENT, scrollIntoView: true })
             view.dispatch(tr)
             view.dispatch({ effects: addPastedRange.of({ id, ...insertedRange(tr) }) })
-            const store = options.store()
             // Runs as an Activity, so progress and any failure reach an [[Activity Toast]].
             if (store && plan.images.length > 0) void startRemoteImageUpload(view, store, plan.images, { pasteId: id })
             return true
         },
     })
-    return [pastedRangesField, handlers]
+    return [pastedRangesField, standInSettler, handlers]
 }

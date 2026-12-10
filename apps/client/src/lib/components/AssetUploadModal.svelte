@@ -13,13 +13,19 @@
      * - a **Paste from clipboard** button over the Async Clipboard API, which browsers limit
      *   to images and text. Hidden when the API is absent; a refusal is worded in place.
      *
-     * Built on the shared Dialog shell, so it inherits the focus contract, Escape and the
-     * busy behaviour rather than reimplementing them; it used to be its own modal.
+     * Built on the shared Dialog shell, so it inherits the focus contract and Escape rather
+     * than reimplementing them; it used to be its own modal.
      *
-     * The **Optimise images** box at the bottom is the one place [[Image Optimisation]]
-     * (ADR 0080) can be switched off, and only for the upload it is unticked for: it comes
-     * back ticked every time the dialog opens. Paste and drop straight onto the editor have no
-     * surface to ask on and always optimise.
+     * While files upload the dialog shows a line for each with its percentage: below `lg` the
+     * [[Activity Toast]] rail sits under the dialog's backdrop, so a bare "Uploading…" was all a
+     * phone showed. The dialog can be closed meanwhile: the upload is an Activity and goes on, and
+     * its toast, no longer covered, takes over.
+     *
+     * The **Optimise images (images only)** box at the bottom is the one place [[Image
+     * Optimisation]] (ADR 0080) can be switched off, and only for the upload it is unticked for:
+     * it comes back ticked every time the dialog opens. Paste and drop straight onto the editor
+     * have no surface to ask on and always optimise. Files upload as soon as they are chosen, so
+     * the box says it touches images only rather than appearing once an image is chosen.
      */
     import { pageReadsClipboard } from "#lib/native/clipboard.js";
     import Dialog from "@appsoftwareltd/etherpk-shared/dialog";
@@ -47,6 +53,14 @@
     /** The files of the last drop on the Library that this dialog took, so no drop is added twice. */
     let takenDrop: readonly File[] | undefined;
     let optimizeImages = $state(true);
+    /** Each chosen file's line while the upload runs: its name and its bytes stored so far. */
+    let progress = $state<{ name: string; done: number; total: number }[]>([]);
+    /**
+     * Counts the dialog's closes. An upload started before the last close carries on as an
+     * Activity, and its outcome is its toast's to say: it neither closes nor writes into the
+     * dialog opened since.
+     */
+    let closes = 0;
     $effect(() =>
         subscribeAssetPicker((s) => {
             // Ticked afresh on every open: the opt-out is for one upload, never remembered. A
@@ -54,7 +68,13 @@
             // rather than on an open transition: the listener fires synchronously inside this
             // effect, and reading `picker` here to detect the transition would make the effect
             // depend on the state it writes - a re-run loop whenever the dialog is open at mount.
-            if (!s.open) optimizeImages = true;
+            if (!s.open) {
+                optimizeImages = true;
+                // Closed while uploading: the upload goes on, reported by its toast.
+                closes += 1;
+                uploading = false;
+                progress = [];
+            }
             picker = s;
             // Files dropped on the Library come with the request to open: they are added at once,
             // as files dropped on this dialog are, with Optimise images as it is on every open.
@@ -95,18 +115,45 @@
             error = "This graph cannot take files just now.";
             return;
         }
-        uploading = true;
-        error = "";
+        const run = begin(files);
         try {
-            const { activity, saved } = await startLibraryUpload(store, files, { optimizeImages });
+            const { activity, saved } = await startLibraryUpload(store, files, { optimizeImages, onFileBytes: track(run) });
             // What was stored is in the graph whatever happened to the rest: the Library lists it.
             library.uploaded(saved);
+            if (run !== closes) return;
             if (activity.state === "failed") error = activity.detail ?? "Upload failed.";
             else closeAssetPicker();
         } finally {
-            uploading = false;
-            if (fileInput) fileInput.value = "";
+            finish(run);
         }
+    }
+
+    /** Start showing an upload of `files`, a line each. Returns the dialog's close count it belongs to. */
+    function begin(files: readonly File[]): number {
+        uploading = true;
+        error = "";
+        progress = files.map((file) => ({ name: file.name, done: 0, total: file.size }));
+        return closes;
+    }
+
+    /** Each file's progress, kept while the dialog that started the upload is still open. */
+    function track(run: number) {
+        return (index: number, done: number, total: number) => {
+            if (run === closes && progress[index]) progress[index] = { ...progress[index], done, total };
+        };
+    }
+
+    function finish(run: number) {
+        if (run !== closes) return;
+        uploading = false;
+        progress = [];
+        // Reset the input so re-picking the same file after a failure fires change again.
+        if (fileInput) fileInput.value = "";
+    }
+
+    /** A file's line: how much of it is stored, as a whole percentage. */
+    function percent({ done, total }: { done: number; total: number }): number {
+        return total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 100;
     }
 
     async function handleFiles(files: readonly File[] | null) {
@@ -132,30 +179,29 @@
                 "No open document to attach this to. Open a document, then upload.";
             return;
         }
-        uploading = true;
-        error = "";
+        const run = begin(files);
         try {
             // The upload is an Activity: it reports through a toast and outlives this
             // dialog. The dialog still waits, so a failure can be shown in place - a silent
             // close reads as success while the asset never made it (the store's messages
-            // name the failing piece, e.g. the storage bucket's CORS policy).
+            // name the failing piece, e.g. the storage bucket's CORS policy). Closed
+            // meanwhile, the toast says how it ended instead.
             const activity = await startAssetUpload(
                 target.view,
                 store,
                 files,
                 target.pos,
                 // Said above the drop zone already, so the outcome does not say it again.
-                { optimizeImages, notedAlready: protectedNote !== null },
+                { optimizeImages, notedAlready: protectedNote !== null, onFileBytes: track(run) },
             );
+            if (run !== closes) return;
             if (activity.state === "failed") {
                 error = activity.detail ?? "Upload failed.";
                 return;
             }
             closeAssetPicker();
         } finally {
-            uploading = false;
-            // Reset the input so re-picking the same file after a failure fires change again.
-            if (fileInput) fileInput.value = "";
+            finish(run);
         }
     }
 
@@ -204,8 +250,6 @@
     open={picker.open}
     title="Upload asset"
     testId="asset-upload-modal"
-    busy={uploading}
-    busyReason="Uploading…"
     onclose={() => closeAssetPicker()}
 >
     {#snippet body()}
@@ -233,12 +277,26 @@
             ondrop={handleDrop}
         >
             {#if uploading}
-                <p
-                    class="text-sm text-neutral-600 dark:text-neutral-400"
-                    role="status"
-                    data-testid="asset-uploading"
-                >
-                    Uploading…
+                <!-- A line for each file. The percentages are not announced as they change: the
+                     dialog's own status says that an upload is running, and the toast its outcome. -->
+                <p class="sr-only" role="status" data-testid="asset-uploading">
+                    Uploading {progress.length === 1 ? progress[0].name : `${progress.length} files`}
+                </p>
+                <ul class="w-full space-y-2 text-left" data-testid="asset-upload-progress">
+                    {#each progress as file, index (index)}
+                        <li data-testid="asset-upload-file">
+                            <div class="flex items-baseline gap-3 text-sm">
+                                <span class="min-w-0 flex-1 truncate text-(--gk-text-default)" title={file.name}>{file.name}</span>
+                                <span class="shrink-0 tabular-nums text-neutral-600 dark:text-neutral-400" data-testid="asset-upload-percent">{percent(file)}%</span>
+                            </div>
+                            <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100 dark:bg-white/10" aria-hidden="true">
+                                <div class="h-full rounded-full bg-neutral-900 transition-[width] duration-200 dark:bg-neutral-100" style:width="{percent(file)}%"></div>
+                            </div>
+                        </li>
+                    {/each}
+                </ul>
+                <p class="text-sm text-neutral-500 dark:text-neutral-400" data-testid="asset-upload-close-note">
+                    You can close this dialog. The upload continues, and a notice shows when it is done.
                 </p>
             {:else}
                 <p
@@ -296,17 +354,23 @@
                 <input
                     type="checkbox"
                     bind:checked={optimizeImages}
+                    disabled={uploading}
                     data-testid="asset-optimize-images"
                     aria-describedby="asset-optimize-images-help"
                     class="gk-checkbox mt-0.5"
                 />
-                <span>Optimise images</span>
+                <span>Optimise images (images only)</span>
             </label>
             <p
                 id="asset-optimize-images-help"
                 class="mt-1 text-sm text-neutral-500 dark:text-neutral-400"
             >
-                Untick to keep the originals for this upload.
+                <!-- While files upload the box is locked: the help says why, not what to click. -->
+                {#if uploading}
+                    The files uploading now keep the setting they started with.
+                {:else}
+                    Untick to keep the originals for this upload.
+                {/if}
             </p>
         </div>
         {#if error}

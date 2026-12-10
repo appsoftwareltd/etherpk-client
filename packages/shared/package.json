@@ -157,6 +157,11 @@
             "types": "./src/navigation/AccountMenuLinks.svelte",
             "default": "./src/navigation/AccountMenuLinks.svelte"
         },
+        "./external-link-mark": {
+            "svelte": "./src/navigation/ExternalLinkMark.svelte",
+            "types": "./src/navigation/ExternalLinkMark.svelte",
+            "default": "./src/navigation/ExternalLinkMark.svelte"
+        },
         "./account-drawer-section": {
             "svelte": "./src/navigation/AccountDrawerSection.svelte",
             "types": "./src/navigation/AccountDrawerSection.svelte",
@@ -226,6 +231,10 @@
         "./text-floor": {
             "types": "./src/testing/text-floor.ts",
             "default": "./src/testing/text-floor.ts"
+        },
+        "./dark-state-text": {
+            "types": "./src/testing/dark-state-text.ts",
+            "default": "./src/testing/dark-state-text.ts"
         },
         "./no-tint": {
             "types": "./src/testing/no-tint.ts",

@@ -32,6 +32,19 @@ describe('what a person is told when a file could not be uploaded', () => {
         expect(uploadFailureMessage(new Error('This document is locked.'), ['a.png'])).toBe('This document is locked.')
     })
 
+    it('never passes on what the JavaScript engine wrote: an unexpected error is said plainly, its detail left to the console', () => {
+        // A regular expression too large to compile once reached the toast word for word, with the
+        // whole image source in it (2026-11-02).
+        for (const fault of [new SyntaxError('Invalid regular expression: /^\\s*(?:-\\s)/: Regular expression too large'), new TypeError('x is undefined'), new RangeError('Invalid array length')]) {
+            const one = uploadFailureMessage(fault, ['garden.png'])
+            expect(one).toBe('garden.png was not uploaded, because of an unexpected error. Try again. If it fails again, the details are in the browser console.')
+            expect(one).not.toContain(fault.message)
+            expect(uploadFailureMessage(fault, ['a.png', 'b.png'])).toBe(
+                'Not every file was uploaded, because of an unexpected error. Try again. If it fails again, the details are in the browser console.',
+            )
+        }
+    })
+
     it('logs the detail for a developer, and hands back an error carrying the plain words', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
         const cause = new HttpFailure(400, 'asset begin failed: 400')

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { createLayoutController } from '#lib/layout/controller.js'
+import { createStubRenderer } from '#lib/layout/testing/stub-renderer.js'
 import type { RenamePlan, RenameResult } from '#lib/storage/rename.js'
 
 import {
@@ -35,7 +37,7 @@ function layoutWith(open: string[], front: string | null) {
     const key = (target: string) => `document:${target}`
     return {
         closeView: vi.fn(),
-        openView: vi.fn(),
+        replaceView: vi.fn(),
         isOpen: vi.fn((view: { target: string }) => open.includes(view.target)),
         serialize: () => ({
             model: {
@@ -49,14 +51,20 @@ function layoutWith(open: string[], front: string | null) {
     }
 }
 
+/** What the layout was asked to re-key, `from -> to` by target, in order. */
+function replaced(layout: { replaceView: ReturnType<typeof vi.fn> }): string[] {
+    return layout.replaceView.mock.calls.map(([from, to]) => `${from.target} -> ${to.target}`)
+}
+
 describe('workspace document mutations', () => {
     // A document alone in a Pane beside another: closing it first emptied its Pane, which went, and
-    // the new name opened in the Pane left over. The View opens in its own Pane, then the old one goes.
-    it('re-keys a document in the Pane it is in, opening the new name before the old one closes', async () => {
+    // the new name opened in the Pane left over. The layout re-keys it in place (`replaceView`), which
+    // keeps its Pane and its seat there (controller-replace.test.ts).
+    it('re-keys a document in place, through the layout', async () => {
         const key = (target: string) => `document:${target}`
         const layout = {
             closeView: vi.fn(),
-            openView: vi.fn(),
+            replaceView: vi.fn(),
             isOpen: vi.fn((view: { target: string }) => ['Notes', 'Garden'].includes(view.target)),
             serialize: () => ({
                 model: {
@@ -85,9 +93,8 @@ describe('workspace document mutations', () => {
 
         await controller.rename('Garden', null, 'Pantry', 'rewrite')
 
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'Pantry' }, { activate: true, paneId: 'main-2' })
-        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'document', target: 'Garden' })
-        expect(layout.openView.mock.invocationCallOrder[0]).toBeLessThan(layout.closeView.mock.invocationCallOrder[0])
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: 'Garden' }, { kind: 'document', target: 'Pantry' })
+        expect(layout.closeView).not.toHaveBeenCalled()
     })
 
     it('follows a rename that already happened: favourites, recents and the open View', async () => {
@@ -109,8 +116,7 @@ describe('workspace document mutations', () => {
         expect(renameFavourite).toHaveBeenCalledWith('Kanban', 'Kanban 2')
         expect(renameBookmarks).toHaveBeenCalledWith('Kanban', 'Kanban 2')
         expect(recents.rename).toHaveBeenCalledWith('Kanban', 'Kanban 2')
-        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'document', target: 'Kanban' })
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'Kanban 2' }, { activate: true, paneId: 'main-1' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: 'Kanban' }, { kind: 'document', target: 'Kanban 2' })
     })
 
     it('refuses to delete a document a publication includes, naming where and what to undo', () => {
@@ -235,16 +241,11 @@ describe('workspace document mutations', () => {
         expect(store.renamePage).toHaveBeenCalledWith('Old', 'New', { strategy: 'rewrite', referencing: ['Essay', 'Diary'] })
         expect(renameFavourite).toHaveBeenCalledWith('Old', 'New')
         expect(recents.rename).toHaveBeenCalledWith('Old', 'New')
-        expect(layout.closeView).toHaveBeenNthCalledWith(1, {
-            kind: 'document',
-            target: 'Old',
-        })
-        expect(layout.closeView).toHaveBeenNthCalledWith(2, {
-            kind: 'document',
-            target: '[[Old]] Child',
-        })
-        // Neither document was open, so nothing opens: a rename never navigates.
-        expect(layout.openView).not.toHaveBeenCalled()
+        // Each document the rename moved is handed to the layout, which re-keys only the open ones:
+        // neither was open here, so nothing opens. A rename never navigates.
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: 'Old' }, { kind: 'document', target: 'New' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: '[[Old]] Child' }, { kind: 'document', target: '[[New]] Child' })
+        expect(layout.closeView).not.toHaveBeenCalled()
 
         await expect(controller.delete('New')).resolves.toBe(true)
         expect(store.deleteDocument).toHaveBeenCalledWith('New')
@@ -281,8 +282,7 @@ describe('workspace document mutations', () => {
 
         await controller.rename('Old', stale, 'New', 'rewrite')
 
-        expect(layout.closeView.mock.calls.map(([v]) => v.target).sort()).toEqual(['Old', '[[Old]] Child'].sort())
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'New' }, { activate: true, paneId: 'main-1' })
+        expect(replaced(layout).sort()).toEqual(['Old -> New', '[[Old]] Child -> [[New]] Child'].sort())
     })
 
     it('closes nothing when the rename changed nothing', async () => {
@@ -300,6 +300,7 @@ describe('workspace document mutations', () => {
         })
         await controller.rename('Old', plan, 'Old', 'rewrite')
         expect(layout.closeView).not.toHaveBeenCalled()
+        expect(layout.replaceView).not.toHaveBeenCalled()
     })
 
     it('re-keys open Views in place and never navigates (ADR 0065)', async () => {
@@ -321,10 +322,9 @@ describe('workspace document mutations', () => {
 
         await controller.rename('Old', plan, 'New', 'rewrite')
 
-        expect(layout.closeView.mock.calls.map(([v]) => v.target).sort()).toEqual(['Old', '[[Old]] Child'].sort())
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'New' }, { activate: false, paneId: 'main-1' })
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: '[[New]] Child' }, { activate: true, paneId: 'main-1' })
-        expect(layout.openView).toHaveBeenCalledTimes(2)
+        // Re-keyed in place: the layout keeps which one is in front (controller-replace.test.ts).
+        expect(replaced(layout).sort()).toEqual(['Old -> New', '[[Old]] Child -> [[New]] Child'].sort())
+        expect(layout.closeView).not.toHaveBeenCalled()
     })
 
     it('carries an open Draft scoped by the renamed concept, which no plan can know about', async () => {
@@ -344,8 +344,7 @@ describe('workspace document mutations', () => {
         })
         const bare: RenamePlan = { ...plan, cascade: [] }
         await controller.rename('Old', bare, 'New', 'rewrite')
-        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'document', target: '[[Old]] Idea' })
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: '[[New]] Idea' }, { activate: false, paneId: 'main-1' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: '[[Old]] Idea' }, { kind: 'document', target: '[[New]] Idea' })
     })
 
     it('carries favourites and bookmarks through every document the rename moved, scoped ones first, and every member’s lists with them', async () => {
@@ -429,7 +428,7 @@ describe('workspace document mutations', () => {
             { from: 'Old', to: 'New' },
         ])
         expect(recents.rename).toHaveBeenCalledWith('Old', 'New')
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'New' }, { activate: true, paneId: 'main-1' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: 'Old' }, { kind: 'document', target: 'New' })
         expect(conceptRenamed).toHaveBeenCalledWith('Old', 'New')
     })
 
@@ -484,7 +483,7 @@ describe('workspace document mutations', () => {
 
     // The concept's key is unchanged, but the store retires the document open under the old
     // spelling: a tab left on it keeps the old name and edits a handle the store no longer holds.
-    it('re-keys the open View, in front, through a case-only rename', async () => {
+    it('re-keys the open View through a case-only rename', async () => {
         const layout = layoutWith(['Notes', 'Garden'], 'Garden')
         const controller = createDocumentMutationController({
             store: () => ({
@@ -500,9 +499,8 @@ describe('workspace document mutations', () => {
 
         await controller.rename('Garden', null, 'garden', 'rewrite')
 
-        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'document', target: 'Garden' })
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'garden' }, { activate: true, paneId: 'main-1' })
-        expect(layout.closeView).not.toHaveBeenCalledWith({ kind: 'document', target: 'Notes' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: 'Garden' }, { kind: 'document', target: 'garden' })
+        expect(replaced(layout)).toEqual(['Garden -> garden'])
     })
 
     it('leaves the open View alone when the name it was given is the one it had', async () => {
@@ -522,7 +520,7 @@ describe('workspace document mutations', () => {
         await controller.rename('Garden', null, 'Garden', 'rewrite')
 
         expect(layout.closeView).not.toHaveBeenCalled()
-        expect(layout.openView).not.toHaveBeenCalled()
+        expect(layout.replaceView).not.toHaveBeenCalled()
     })
 
     it('leaves other members’ lists alone when following a rename made elsewhere: the renaming Client updated them', async () => {
@@ -551,22 +549,15 @@ describe('workspace document mutations', () => {
             renameFavourite,
         })
         await controller.followConceptMove('Old', 'New')
-        expect(layout.closeView.mock.calls.map(([v]) => v.target).sort()).toEqual(
-            ['Old', 'Really [[Complex [[Old]]]] Thing'].sort(),
-        )
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'document', target: 'New' }, { activate: false, paneId: 'main-1' })
-        expect(layout.openView).toHaveBeenCalledWith(
-            { kind: 'document', target: 'Really [[Complex [[New]]]] Thing' },
-            { activate: false, paneId: 'main-1' },
-        )
         // Notes is untouched.
-        expect(layout.closeView).not.toHaveBeenCalledWith({ kind: 'document', target: 'Notes' })
+        expect(replaced(layout).sort()).toEqual(['Old -> New', 'Really [[Complex [[Old]]]] Thing -> Really [[Complex [[New]]]] Thing'].sort())
         expect(recents.rename).toHaveBeenCalledWith('Old', 'New')
         expect(renameFavourite).toHaveBeenCalledWith('Old', 'New')
     })
 
     it('opens nothing when the renamed document was not open', async () => {
-        const layout = layoutWith([], null)
+        const layout = createLayoutController({ renderer: createStubRenderer() })
+        layout.openView({ kind: 'document', target: 'Notes' })
         const controller = createDocumentMutationController({
             store: () => ({
                 planRename: vi.fn(),
@@ -579,7 +570,7 @@ describe('workspace document mutations', () => {
             renameFavourite: vi.fn().mockResolvedValue(undefined),
         })
         await controller.rename('Old', plan, 'New', 'rewrite')
-        expect(layout.openView).not.toHaveBeenCalled()
+        expect(layout.serialize().model.regions.main.panes[0].views.map((v) => v.panelId)).toEqual(['document:Notes'])
     })
 
     it('preserves no-op behaviour before the graph store exists', async () => {
@@ -601,7 +592,7 @@ function layoutOf(keys: string[], front: string | null) {
     const key = (view: { kind: string; target: string }) => `${view.kind}:${view.target}`
     return {
         closeView: vi.fn(),
-        openView: vi.fn(),
+        replaceView: vi.fn(),
         isOpen: vi.fn((view: { kind: string; target: string }) => keys.includes(key(view))),
         serialize: () => ({
             model: { regions: { main: { panes: [{ id: 'main-1', views: keys.map((panelId) => ({ panelId })), activePanelId: front }] } } },
@@ -629,41 +620,34 @@ function controllerOver(layout: ReturnType<typeof layoutOf>, renamedTo = 'New', 
 
 // A Kanban Board follows its concept through a rename and is retitled in place (ADR 0113).
 describe('boards follow their concept', () => {
-    it('re-keys an open board in its own Pane, keeping it at the front, and opens the new one before closing the old', async () => {
+    it('re-keys an open board in place, through the layout', async () => {
         const layout = layoutOf(['document:Notes', 'kanban.board:Old'], 'kanban.board:Old')
         await controllerOver(layout).rename('Old', plan, 'New', 'rewrite')
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'New' }, { activate: true, paneId: 'main-1' })
-        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'Old' })
-        // A board with a Pane to itself leaves it only once its successor is there.
-        const opened = layout.openView.mock.calls.findIndex(([view]) => view.kind === 'kanban.board')
-        const closed = layout.closeView.mock.calls.findIndex(([view]) => view.kind === 'kanban.board')
-        expect(layout.openView.mock.invocationCallOrder[opened]).toBeLessThan(layout.closeView.mock.invocationCallOrder[closed])
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'Old' }, { kind: 'kanban.board', target: 'New' })
     })
 
-    it('leaves a board in the background there, and matches its concept whatever the case', async () => {
+    it("matches a board's concept whatever the case", async () => {
         const layout = layoutOf(['document:Notes', 'kanban.board:old'], 'document:Notes')
         await controllerOver(layout).rename('Old', plan, 'New', 'rewrite')
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'New' }, { activate: false, paneId: 'main-1' })
-        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'old' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'old' }, { kind: 'kanban.board', target: 'New' })
     })
 
     it('carries a board over a concept the renamed one scopes, and leaves other boards alone', async () => {
         const layout = layoutOf(['kanban.board:[[Old]] Website', 'kanban.board:Other'], 'kanban.board:Other')
         await controllerOver(layout).rename('Old', plan, 'New', 'rewrite')
-        expect(layout.openView).toHaveBeenCalledWith({ kind: 'kanban.board', target: '[[New]] Website' }, { activate: false, paneId: 'main-1' })
-        expect(layout.closeView).not.toHaveBeenCalledWith({ kind: 'kanban.board', target: 'Other' })
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'kanban.board', target: '[[Old]] Website' }, { kind: 'kanban.board', target: '[[New]] Website' })
+        expect(replaced(layout).filter((line) => line.startsWith('Other'))).toEqual([])
     })
 
     it('follows a rename made elsewhere, and a concept moved by its only link', async () => {
         const elsewhere = layoutOf(['kanban.board:Old'], 'kanban.board:Old')
         await controllerOver(elsewhere).followRename('Old', 'New')
-        expect(elsewhere.openView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'New' }, { activate: true, paneId: 'main-1' })
-        expect(elsewhere.closeView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'Old' })
+        expect(elsewhere.replaceView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'Old' }, { kind: 'kanban.board', target: 'New' })
 
         const moved = layoutOf(['kanban.board:Old', 'kanban.board:[[Old]] Idea'], null)
         await controllerOver(moved).followConceptMove('Old', 'New')
-        expect(moved.openView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'New' }, { activate: false, paneId: 'main-1' })
-        expect(moved.openView).toHaveBeenCalledWith({ kind: 'kanban.board', target: '[[New]] Idea' }, { activate: false, paneId: 'main-1' })
+        expect(moved.replaceView).toHaveBeenCalledWith({ kind: 'kanban.board', target: 'Old' }, { kind: 'kanban.board', target: 'New' })
+        expect(moved.replaceView).toHaveBeenCalledWith({ kind: 'kanban.board', target: '[[Old]] Idea' }, { kind: 'kanban.board', target: '[[New]] Idea' })
     })
 
     it('keeps a board open when its document is deleted: its tasks can still answer to the concept', async () => {
@@ -756,24 +740,23 @@ describe('other concept Views follow their concept', () => {
     it('re-keys a Map View through a rename, a rename made elsewhere and a moved concept', async () => {
         const renamed = layoutOf(['document:Notes', 'maps.map:Old', 'maps.map:[[Old]] Website'], 'maps.map:Old')
         await controllerOver(renamed, 'New', maps).rename('Old', plan, 'New', 'rewrite')
-        expect(renamed.openView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'New' }, { activate: true, paneId: 'main-1' })
-        expect(renamed.openView).toHaveBeenCalledWith({ kind: 'maps.map', target: '[[New]] Website' }, { activate: false, paneId: 'main-1' })
-        expect(renamed.closeView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'Old' })
+        expect(renamed.replaceView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'Old' }, { kind: 'maps.map', target: 'New' })
+        expect(renamed.replaceView).toHaveBeenCalledWith({ kind: 'maps.map', target: '[[Old]] Website' }, { kind: 'maps.map', target: '[[New]] Website' })
 
         const elsewhere = layoutOf(['maps.map:Old'], null)
         await controllerOver(elsewhere, 'New', maps).followRename('Old', 'New')
-        expect(elsewhere.openView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'New' }, { activate: false, paneId: 'main-1' })
+        expect(elsewhere.replaceView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'Old' }, { kind: 'maps.map', target: 'New' })
 
         const moved = layoutOf(['maps.map:Old'], 'maps.map:Old')
         await controllerOver(moved, 'New', maps).followConceptMove('Old', 'New')
-        expect(moved.openView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'New' }, { activate: true, paneId: 'main-1' })
+        expect(moved.replaceView).toHaveBeenCalledWith({ kind: 'maps.map', target: 'Old' }, { kind: 'maps.map', target: 'New' })
     })
 
     it('leaves alone a View whose kind is not about a concept', async () => {
         const layout = layoutOf(['asset:Old', 'maps.whole:whole'], 'asset:Old')
         await controllerOver(layout, 'New', maps).rename('Old', plan, 'New', 'rewrite')
-        expect(layout.openView).not.toHaveBeenCalled()
-        expect(layout.closeView).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'asset' }))
+        expect(layout.replaceView).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'asset' }), expect.anything())
+        expect(layout.replaceView).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'maps.whole' }), expect.anything())
     })
 })
 
@@ -795,7 +778,10 @@ describe('extensions hear each concept a rename moved', () => {
             recents: () => null,
             renameFavourite: vi.fn().mockResolvedValue(undefined),
         })
-        layout.openView.mockImplementation((view: { kind: string; target: string }) => heard.push(`opened ${view.kind}:${view.target}`))
+        // The layout re-keys only a View that is open, as `replaceView` does.
+        layout.replaceView.mockImplementation((from: { kind: string; target: string }, to: { kind: string; target: string }) => {
+            if (layout.isOpen(from)) heard.push(`opened ${to.kind}:${to.target}`)
+        })
         return { controller, heard }
     }
 
@@ -927,5 +913,108 @@ describe('a rename asks the index only once it has caught up', () => {
         } finally {
             vi.useRealTimers()
         }
+    })
+})
+
+// A renamed tab keeps its seat in its strip (ADR 0065), driven through the real Layout controller:
+// the new name once opened at the end of the strip, the old one closed.
+describe('a renamed tab keeps its place', () => {
+    async function renameInStrip(names: string[], front: string, from: string, to: string) {
+        const renderer = createStubRenderer()
+        const layout = createLayoutController({ renderer })
+        for (const name of names) layout.openView({ kind: 'document', target: name })
+        layout.focusView({ kind: 'document', target: front })
+        const controller = createDocumentMutationController({
+            store: () => ({
+                planRename: vi.fn().mockResolvedValue(null),
+                renamePage: vi.fn().mockResolvedValue({ ...result, concept: to, cascaded: 0 }),
+                deleteDocument: vi.fn(),
+            }),
+            index: () => undefined,
+            layout: () => layout,
+            recents: () => null,
+            renameFavourite: vi.fn().mockResolvedValue(undefined),
+        })
+        await controller.rename(from, null, to, 'rewrite')
+        const pane = layout.serialize().model.regions.main.panes[0]
+        return { strip: pane.views.map((v) => v.panelId), front: pane.activePanelId, active: layout.activeView()?.panelId }
+    }
+
+    it('stays third of five, with the tab in front left in front', async () => {
+        const after = await renameInStrip(['Kitchen', 'Pizza Oven', 'Garden', 'Pantry', 'Shed'], 'Pantry', 'Garden', 'Orchard')
+        expect(after.strip).toEqual(['document:Kitchen', 'document:Pizza Oven', 'document:Orchard', 'document:Pantry', 'document:Shed'])
+        expect(after.active).toBe('document:Pantry')
+    })
+
+    it('keeps the active tab in its seat and active', async () => {
+        const after = await renameInStrip(['Kitchen', 'Garden', 'Shed'], 'Garden', 'Garden', 'Orchard')
+        expect(after.strip).toEqual(['document:Kitchen', 'document:Orchard', 'document:Shed'])
+        expect(after.active).toBe('document:Orchard')
+    })
+
+    it('keeps its seat when the rename is followed from another device', async () => {
+        const renderer = createStubRenderer()
+        const layout = createLayoutController({ renderer })
+        for (const name of ['Kitchen', 'Garden', 'Shed']) layout.openView({ kind: 'document', target: name })
+        const controller = createDocumentMutationController({
+            store: () => undefined,
+            index: () => undefined,
+            layout: () => layout,
+            recents: () => null,
+            renameFavourite: vi.fn().mockResolvedValue(undefined),
+        })
+        await controller.followRename('Garden', 'Orchard')
+        expect(layout.serialize().model.regions.main.panes[0].views.map((v) => v.panelId)).toEqual([
+            'document:Kitchen',
+            'document:Orchard',
+            'document:Shed',
+        ])
+    })
+})
+
+// A rename that updated the links leaves nothing that answers to the old name, so a history entry
+// under it needs a Former Name to reach the page (former-names.ts). One that keeps the old name as
+// an alias leaves it answering, and records none.
+describe('a rename leaves Former Names', () => {
+    function renaming(strategy: 'rewrite' | 'alias') {
+        const formerName = vi.fn()
+        const begun = vi.fn(() => formerName)
+        const controller = createDocumentMutationController({
+            store: () => ({
+                planRename: vi.fn().mockResolvedValue(plan),
+                renamePage: vi.fn().mockResolvedValue({ ...result, merged: 0 }),
+                deleteDocument: vi.fn(),
+            }),
+            index: () => undefined,
+            layout: () => undefined,
+            recents: () => null,
+            renameFavourite: vi.fn().mockResolvedValue(undefined),
+            formerNames: begun,
+        })
+        return { controller, formerName, begun, strategy }
+    }
+
+    it('records each name a rename that updated the links left, the scoped ones with it', async () => {
+        const { controller, formerName, begun } = renaming('rewrite')
+        await controller.rename('Old', plan, 'New', 'rewrite')
+        // Begun before the store renamed, so what is followed meanwhile is recorded as newer.
+        expect(begun).toHaveBeenCalledTimes(1)
+        expect(formerName.mock.calls).toEqual([
+            ['[[Old]] Child', '[[New]] Child'],
+            ['Old', 'New'],
+        ])
+    })
+
+    it('records none for a rename that kept the old name as an alias', async () => {
+        const { controller, formerName, begun } = renaming('alias')
+        await controller.rename('Old', plan, 'New', 'alias')
+        expect(begun).not.toHaveBeenCalled()
+        expect(formerName).not.toHaveBeenCalled()
+    })
+
+    it('records a rename followed from another device', async () => {
+        const { controller, formerName } = renaming('rewrite')
+        await controller.followRename('Garden', 'Vegetable Garden')
+        expect(formerName).toHaveBeenCalledWith('Garden', 'Vegetable Garden')
     })
 })

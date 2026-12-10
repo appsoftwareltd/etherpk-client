@@ -88,12 +88,14 @@ describe('editor feature stack', () => {
             'media-embed',
             'markdown-link',
             'asset-drop',
+            'upload-places',
             'plain-paste',
             'asset-paste',
             'paste-to-fence',
             'rich-paste',
             'paste-caret-guard',
             'wikilink',
+            'wikilink-whole',
             'link-actions',
             'link-cursor',
             'wikilink-completion',
@@ -350,6 +352,12 @@ describe('editor feature stack', () => {
         before('asset-link', 'markdown-link')
     })
 
+    it('gives a press beside a picture on a task line to the task box first', () => {
+        // image-embed.ts reads a press in the margin beside a picture as the picture's; the box of a
+        // `- [ ] ![…]` line sits in that margin and must take its own press before that handler.
+        before('task-checkbox', 'image-embed')
+    })
+
     it('draws the link cursor after every link kind it covers', () => {
         before('asset-link', 'link-cursor')
         before('markdown-link', 'link-cursor')
@@ -544,6 +552,7 @@ describe('the plain profile, for a file of a Plain Folder', () => {
             'inline-panels',
             'asset-link',
             'wikilink',
+            'wikilink-whole',
             'link-actions',
             'wikilink-completion',
             'task-tag-completion',

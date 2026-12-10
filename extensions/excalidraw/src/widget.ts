@@ -17,8 +17,9 @@
  *   document, and its toolbar's 44px touch buttons would leave no room under them.
  * - **A share link from excalidraw.com** in the drawing is a card offering to import it
  *   (`share-link.ts`). Nothing is fetched until the person presses it.
- * - **Shapes written by hand** (skeletons, `format.ts`) are converted once Excalidraw has loaded and,
- *   where the document can be written, written back as full elements (`scene.ts`).
+ * - **Shapes written by hand** (skeletons, `format.ts`) are converted once Excalidraw and the fonts
+ *   the drawing names have loaded, so their words are measured in them, and, where the document can
+ *   be written, written back as full elements (`scene.ts`).
  * - **Images** are the graph's Assets (`images.ts`), read when a picture or an editor needs them. One
  *   that cannot be read is a grey box in a picture and Excalidraw's own placeholder in an editor.
  *
@@ -33,7 +34,7 @@ import { type Drawing, drawingAlt, drawingBounds, planSkeletonWrite, readDrawing
 import type { DrawingImages } from './images'
 import { type ExcalidrawKit, loadExcalidraw } from './load'
 import { drawingSvg } from './picture'
-import { convertSkeletons, skeletonKey } from './scene'
+import { convertMeasured, skeletonKey } from './scene'
 import { fetchSharedDrawing, ImportError, planImport, shareLinkIn } from './share-link'
 
 export interface DrawingServices {
@@ -62,6 +63,33 @@ const BUSY_DELAY = 200
 let column = 680
 /** Numbers for the ids that tie a card to its title. */
 let ids = 0
+
+/** How many times a conversion starts again for a body that keeps changing while the fonts load, before it gives up. */
+const CONVERT_ATTEMPTS = 5
+
+/**
+ * The shapes written by hand in the body `read` gives, converted by `convert`, together with the
+ * body they were converted from, as it still is once the conversion is done. A conversion waits
+ * (the drawing's fonts load), and a body changed meanwhile, by another device or an agent, is
+ * read and converted again, so a conversion of shapes that are no longer there, or no longer say
+ * what they said, is never written. Null when `stale` says a later draw took over, or when the
+ * body kept changing.
+ */
+export async function convertCurrentBody<C>(
+    read: () => readonly string[],
+    convert: (drawing: Drawing) => Promise<C>,
+    stale: () => boolean,
+): Promise<{ body: readonly string[]; drawing: Drawing; conversion: C } | null> {
+    for (let attempt = 0; attempt < CONVERT_ATTEMPTS; attempt++) {
+        const body = [...read()]
+        const drawing = readDrawing(body)
+        const conversion = await convert(drawing)
+        if (stale()) return null
+        const now = read()
+        if (now.length === body.length && now.every((line, i) => line === body[i])) return { body, drawing, conversion }
+    }
+    return null
+}
 
 /** A drawing's height in the document: the editor's while it is edited, an import card's, else its picture's at the column's width. */
 export function drawingHeight(info: Pick<FenceInfo, 'body' | 'editing'>, width = column): number {
@@ -142,13 +170,23 @@ export function createDrawingWidget(services: DrawingServices): FenceWidget {
             }
 
             /**
-             * The drawing to show, with any shapes written by hand converted. Where the document can be
-             * written, the conversions are written back in their place; the new body arrives in an
-             * update, which draws again from full elements.
+             * The drawing to show, with any shapes written by hand converted, their words measured in
+             * the drawing's own fonts (`convertMeasured`). Where the document can be written, the
+             * conversions are written back in their place; the new body arrives in an update, which
+             * draws again from full elements. The conversion is of the body as it is once the fonts
+             * have loaded ({@link convertCurrentBody}): while the live editor loads, a body changed
+             * meanwhile reaches this widget with no new draw. Null when a later draw took over.
              */
-            const converted = (loaded: ExcalidrawKit, drawing: Drawing): Pick<Drawing, 'header' | 'elements'> => {
-                if (drawing.skeletons.length === 0) return drawing
-                const conversion = convertSkeletons(loaded, drawing.skeletons, drawing.elements)
+            const converted = async (loaded: ExcalidrawKit, ticket: number): Promise<Pick<Drawing, 'header' | 'elements'> | null> => {
+                const current = readDrawing(context.body)
+                if (current.skeletons.length === 0) return current
+                const result = await convertCurrentBody(
+                    () => context.body,
+                    (drawing) => convertMeasured(loaded, drawing.skeletons, drawing.elements),
+                    () => ticket !== drawn || destroyed,
+                )
+                if (result === null) return null
+                const { drawing, conversion } = result
                 if (context.writable && conversion.converted.size > 0) {
                     const edits = planSkeletonWrite(context.body, (skeleton) => conversion.converted.has(skeletonKey(skeleton)), conversion.elements)
                     // Only together with taking the skeletons out, so a write can never add the elements twice.
@@ -168,7 +206,8 @@ export function createDrawingWidget(services: DrawingServices): FenceWidget {
                 try {
                     const loaded = await kit()
                     if (ticket !== drawn || destroyed) return
-                    const shown = converted(loaded, drawing)
+                    const shown = await converted(loaded, ticket)
+                    if (shown === null) return
                     const svg = await drawingSvg(loaded, shown, services.images.read)
                     if (ticket !== drawn || destroyed) return
                     svg.classList.add('excalidraw-drawing-svg')
@@ -283,11 +322,16 @@ export function createDrawingWidget(services: DrawingServices): FenceWidget {
                 root.append(canvas)
                 const ticket = ++drawn
                 kit().then(
-                    (loaded: ExcalidrawKit) => {
+                    async (loaded: ExcalidrawKit) => {
                         if (ticket !== drawn || destroyed) return
                         // Shapes written by hand are written back first; they reach the editor in the update that follows.
-                        converted(loaded, readDrawing(context.body))
-                        if (ticket !== drawn || destroyed) return
+                        try {
+                            if ((await converted(loaded, ticket)) === null) return
+                        } catch (error) {
+                            // The shapes stay in the document as written, and the editor opens on the rest.
+                            console.error('[excalidraw] the shapes written by hand could not be converted', error)
+                            if (ticket !== drawn || destroyed) return
+                        }
                         editor = mountLiveEditor(loaded, canvas, context, { autoFocus: focus, images: services.images, notify: services.notify, current: () => context })
                     },
                     (error: unknown) => {

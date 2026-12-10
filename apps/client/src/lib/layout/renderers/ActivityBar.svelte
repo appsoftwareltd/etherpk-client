@@ -39,9 +39,9 @@
      *
      * It is a vertical tab list: one View shows at a time, and the arrows move between the icons.
      * An icon is reordered by dragging it with a mouse or pen, by Alt+Up and Alt+Down, or from its
-     * menu, which every device has. The button at the foot opens the bar's own menu: the hidden
-     * Views, the workspace's settings, Keyboard shortcuts, the side the bar is on, and Reset
-     * workspace.
+     * menu, which every device has. At the foot are two buttons: the workspace's settings, which a
+     * person opens far more often than anything in the menu, and under it the bar's own menu: the
+     * hidden Views, Keyboard shortcuts, Go to address, the side the bar is on, and Reset workspace.
      *
      * Under a rule below the Views are the buttons extensions add to the Explorer, as icons:
      * shortcuts to what opens in a pane or a dialog, in reach whichever View shows. Search and Today
@@ -62,6 +62,7 @@
     let {
         items,
         shortcuts = [],
+        settings = null,
         showingPanelId,
         side,
         onselect,
@@ -73,6 +74,8 @@
         items: readonly ActivityItem[]
         /** The shortcuts under the Views, in order. With none there is no rule. */
         shortcuts?: readonly ActivityShortcut[]
+        /** The button that opens the workspace's settings, above the menu button, run as a shortcut is. Null draws none. */
+        settings?: ActivityShortcut | null
         /** The View the Sidebar is showing, or null while it is collapsed or empty. */
         showingPanelId: string | null
         /** The side of the Layout the bar is on, which is the side its rule and its marker face away from. */
@@ -281,6 +284,21 @@
             </div>
         {/if}
     </div>
+    {#if settings}
+        <button
+            type="button"
+            class="gk-icon-button"
+            data-testid="activity-settings"
+            data-command={settings.command}
+            aria-label={settings.title}
+            data-tooltip={withChord(settings.title, settings.chord)}
+            aria-description={settings.chord ? `Shortcut: ${settings.chord}` : undefined}
+            onclick={() => onshortcut?.(settings)}
+        >
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            {@html iconSvg(settings.icon, { size: 20 })}
+        </button>
+    {/if}
     <button
         type="button"
         class="gk-icon-button"

@@ -1897,3 +1897,65 @@ describe('FilesystemDocumentStore - a save reads the file first', () => {
         expect((await fs.read('pages', 'A.md')).text).toBe('base theirs')
     })
 })
+
+/**
+ * `documentIdOf`: which open document a name opens now, without opening one. The Protected
+ * Document wrapper keeps one editor document per name and asks this to see that the name still
+ * opens the document it wraps; a Folder graph that could not say kept a renamed page's buffer
+ * answering for its old name.
+ */
+describe('FilesystemDocumentStore — the document a name opens (documentIdOf)', () => {
+    async function graph(pages: Record<string, string>) {
+        const fs = createMemoryDirectoryAdapter({ now: clock(), seed: { pages } })
+        const store = createFilesystemDocumentStore(fs, { autosaveMs: 5 })
+        await store.scan()
+        return { fs, store }
+    }
+
+    it('is nothing for a name whose document is not open, and opening it says nothing', async () => {
+        const { store } = await graph({ 'Garden.md': '---\ntitle: Garden\n---\n- water the beans' })
+        expect(store.documentIdOf('Garden')).toBeUndefined()
+        expect(store.documentIdOf('Kitchen')).toBeUndefined()
+        expect(store.documentIdOf('Garden')).toBeUndefined()
+    })
+
+    it('stays the same while the same open document answers to the name, by title or alias', async () => {
+        const { store } = await graph({ 'Notes.md': '---\ntitle: Notes\naliases:\n  - Jottings\n---\n- body' })
+        store.open('Notes')
+        const id = store.documentIdOf('Notes')
+        expect(id).toBeDefined()
+        expect(store.documentIdOf('jottings')).toBe(id)
+        store.open('Jottings')
+        expect(store.documentIdOf('Notes')).toBe(id)
+    })
+
+    it('moves when a renamed page leaves the name and another document takes it', async () => {
+        const { store } = await graph({
+            'Garden.md': '---\ntitle: Garden\n---\n- water the beans',
+            'Shed.md': '---\ntitle: Shed\n---\n- dig the new beds',
+        })
+        store.open('Garden')
+        const before = store.documentIdOf('Garden')
+        await store.renamePage('Garden', 'Vegetable Garden', { strategy: 'rewrite' })
+        expect(store.documentIdOf('Garden')).toBeUndefined()
+
+        await store.renamePage('Shed', 'Garden', { strategy: 'rewrite' })
+        store.open('Garden')
+
+        expect(store.documentIdOf('Garden')).toBeDefined()
+        expect(store.documentIdOf('Garden')).not.toBe(before)
+    })
+
+    it('follows the open document when its title is edited outside the app', async () => {
+        const { fs, store } = await graph({ 'Kanban.md': '---\ntitle: Kanban\n---\nbody' })
+        store.open('Kanban')
+        await store.whenReady('Kanban')
+        const id = store.documentIdOf('Kanban')
+
+        await fs.write('pages', 'Kanban.md', '---\ntitle: Kanban 2\n---\nbody')
+        await store.reconcile()
+
+        expect(store.documentIdOf('Kanban 2')).toBe(id)
+        expect(store.documentIdOf('Kanban')).toBeUndefined()
+    })
+})

@@ -5,14 +5,15 @@
  * [[Name Filter]] and the Library match with `nameMatchKey`.
  *
  * Pure, so it unit-tests without a DOM. It reuses {@link matchScore} rather than growing a second
- * ranker - exact › prefix › substring › subsequence is already the app's answer to "how well does
- * this match". What it adds is **normalisation of the label before scoring**, which is what makes
+ * ranker - exact › prefix › word start › substring › subsequence is already the app's answer to
+ * "how well does this match", and {@link strongerMatchesOnly} leaves out the letters-in-order
+ * matches whenever a name holds the typed text. What it adds is **normalisation of the label before scoring**, which is what makes
  * a [[Scoped Concept]] findable by the words a human would type.
  *
  * It began as the Explorer's Quick Find box, which Search replaced (ADR 0139).
  */
 
-import { matchScore } from './view/augmentations/wikilink-complete-core'
+import { matchScore, strongerMatchesOnly } from './view/augmentations/wikilink-complete-core'
 import type { ConceptCandidate } from './index-db'
 
 /** How many rows a ranking returns; beyond this the query is not specific enough to be useful. */
@@ -127,11 +128,12 @@ export function rankNames(candidates: readonly ConceptCandidate[], query: string
             label: candidate.display,
         })
     }
-    scored.sort(
+    const kept = strongerMatchesOnly(scored, (s) => s.score)
+    kept.sort(
         (a, b) => b.score - a.score || b.rank - a.rank || a.label.localeCompare(b.label),
     )
 
-    const rows = scored.slice(0, NAME_MATCH_LIMIT).map((s) => s.row)
+    const rows = kept.slice(0, NAME_MATCH_LIMIT).map((s) => s.row)
 
     // Compared on the normalised key, so typing "test document" does not offer a draft when
     // "Test [[Document]]" already exists.
@@ -157,9 +159,10 @@ export const NAME_FILTER_LIMIT = 8
 export function rankNameFilter(candidates: readonly ConceptCandidate[], query: string, limit = NAME_FILTER_LIMIT): ConceptCandidate[] {
     const q = nameMatchKey(query)
     if (q === '') return []
-    return candidates
+    const matches = candidates
         .map((candidate) => ({ candidate, score: matchScore(nameMatchKey(candidate.display), q) }))
         .filter((m): m is { candidate: ConceptCandidate; score: number } => m.score !== null)
+    return strongerMatchesOnly(matches, (m) => m.score)
         .sort((a, b) => b.score - a.score || a.candidate.display.localeCompare(b.candidate.display))
         .slice(0, limit)
         .map((m) => m.candidate)

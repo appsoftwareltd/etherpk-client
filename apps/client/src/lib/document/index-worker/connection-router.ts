@@ -10,7 +10,7 @@
  * node-testable without a browser, like the core it wraps.
  */
 
-import type { IndexCore } from './core'
+import { INDEX_DISCARDED_PREFIX, type IndexCore } from './core'
 import type { IndexRequest, IndexResponse } from './protocol'
 import { performanceRecorder } from '#lib/diagnostics/performance.js'
 
@@ -28,6 +28,44 @@ export interface ConnectionRouterOptions {
     /** Safety bound after an open is admitted. Normal queueing is expected to finish far sooner. */
     openTerminalTimeoutMs?: number
 }
+
+/**
+ * The reads a person waits on: a list on screen, a box being typed into. Each answers from the
+ * committed index alone, so it may run ahead of a rebuild (`REBUILD_TURNS`) once there is a
+ * committed index to answer from. The semantic build loop's own requests are background work and
+ * keep their place.
+ */
+const WAITED_ON_READS: ReadonlySet<IndexRequest['type']> = new Set<IndexRequest['type']>([
+    'backlinks',
+    'search-text',
+    'search-count',
+    'property-keys',
+    'free-tags',
+    'property-values',
+    'property-match',
+    'templates',
+    'tasks',
+    'task-labels',
+    'bullet-labels',
+    // Not 'asset-usage' or 'asset-references': they decide whether an Asset may be deleted for
+    // good, and a rebuild can bring in references the committed generation lacks (a file written
+    // while the app was closed). They wait for the rebuild, so an Asset still referenced never
+    // reads as unused.
+    'link-graph',
+    'map-items',
+    'semantic-status',
+    'semantic-search',
+])
+
+/**
+ * A rebuild writes a staged generation that nothing reads until its commit swaps it in
+ * (`commitIndexRebuild`). A read run ahead of the rebuild answers from the generation committed
+ * before it, the one a read sent a moment earlier would have had, and the commit's snapshot then
+ * tells every tab to ask again. An ingest, a snapshot request or a barrier is never overtaken:
+ * each changes what a read sees, or confirms what came before it. A tab that needs to read its
+ * own rebuild waits for it first (`settled()` in the document mutations).
+ */
+const REBUILD_TURNS: ReadonlySet<IndexRequest['type']> = new Set<IndexRequest['type']>(['rebuild-begin', 'rebuild-docs', 'rebuild-commit'])
 
 type WorkerTask = () => void
 const pendingWorkerTasks: WorkerTask[] = []
@@ -89,6 +127,12 @@ export function createConnectionRouter(
     const ordinaryTurns: PendingTurn[] = []
     let coreBusy = false
     let ordinaryPumpScheduled = false
+    /**
+     * The open index holds a committed generation with documents in it: a read run ahead of a
+     * rebuild has something true to answer from. False on a first build, where the answer would
+     * be an empty index, which reads as "nothing links here"; reads then wait for the build.
+     */
+    let committed = false
 
     async function route(turn: PendingTurn): Promise<void> {
         const { connection, request, options } = turn
@@ -117,6 +161,7 @@ export function createConnectionRouter(
             return
         }
         if (turn.expired) return
+        noteCommitted(request, responses)
         for (const response of responses) {
             // An open or recovery snapshot can be large and every attached tab already has
             // its own current cache. Fanning each one out makes simultaneous opens quadratic.
@@ -134,6 +179,20 @@ export function createConnectionRouter(
                 for (const c of connections) c.post(response)
             } else connection.post(response)
         }
+    }
+
+    /**
+     * Whether the index now holds a committed generation with documents (`committed`). A corrupt
+     * index the core threw away for an empty one holds nothing, whatever else the turn answered
+     * (even a commit's snapshot): the tab rebuilds it with no open first, and a read that overtook
+     * that rebuild would answer from the empty index.
+     */
+    function noteCommitted(request: IndexRequest, responses: readonly IndexResponse[]): void {
+        for (const response of responses) {
+            if (response.type === 'opened') committed = response.indexedDocuments > 0
+            else if (response.type === 'snapshot' && request.type === 'rebuild-commit') committed = true
+        }
+        if (responses.some((response) => response.type === 'error' && response.message.startsWith(INDEX_DISCARDED_PREFIX))) committed = false
     }
 
     function settle(turn: PendingTurn, error?: unknown): void {
@@ -170,6 +229,23 @@ export function createConnectionRouter(
                     scheduleOrdinaryPump()
                 }
             })
+    }
+
+    /**
+     * Queue an ordinary turn. A read a person waits on goes ahead of the rebuild turns at the end
+     * of the queue, behind everything else: after Rebuild index, a Backlinks or Search answer
+     * waits for the one turn running, not the whole stream. The rebuild carries on after it. Reads
+     * keep their order among themselves, since each lands after the last turn that is not a
+     * rebuild's, reads included. On a first build (`committed` false) a read waits its turn.
+     */
+    function enqueueOrdinary(turn: PendingTurn): void {
+        if (!committed || !WAITED_ON_READS.has(turn.request.type)) {
+            ordinaryTurns.push(turn)
+            return
+        }
+        let at = ordinaryTurns.length
+        while (at > 0 && REBUILD_TURNS.has(ordinaryTurns[at - 1].request.type)) at -= 1
+        ordinaryTurns.splice(at, 0, turn)
     }
 
     function scheduleOrdinaryPump(): void {
@@ -230,7 +306,7 @@ export function createConnectionRouter(
                     openTurns.push(turn)
                     pump()
                 } else {
-                    ordinaryTurns.push(turn)
+                    enqueueOrdinary(turn)
                     // Ordinary worker messages are admitted on the next task. This lets the
                     // worker quickly receive a burst of rebuild chunks and, crucially, adopt a
                     // newly ferried tab before starting another indivisible SQLite batch.

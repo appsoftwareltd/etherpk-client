@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { stringify as stringifyYaml } from 'yaml'
 
+import { unsavedRefusal } from '../rename-plan'
 import { createFilesystemDocumentStore } from './filesystem-store'
 import { createMemoryDirectoryAdapter } from './memory-adapter'
 import type { DirectoryAdapter } from './directory-adapter'
@@ -964,5 +965,78 @@ describe('renamePage — what the index is told', () => {
         await store.renamePage('Beta', 'Zeta', { strategy: 'alias' })
 
         expect(changes).toContainEqual({ concept: 'Zeta' })
+    })
+})
+
+describe('renamePage — typing still waiting for its autosave', () => {
+    // A rename reads the page's file to write it under the new name, and retires the open
+    // document. Typing inside the autosave's wait was not in the file yet, so it was dropped.
+    it('goes to the file under the new name', async () => {
+        const adapter: DirectoryAdapter = createMemoryDirectoryAdapter({ now: () => 0 })
+        await adapter.ensureSkeleton()
+        await adapter.write('pages', 'Shed.md', '---\ntitle: Shed\n---\n')
+        const store = createFilesystemDocumentStore(adapter, { autosaveMs: 60_000 })
+        await store.scan()
+        const shed = store.open('Shed')
+        await store.whenReady('Shed')
+        shed.applyChange({ from: shed.getText().length, to: shed.getText().length, insert: '- dig the new beds' })
+
+        await store.renamePage('Shed', 'Garden', { strategy: 'rewrite' })
+
+        expect((await adapter.read('pages', 'Garden.md')).text).toContain('- dig the new beds')
+        expect(store.unsavedTargets()).toEqual([])
+    })
+})
+
+describe('renamePage — typing that cannot be saved', () => {
+    it('refuses the rename and leaves the file where it was, when the typing waits on a conflict', async () => {
+        const adapter: DirectoryAdapter = createMemoryDirectoryAdapter({ now: (() => { let t = 0; return () => (t += 1000) })() })
+        await adapter.ensureSkeleton()
+        await adapter.write('pages', 'Shed.md', '---\ntitle: Shed\n---\n- tools')
+        const store = createFilesystemDocumentStore(adapter, { autosaveMs: 60_000 })
+        await store.scan()
+        const shed = store.open('Shed')
+        await store.whenReady('Shed')
+        shed.applyChange({ from: shed.getText().length, to: shed.getText().length, insert: '\n- dig the new beds' })
+        // Another program changes the file meanwhile: the save stops and asks (External change).
+        await adapter.write('pages', 'Shed.md', '---\ntitle: Shed\n---\n- tools and seeds')
+
+        await expect(store.renamePage('Shed', 'Garden', { strategy: 'rewrite' })).rejects.toThrow(
+            '“Shed” cannot be renamed while it has edits and a change made outside EtherPK, which the rename would leave behind. Choose Keep mine or Take disk under External change, then rename it again.',
+        )
+        expect(await adapter.exists('pages', 'Garden.md')).toBe(false)
+        expect((await adapter.read('pages', 'Shed.md')).text).toContain('tools and seeds')
+        expect(shed.getText()).toContain('dig the new beds')
+    })
+
+    it('refuses before the first step moves anything, when the typing that cannot be saved is in a scoped page the rename carries along', async () => {
+        const adapter: DirectoryAdapter = createMemoryDirectoryAdapter({ now: (() => { let t = 0; return () => (t += 1000) })() })
+        await adapter.ensureSkeleton()
+        await adapter.write('pages', 'Shed.md', '---\ntitle: Shed\n---\n- tools')
+        await adapter.write('pages', '[[Shed]] Notes.md', '---\ntitle: "[[Shed]] Notes"\n---\n- oil the hinges')
+        await adapter.write('pages', 'Kitchen.md', '---\ntitle: Kitchen\n---\n- herbs by the [[Shed]]')
+        const store = createFilesystemDocumentStore(adapter, { autosaveMs: 60_000 })
+        await store.scan()
+        const notes = store.open('[[Shed]] Notes')
+        await store.whenReady('[[Shed]] Notes')
+        notes.applyChange({ from: notes.getText().length, to: notes.getText().length, insert: '\n- sharpen the spade' })
+        await adapter.write('pages', '[[Shed]] Notes.md', '---\ntitle: "[[Shed]] Notes"\n---\n- oil the hinges and the lock')
+        const files = async () => Object.fromEntries(await Promise.all((await adapter.list('pages')).map(async (entry) => [entry.name, (await adapter.read('pages', entry.name)).text])))
+        const before = await files()
+
+        await expect(store.renamePage('Shed', 'Garden', { strategy: 'rewrite' })).rejects.toThrow(/^“\[\[Shed\]\] Notes” cannot be renamed/)
+        // Nothing moved: no page renamed, no link rewritten.
+        expect(await files()).toEqual(before)
+    })
+})
+
+describe('the refusal when typing cannot be saved', () => {
+    it('names the control that clears each cause', () => {
+        expect(unsavedRefusal('Shed', 'conflict')).toBe(
+            '“Shed” cannot be renamed while it has edits and a change made outside EtherPK, which the rename would leave behind. Choose Keep mine or Take disk under External change, then rename it again.',
+        )
+        expect(unsavedRefusal('Shed', 'save-failed')).toBe(
+            '“Shed” cannot be renamed until its edits are saved to the folder, since the rename would leave them behind. Choose Retry saving on the notice about the failed save, then rename it again.',
+        )
     })
 })

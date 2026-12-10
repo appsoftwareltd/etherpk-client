@@ -23,6 +23,7 @@ import {
     noteUsed,
     remainingFocusTarget,
     removePanel,
+    replaceInstance,
     seatInstance,
     setPinned,
 } from './model'
@@ -90,19 +91,6 @@ export interface LayoutControllerOptions {
      * limit.
      */
     tabLimit?: () => number | null
-    /**
-     * Called when the tab limit closed tabs, with the tabs and a way to open them again. The
-     * workspace says so in a notice, since a tab closing by itself is otherwise easy to miss.
-     */
-    onTabsClosed?: (closed: ClosedTab[], undo: () => void) => void
-}
-
-/** A tab the tab limit closed: enough to say which it was and to open it again where it was. */
-export interface ClosedTab {
-    panelId: string
-    view: ViewRef
-    /** The Pane it was in. Opened again, it goes back there while that Pane still exists. */
-    paneId: string
 }
 
 const REGION_FOR_SIDE: Record<SidebarSide, Region> = {
@@ -330,54 +318,22 @@ export function createLayoutController(options: LayoutControllerOptions): Layout
         onChange?.()
     }
 
-    // True while the tab limit's undo opens tabs again: those opens close nothing.
-    let reopening = false
-
     /**
      * Apply the person's tab limit after `opened` joined `region`: nothing for a Sidebar, whose
      * tabs the limit neither counts nor closes. In the editor Panes, close the tabs used
-     * longest ago, down to the limit, and tell the workspace which (`tab-limit.ts`). The tab just
-     * opened is spared, and so is one whose View guards its close: it holds work a close would
-     * lose, and the guard is not asked, since asking shows the View's own prompt for a close the
-     * person did not ask for. Nothing is closed while a Layout is being restored: a saved Layout
-     * over the limit opens as it was saved.
+     * longest ago, down to the limit (`tab-limit.ts`). Nothing is said: the limit closes tabs on
+     * every open past it, and a notice for each was noise. The tab just opened is spared, and so
+     * is one whose View guards its close: it holds work a close would lose, and the guard is not
+     * asked, since asking shows the View's own prompt for a close the person did not ask for.
+     * Nothing is closed while a Layout is being restored: a saved Layout over the limit opens as
+     * it was saved.
      */
     function closeTabsOverLimit(region: Region, opened: string): void {
-        if (region !== 'main' || restoring || reopening) return
+        if (region !== 'main' || restoring) return
         const limit = options.tabLimit?.() ?? null
         if (limit === null) return
-        const closed: ClosedTab[] = []
         for (const panelId of tabsOverLimit(model, limit, (id) => id === opened || closeGuards.has(id))) {
-            const location = locatePanel(model, panelId)
-            if (!location) continue
-            closed.push({ panelId, view: location.instance.view, paneId: location.pane.id })
-            removeFromLayout(panelId)
-        }
-        if (closed.length === 0) return
-        let undone = false
-        options.onTabsClosed?.(closed, () => {
-            if (undone) return
-            undone = true
-            reopenTabs(closed)
-        })
-    }
-
-    /**
-     * Open tabs the tab limit closed, each at the end of the Pane it was in, or of the active Pane
-     * when that Pane has gone, behind the tab in front. A tab the person has opened again since is
-     * left where it is. They count as just used, so the next open closes other tabs first.
-     */
-    function reopenTabs(closed: ClosedTab[]): void {
-        reconcile()
-        reopening = true
-        try {
-            for (const tab of closed) {
-                if (locatePanel(model, tab.panelId)) continue
-                const paneId = model.regions.main.panes.some((pane) => pane.id === tab.paneId) ? tab.paneId : undefined
-                placeInstance({ panelId: tab.panelId, view: tab.view }, 'main', 'tab', false, paneId)
-            }
-        } finally {
-            reopening = false
+            if (locatePanel(model, panelId)) removeFromLayout(panelId)
         }
     }
 
@@ -549,6 +505,49 @@ export function createLayoutController(options: LayoutControllerOptions): Layout
         onChange?.()
     }
 
+    /**
+     * `replaceView`: the new View takes the old one's seat, pin, front and keyboard. The renderer
+     * adds it beside the old one, in the old one's group at its seat, before the old one goes, so a
+     * View alone in its Pane never empties the Pane on the way, and nothing in the strip shifts.
+     */
+    function replaceView(from: ViewRef, to: ViewRef): void {
+        reconcile()
+        const fromKey = viewKey(from)
+        const toKey = viewKey(to)
+        if (fromKey === toKey || !openCanonical(fromKey)) return
+        const wasActive = model.activePanelId === fromKey
+        const wasFront = locatePanel(model, fromKey)?.pane.activePanelId === fromKey
+        if (openCanonical(toKey)) replaceWithOpen(fromKey, toKey, wasActive, wasFront)
+        else replaceInPlace(fromKey, { panelId: toKey, view: to }, wasActive, wasFront)
+    }
+
+    /** `replaceView` onto a View that is open already (a rename onto an open page): that tab stays where it is. */
+    function replaceWithOpen(fromKey: string, toKey: string, wasActive: boolean, wasFront: boolean): void {
+        closePanel(fromKey)
+        if (wasActive) focusPanel(toKey)
+        else if (wasFront) frontInItsPane(toKey)
+    }
+
+    /** `replaceView` in the old View's seat, its pin, front and keyboard. */
+    function replaceInPlace(fromKey: string, instance: ViewInstance, wasActive: boolean, wasFront: boolean): void {
+        const placed = replaceInstance(model, fromKey, instance)
+        if (!placed) return
+        // In front of its Pane while another Pane has the keyboard: fronted there alone.
+        const background = wasFront && !wasActive ? { background: true } : {}
+        renderer.addView(placed.instance, {
+            region: placed.region,
+            paneId: placed.pane.id,
+            mode: 'tab',
+            siblingPanelId: fromKey,
+            index: placed.seat,
+            activate: wasFront,
+            ...background,
+        })
+        if (wasActive) renderer.focusView(instance.panelId)
+        renderer.removeView(fromKey)
+        onChange?.()
+    }
+
     /** A handle for what `openViewBeside` opened. `Object.assign` keeps its `region` getter live. */
     function openedBeside(handle: PaneHandle, alreadyInFront = false): OpenedBeside {
         return Object.assign(handle, { alreadyInFront })
@@ -639,6 +638,8 @@ export function createLayoutController(options: LayoutControllerOptions): Layout
         closeView(view) {
             closePanel(viewKey(view))
         },
+
+        replaceView,
 
         closePanel,
 

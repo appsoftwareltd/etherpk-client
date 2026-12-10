@@ -19,7 +19,10 @@
  *   day gives the keys to that day, and one on the tab's own space gives them where the View's
  *   focus policy puts them (`focusText`: the older day last written in, or the entry; nothing on a
  *   phone, where a tap does not raise the keyboard). A press on text there (a backlink's
- *   breadcrumb) is left to the browser, so it can be selected.
+ *   heading path) is left to the browser, so it can be dragged over or double-clicked to select
+ *   and copy. A plain click there that selects nothing gives the keys back afterwards, to the text
+ *   or older day that had them, caret unchanged, as a press on blank space keeps them: without
+ *   that the browser left them on the scroller and typing went nowhere.
  * - A press of the main button in the margin beside the text, where a wide pane centres a column no
  *   wider than Graph Settings → Document width (content-width.ts), puts the caret on the nearest
  *   point of that row and focuses the editor, as a press past the end of a line does; with Shift it
@@ -167,16 +170,68 @@ export function handleEventsBelowText(view: EditorView, options: BelowTextOption
         return true
     }
 
+    /**
+     * Where the keys were when a press on text that focuses a scroller began, so a click that
+     * selects nothing can give them back (`onClick`). Null when the last press was anything else.
+     */
+    let pressOnText: { target: Element; focused: Element | null } | null = null
+
     const onMouseDown = (event: MouseEvent) => {
+        pressOnText = null
         const target = targetElement(event)
         if (event.button !== 0 || !target) return
         if (target === scroller && pressOnScroller(event)) return
-        // Text there (a backlink's breadcrumb) is the person's to select, so the press is left to
-        // the browser. Blank space is not: without this the press focused the scroller, and keys
-        // went nowhere.
-        if (!focusesAScroller(target) || overText(event)) return
+        if (!focusesAScroller(target)) return
+        // Text there (a backlink's heading path) is the person's to select, so the press is left
+        // to the browser, which focuses the scroller; the click that ends it settles the keys.
+        if (overText(event)) {
+            pressOnText = { target, focused: document.activeElement }
+            return
+        }
+        // Blank space is not: without this the press focused the scroller, and keys went nowhere.
         event.preventDefault()
         keepTheKeys(target)
+    }
+
+    /**
+     * The end of a press on text: when it selected nothing (no drag, no double-click) and left
+     * the keys on a scroller, they go back to the text or older day that had them, whose caret is
+     * where it was. When they had been outside this tab, they go where a press on blank space puts
+     * them. A drag or a double-click leaves its selection, and the keys, alone.
+     */
+    const onClick = (event: MouseEvent) => {
+        const press = pressOnText
+        pressOnText = null
+        if (press && event.detail <= 1 && keysLeftOnAScroller()) returnTheKeys(press)
+    }
+
+    /** The keys are on a scroller, and no text is selected. */
+    function keysLeftOnAScroller(): boolean {
+        if (!document.activeElement?.classList.contains('cm-scroller')) return false
+        const selection = document.getSelection()
+        return !selection || selection.isCollapsed
+    }
+
+    function returnTheKeys(press: { target: Element; focused: Element | null }): void {
+        const before = press.focused
+        if (before instanceof HTMLElement && before.isConnected && scroller.contains(before) && !before.classList.contains('cm-scroller')) {
+            focusAgain(before)
+            return
+        }
+        // Outside this tab (or nowhere): the blank-space rule, once the scroller has let them go.
+        ;(document.activeElement as HTMLElement).blur()
+        keepTheKeys(press.target)
+    }
+
+    /**
+     * An editor's text is focused through its view, which puts its own caret back in the page in
+     * place of the collapsed one the click left in the heading path.
+     */
+    function focusAgain(element: HTMLElement): void {
+        const editor = element.closest<HTMLElement>('.cm-editor')
+        const owner = editor ? EditorView.findFromDOM(editor) : null
+        if (owner && owner.contentDOM === element) owner.focus()
+        else element.focus({ preventScroll: true })
     }
 
     // Without this the browser refuses the drop, and then opens the file itself.
@@ -193,10 +248,12 @@ export function handleEventsBelowText(view: EditorView, options: BelowTextOption
     }
 
     scroller.addEventListener('mousedown', onMouseDown)
+    scroller.addEventListener('click', onClick)
     scroller.addEventListener('dragover', onDragOver)
     scroller.addEventListener('drop', onDrop)
     return () => {
         scroller.removeEventListener('mousedown', onMouseDown)
+        scroller.removeEventListener('click', onClick)
         scroller.removeEventListener('dragover', onDragOver)
         scroller.removeEventListener('drop', onDrop)
     }

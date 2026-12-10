@@ -17,6 +17,7 @@ import { defaultMaxImageDisplaySize, uploadAndInsert } from './asset-upload'
 import type { ImageOptimizer } from './image-optimize'
 import { markEditorTornDown, recordEditorSuccessor } from './editor-succession'
 import { editorFixture } from './testing/editor-state-fixture'
+import { uploadPlacesField } from './upload-places'
 
 /**
  * An editor over `doc`, recording the text inserted at each dispatch in the order it received them.
@@ -30,8 +31,9 @@ function fakeView(doc: string | number = 10_000) {
         get state() {
             return state
         },
-        dispatch(spec: TransactionSpec & { changes: { from: number; insert: string } }) {
-            inserts.push({ from: spec.changes.from, insert: spec.changes.insert })
+        dispatch(spec: TransactionSpec & { changes?: { from: number; insert: string } }) {
+            // Only the inserts are recorded: an upload also holds its place with effects (upload-places.ts).
+            if (spec.changes) inserts.push({ from: spec.changes.from, insert: spec.changes.insert })
             state = state.update(spec).state
         },
     } as unknown as EditorView
@@ -174,6 +176,33 @@ describe('uploadAndInsert', () => {
 
         expect(seen).toEqual([...seen].sort((a, b) => a - b)) // monotonic
         expect(seen.at(-1)).toBe(350)
+    })
+
+    it('reports each file’s own bytes, against what that file will store, ending at all of it', async () => {
+        // The upload dialog shows a line per file with its percentage.
+        const { view } = fakeView()
+        const store: AssetStore = {
+            async save({ name, bytes }, onBytes): Promise<SavedAsset> {
+                onBytes?.(Math.floor(bytes.length / 2))
+                onBytes?.(bytes.length - Math.floor(bytes.length / 2))
+                return { ref: `../assets/${name}`, name, stem: name, isImage: false }
+            },
+            async readBytes() {
+                return null
+            },
+            async resolve() {
+                return null
+            },
+            dispose() {},
+        }
+        const seen: [number, number, number][] = []
+        await uploadAndInsert(view, store, [file('a.pdf', 100), file('b.pdf', 41)], 0, { onFileBytes: (index, done, total) => seen.push([index, done, total]) })
+        expect(seen.filter(([i]) => i === 0)).toEqual([
+            [0, 0, 100],
+            [0, 50, 100],
+            [0, 100, 100],
+        ])
+        expect(seen.filter(([i]) => i === 1).at(-1)).toEqual([1, 41, 41])
     })
 
     it('keeps what landed when cancelled, and reports it as cancelled', async () => {
@@ -690,5 +719,115 @@ describe('uploadAndInsert with an image optimiser (ADR 0080)', () => {
         await uploadAndInsert(view, reversingStore(6), files, 0, { optimize: optimizer, concurrency: 4 })
 
         expect(peak).toBe(1)
+    })
+})
+
+/**
+ * Edits while an upload is in flight. The reference used to land at the raw offset the upload
+ * started at, wherever the text had moved: mid word, or at column 0 with the next block left hanging
+ * under it. It lands in the block it was pasted into, on a line of its own as a pasted picture is,
+ * and a deleted block takes nothing.
+ */
+describe('uploadAndInsert: edits made while the bytes are in flight', () => {
+    const png = (stem: string) => buildAssetMarkdown({ ref: `../assets/${stem}.png`, stem, isImage: true }, defaultMaxImageDisplaySize())
+    const image = (name: string) => new File([new Uint8Array(10)], name, { type: 'image/png' })
+    const imageStore = (): { store: AssetStore; release: () => void } => {
+        let release: () => void = () => {}
+        const held = new Promise<void>((r) => (release = r))
+        return {
+            release: () => release(),
+            store: {
+                async save({ name }): Promise<SavedAsset> {
+                    await held
+                    return { ref: `../assets/${name}`, name, stem: name.replace(/\.[^.]+$/, ''), isImage: /\.png$/.test(name) }
+                },
+                async readBytes() {
+                    return null
+                },
+                async resolve() {
+                    return null
+                },
+                dispose() {},
+            },
+        }
+    }
+    /** A view over the fixture editor, as the batch rows use. */
+    const viewOf = (editor: ReturnType<typeof editorFixture>) =>
+        ({
+            get state() {
+                return editor.state
+            },
+            dispatch(spec: TransactionSpec) {
+                editor.dispatch(editor.state.update(spec))
+            },
+        }) as unknown as EditorView
+
+    it('Backspace, Enter and typing before it lands: the picture goes under the block it was pasted into, the new block keeps its place', async () => {
+        const editor = editorFixture('- water the beans|\n- pick the peas')
+        const { store, release } = imageStore()
+        const run = uploadAndInsert(viewOf(editor), store, [image('beds.png')], editor.head())
+        editor.key('Backspace')
+        editor.key('Enter')
+        editor.type('weed')
+        release()
+        await run
+        // The caret stays after what was typed: nothing moves under the keyboard.
+        expect(editor.fixture()).toBe(`- water the bean\n  ${png('beds')}\n- weed|\n- pick the peas`)
+    })
+
+    it('holds a placeholder at the end of the block’s line while the bytes are in flight, and lets it go once they land', async () => {
+        const editor = editorFixture('- water the beans|\n- pick the peas')
+        const { store, release } = imageStore()
+        const run = uploadAndInsert(viewOf(editor), store, [image('beds.png'), image('peas.png')], editor.head())
+        editor.type(' today')
+        const places = editor.state.field(uploadPlacesField)
+        expect(places.map((p) => ({ label: p.label, line: editor.state.doc.lineAt(p.anchor).number }))).toEqual([{ label: 'Uploading 2 files…', line: 1 }])
+        release()
+        await run
+        expect(editor.state.field(uploadPlacesField)).toEqual([])
+        // Both under the block's line, in the order given, and the caret after what was typed.
+        expect(editor.fixture()).toBe(`- water the beans today|\n  ${png('beds')}\n- ${png('peas')}\n- pick the peas`)
+    })
+
+    it('typing on after the caret: the picture goes under the line, never between the words', async () => {
+        const editor = editorFixture('- water the beans|')
+        const { store, release } = imageStore()
+        const run = uploadAndInsert(viewOf(editor), store, [image('beds.png')], editor.head())
+        editor.type(' and peas')
+        release()
+        await run
+        expect(editor.text()).toBe(`- water the beans and peas\n  ${png('beds')}`)
+    })
+
+    it('a block added above meanwhile: the picture still lands in its own block', async () => {
+        const editor = editorFixture('- water the beans|\n- pick the peas')
+        const { store, release } = imageStore()
+        const run = uploadAndInsert(viewOf(editor), store, [image('beds.png')], editor.head())
+        editor.dispatch(editor.state.update({ changes: { from: 0, insert: '- dig the bed\n' } }))
+        release()
+        await run
+        expect(editor.text()).toBe(`- dig the bed\n- water the beans\n  ${png('beds')}\n- pick the peas`)
+    })
+
+    it('started inside a word: it lands after the word, never between its letters', async () => {
+        // Found by Bombadil (pnpm verify:ui uploads, 2026-12-09): a paste with the caret inside a word split it.
+        const editor = editorFixture('- water th|e beans')
+        const { store, release } = imageStore()
+        const run = uploadAndInsert(viewOf(editor), store, [image('beds.png')], editor.head())
+        release()
+        await run
+        // At the start of the next word, where a caret between the two words rests: the space stays with "the".
+        expect(editor.text()).toBe(`- water the \n  ${png('beds')}\n  beans`)
+    })
+
+    it('its block deleted before it lands: the Asset is kept, nothing is inserted, and the outcome names it', async () => {
+        const editor = editorFixture('- water the beans|\n- pick the peas')
+        const { store, release } = imageStore()
+        const run = uploadAndInsert(viewOf(editor), store, [image('beds.png')], editor.head())
+        editor.dispatch(editor.state.update({ changes: { from: 0, to: '- water the beans\n'.length } }))
+        release()
+        const outcome = await run
+        expect(editor.text()).toBe('- pick the peas')
+        expect(outcome).toMatchObject({ uploaded: 1, unplaced: ['beds.png'] })
     })
 })

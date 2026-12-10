@@ -520,6 +520,7 @@
         <ActivityBar
             items={bar.items}
             shortcuts={bar.shortcuts}
+            settings={bar.settings}
             onshortcut={(shortcut) => sidebars?.runShortcut(shortcut)}
             showingPanelId={bar.showingPanelId}
             side={bar.side}

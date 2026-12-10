@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import {
     clampScroll,
+    EDGE_SWIPE_PX,
     fenceBodyRange,
     mapOverflowing,
     mergeOverflowing,
+    PAN_LOCK_PX,
+    panAxis,
+    scrollForPan,
     scrollForThumbDelta,
+    startsAtScreenEdge,
     scrollForTrackClick,
     thumbGeometry,
     wheelHorizontalDelta,
@@ -136,5 +141,42 @@ describe('wheelHorizontalDelta', () => {
 
     it('scales a line-mode delta by the line height (Firefox mouse wheels)', () => {
         expect(wheelHorizontalDelta({ deltaX: 3, deltaY: 0, deltaMode: 1 }, LINE)).toBe(48)
+    })
+})
+
+describe('panAxis', () => {
+    it('decides nothing until the finger has moved the lock distance', () => {
+        expect(panAxis(9, 0)).toBeNull()
+        expect(panAxis(-6, 6)).toBeNull()
+        expect(PAN_LOCK_PX).toBe(10)
+    })
+
+    it('locks to the axis the finger moved further along', () => {
+        expect(panAxis(-12, 3)).toBe('x')
+        expect(panAxis(4, 15)).toBe('y')
+        // A move as far down as across stays the document's: only a clearly sideways move pans code.
+        expect(panAxis(12, 12)).toBe('y')
+    })
+})
+
+describe('startsAtScreenEdge', () => {
+    it('leaves a swipe that starts within 20 px of either side of the screen to the drawers', () => {
+        expect(startsAtScreenEdge(19, 390)).toBe(true)
+        expect(startsAtScreenEdge(372, 390)).toBe(true)
+        expect(startsAtScreenEdge(20, 390)).toBe(false)
+        expect(startsAtScreenEdge(370, 390)).toBe(false)
+        expect(EDGE_SWIPE_PX).toBe(20)
+    })
+})
+
+describe('scrollForPan', () => {
+    it('moves the code with the finger: a swipe to the left shows more of the line', () => {
+        expect(scrollForPan(0, 200, 120, 500)).toBe(80)
+        expect(scrollForPan(80, 120, 160, 500)).toBe(40)
+    })
+
+    it('stops at either end', () => {
+        expect(scrollForPan(0, 100, 300, 500)).toBe(0)
+        expect(scrollForPan(450, 300, 0, 500)).toBe(500)
     })
 })

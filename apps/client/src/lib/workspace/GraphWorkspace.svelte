@@ -35,13 +35,16 @@
     import {
         capturePosition,
         clearPendingRestores,
+        createFormerNames,
         createHistoryEngine,
         createReadingPositions,
         createVisitSnapshots,
         focusEditor,
         focusEditorIfEmpty,
+        formerNameMessage,
         graphUrl,
         restorePosition,
+        type FormerNameStore,
         type HistoryEngine,
         type ReadingPositionStore,
         withSearch,
@@ -67,8 +70,7 @@
         watchMobileLayout,
     } from "#lib/layout/index.js";
     import MobilePresenter from "#lib/layout/renderers/MobilePresenter.svelte";
-    import { readTabLimit, tabLimitOf } from "#lib/layout/tab-limit.js";
-    import { announceTabsClosed } from "#lib/layout/tab-limit-notice.js";
+    import { tabLimitOf } from "#lib/layout/tab-limit.js";
     import {
         refreshTabIndicators,
         type TabMark,
@@ -1079,13 +1081,15 @@
     /**
      * Show the status, replacing whatever was showing. A "Could not …" stays until closed;
      * anything else goes by itself after the rail's shared delay. An extension's notice may carry
-     * one button (`context.notify(text, { action })`), such as the Task Editor's Undo.
+     * one button (`context.notify(text, { action })`), such as the Task Editor's Undo. A notice
+     * that begins with a name a person chose passes its `tone`, so a page called "Could not
+     * sleep" does not read as an error.
      */
-    function notify(text: string, action?: { label: string; run: () => void | Promise<void> }) {
+    function notify(text: string, action?: { label: string; run: () => void | Promise<void> }, tone?: "info" | "error") {
         showNotice({
             id: STATUS_NOTICE,
             text,
-            tone: text.startsWith("Could not") ? "error" : "info",
+            tone: tone ?? (text.startsWith("Could not") ? "error" : "info"),
             ...(action ? { actions: [{ label: action.label, run: action.run, id: "workspace-notice-action" }] } : {}),
         });
     }
@@ -1735,6 +1739,10 @@
         index: () => graphIndex,
         layout: () => controller,
         recents: () => recents,
+        // A name nothing answers to after a rename is kept on this device, so Back onto a history
+        // entry under it reaches the renamed page (former-names.ts). Before the graph opens there
+        // is nothing to keep, and nothing is recorded.
+        formerNames: () => formerNames?.begin() ?? (() => {}),
         renameFavourite,
         renameBookmarks: renameBookmarkConcept,
         // A delete takes the document's favourites and the bookmarks into it along (ADR 0036 §4,
@@ -3479,6 +3487,8 @@
     let conflictError = $state<string | null>(null);
     let navEngine: HistoryEngine | undefined;
     let readingPositions: ReadingPositionStore | undefined;
+    /** This graph's [[Former Name]]s on this device: names left by renames that updated the links. */
+    let formerNames: FormerNameStore | undefined;
     let taskFilter: TaskFilterStore | undefined;
     let backlinksPreferences: BacklinksPreferencesStore | undefined;
     // True while a presenter (re)build is assembling the layout, so transitional
@@ -4038,6 +4048,7 @@
         label: (view) => registry.label(view),
         icon: (view) => registry.icon(view),
         shortcuts: () => activityShortcuts(),
+        settingsButton: { title: "Settings", command: "graph.settings.open" },
         run: (command, args) => {
             if (commandRegistry?.has(command)) void commandRegistry.execute(command, args);
         },
@@ -5567,10 +5578,8 @@
         commandRegistry.register(RESIDENTS.protectedDocuments.command, () => {
             sidebars.reveal(RESIDENTS.protectedDocuments.kind);
         });
-        // The Settings modal, for a surface with no cog of its own. The desktop toolbar carries
-        // one; the mobile presenter's chrome does not, so on a phone the Sidebar offers Settings
-        // from the drawer - through the registry, as Tasks is, so the Sidebar learns nothing about
-        // the workspace's dialogs.
+        // The Settings modal: the Activity Bar's Settings button runs it, on a desktop and in the
+        // phone's drawer, through the registry, so the bar learns nothing about the workspace's dialogs.
         commandRegistry.register(
             "graph.settings.open",
             () => openGraphSettings(),
@@ -6025,16 +6034,14 @@
                 confirmClose: sidebars.confirmClose,
             },
         );
-        // The Sidebars' rows: hide, reorder and move a View, the hidden Views, Settings, Keyboard
-        // shortcuts, the Primary Sidebar's side, Reset workspace (ADR 0198).
+        // The Sidebars' rows: hide, reorder and move a View, the hidden Views, Keyboard shortcuts,
+        // the Primary Sidebar's side, Reset workspace (ADR 0198).
         const detachSidebarRows = registerSidebarCommands(commandRegistry, contributions, {
             binding: sidebars.binding,
             controller: () => controller,
             name: (view) => registry.name(view),
             icon: (view) => registry.icon(view),
             confirmHide: sidebars.confirmHide,
-            // The Explorer's own name for the row, where a phone has it too.
-            settingsRow: { label: "Settings", command: "graph.settings.open" },
         });
         // Copy link to page and Go to address…: the toolbar's field where it shows the address,
         // and a dialog everywhere else.
@@ -6069,6 +6076,7 @@
         // per-Visit snapshots per tab (sessionStorage), and the Visit engine over
         // both. The engine reads the controller lazily — presenter swaps recreate it.
         readingPositions = createReadingPositions(graphId);
+        formerNames = createFormerNames(graphId);
         // The Tasks View's filter: per-device, per-graph, and deliberately NOT in the Layout
         // model — a per-View state slot there would bump LAYOUT_VERSION and discard everyone's
         // saved pane arrangement to persist a filter.
@@ -6122,6 +6130,10 @@
             readingPosition: (key) => readingPositions?.get(key) ?? null,
             saveSnapshot: (id, position) => snapshots.save(id, position),
             loadSnapshot: (id) => snapshots.load(id),
+            // A history entry or an address under a page's [[Former Name]] reaches the page under
+            // its name now, while no document answers to the old name (former-names.ts).
+            formerName: formerNameOf,
+            followedFormerName: (from, to) => notify(formerNameMessage(from.target, to.target), undefined, "info"),
         });
 
         // ── Protection (ADR 0057-0059) ──────────────────────────────────────────────────────
@@ -6541,12 +6553,6 @@
             onViewOpened: (view) => workspaceUsage.viewOpened(view),
             // The person's tab limit: a tab that opens over it closes the tabs used longest ago.
             tabLimit: () => tabLimitOf(personSettings()),
-            onTabsClosed: (closed, undo) =>
-                announceTabsClosed(
-                    closed.map((tab) => registry.title(tab.view)),
-                    readTabLimit(personSettings()).limit,
-                    undo,
-                ),
             // A Sidebar View opens in the Sidebar the person keeps it in (ADR 0199).
             regionFor: (kind) => sidebars.binding.regionForKind(kind),
             onChange: () => {
@@ -6597,7 +6603,7 @@
      * created leads with its Welcome page.
      */
     function openWhatTheAddressNames(layout: LayoutController, restored: boolean): void {
-        const view = viewFromParams();
+        const view = viewTheAddressReaches();
         const reference = view?.kind === "document" ? parseTaskReference(location.href) : null;
         if (view) layout.openView(view);
         else if (restored) openOnToday(layout);
@@ -6664,6 +6670,30 @@
      * `viewUrl` - one place that reads the route params, so both the deep-link path and the
      * popstate path agree about what an address means.
      */
+    /**
+     * The View the address names, or under a page's [[Former Name]] (a reload on a history entry
+     * made before the rename, a bookmark) the renamed page, saying so. `seed()` then writes its
+     * name into the address.
+     */
+    function viewTheAddressReaches(): ViewRef | null {
+        const addressed = viewFromParams();
+        const renamed = addressed ? formerNameOf(addressed) : null;
+        if (!addressed || !renamed) return addressed;
+        notify(formerNameMessage(addressed.target, renamed.target), undefined, "info");
+        return renamed;
+    }
+
+    /**
+     * The document a history entry or an address naming `view` reaches when `view` is under one of
+     * this graph's [[Former Name]]s, or null when it opens as it is: while a document answers to the
+     * old name, by its title or an alias, that document is the one it opens (former-names.ts).
+     */
+    function formerNameOf(view: ViewRef): ViewRef | null {
+        if (view.kind !== "document") return null;
+        const renamed = formerNames?.follow(view.target, (name) => documentNamed(name) ?? (documentExists(name) ? name : null));
+        return renamed ? { kind: "document", target: renamed } : null;
+    }
+
     function viewFromParams(): ViewRef | null {
         const concept = page.params.concept;
         // By the name the index resolves it to, as a wikilink opens it: an alias (a bookmark, a
@@ -8987,6 +9017,7 @@
         flushPersistence();
         clearPendingRestores();
         navEngine = undefined;
+        formerNames = undefined;
         detachReconcile?.();
         detachDocsBridge?.();
         detachDocRemoved?.();
@@ -9767,6 +9798,7 @@
                 <ActivityBar
                     items={activityBar.items}
                     shortcuts={activityBar.shortcuts}
+                    settings={activityBar.settings}
                     onshortcut={sidebars.runShortcut}
                     showingPanelId={activityBar.showingPanelId}
                     side={activityBar.side}

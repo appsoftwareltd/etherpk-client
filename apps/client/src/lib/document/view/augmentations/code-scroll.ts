@@ -29,7 +29,10 @@
  * marks live in a second, default-precedence plugin: a plugin's decorations take its precedence,
  * and the container must nest OUTSIDE the highlight tokens, which a highest-precedence mark would not.
  *
- * The arithmetic (body range, the overflow set, thumb geometry, wheel routing) is pure in
+ * A finger's sideways pan on the body scrolls the block too (the pan handlers on the plugin), locked
+ * to the axis it moved along first, so an up-and-down swipe still scrolls the document.
+ *
+ * The arithmetic (body range, the overflow set, thumb geometry, wheel routing, pan axis) is pure in
  * `code-scroll-core.ts`; the browser rows are in `tests-client/fenced-code-scroll.test.ts`.
  */
 
@@ -45,8 +48,11 @@ import {
     fenceBodyRange,
     mapOverflowing,
     mergeOverflowing,
+    panAxis,
+    scrollForPan,
     scrollForThumbDelta,
     scrollForTrackClick,
+    startsAtScreenEdge,
     thumbGeometry,
     wheelHorizontalDelta,
 } from './code-scroll-core'
@@ -577,8 +583,69 @@ class CodeScrollController {
     }
 }
 
+/** A finger's pan that started on a code block's body: where it went down, and the axis it took. */
+interface Pan {
+    pointerId: number
+    opener: number
+    startX: number
+    startY: number
+    startScroll: number
+    /** Null until the finger has moved PAN_LOCK_PX (code-scroll-core.ts); `y` is the document's, `x` the block's. */
+    axis: 'x' | 'y' | null
+}
+const pans = new WeakMap<EditorView, Pan>()
+
+/**
+ * The block whose body line holds a pointer event's target, and the controller that scrolls it, or
+ * null when the target is no body line of a block that overflows.
+ */
+function overflowingBlockAt(view: EditorView, target: EventTarget | null): { opener: number; controller: CodeScrollController } | null {
+    const host = target instanceof Element ? target.closest<HTMLElement>('.cm-line.gk-code-block') : null
+    if (!host || !view.contentDOM.contains(host)) return null
+    const opener = blockOpenerAt(view, view.posAtDOM(host))
+    const controller = view.plugin(codeScrollPlugin)
+    if (opener === null || !controller || controller.overflowOf(opener) === 0) return null
+    return { opener, controller }
+}
+
 const codeScrollPlugin = ViewPlugin.fromClass(CodeScrollController, {
     eventHandlers: {
+        // A finger's sideways pan on the code scrolls the block, as it would a `<pre>`. The lines
+        // are `touch-action: pan-y` (theme), so the browser keeps an up-and-down pan for the
+        // document and hands a sideways one to these handlers. Nothing moves until the finger has
+        // gone PAN_LOCK_PX, and then only along the axis it went further on. A touch that starts at
+        // either side of the screen is left alone: the edge belongs to the drawers and the system's
+        // back swipe. None of them is taken, so a tap still places the caret and a long press still
+        // selects.
+        pointerdown(event, view) {
+            pans.delete(view)
+            if (event.pointerType !== 'touch' || !event.isPrimary) return false
+            const screenWidth = view.dom.ownerDocument.defaultView?.innerWidth ?? 0
+            if (startsAtScreenEdge(event.clientX, screenWidth)) return false
+            const block = overflowingBlockAt(view, event.target)
+            if (!block) return false
+            const { opener, controller } = block
+            pans.set(view, { pointerId: event.pointerId, opener, startX: event.clientX, startY: event.clientY, startScroll: controller.scrollOf(opener), axis: null })
+            return false
+        },
+        pointermove(event, view) {
+            const pan = pans.get(view)
+            if (!pan || pan.pointerId !== event.pointerId) return false
+            pan.axis ??= panAxis(event.clientX - pan.startX, event.clientY - pan.startY)
+            const controller = view.plugin(codeScrollPlugin)
+            if (pan.axis !== 'x' || !controller) return false
+            controller.scrollTo(pan.opener, scrollForPan(pan.startScroll, pan.startX, event.clientX, controller.overflowOf(pan.opener)))
+            return false
+        },
+        // The browser took the pan for the document (`pointercancel`), or the finger lifted.
+        pointerup(_event, view) {
+            pans.delete(view)
+            return false
+        },
+        pointercancel(_event, view) {
+            pans.delete(view)
+            return false
+        },
         // A sideways wheel (a trackpad swipe, Shift+wheel) over the block scrolls the block; a
         // vertical one stays the editor's. The clipped spans are not scroll containers, so the
         // browser would otherwise do nothing with it.
@@ -611,6 +678,9 @@ function blockOpenerAt(view: EditorView, pos: number): number | null {
 }
 
 const theme = EditorView.baseTheme({
+    // A body line keeps an up-and-down pan for the browser, which scrolls the document, and a
+    // sideways one for the pan handlers above, which scroll the block. Pinch zoom stays the browser's.
+    '.cm-line.gk-code-block': { touchAction: 'pan-y pinch-zoom' },
     // The scroll container: from the line's padding edge, reached back across the whole of the
     // line's padding (`--gk-code-hang`, published by the clamp), to the panel's right edge, and
     // padded (`--gk-code-inner`) so that the line's code starts on the block's code column

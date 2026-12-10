@@ -89,8 +89,11 @@ export function createProtectedDocumentStore(
     const capabilities = inner as DocumentStore & StoreCapabilities
     /**
      * The document each cached wrapper wraps, where the inner store can say. A name moves to
-     * another document when its own leaves it (a Duplicate Name merged, ADR 0157): a wrapper over
-     * the document that left is stale, and must not answer for the name any more.
+     * another document when its own leaves it (a Duplicate Name merged, ADR 0157, or on a Folder
+     * graph a page renamed away and the name taken by a rename or a new page): a wrapper over the
+     * document that left is stale, and must not answer for the name any more. Both stores say: a
+     * Server Backend by the document's id, a Folder graph by its open document's. A store that
+     * cannot say keeps one wrapper per name.
      */
     const wrappedIds = new Map<string, string | undefined>()
     const documentIdOf = (target: string) => capabilities.documentIdOf?.(target)

@@ -21,6 +21,7 @@
     import { getActiveLayoutController } from "#lib/layout/index.js";
     import { openGraphFile } from "#lib/library/open-graph-file.js";
     import {
+        enterRowIndex,
         namePageCount,
         namePageRows,
         pageTurnFor,
@@ -52,8 +53,9 @@
      * the field returns to; Up from the top result goes back to it (`stepSearchHighlight`).
      *
      * Which one it is decides what the keys mean. In the box, Left and Right move the caret and
-     * Enter opens the top result, which shows an Enter hint to say so. On a result, Left and
-     * Right turn its group's page and Enter opens that result.
+     * Enter opens the top result. On a result, Left and Right turn its group's page and Enter
+     * opens that result. Either way the row Enter opens wears the Enter hint (`enterIndex`), and
+     * the pointer moves the highlight too, so the hint follows it.
      */
     let activeIndex = $state<number | null>(null);
     /**
@@ -119,6 +121,8 @@
 
     /** Index of the first text hit, so the template can mark the right row active. */
     const hitOffset = $derived(nameRows.length);
+    /** The row Enter opens, which wears the Enter hint. */
+    const enterIndex = $derived(enterRowIndex(activeIndex, selectable.length));
 
     // Results can change under a stationary highlight — the index catching up, a collaborator's
     // edit arriving — and a highlight must not point past the end. With nothing left at all, it
@@ -180,31 +184,13 @@
         if (event.isComposing) return;
         if (event.key === "Enter") {
             event.preventDefault();
-            // From the box, the top result: the one wearing the Enter hint.
-            choose(selectable[activeIndex ?? 0]);
+            // The row wearing the Enter hint: the highlighted one, or from the box the top result.
+            if (enterIndex !== null) choose(selectable[enterIndex]);
             return;
         }
         if (selectable.length === 0) return;
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            // Claimed in the box too: Down from anywhere in the text goes to the top result,
-            // rather than first moving the caret to the end as a text field would.
-            event.preventDefault();
-            const from = activeIndex;
-            activeIndex = stepSearchHighlight(
-                from,
-                selectable.length,
-                event.key === "ArrowDown" ? 1 : -1,
-            );
-            if (activeIndex !== null) {
-                // Only when it moved. A press against the bottom changes nothing, and a flag left
-                // set would make the next HOVER scroll the list.
-                if (activeIndex !== from) movedByKey = true;
-            } else if (from !== null && input) {
-                // Up from the top result: back in the box, ready to carry on typing.
-                input.focus();
-                input.setSelectionRange(input.value.length, input.value.length);
-            }
-        } else if (
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") stepHighlight(event);
+        else if (
             (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
             activeIndex !== null &&
             // Shift+Arrow and the word-jump chords stay with the field.
@@ -213,6 +199,25 @@
             // Claimed even at the first or last page, so the caret does not move instead.
             event.preventDefault();
             turnPage(activeIndex, event.key === "ArrowRight" ? 1 : -1);
+        }
+    }
+
+    /**
+     * Up or Down. Claimed in the box too: Down from anywhere in the text goes to the top result,
+     * rather than first moving the caret to the end as a text field would.
+     */
+    function stepHighlight(event: KeyboardEvent) {
+        event.preventDefault();
+        const from = activeIndex;
+        activeIndex = stepSearchHighlight(from, selectable.length, event.key === "ArrowDown" ? 1 : -1);
+        if (activeIndex !== null) {
+            // Only when it moved. A press against the bottom changes nothing, and a flag left
+            // set would make the next HOVER scroll the list.
+            if (activeIndex !== from) movedByKey = true;
+        } else if (from !== null && input) {
+            // Up from the top result: back in the box, ready to carry on typing.
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
         }
     }
 
@@ -291,8 +296,30 @@
      * never changes what Enter does.
      */
     let suggestIndex = $state<number | null>(null);
-    /** Esc closes the list for the term being typed; the next keystroke in the box reopens it. */
+    /**
+     * Esc, a press outside the list or the box losing the keyboard closes the list for the term
+     * being typed; the next keystroke in the box reopens it. A phone has no Esc, so the other two
+     * are how a person there puts the list away.
+     */
     let suggestDismissed = $state(true);
+    let suggestList = $state<HTMLUListElement>();
+
+    function dismissSuggestions() {
+        suggestDismissed = true;
+        suggestIndex = null;
+    }
+
+    /**
+     * A press anywhere in the dialog but the list, the box or the ghost text closes the list. The
+     * box losing the keyboard closes it too (`onblur`), but a press on the dialog's own space does
+     * not always move the keyboard, so the press is answered here as well.
+     */
+    function onPanelPointerDown(event: PointerEvent) {
+        if (!showSuggestions || !(event.target instanceof Node)) return;
+        if (suggestList?.contains(event.target) || input?.contains(event.target)) return;
+        if (event.target instanceof Element && event.target.closest(".search__ghost")) return;
+        dismissSuggestions();
+    }
     let values = $state.raw<readonly PropertyValueInfo[]>([]);
     let valuesFor = $state<string | null>(null);
 
@@ -387,8 +414,7 @@
     function listKey(event: KeyboardEvent): boolean {
         if (!showSuggestions || event.isComposing) return false;
         if (event.key === "Escape") {
-            suggestDismissed = true;
-            suggestIndex = null;
+            dismissSuggestions();
             return true;
         }
         if (event.key === "ArrowDown") {
@@ -433,6 +459,7 @@
             aria-label="Search"
             onclick={(event) => event.stopPropagation()}
             onkeydown={(event) => trapTab(event.currentTarget, event)}
+            onpointerdown={onPanelPointerDown}
         >
             <div class="search__box">
                 <input
@@ -461,6 +488,7 @@
                     onkeyup={trackCaret}
                     onclick={trackCaret}
                     onpointerdown={() => (activeIndex = null)}
+                    onblur={dismissSuggestions}
                 />
                 {#if ghost}
                     <!-- The ghost text: the typed letters drawn invisibly, as the box draws them, so
@@ -486,6 +514,7 @@
                     <!-- The combobox's list: keys go to the box (suggestionKey), so a row takes the
                          pointer only. pointerdown is cancelled so the box keeps focus and caret. -->
                     <ul
+                        bind:this={suggestList}
                         id="search-suggestions"
                         class="search__suggest"
                         role="listbox"
@@ -615,13 +644,12 @@
                                     {:else}
                                         <span class="search__muted">{row.detail}</span>
                                     {/if}
-                                    {#if activeIndex === null && index === 0}
+                                    {#if index === enterIndex}
                                         <!--
-                                            What Enter opens from the box. A name row is always
-                                            the top result while there is a query: Names offers
-                                            at least the create row for any text. Hidden from
-                                            assistive tech, where it would only repeat "Enter"
-                                            inside every announcement of the row.
+                                            What Enter opens: the highlighted row, or from the box
+                                            the top result. Hidden from assistive tech, where it
+                                            would only repeat "Enter" inside every announcement of
+                                            the row.
                                         -->
                                         <kbd class="search__enter-hint" data-testid="search-enter-hint" aria-hidden="true"
                                             >Enter</kbd
@@ -758,6 +786,11 @@
                                                     {:else}{segment.text}{/if}
                                                 {/each}
                                             </span>
+                                            {#if index === enterIndex}
+                                                <kbd class="search__enter-hint" data-testid="search-enter-hint" aria-hidden="true"
+                                                    >Enter</kbd
+                                                >
+                                            {/if}
                                         </button>
                                     {/each}
                                     {#if group.matches > group.hits.length}
@@ -1086,9 +1119,19 @@
         font-weight: 400;
     }
     .search__hit {
+        position: relative;
         flex-direction: column;
         gap: 0.125rem;
         padding-left: 1.75rem;
+    }
+    /* A text result's lines run the row's width, so its Enter hint sits over the top right corner
+       on the highlight's own fill, rather than taking room that would rewrap the snippet and move
+       the rows beneath it. */
+    .search__hit .search__enter-hint {
+        position: absolute;
+        top: 0.375rem;
+        right: 1rem;
+        background: var(--gk-surface-2);
     }
     .search__crumb {
         font-size: 0.875rem;

@@ -54,6 +54,7 @@
     import { toggleIndexedTask } from "../task-toggle";
     import { showCascadeNotice } from "../task-cascade-notice";
     import { undoTaskWrite } from "../task-write";
+    import { wholeLinkRuns, type WholeLinkShape } from "../inline-parts";
     import { wikilinkSegmentsInSource } from "../wikilink";
 
     const { view: _view }: { view: ViewRef } = $props();
@@ -468,6 +469,13 @@
         if (pos < text.length) out.push({ text: text.slice(pos), concept: null });
         return out;
     }
+
+    /** How `wholeLinkRuns` reads a row's parts: a link is kept whole on a row with what is written against it. */
+    const LINK_PART_SHAPE: WholeLinkShape<LinkPart> = {
+        isLink: (part) => part.concept !== null,
+        text: (part) => (part.concept === null ? part.text : null),
+        withText: (part, text) => ({ ...part, text }),
+    };
 
     /**
      * An ancestor's label for the breadcrumb. An ancestor is often itself a [[Task]], whose
@@ -902,9 +910,7 @@
                                                  Filter to that concept instead, which read as a link that
                                                  went nowhere; narrowing to a name is the box's job. A
                                                  concept with no page yet is dashed, as the editor draws it. -->
-                                            {#each linkParts(shown.text) as part, i (i)}
-                                                {#if part.concept !== null}
-                                                    <span
+                                            {#snippet linkPart(part: LinkPart)}{#if part.concept !== null}<span
                                                         role="button"
                                                         tabindex="0"
                                                         data-testid="tasks-row-wikilink"
@@ -922,9 +928,14 @@
                                                                 openConcept(part.concept!);
                                                             }
                                                         }}>{part.text}</span
-                                                    >
-                                                {:else}{part.text}{/if}
-                                            {/each}
+                                                    >{:else}{part.text}{/if}{/snippet}
+                                            <!-- A link and what is written against it are one box, so a row never
+                                                 breaks inside the link while it fits, nor between it and a bracket
+                                                 or comma against it; a finished task's strike is carried into the box. -->
+                                            {#each wholeLinkRuns(linkParts(shown.text), LINK_PART_SHAPE) as run, r (r)}{#if run.whole}<span
+                                                        class={["inline-block max-w-full wrap-anywhere", isDone(hit) && "line-through"]}
+                                                        >{#each run.parts as { part, index } (index)}{@render linkPart(part)}{/each}</span
+                                                    >{:else}{@render linkPart(run.part)}{/if}{/each}
                                         </span>
                                         <span class="ml-1 inline-flex flex-wrap gap-1 align-middle">
                                             {#if tags.priority !== null}

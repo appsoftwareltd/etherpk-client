@@ -130,6 +130,14 @@ export interface LayoutController {
     frontPanelOf(region: Region): string | null
     closeView(view: ViewRef): void
     /**
+     * Show `to` in the place of the open View `from`: a rename re-keys its tab this way (ADR 0065).
+     * The new View takes the old one's seat in the same Pane, its pin, its place in front of the
+     * Pane and, when the old one was the active View, the keyboard; nothing else moves. When `to`
+     * is open already (a rename onto a page that is open), `from` closes and `to` stays where it
+     * is, brought forward if `from` was in front. A no-op when `from` is not open.
+     */
+    replaceView(from: ViewRef, to: ViewRef): void
+    /**
      * Ask a View before its tab closes. A guard that answers false keeps the tab open, and is then
      * the View's to explain (a PDF holding a signature nobody saved). Returns the way to stop asking.
      */
@@ -332,6 +340,11 @@ export interface ViewPlacement {
      * following it (ADR 0155).
      */
     background?: boolean
+    /**
+     * For reveal/tab: the seat in the strip, counted from 0, when the View takes the place of one
+     * already there ({@link LayoutController.replaceView}). Absent, the View joins the end.
+     */
+    index?: number
 }
 
 /**

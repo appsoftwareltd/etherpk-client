@@ -10,6 +10,11 @@ interface Screen {
     fun pickFolder(): CompletableFuture<Uri?>
     fun createDocument(name: String, type: String): CompletableFuture<SaveTarget>
     fun openExternal(url: String)
+    /**
+     * Open [url], an account page, in a browser tab over this activity (a Custom Tab), whose close
+     * button comes back to the app. Falls back to [openExternal] without a browser that has one.
+     */
+    fun openOverApp(url: String)
     fun print(): CompletableFuture<Unit>
     fun setTheme(dark: Boolean)
     fun closeAnswered(allow: Boolean)

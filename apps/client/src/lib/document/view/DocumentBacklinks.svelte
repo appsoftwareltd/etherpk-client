@@ -8,8 +8,10 @@
      * The list is `BacklinksList` and the loading is `backlinks-loader.ts`, both shared with the
      * panel, so the two show the same references. Nothing is drawn until the first answer, and
      * nothing when there are none (the editor then looks exactly as it did before), so
-     * `ondrawnchange` tells DocumentView when to make room for it. A failure is one line with
-     * **Try again**.
+     * `ondrawnchange` tells DocumentView when to make room for it. An answer slower than
+     * {@link SLOW_ANSWER_MS} (a page linked from thousands of documents, or one asked for while
+     * the index is rebuilt) is waited for under a loading line, so the wait is seen. A failure is
+     * one line with **Try again**.
      *
      * **Collapsed** is one setting for every document, per graph on this device
      * (`backlinks-preferences.ts`): a person who wants a clean editor sets it once. Collapsed, the
@@ -20,6 +22,7 @@
      */
     import { onDestroy, onMount, untrack } from "svelte";
 
+    import LoadingSweep from "#lib/components/LoadingSweep.svelte";
     import type { ViewVisibility } from "#lib/layout/index.js";
     import { workspaceService } from "#lib/workspace/workspace-services.js";
 
@@ -53,19 +56,55 @@
     let collapsed = $state(preferences?.get().collapsedBelowDocuments ?? false);
 
     const index = getActiveGraphIndex();
+    /** How long an answer may take before the section shows that it is waiting for one. */
+    const SLOW_ANSWER_MS = 400;
     /** Whether the section is drawn now, as last told to DocumentView. */
     let drawn = false;
+    /** The answer being waited for has taken longer than `SLOW_ANSWER_MS`. */
+    let slow = $state(false);
+    let slowTimer: ReturnType<typeof setTimeout> | undefined;
     const loader = createBacklinksLoader({
         index,
         onScreen: visibility?.onScreen ?? true,
         onChange(next) {
+            if (next.status !== "loading") keysWaiting = waitingLine?.contains(document.activeElement) ?? false;
             backlinks = next;
-            const nowDrawn = (next.status === "ready" && next.count > 0) || next.status === "failed";
-            if (nowDrawn === drawn) return;
-            drawn = nowDrawn;
-            ondrawnchange?.(nowDrawn);
+            if (next.status !== "loading") {
+                clearTimeout(slowTimer);
+                slowTimer = undefined;
+                slow = false;
+            } else if (slowTimer === undefined && !slow) {
+                slowTimer = setTimeout(() => {
+                    slowTimer = undefined;
+                    slow = true;
+                    tellDrawn();
+                }, SLOW_ANSWER_MS);
+            }
+            tellDrawn();
         },
     });
+
+    /** The loading line, drawn while the answer is slow. */
+    let waitingLine: HTMLElement | undefined = $state();
+    /**
+     * The keys were on the loading line when the answer came (Go to backlinks while it was slow),
+     * read before the line goes: the heading takes them, as Go to backlinks would have given them
+     * to it. Not when they had moved elsewhere meanwhile.
+     */
+    let keysWaiting = false;
+    function takeWaitingKeys(toggle: HTMLElement) {
+        if (!keysWaiting) return;
+        keysWaiting = false;
+        toggle.focus({ preventScroll: true });
+    }
+
+    /** Tell DocumentView when the section starts or stops being drawn. */
+    function tellDrawn() {
+        const nowDrawn = (backlinks.status === "ready" && backlinks.count > 0) || backlinks.status === "failed" || (backlinks.status === "loading" && slow);
+        if (nowDrawn === drawn) return;
+        drawn = nowDrawn;
+        ondrawnchange?.(nowDrawn);
+    }
     let backlinks = $state.raw<BacklinksState>(loader.state());
     /** A link to this document, by its name or an alias: emphasised while highlighting. */
     const matches = $derived(linksToConcept(concept, index?.candidate));
@@ -93,6 +132,7 @@
     });
     onDestroy(() => {
         unsubPreferences?.();
+        clearTimeout(slowTimer);
         loader.destroy();
     });
 </script>
@@ -107,8 +147,24 @@
     >
         <p class="error" data-testid="document-backlinks-error">
             Could not load the backlinks: the graph's index did not answer.
-            <button type="button" class="gk-link ml-1" onclick={() => loader.retry()}>Try again</button>
+            <button type="button" class="gk-link ml-1" data-document-backlinks-focus onclick={() => loader.retry()}>Try again</button>
         </p>
+    </section>
+{:else if backlinks.status === "loading" && slow}
+    <section
+        class="document-backlinks"
+        style:--content-pad-x={CONTENT_PAD_X}
+        aria-label="Backlinks"
+        aria-busy="true"
+        data-testid="document-backlinks-loading"
+        data-document-backlinks
+    >
+        <!-- Go to backlinks focuses this line while the answer is slow (document-backlinks.ts), and
+             the heading takes the keys over once the backlinks arrive. -->
+        <div class="waiting" tabindex="-1" data-document-backlinks-focus bind:this={waitingLine}>
+            <LoadingSweep label="Loading backlinks" />
+            <span>Loading backlinks to <strong>{concept}</strong>…</span>
+        </div>
     </section>
 {:else if backlinks.status === "ready" && backlinks.count > 0}
     <section
@@ -130,6 +186,7 @@
                     data-tooltip={collapsed ? "Show the backlinks below every document" : "Hide the backlinks below every document"} aria-description={collapsed ? "Show the backlinks below every document" : "Hide the backlinks below every document"}
                     data-testid="document-backlinks-toggle"
                     data-document-backlinks-toggle
+                    {@attach takeWaitingKeys}
                     onclick={() => setPreferences({ collapsedBelowDocuments: !collapsed })}
                 >
                     <span class="chevron" class:chevron--open={!collapsed} aria-hidden="true">›</span>
@@ -237,5 +294,17 @@
     .error {
         margin: 0;
         color: var(--gk-text-muted);
+    }
+    /* The sweep and its line, as Search's wait reads (SearchModal.svelte). */
+    .waiting {
+        display: flex;
+        flex-direction: column;
+        gap: 0.375rem;
+        color: var(--gk-text-muted);
+    }
+    .waiting:focus-visible {
+        outline: 2px solid var(--gk-accent, #2563eb);
+        outline-offset: 2px;
+        border-radius: 4px;
     }
 </style>

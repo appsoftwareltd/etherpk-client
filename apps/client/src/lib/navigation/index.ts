@@ -17,6 +17,7 @@ export {
     createReadingPositions,
     type ReadingPositionStore,
 } from './reading-positions'
+export { FORMER_NAMES_KEY_PREFIX, createFormerNames, formerNameMessage, type FormerNameStore } from './former-names'
 export { VISIT_SNAPSHOTS_KEY, createVisitSnapshots, type VisitSnapshots } from './visit-snapshots'
 export {
     createHistoryEngine,

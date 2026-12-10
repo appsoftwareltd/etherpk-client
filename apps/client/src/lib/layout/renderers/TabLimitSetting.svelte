@@ -97,7 +97,7 @@
         <p class="gk-hint" id="tab-limit-hint">
             {#if kept.on}
                 When a tab you open takes the main area past the number above, EtherPK closes the tabs you used
-                longest ago and shows a notice with Undo. A pinned tab and the tab in front of each pane stay open.
+                longest ago. A pinned tab and the tab in front of each pane stay open.
             {:else}
                 Tabs stay open until you close them, and you can open as many as you like.
             {/if}

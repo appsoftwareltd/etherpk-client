@@ -110,6 +110,37 @@ export function wheelHorizontalDelta(
     return e.deltaMode === 0 ? e.deltaX : e.deltaX * linePx
 }
 
+/** How far (px) a finger moves before a pan on a code block is given to one axis. */
+export const PAN_LOCK_PX = 10
+
+/** A touch that starts this close (px) to either side of the screen is left to the drawers and the system's back swipe. */
+export const EDGE_SWIPE_PX = 20
+
+/**
+ * The axis a finger's pan on a code block is locked to once it has moved (`dx`, `dy`) from where it
+ * went down, or null while it has moved less than {@link PAN_LOCK_PX} along both. `x` only for a move
+ * further across than down: a diagonal one stays the document's to scroll.
+ */
+export function panAxis(dx: number, dy: number, lockPx = PAN_LOCK_PX): 'x' | 'y' | null {
+    const across = Math.abs(dx)
+    const down = Math.abs(dy)
+    if (across < lockPx && down < lockPx) return null
+    return across > down ? 'x' : 'y'
+}
+
+/** Whether a touch at `x` on a `screenWidth`-wide screen starts within {@link EDGE_SWIPE_PX} of either side. */
+export function startsAtScreenEdge(x: number, screenWidth: number, edgePx = EDGE_SWIPE_PX): boolean {
+    return x < edgePx || x > screenWidth - edgePx
+}
+
+/**
+ * The scroll a pan reaches: the code follows the finger, so a finger moved left from `startX` to `x`
+ * shows more of the line. Clamped to the block's overflow.
+ */
+export function scrollForPan(startScroll: number, startX: number, x: number, overflow: number): number {
+    return clampScroll(startScroll - (x - startX), overflow)
+}
+
 function round2(n: number): number {
     return Math.round(n * 100) / 100
 }

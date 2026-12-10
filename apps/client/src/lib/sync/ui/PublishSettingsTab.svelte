@@ -1165,15 +1165,17 @@
                                         {:else if savedRepository && repositoryCheck === "branch-missing"}
                                             {savedRepository.owner}/{savedRepository.name} has no branch "{savedRepository.branch}" yet. A publish never creates one, in case the name is mistyped.
                                         {:else if savedRepository && repositoryCheck === "unchecked"}
-                                            Saved. Set a GitHub token above to check it.
+                                            Saved. Set a GitHub token to check it.
                                         {:else if savedRepository}
                                             {savedRepository.checkedAt ? "Saved." : "Saved, not checked yet. The first publish checks it."}{#if savedRepository.publishedAt} Last published {new Date(savedRepository.publishedAt).toLocaleString()}.{/if}
                                         {/if}
                                     </span>
+                                    <!-- Right after the words that ask for it, on their line: the token's field is
+                                         elsewhere on the tab, and the link takes the person there. -->
+                                    {#if repositoryCheck === "unchecked" && !token.set}
+                                        <button type="button" class={linkButton} onclick={() => void focusTokenField()} data-testid="publication-{p.id}-set-token">Set a GitHub token</button>
+                                    {/if}
                                 </div>
-                                {#if repositoryCheck === "unchecked" && !token.set}
-                                    <button type="button" class={linkButton} onclick={() => void focusTokenField()} data-testid="publication-{p.id}-set-token">Set a GitHub token</button>
-                                {/if}
                             </form>
 
                             {#if confirmation && savedRepository}

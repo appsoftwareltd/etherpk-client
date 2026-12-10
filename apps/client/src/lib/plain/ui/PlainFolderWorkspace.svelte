@@ -50,8 +50,7 @@
     import type { MobileRenderer } from '#lib/layout/renderers/mobile-renderer.svelte.js'
     import { refreshTabIndicators } from '#lib/layout/renderers/tab-renderer.js'
     import { registerTabCommands } from '#lib/layout/tab-commands.js'
-    import { readTabLimit, tabLimitOf } from '#lib/layout/tab-limit.js'
-    import { announceTabsClosed } from '#lib/layout/tab-limit-notice.js'
+    import { tabLimitOf } from '#lib/layout/tab-limit.js'
     import { IMAGE_DISPLAY_SIZE_OFF } from '#lib/storage/fs/graph-settings.js'
     import { describeFilesystemSaveFailure } from '#lib/storage/fs/save-error-copy.js'
     import { createIdbGraphRegistry } from '#lib/storage/graph-registry-idb.js'
@@ -315,6 +314,7 @@
         // The buttons above the file tree, under their names, on a phone: its top bar has neither, and
         // on a desktop they are at the toolbar's centre (ADR 0198, amended 2026-12-07).
         shortcuts: () => (useMobile ? FOLDER_BUTTONS : []),
+        settingsButton: { title: 'Folder settings', command: 'plain.settings' },
         run: (command, args) => runFromButton(command, args),
         chord,
         settled: () => !disposed,
@@ -730,12 +730,6 @@
             regionFor: (kind) => sidebars.binding.regionForKind(kind),
             // The person's tab limit: a tab that opens over it closes the tabs used longest ago.
             tabLimit: () => tabLimitOf(personSettings()),
-            onTabsClosed: (closed, undo) =>
-                announceTabsClosed(
-                    closed.map((tab) => registry.title(tab.view)),
-                    readTabLimit(personSettings()).limit,
-                    undo,
-                ),
             onChange: () => {
                 scheduleSave()
                 sidebars.binding.noteLayoutChanged()
@@ -1043,7 +1037,6 @@
                         name: (view) => registry.name(view),
                         icon: (view) => registry.icon(view),
                         confirmHide: sidebars.confirmHide,
-                        settingsRow: { label: 'Folder settings', command: 'plain.settings' },
                     }),
                     registerSpellingCommands(commands, contributions),
                     registerFileEditorCommands(commands, contributions, { editors: fileEditors, activePath: () => activePath }),
@@ -1176,6 +1169,7 @@
                 <ActivityBar
                     items={activityBar.items}
                     shortcuts={activityBar.shortcuts}
+                    settings={activityBar.settings}
                     onshortcut={sidebars.runShortcut}
                     showingPanelId={activityBar.showingPanelId}
                     side={activityBar.side}

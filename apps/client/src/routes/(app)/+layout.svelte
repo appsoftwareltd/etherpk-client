@@ -12,6 +12,7 @@
     import RecoveryCodeHost from "#lib/sync/ui/RecoveryCodeHost.svelte";
     import { buildApplicationNavigation, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
     import ApplicationHeader from "@appsoftwareltd/etherpk-shared/application-header";
+    import { linkOpening } from "#lib/native/links.js";
     import { suppressBrowserChords } from "#lib/surface/index.js";
     import { startPersonSettingsSync } from "#lib/person-settings/person-settings-sync.js";
     import { appHeaderHiddenOnPhone } from "#lib/workspace/app-header.svelte.js";
@@ -99,6 +100,7 @@
             itemMenu={{ label: "Graphs", panel: graphsMenu }}
             {mobileUtilities}
             brandHref={data.deploymentHomeUrl}
+        linkOpening={linkOpening("same-tab")}
             brandAside={graphStatusDot}
             testId="app-navbar"
             mobileToggleTestId="mobile-nav-toggle"

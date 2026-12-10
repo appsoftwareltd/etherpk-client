@@ -54,6 +54,13 @@ export interface HistoryEngineOptions {
     readingPosition(viewKey: string): ViewPosition | null
     saveSnapshot(visitId: number, position: ViewPosition | null): void
     loadSnapshot(visitId: number): ViewPosition | null
+    /**
+     * The View a history entry or an address naming `view` now reaches, when `view` is under a
+     * [[Former Name]] (`former-names.ts`), or null when it opens as it is. Absent, nothing is followed.
+     */
+    formerName?(view: ViewRef): ViewRef | null
+    /** A Former Name was followed: `from`, which the entry named, opened as `to`. The workspace says so. */
+    followedFormerName?(from: ViewRef, to: ViewRef): void
 }
 
 export interface HistoryEngine {
@@ -107,6 +114,28 @@ export function createHistoryEngine(options: HistoryEngineOptions): HistoryEngin
         options.saveSnapshot(current.id, options.capture(canonicalKey(current.panelId)))
     }
 
+    /**
+     * The View an entry naming `named` opens, and the Visit it becomes: under a [[Former Name]],
+     * the renamed page's, keeping the entry's id (its snapshot) and Pane; otherwise as it is.
+     */
+    function following(named: ViewRef, state: VisitState): { view: ViewRef; state: VisitState } {
+        const renamed = options.formerName?.(named) ?? null
+        if (renamed === null) return { view: named, state }
+        return { view: renamed, state: { ...state, panelId: viewKey(renamed) } }
+    }
+
+    /**
+     * Once an entry under a Former Name has opened the renamed page: the entry is written again
+     * under the page's name now, in place, so the address and the next Back there name it, and the
+     * workspace says what happened.
+     */
+    function rewriteFollowed(entry: VisitState, view: ViewRef, state: VisitState): void {
+        if (state.panelId === entry.panelId) return
+        options.followedFormerName?.(parseViewKey(canonicalKey(entry.panelId)), view)
+        const url = viewUrl(graph, view)
+        if (url !== null) options.replaceUrl(url, state)
+    }
+
     function restoreFor(state: VisitState): void {
         const key = canonicalKey(state.panelId)
         const position = options.loadSnapshot(state.id) ?? options.readingPosition(key)
@@ -153,22 +182,24 @@ export function createHistoryEngine(options: HistoryEngineOptions): HistoryEngin
             options.replaceUrl(active.url, visit)
         },
 
-        apply(state) {
-            if (state.id === current?.id) return
+        apply(popped) {
+            if (popped.id === current?.id) return
             leaveCurrent()
             const controller = options.controller()
             if (!controller) return
+            const { view, state } = following(parseViewKey(canonicalKey(popped.panelId)), popped)
             applying = true
             try {
                 // openView is exactly Back's contract: focus when open, reopen when
                 // closed — original pane if it survives, else natural placement.
-                controller.openView(parseViewKey(canonicalKey(state.panelId)), {
+                controller.openView(view, {
                     paneId: state.paneId,
                 })
             } finally {
                 applying = false
             }
             current = state
+            rewriteFollowed(popped, view, state)
             restoreFor(state)
         },
 
@@ -178,21 +209,23 @@ export function createHistoryEngine(options: HistoryEngineOptions): HistoryEngin
             if (active?.panelId === panelId) options.replaceUrl(active.url, current)
         },
 
-        visitFromUrl(view) {
-            const targetKey = viewKey(view)
-            if (targetKey === (current && canonicalKey(current.panelId))) return
+        visitFromUrl(addressed) {
+            if (viewKey(addressed) === (current && canonicalKey(current.panelId))) return
             leaveCurrent()
             const controller = options.controller()
             if (!controller) return
+            // A real navigation already created/holds the history entry; adopt it
+            // as a fresh Visit (its snapshot accrues under the new id) — no push.
+            const adopted: VisitState = { id: nextId(), panelId: viewKey(addressed) }
+            const { view, state } = following(addressed, adopted)
             applying = true
             try {
                 controller.openView(view)
             } finally {
                 applying = false
             }
-            // A real navigation already created/holds the history entry; adopt it
-            // as a fresh Visit (its snapshot accrues under the new id) — no push.
-            current = { id: nextId(), panelId: targetKey }
+            current = state
+            rewriteFollowed(adopted, view, state)
             restoreFor(current)
         },
     }

@@ -7,6 +7,7 @@ import {
     enclosingLinkClose,
     isInFrontmatter,
     matchScore,
+    strongerMatchesOnly,
     openWikilinkContext,
     queryForWikilinkCompletion,
     rankWikilinkCompletions,
@@ -143,6 +144,32 @@ describe('matchScore', () => {
     it('matches everything on an empty query', () => {
         expect(matchScore('Anything', '')).toBe(0)
     })
+
+    it('ranks a match at the start of a later word above one inside a word', () => {
+        // "gar" starts the word Garden in "Kitchen Garden", and sits inside "Cigar Box".
+        const wordStart = matchScore('Kitchen Garden', 'gar')!
+        const inside = matchScore('Cigar Box', 'gar')!
+        expect(wordStart).toBeLessThan(300)
+        expect(wordStart).toBeGreaterThan(inside)
+        // A hyphen or slash starts a word too.
+        expect(matchScore('Seed-Garden', 'gar')!).toBeGreaterThan(inside)
+        expect(matchScore('Shed/Garden', 'gar')!).toBeGreaterThan(inside)
+    })
+})
+
+describe('strongerMatchesOnly', () => {
+    it('drops subsequence matches when a prefix, word-start or substring match exists', () => {
+        const scores = [300, 50, 191, 50, 249]
+        expect(strongerMatchesOnly(scores, (s) => s)).toEqual([300, 191, 249])
+    })
+
+    it('keeps subsequence matches when nothing matches better', () => {
+        expect(strongerMatchesOnly([50, 50], (s) => s)).toEqual([50, 50])
+    })
+
+    it('keeps everything for an empty query, where every score is 0', () => {
+        expect(strongerMatchesOnly([0, 0, 0], (s) => s)).toEqual([0, 0, 0])
+    })
 })
 
 describe('rankWikilinkCompletions', () => {
@@ -173,6 +200,18 @@ describe('rankWikilinkCompletions', () => {
         const order = rankWikilinkCompletions(candidates, '').map((r) => r.kind)
         expect(order.indexOf('alias')).toBeGreaterThan(order.lastIndexOf('page'))
         expect(order.indexOf('pageless')).toBeGreaterThan(order.indexOf('alias'))
+    })
+
+    it('lists no letters-in-order match while a name holds the typed text', () => {
+        // "beans" is a prefix of Beans Plan; B-e-a-n-s spelt out in Bed Easter Ants Notes Shed
+        // is only letters in order, so it is left out.
+        const graph: ConceptCandidate[] = [
+            { display: 'Beans Plan', key: 'beans plan', kind: 'page' },
+            { display: 'Bed Easter Ants Notes Shed', key: 'bed easter ants notes shed', kind: 'page' },
+        ]
+        expect(rankWikilinkCompletions(graph, 'beans').map((r) => r.label)).toEqual(['Beans Plan', 'beans'])
+        // With no name holding "bens", the letters-in-order matches are all there is, so they stay.
+        expect(rankWikilinkCompletions(graph, 'bens').map((r) => r.label)).toEqual(['Beans Plan', 'Bed Easter Ants Notes Shed', 'bens'])
     })
 
     it('ranks an exact match (even an alias) above a mere prefix match', () => {

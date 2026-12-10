@@ -10,6 +10,7 @@
      */
     import { type RenameLinkStrategy, type RenamePlan, mergeCount, scopedAliasRewrites } from "#lib/storage/rename.js";
     import { conceptKey } from "#lib/storage/fs/identity.js";
+    import { documentsLinkPhrase, documentsWord } from "./rename-impact.js";
 
     let {
         concept,
@@ -40,7 +41,6 @@
     const mergesIntoAlias = $derived(
         plan?.direct.merges && plan.direct.into !== plan.direct.to ? plan.direct.into : null,
     );
-    const documentsWord = (n: number) => (n === 1 ? "document" : "documents");
     /** Aliases that name the concept as a scope, which the rename carries along (ADR 0038, amended 2026-10-03). */
     const aliasRewrites = $derived(plan ? scopedAliasRewrites(plan) : []);
     /** The page whose alias the concept is, when the rename renames an alias rather than a title. */
@@ -156,7 +156,7 @@
         {:else if linkCount === 0}
             Nothing links to "{concept}" yet, so there is nothing to update.
         {:else}
-            {linkCount} {documentsWord(linkCount)} link to "{concept}" and will be updated to say the new name.
+            {documentsLinkPhrase(linkCount)} to "{concept}" and will be updated to say the new name.
         {/if}
     </p>
 {:else}
@@ -167,7 +167,7 @@
             {:else if linkCount === 0}
                 Nothing links to this page yet
             {:else}
-                {linkCount} {linkCount === 1 ? "document links" : "documents link"} to "{concept}"
+                {documentsLinkPhrase(linkCount)} to "{concept}"
             {/if}
         </legend>
         <div class="space-y-2">

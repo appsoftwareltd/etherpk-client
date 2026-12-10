@@ -17,7 +17,7 @@ import { renameSteps } from '#lib/storage/rename.js'
 import { type DbBacklinkGroup, referencedInBody } from '#lib/document/index-db.js'
 import { reachedWithin } from '#lib/reached-within.js'
 import { cascadeFor, isScopedBy, movedConcept } from '#lib/document/wikilink/rename.js'
-import { parseViewKey, viewKey } from '#lib/layout/view-ref.js'
+import { parseViewKey } from '#lib/layout/view-ref.js'
 import { conceptKey } from '#lib/storage/fs/identity.js'
 
 interface DocumentMutationStore {
@@ -57,9 +57,13 @@ export const PREVIEW_CATCH_UP_MS = 1_500
 
 interface DocumentMutationLayout {
     closeView(view: { kind: string; target: string }): void
-    openView(view: { kind: string; target: string }, options?: { activate?: boolean; paneId?: string }): unknown
+    /**
+     * Show `to` in the place of the open View `from`: its seat in its strip, its pin, its place in
+     * front and the keyboard (`LayoutController.replaceView`). A no-op when `from` is not open.
+     */
+    replaceView(from: { kind: string; target: string }, to: { kind: string; target: string }): void
     isOpen(view: { kind: string; target: string }): boolean
-    /** The arrangement, for which tab is at the front of its Pane. */
+    /** The arrangement, for the Views open in it. */
     serialize(): {
         model: { regions: Record<string, { panes: { id: string; views: { panelId: string }[]; activePanelId: string | null }[] }> }
     }
@@ -79,15 +83,10 @@ function openDocumentTargets(layout: DocumentMutationLayout): string[] {
     return out
 }
 
-/**
- * An open View about a concept, a [[Kanban Board]] or a [[Map View]]: its kind and concept, the
- * Pane holding it, and whether it is that Pane's front tab.
- */
+/** An open View about a concept, a [[Kanban Board]] or a [[Map View]]: its kind and concept. */
 interface OpenConceptView {
     kind: string
     target: string
-    paneId: string
-    front: boolean
 }
 
 /** Every View about a concept open anywhere, read before a rename moves anything. */
@@ -97,7 +96,7 @@ function openConceptViews(layout: DocumentMutationLayout, followsConcept: (kind:
         for (const pane of region.panes) {
             for (const v of pane.views) {
                 const ref = parseViewKey(v.panelId)
-                if (followsConcept(ref.kind)) out.push({ kind: ref.kind, target: ref.target, paneId: pane.id, front: pane.activePanelId === v.panelId })
+                if (followsConcept(ref.kind)) out.push({ kind: ref.kind, target: ref.target })
             }
         }
     }
@@ -106,46 +105,25 @@ function openConceptViews(layout: DocumentMutationLayout, followsConcept: (kind:
 
 /**
  * Re-key each View in `views` whose concept `moved` names a new name for (ADR 0113): the View
- * is retitled in place, in the same Pane, and one at the front stays at the front. The new View
- * opens before the old one closes, so a Pane the View had to itself is never emptied and removed
- * from under it. Extensions hear the rename first (`conceptRenamed`), so a View that starts from
+ * is retitled in place, keeping its seat in its strip, and one at the front stays at the front
+ * (`replaceView`). Extensions hear the rename first (`conceptRenamed`), so a View that starts from
  * state its extension keeps under the old name (a Kanban Board's) finds it handed over.
  */
 function moveConceptViews(layout: DocumentMutationLayout, views: readonly OpenConceptView[], moved: (concept: string) => string | undefined): void {
     for (const view of views) {
         const to = moved(view.target)
         if (to === undefined || to === view.target) continue
-        layout.openView({ kind: view.kind, target: to }, { activate: view.front, paneId: view.paneId })
-        layout.closeView({ kind: view.kind, target: view.target })
+        layout.replaceView({ kind: view.kind, target: view.target }, { kind: view.kind, target: to })
     }
-}
-
-/** Where the document's tab is: the Pane holding it, and whether it is that Pane's front tab. */
-interface DocumentPlace {
-    paneId: string
-    front: boolean
-}
-
-/** The Pane holding the document's tab, or null when it is not open. */
-function documentPlace(layout: DocumentMutationLayout, target: string): DocumentPlace | null {
-    const key = viewKey({ kind: 'document', target })
-    for (const region of Object.values(layout.serialize().model.regions)) {
-        for (const pane of region.panes) {
-            if (pane.views.some((v) => v.panelId === key)) return { paneId: pane.id, front: pane.activePanelId === key }
-        }
-    }
-    return null
 }
 
 /**
- * Re-key the document View at `place` from `from` to `to` (ADR 0065): the new name opens in the same
- * Pane, in front if the old one was, and then the old one closes. In the other order a document alone
- * in its Pane emptied the Pane, which was removed, and the new name opened in whichever Pane was left.
- * A View that is not open (`place` null) is only closed, which is nothing to undo.
+ * Re-key the document View `from` to `to` (ADR 0065): the tab keeps its seat in its strip, its pin,
+ * its place in front of its Pane and the keyboard. A rename never navigates. A View that is not
+ * open is left alone.
  */
-function rekeyDocument(layout: DocumentMutationLayout, from: string, to: string, place: DocumentPlace | null): void {
-    if (place) layout.openView({ kind: 'document', target: to }, { activate: place.front, paneId: place.paneId })
-    layout.closeView({ kind: 'document', target: from })
+function rekeyDocument(layout: DocumentMutationLayout, from: string, to: string): void {
+    layout.replaceView({ kind: 'document', target: from }, { kind: 'document', target: to })
 }
 
 interface DocumentMutationRecents {
@@ -211,6 +189,15 @@ export interface DocumentMutationDependencies {
      * once, even when the new name is one the old name scopes (`Acme` to `[[Acme]] Archive`).
      */
     conceptRenamed?(from: string, to: string): void
+    /**
+     * A rename is beginning that may leave names nothing answers to: one made here that updates the
+     * links, the scoped documents it carries included, or one followed from another device. Returns
+     * what records each name it moves as a [[Former Name]] on this device, so a history entry under
+     * it still reaches the page (`navigation/former-names.ts`). Asked before the store renames, and
+     * told once it has: renames followed from another device in between are newer. A rename that
+     * kept the old name as an alias asks nothing: the alias answers to the old name.
+     */
+    formerNames?(): (from: string, to: string) => void
 }
 
 /**
@@ -382,6 +369,17 @@ export function createDocumentMutationController(dependencies: DocumentMutationD
         if (from !== to) dependencies.conceptRenamed?.(from, to)
     }
 
+    /**
+     * What records the [[Former Name]]s a rename leaves, begun before the store renames
+     * (`formerNames`). A rename that keeps the old name as an alias leaves none.
+     */
+    function beginFormerNames(strategy: RenameLinkStrategy): (moves: readonly { from: string; to: string }[]) => void {
+        const record = strategy === 'rewrite' ? dependencies.formerNames?.() : undefined
+        return (moves) => {
+            for (const { from, to } of moves) if (from !== to) record?.(from, to)
+        }
+    }
+
     return {
         referenceCount,
         backlinksCaughtUp,
@@ -447,13 +445,13 @@ export function createDocumentMutationController(dependencies: DocumentMutationD
             const steps = plan ? renameSteps(plan) : []
             const openScoped = layout ? openDocumentTargets(layout).filter((t) => isScopedBy(t, concept)) : []
             const froms = [...new Set([concept, ...steps.map((s) => s.from), ...openScoped])]
-            const state = froms.map((from) => ({ from, place: layout ? documentPlace(layout, from) : null }))
             const conceptViews = conceptViewsOf(layout)
 
             // The index says which documents the rewrite has to read; the store brings those
             // current before it splices and refuses if one cannot be (ADR 0038, note of
             // 2026-09-20). Without an index the store reads every document instead.
             const referencing = strategy === 'rewrite' ? await referencingDocuments(concept) : undefined
+            const recordFormerNames = beginFormerNames(strategy)
             const result = await store.renamePage(concept, next, { strategy, referencing })
             // Any change of spelling counts, a change of case alone included: the key is the same
             // then, but the store has retired the document open under the old spelling, so a View
@@ -476,15 +474,17 @@ export function createDocumentMutationController(dependencies: DocumentMutationD
                 .filter(([from, to]) => from !== concept && from !== to)
                 .map(([from, to]) => ({ from, to }))
             listMoves.push({ from: concept, to: result.concept })
+            // Before anything else is awaited: what is recorded here is older than whatever follows.
+            recordFormerNames(listMoves)
             await moveLists(listMoves)
             dependencies.renameInMemberLists?.(listMoves)
             dependencies.recents()?.rename(concept, result.concept)
 
             if (!renamed) return result
-            for (const entry of state) {
-                const to = renamedTo.get(entry.from)
-                if (!to || to === entry.from) continue
-                if (layout) rekeyDocument(layout, entry.from, to, entry.place)
+            for (const from of froms) {
+                const to = renamedTo.get(from)
+                if (!to || to === from) continue
+                if (layout) rekeyDocument(layout, from, to)
             }
             // Where a concept the rename moved lives on: one planned or open under the name
             // `renamedTo` gives it, any other one the renamed concept scopes by the cascade rule
@@ -520,7 +520,7 @@ export function createDocumentMutationController(dependencies: DocumentMutationD
             const conceptViews = conceptViewsOf(layout)
             for (const step of moves) {
                 if (step.from === step.to) continue
-                if (layout) rekeyDocument(layout, step.from, step.to, documentPlace(layout, step.from))
+                if (layout) rekeyDocument(layout, step.from, step.to)
             }
             // A pageless concept moved with its only link: no document was renamed. Extensions
             // hear of each open Draft and View it carried, then of the concept.
@@ -545,10 +545,12 @@ export function createDocumentMutationController(dependencies: DocumentMutationD
             // and is fronted only if it was the front one already. Done before the favourite
             // write is awaited, so a caller that goes on to save the layout saves the new name.
             const conceptViews = conceptViewsOf(layout)
-            if (layout) rekeyDocument(layout, from, to, documentPlace(layout, from))
+            if (layout) rekeyDocument(layout, from, to)
             // The store reports each document it moved, scoped ones included, so only the Views
-            // over this one concept follow here.
+            // over this one concept follow here. Whether that rename kept the old name as an alias
+            // is not known here: a Former Name gives way to a document that answers to it.
             if (from !== to) dependencies.conceptRenamed?.(from, to)
+            if (from !== to) dependencies.formerNames?.()(from, to)
             if (layout) moveConceptViews(layout, conceptViews, (target) => (conceptKey(target) === conceptKey(from) ? to : undefined))
             dependencies.recents()?.rename(from, to)
             await moveLists([{ from, to }])

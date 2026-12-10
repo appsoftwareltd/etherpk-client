@@ -196,7 +196,7 @@ function forWholeLines(doc: Text, from: number, to: number, visit: (line: { from
 function lastBlock(state: EditorState, spot: InlinePanelSpot): { first: Line; last: Line } | null {
     if (spot.mode === 'end' || !spot.block) return null
     const first = state.doc.lineAt(Math.min(spot.lineStart, state.doc.length))
-    if (blockTakesLine(first.text) || lineIndent(first.text) !== spot.block.indent) return null
+    if (panelTakesLine(first.text) || lineIndent(first.text) !== spot.block.indent) return null
     const { lines, fencedBlocks: blocks } = analysisFor(state)
     // After Mod+Z the spot is on the line the block went beneath, which can sit at the block's
     // indentation (a bullet's continuation line, a fence's closer): only a line of the block's kind is it.
@@ -512,7 +512,7 @@ function mappedThrough(change: PanelChange, pos: number): number {
  * sit deeper than its content column, else at the content column.
  */
 function atLine(state: EditorState, lineStart: number, lines: readonly string[]): PanelChange | null {
-    const line = state.doc.lineAt(Math.min(lineStart, state.doc.length))
+    const line = asPanelTakesIt(state.doc.lineAt(Math.min(lineStart, state.doc.length)))
     if (!blockInsertableAt(state, line.from)) return null
     if (isEmptyBullet(line.text) && isBulletLine(lines[0]) && lineIndent(lines[0]) === 0) {
         return { from: line.from, to: line.to, insert: indented(lines, line.text.slice(0, lineIndent(line.text))) }
@@ -534,7 +534,7 @@ function atLine(state: EditorState, lineStart: number, lines: readonly string[])
  * fence brings an empty line after it, so the caret has a line beside it: it may not rest on an
  * Extension Fence's lines, and on another fence's it shows its text.
  */
-function fenceTakesOnlyLine(state: EditorState, line: Line, lines: readonly string[]): boolean {
+function fenceTakesOnlyLine(state: EditorState, line: PanelLine, lines: readonly string[]): boolean {
     if (!blockTakesLine(line.text) || fenceLineInfo(lines[0]) === null || line.number !== state.doc.lines) return false
     return line.number === 1 || line.from - 1 <= analysisFor(state).frontmatterEnd
 }
@@ -548,7 +548,7 @@ function afterBlock(state: EditorState, before: { first: Line; last: Line }, lin
 /** Under the last line: an empty bullet or a blank last line takes the block, else new top-level lines. */
 function atEnd(state: EditorState, lines: readonly string[]): PanelChange | null {
     const last = state.doc.line(state.doc.lines)
-    if (isEmptyBullet(last.text)) return atLine(state, last.from, lines)
+    if (isEmptyBullet(last.text) || isEmptyTask(last.text)) return atLine(state, last.from, lines)
     if (last.text.trim() === '') return blockInsertableAt(state, last.from) ? { from: last.from, to: last.to, insert: indented(lines, '') } : null
     return blockInsertableAfter(state, last.from) ? { from: last.to, to: last.to, insert: `\n${indented(lines, '')}` } : null
 }
@@ -580,6 +580,30 @@ function indented(lines: readonly string[], indent: string): string {
 /** An empty bullet, which a block takes the place of (block-insert.ts). A task's is not empty. */
 function isEmptyBullet(text: string): boolean {
     return isBulletLine(text) && taskDone(text) === undefined && bulletContent(text).trim() === ''
+}
+
+/** A task with nothing after its box (`- [ ] `): no text, and no task tag either. */
+function isEmptyTask(text: string): boolean {
+    return taskDone(text) !== undefined && bulletContent(text).trim() === ''
+}
+
+/** Whether a panel's first block takes a line's place: an empty line, an empty bullet or an empty task. */
+function panelTakesLine(text: string): boolean {
+    return blockTakesLine(text) || isEmptyTask(text)
+}
+
+/** What {@link atLine} reads of a line: where it is and what it holds. */
+type PanelLine = Pick<Line, 'from' | 'to' | 'number' | 'text'>
+
+/**
+ * `line` as a panel's first block takes it. An empty task holds nothing to keep, so the block takes
+ * its place, box and all, as it takes an empty bullet's: read as the empty bullet at its indentation.
+ * `insertBlock` at the caret still keeps a task's box (block-insert.ts): there the person is writing
+ * the task, while a panel's block is one of its own, as an Agent Chat saved after /Agent is.
+ */
+function asPanelTakesIt(line: Line): PanelLine {
+    if (!isEmptyTask(line.text)) return line
+    return { from: line.from, to: line.to, number: line.number, text: `${line.text.slice(0, lineIndent(line.text))}- ` }
 }
 
 // ── The widget, and the panels' lives across editors ────────────────────────────────────────

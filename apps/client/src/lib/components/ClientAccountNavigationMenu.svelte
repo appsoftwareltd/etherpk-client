@@ -5,6 +5,7 @@
     import { signInToEtherPK } from "#lib/auth/managed-sign-in.js";
     import { currentReturnPath, signInReturnPath, syncConnectHref } from "#lib/auth/sign-in-links.js";
     import { isNativeApp } from "#lib/native/bridge.js";
+    import { linkOpening } from "#lib/native/links.js";
     import {
         saveManagedSyncConnection,
         serverHost,
@@ -134,7 +135,8 @@
         </div>
         <hr class="gk-menu-separator" />
     {/if}
-    <AccountMenuLinks {menu} />
+    <!-- Account and Access tokens are the Sync Server's or Corporate's pages: another site. -->
+    <AccountMenuLinks {menu} linkOpening={linkOpening("same-tab")} />
     {#if !inDrawer}
         <InstallEntry placement="account" />
     {/if}

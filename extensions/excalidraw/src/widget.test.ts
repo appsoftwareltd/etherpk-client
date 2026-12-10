@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { drawingHeight, excalidrawOwns, imagesLeftOut } from './widget'
+import { convertCurrentBody, drawingHeight, excalidrawOwns, imagesLeftOut } from './widget'
 
 const header = JSON.stringify({ type: 'excalidraw.drawing', version: 1, id: 'k1', background: '#ffffff' })
 const rectangle = JSON.stringify({ id: 'r1', type: 'rectangle', version: 1, versionNonce: 1, x: 0, y: 0, width: 160, height: 80 })
@@ -47,5 +47,33 @@ describe('excalidrawOwns', () => {
         expect(excalidrawOwns(el(null))).toBe(false)
         expect(excalidrawOwns(el('gk-button gk-menu-item', el('gk-fence-frame')))).toBe(false)
         expect(excalidrawOwns(el('notexcalidraw'))).toBe(false)
+    })
+})
+
+describe('converting the shapes written by hand', () => {
+    const shed = JSON.stringify({ type: 'text', x: 0, y: 0, text: 'Shed' })
+    const bigShed = JSON.stringify({ type: 'text', x: 0, y: 0, text: 'Big shed' })
+    const beds = JSON.stringify({ type: 'rectangle', x: 0, y: 100, width: 40, height: 20 })
+
+    it('converts the body as it is once the fonts have loaded: one changed meanwhile is converted again', async () => {
+        let body: readonly string[] = [header, beds, shed]
+        const converted: string[][] = []
+        const result = await convertCurrentBody(
+            () => body,
+            async (drawing) => {
+                converted.push(drawing.skeletons.map((skeleton) => JSON.stringify(skeleton)))
+                // Another device changes a line while the fonts load, the first time only.
+                if (converted.length === 1) body = [header, beds, bigShed]
+                return drawing.skeletons.length
+            },
+            () => false,
+        )
+        expect(converted).toHaveLength(2)
+        expect(result?.body).toEqual([header, beds, bigShed])
+        expect(result?.drawing.skeletons.map((skeleton) => (skeleton as { text?: string }).text ?? null)).toEqual([null, 'Big shed'])
+    })
+
+    it('is null when a later draw took over while the fonts loaded', async () => {
+        expect(await convertCurrentBody(() => [header, shed], async () => 1, () => true)).toBeNull()
     })
 })

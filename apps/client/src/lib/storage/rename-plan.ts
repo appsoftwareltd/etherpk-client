@@ -232,6 +232,21 @@ export function unreadableBlockRefusal(renamed: string, unreadable: string): str
     return `“${renamed}” cannot be renamed while the frontmatter of “${unreadable}”, which the rename rewrites, is not valid YAML: what it holds would be lost. ${fix}`
 }
 
+/** Why typing in an open document could not be written to its file. */
+export type UnsavedCause = 'conflict' | 'save-failed'
+
+/**
+ * Why `renamed` cannot be renamed now: typing in its open document could not be written to its
+ * file, and the rename moves the file. Each cause names what clears it: the External change
+ * dialog's two buttons, or the failed save's notice and its Retry saving.
+ */
+export function unsavedRefusal(renamed: string, cause: UnsavedCause): string {
+    if (cause === 'conflict') {
+        return `“${renamed}” cannot be renamed while it has edits and a change made outside EtherPK, which the rename would leave behind. Choose Keep mine or Take disk under External change, then rename it again.`
+    }
+    return `“${renamed}” cannot be renamed until its edits are saved to the folder, since the rename would leave them behind. Choose Retry saving on the notice about the failed save, then rename it again.`
+}
+
 /**
  * A step merges when a DIFFERENT document already answers to the target name - by title or by
  * alias - and the source has a document to join to it. Renaming onto yourself (a pure

@@ -220,7 +220,9 @@
     import AppUpdateStatus from "#lib/native/AppUpdateStatus.svelte";
     import { isNativeApp } from "#lib/native/bridge.js";
     import { storeRules } from "#lib/native/store-rules.js";
-    import { leaveFor } from "#lib/native/links.js";
+    import { leaveFor, linkOpening } from "#lib/native/links.js";
+    import ExternalLinkMark from "@appsoftwareltd/etherpk-shared/external-link-mark";
+    import { externalLinkNote } from "@appsoftwareltd/etherpk-shared";
     import { launchedFolder } from "#lib/plain/launched-folder.svelte.js";
     import { saveFailureReason } from "#lib/native/save-file.js";
     import type { GraphGripProps } from "#lib/workspace/GraphGrip.svelte";
@@ -304,6 +306,14 @@
     const demoAvailable = $derived(demoGraph === null);
     let status = $state("");
     let statusTone = $state<"info" | "error">("info");
+    /**
+     * The Sync Server just saved from the Sync tab, while "Connected to …" is the page's status: what
+     * to do next (create a synced graph on it, or go back to the graph list) is offered beside it.
+     * Null once the status says something else, or a page sent the person here to come back.
+     */
+    let savedServerNext = $state<string | null>(null);
+    /** How this page's links to a Sync Server's own pages open, as a screen reader is told (external-link.ts). */
+    const newTabNote = externalLinkNote(linkOpening("new-tab"));
 
     /** The page's tabs in the order they are shown, which is also the arrow keys' order. */
     const GRAPHS_PAGE_TABS = ["graphs", "sync", "agents", "device"] as const;
@@ -1010,6 +1020,22 @@
     function setStatus(message: string, tone: "info" | "error" = "info") {
         status = message;
         statusTone = tone;
+        savedServerNext = null;
+    }
+
+    /** After a server is saved: the graph list, with the focus on its tab, where the actions were. */
+    async function backToGraphsAfterSave() {
+        savedServerNext = null;
+        showTab("graphs");
+        await tick();
+        document.getElementById("graphs-tab-graphs")?.focus();
+    }
+
+    /** After a server is saved: name a new synced graph, on the server just saved. */
+    function createOnSavedServer() {
+        const origin = savedServerNext;
+        savedServerNext = null;
+        startCreateServerGraph(origin);
     }
 
     /**
@@ -2126,11 +2152,18 @@
         }
         token = "";
         setStatus(`Connected to ${new URL(url).host}.`);
+        await showSavedServer(saved.origin);
+    }
+
+    /**
+     * After a Sync Server is saved: its own sub-tab, and the next steps beside "Connected to …", or
+     * the page that sent the person here, once the connection works.
+     */
+    async function showSavedServer(origin: string) {
+        if (!returnTo) savedServerNext = origin;
         await refresh();
-        // The server's own sub-tab, now it has one.
-        const server = serverFor(saved.origin);
+        const server = serverFor(origin);
         if (server) showSyncPanel(server);
-        // Sent here by a page that needed this connection: go back to it once it works.
         if (returnTo && server?.authState === "authenticated")
             void queueHistoryWrite(() => goto(returnTo));
     }
@@ -2535,13 +2568,19 @@
         }
     }
 
+    /** The server the New synced graph dialog starts on: `preferred` when it can take a graph. */
+    function newGraphOrigin(usable: string[], preferred: string | null): string | null {
+        if (preferred && usable.includes(preferred)) return preferred;
+        return defaultServerForNewGraph(usable, readLastNewGraphServer(), managedServer?.origin ?? null);
+    }
+
     /**
      * Step 1 of creation: ask for a name, and with more than one server held, which server. The
      * account checks answer first, so a server whose plan cannot take the graph is offered with its
      * reason rather than refused after the name is typed. The keys wait for Create, when the server
-     * is known.
+     * is known. `preferredOrigin` is the server the dialog starts on, when it can take a new graph.
      */
-    function startCreateServerGraph() {
+    function startCreateServerGraph(preferredOrigin: string | null = null) {
         if (createPending) return;
         if (servers.length === 0) {
             // Nothing to create a synced graph through yet, so start the way to one rather than
@@ -2594,11 +2633,7 @@
                 }
                 createName = "";
                 createError = null;
-                createOrigin = defaultServerForNewGraph(
-                    usable.map((server) => server.origin),
-                    readLastNewGraphServer(),
-                    managedServer?.origin ?? null,
-                );
+                createOrigin = newGraphOrigin(usable.map((server) => server.origin), preferredOrigin);
                 createDialog = true;
             } finally {
                 createPending = false;
@@ -4565,8 +4600,9 @@
                         href={syncTokenError.tokensUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        aria-describedby="graphs-new-tab-note"
                         class="font-medium underline"
-                        >Access tokens</a
+                        >Access tokens<ExternalLinkMark /></a
                     >
                 {/if}
             </p>
@@ -4577,24 +4613,29 @@
         class="text-sm text-neutral-500 dark:text-neutral-400"
         data-testid="sync-token-help"
     >
+        <!-- The token is made on the Sync Server, signed in to the person's account there, which
+             is not their EtherPK account unless the server is EtherPK's. -->
         {#if customServerOrigin}
-            Create a token on the server's <a
-                href="{customServerOrigin}/account/tokens"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="gk-link"
-                >Access tokens page</a
-            >, or
+            Sign in to your account on that Sync Server, or
             <a
                 href="{customServerOrigin}/register"
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-describedby="graphs-new-tab-note"
                 class="gk-link"
-                >create an account</a
-            > there first.
+                >create one<ExternalLinkMark /></a
+            >, then create a token on its <a
+                href="{customServerOrigin}/account/tokens"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby="graphs-new-tab-note"
+                class="gk-link"
+                >Access tokens page<ExternalLinkMark /></a
+            >.
         {:else}
-            Create a token on the Sync Server's
-            Access tokens page.
+            Sign in to your account on that Sync Server, or
+            create one, then create a token on its Access
+            tokens page.
         {/if}
         A token lets this device sync, but can never
         decrypt your notes. The server gives you
@@ -4741,7 +4782,7 @@
                 {/if}
                 <button
                     data-testid="graphs-create-server"
-                    onclick={startCreateServerGraph}
+                    onclick={() => startCreateServerGraph()}
                     aria-describedby={createBlocked
                         ? orderedServers
                               .map((_, index) => `graphs-plan-notice-${index}`)
@@ -4866,6 +4907,9 @@
         One slot carries every page-level outcome, announced, just under the tabs, so it is in
         view whichever tab caused it. Per-row outcomes report on their row.
     -->
+    <!-- What a link that opens a Sync Server's page in a new tab is described by. -->
+    <span id="graphs-new-tab-note" hidden>{newTabNote}</span>
+
     {#if status}
         <p
             data-testid="graphs-status"
@@ -4876,6 +4920,24 @@
         >
             {status}
         </p>
+        <!-- A Sync Server has just been saved: the two next steps, so the person is not left on
+             its settings wondering what to do. -->
+        {#if savedServerNext}
+            <div data-testid="sync-saved-next" class="flex flex-wrap gap-2">
+                <button
+                    type="button"
+                    data-testid="sync-saved-create-graph"
+                    onclick={createOnSavedServer}
+                    class="gk-button gk-button--primary">Create a synced graph</button
+                >
+                <button
+                    type="button"
+                    data-testid="sync-saved-back"
+                    onclick={() => void backToGraphsAfterSave()}
+                    class="gk-button">Back to graphs</button
+                >
+            </div>
+        {/if}
     {/if}
 
     <!--

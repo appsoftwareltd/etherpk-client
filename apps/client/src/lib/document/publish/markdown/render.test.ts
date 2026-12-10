@@ -79,7 +79,7 @@ describe('createDocumentRenderer', () => {
         const { render } = renderer()
         // A lone tag would start an HTML block running to the next blank line, the next bullet and its link included.
         const html = render('- a\n<img src="x">\n- b [[Physics]]\n').html
-        expect(html).toBe('<ul>\n<li>a</li>\n</ul>\n<p><img src="x"></p>\n<ul>\n<li>b <a href="physics.html" class="wikilink">Physics</a></li>\n</ul>\n')
+        expect(html).toBe('<ul>\n<li>a</li>\n</ul>\n<p><img src="x"></p>\n<ul>\n<li>b <span class="wikilink-whole"><a href="physics.html" class="wikilink">Physics</a></span></li>\n</ul>\n')
         expect(render('- a\n</span>\n').html).toBe('<ul>\n<li>a</li>\n</ul>\n<p></span></p>\n')
         // Four columns past the margin would be an indented code block.
         expect(render('   - a\n    p\n').html).toBe('<ul>\n<li>a</li>\n</ul>\n<p>p</p>\n')
@@ -102,6 +102,19 @@ describe('createDocumentRenderer', () => {
         expect(html).toContain('<a href="physics.html" class="wikilink">Physics</a>')
         expect(html).toContain('<a href="physics.html" class="wikilink">Physics</a><a href="physics-waves.html" class="wikilink"> Waves</a>')
         expect(html).toContain('<a href="404.html" class="wikilink-missing">Nowhere</a>')
+    })
+
+    it('keeps each link whole on a row: its anchors, and what is written against it, in one box', () => {
+        const whole = (inner: string) => `<span class="wikilink-whole">${inner}</span>`
+        const physics = '<a href="physics.html" class="wikilink">Physics</a>'
+        const waves = '<a href="physics-waves.html" class="wikilink"> Waves</a>'
+        // A scoped concept is one box, so the space inside it is never at the start of a box of its own.
+        expect(renderer().renderInline('see [[[[Physics]] Waves]] now')).toBe(`see ${whole(`${physics}${waves}`)} now`)
+        // A bracket, a quote and a comma against a link stay on its row.
+        expect(renderer().renderInline('water ("[[Physics]]"), then rest')).toBe(`water ${whole(`(&quot;${physics}&quot;),`)} then rest`)
+        expect(renderer().renderInline('[[Physics]]/[[Physics]] x')).toBe(`${whole(`${physics}/${physics}`)} x`)
+        // A strike over a link is outside its box, so a theme carries it in (bundled-themes.test.ts).
+        expect(renderer().renderInline('~~cut [[Physics]]~~')).toBe(`<s>cut ${whole(physics)}</s>`)
     })
 
     it('renders a line with maths or a wikilink inside an open bracket, which markdown-it looks ahead through', () => {
@@ -144,7 +157,7 @@ describe('createDocumentRenderer', () => {
         expect(html).toContain('<span class="task-tag doing">Doing</span>')
         expect(html).toContain('<span class="task-tag due-date">Due 2026-07-01</span>')
         expect(html).toContain('<span class="task-tag scheduled-date">Scheduled 2026-06-30</span>')
-        expect(html).toContain('Ship it <a href="physics.html" class="wikilink">Physics</a>')
+        expect(html).toContain('Ship it <span class="wikilink-whole"><a href="physics.html" class="wikilink">Physics</a></span>')
         expect(html).toContain('<li class="task done"><input type="checkbox" disabled checked> <span class="task-tag cancelled">Cancelled</span> done')
     })
 
@@ -297,7 +310,7 @@ describe('createDocumentRenderer', () => {
     })
 
     it('renders one line inline, for a backlink context', () => {
-        expect(renderer().renderInline('see [[Physics]] and *it*')).toBe('see <a href="physics.html" class="wikilink">Physics</a> and <em>it</em>')
+        expect(renderer().renderInline('see [[Physics]] and *it*')).toBe('see <span class="wikilink-whole"><a href="physics.html" class="wikilink">Physics</a></span> and <em>it</em>')
     })
 })
 

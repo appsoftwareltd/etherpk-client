@@ -3,7 +3,7 @@
  * the one check that covers the dialog, drag-and-drop and paste, surfaced as a failed Activity
  * so a refused drop is seen rather than silently dropped.
  */
-import { EditorState } from '@codemirror/state'
+import { EditorState, type TransactionSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,7 +15,9 @@ import { type ProtectionStatus, setActiveProtectionStatus } from '../protection/
 import { isProtectedDocumentFacet } from './augmentations/protected-fence'
 import { LOCKED_BODY_MESSAGE } from './body-writable'
 import type { ImageOptimizer } from './image-optimize'
-import { startAssetUpload, uploadDetail } from './upload-activity'
+import { editorFixture } from './testing/editor-state-fixture'
+import { startAssetUpload, unplacedDetail, uploadDetail } from './upload-activity'
+import { uploadPlacesField } from './upload-places'
 
 function status(readable: boolean): ProtectionStatus {
     return { reasonAt: () => 'locked', isReadable: () => readable, requestUnlock() {}, lockNow() {} }
@@ -223,5 +225,56 @@ describe('uploadDetail', () => {
         expect(uploadDetail({ uploaded: 3, reused: 1, optimized: 0, givenBytes: 10, storedBytes: 10, queued: 1 })).toBe(
             '1 asset uploaded, 1 already in this graph, reused, 1 saved on this device, to upload when the sync server can be reached',
         )
+    })
+})
+
+describe('startAssetUpload when the block an upload went into is deleted before it lands', () => {
+    /** A view over the fixture editor, with an upload that waits until released. */
+    function held() {
+        const editor = editorFixture('- water the beans|\n- pick the peas')
+        const view = {
+            get state() {
+                return editor.state
+            },
+            dispatch(spec: TransactionSpec) {
+                editor.dispatch(editor.state.update(spec))
+            },
+        } as unknown as EditorView
+        let release: () => void = () => {}
+        const gate = new Promise<void>((r) => (release = r))
+        const s: AssetStore = {
+            async save({ name }): Promise<SavedAsset> {
+                await gate
+                return { ref: `../assets/${name}`, name, stem: name.replace(/\.[^.]+$/, ''), isImage: true }
+            },
+            async readBytes() {
+                return null
+            },
+            async resolve() {
+                return null
+            },
+            dispose() {},
+        }
+        return { editor, view, store: s, release: () => release() }
+    }
+    const png = (name: string) => new File([new Uint8Array(4)], name, { type: 'image/png' })
+
+    it('keeps the Asset, inserts nothing, and says where to find it', async () => {
+        const { editor, view, store: s, release } = held()
+        const run = startAssetUpload(view, s, [png('beds.png')], editor.head(), { optimizeImages: false })
+        // The upload holds its place once it starts; delete the block after that.
+        await vi.waitFor(() => expect(editor.state.field(uploadPlacesField, false)).toHaveLength(1))
+        editor.dispatch(editor.state.update({ changes: { from: 0, to: '- water the beans\n'.length } }))
+        release()
+        const activity = await run
+        expect(editor.text()).toBe('- pick the peas')
+        expect(activity.state).toBe('partial')
+        expect(activity.detail).toBe('beds.png was uploaded, but its block was deleted. Find it in the Library.')
+    })
+
+    it('names every file that landed nowhere, after what did land', async () => {
+        expect(unplacedDetail(['beds.png', 'peas.png'], 2)).toBe('beds.png and peas.png were uploaded, but their block was deleted. Find them in the Library.')
+        expect(unplacedDetail(['a.png', 'b.png', 'c.png'], 3)).toBe('a.png, b.png and c.png were uploaded, but their block was deleted. Find them in the Library.')
+        expect(unplacedDetail(['beds.png'], 2)).toBe('1 asset uploaded. beds.png was uploaded, but its block was deleted. Find it in the Library.')
     })
 })

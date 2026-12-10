@@ -38,7 +38,7 @@ import {
 import { withDiagramId } from './diagram-id'
 import { flashcardMarkerRemover } from './flashcard-marker'
 import { highlightCode as defaultHighlight } from './highlight'
-import { type DocumentRenderer, type FenceOutputRef, type RenderedDocument, type TocItem, createDocumentRenderer } from './markdown/render'
+import { type DocumentRenderer, type FenceOutputRef, type Omitted, type RenderedDocument, type TocItem, createDocumentRenderer } from './markdown/render'
 import { type NavNode, buildNav } from './nav'
 import { discoverPublications, readPageDate } from './publication'
 import { type AliasRedirect, allocateRedirects, redirectHtml } from './redirects'
@@ -172,6 +172,34 @@ export interface PublishProgress {
 
 export interface PublishOptions {
     onProgress?(progress: PublishProgress): void
+    /**
+     * Render for the Theme editor's preview (ADR 0082) rather than for a site: a map that cannot be
+     * drawn is a warning and a note in its place, and so is extension content nothing here draws,
+     * so one block never keeps the rest of the site from showing. Publish itself still stops at a
+     * map it cannot draw.
+     */
+    preview?: boolean
+}
+
+/** A preview goes on past what would stop a publish: each such error is a warning instead. */
+function previewDespite(options: PublishOptions, errors: PublishIssue[], warnings: PublishIssue[]): void {
+    if (options.preview) warnings.push(...errors.splice(0).map((issue): PublishIssue => ({ ...issue, level: 'warning' })))
+}
+
+/** What a render writes in place of a block it could not draw: a preview's note, and nothing on a site. */
+const previewNotes = (options: PublishOptions) => (options.preview ? previewNote : undefined)
+
+/** The note a preview shows in place of a block it could not draw: what the site will do instead. */
+function previewNote(what: Omitted): string | undefined {
+    const note =
+        what.kind === 'map'
+            ? 'This map could not be drawn in the preview. A publish stops until the map can be drawn.'
+            : what.kind === 'extension'
+              ? `Content from the ${extensionOfFence(what.info)} extension could not be drawn, so the published site leaves this content out.`
+              : what.kind === 'app'
+                ? `The app "${what.title}" could not be shown in the preview.`
+                : undefined
+    return note === undefined ? undefined : `<p class="etherpk-preview-left-out"><em>${escapeHtml(note)}</em></p>\n`
 }
 
 export interface IncludedDocument {
@@ -331,7 +359,8 @@ export async function publishPublication(
     const bodies = [...included, ...includeDocs.values()].map((d) => ({ doc: d, body: bodyOf(d) }))
     const { mermaidSvg, mapPictures, fenceOutputs, fencePictures, highlighted } = await prerenderFences(bodies, probe, env, warnings, errors)
     // A map that could not be drawn stops the publish (ADR 0084's rule): the alternative is a
-    // page that silently lacks it.
+    // page that silently lacks it. A preview shows the page with a note in the map's place.
+    previewDespite(options, errors, warnings)
     if (errors.length > 0) return { bundle, report }
     const appFrames = await prerenderApps(bodies, probe, source, warnings)
     // Each drawn diagram gets an id of its own where it is placed (diagram-id.ts):
@@ -359,6 +388,7 @@ export async function publishPublication(
         fenceOutput: (lang, code) => fenceOutputs.get(`${lang}\n${code}`),
         appFrame: (code) => appFrames.get(code),
         appFramesScript: APP_FRAMES_SCRIPT_PATH,
+        omitted: previewNotes(options),
     })
 
     // 5. Render every document.
@@ -835,11 +865,17 @@ async function drawDiagram(code: string, doc: PublishDocument, env: PublishEnvir
     }
 }
 
-/** Draw a map once per source. A map that cannot be drawn is an error, once per document. */
+/**
+ * Draw a map once per source. A map that cannot be drawn is an error, said once per document. Each
+ * map is still tried, so a preview, which shows the pages all the same, draws every one that can be.
+ */
 async function drawMap(code: string, doc: PublishDocument, env: PublishEnvironment, made: Prerendered, errors: PublishIssue[]): Promise<void> {
-    if (made.mapPictures.has(code) || errors.some((e) => e.code === 'map-not-drawn' && e.concept === doc.concept)) return
+    if (made.mapPictures.has(code)) return
+    const fail = (message: string) => {
+        if (!errors.some((e) => e.code === 'map-not-drawn' && e.concept === doc.concept)) errors.push({ level: 'error', code: 'map-not-drawn', message, concept: doc.concept })
+    }
     if (!env.renderMap) {
-        errors.push({ level: 'error', code: 'map-not-drawn', message: `"${doc.concept}" holds a map, which this publisher can't draw. Publish the site from EtherPK in a browser, where maps are drawn.`, concept: doc.concept })
+        fail(`"${doc.concept}" holds a map, which this publisher can't draw. Publish the site from EtherPK in a browser, where maps are drawn.`)
         return
     }
     try {
@@ -848,7 +884,7 @@ async function drawMap(code: string, doc: PublishDocument, env: PublishEnvironme
         made.mapPictures.set(code, { ...picture, path, alt: mapAltText(code.split('\n')) })
     } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
-        errors.push({ level: 'error', code: 'map-not-drawn', message: `The map in "${doc.concept}" could not be drawn: ${why}. Nothing was published, so try again once it can be.`, concept: doc.concept })
+        fail(`The map in "${doc.concept}" could not be drawn: ${why}. Nothing was published, so try again once it can be.`)
     }
 }
 

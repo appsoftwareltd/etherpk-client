@@ -23,7 +23,18 @@ export function uploadFailureMessage(error: unknown, names: readonly string[]): 
             ? `The Sync Server refused to store ${names[0]}. Try again in a moment. If it is refused again, the server needs attention.`
             : 'The Sync Server refused to store the files. Try again in a moment. If they are refused again, the server needs attention.'
     }
+    // What the JavaScript engine throws (a regular expression too large to compile, a property of
+    // undefined) is a fault in EtherPK, never a sentence written for the person: its message goes to
+    // the console only, with the rest of the detail.
+    if (isEngineFault(error)) {
+        return `${one ? `${names[0]} was not uploaded` : 'Not every file was uploaded'}, because of an unexpected error. Try again. If it fails again, the details are in the browser console.`
+    }
     return error instanceof Error ? error.message : String(error)
+}
+
+/** An error the JavaScript engine raised, as opposed to one the app wrote for the person. */
+function isEngineFault(error: unknown): boolean {
+    return error instanceof SyntaxError || error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError
 }
 
 /**

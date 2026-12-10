@@ -39,7 +39,7 @@ import { assetExtension } from '../asset-affordances'
 import { assetLinkSpec } from './augmentations/asset-link'
 import { childBulletChange, placeLinkActions } from './augmentations/link-actions'
 import { linkClickCaret, markdownLinkSpec } from './augmentations/markdown-link'
-import { imageClickCaret, imageClickSpec, imageEmbedAugmentation, imageLineGesture, imageMenuTargetAtCaret, parkedKeySpec } from './augmentations/image-embed'
+import { imageClickCaret, imageClickSpec, imageEmbedAugmentation, imageLineGesture, imageMenuTargetAtCaret, imagePressSpec, parkedKeySpec } from './augmentations/image-embed'
 import { imageTapSpec, parkedImageLine, selectedImageLine } from './augmentations/image-select'
 import { endRotationSpec, pictureRotation, rotatingImageLine, startRotationSpec, turnRotationSpec } from './augmentations/image-rotate'
 import { mediaEmbedAugmentation, mediaLineOfPlayer, mediaWidgetPos } from './augmentations/media-embed'
@@ -472,14 +472,15 @@ describe('a table cell renders its inline markdown (Obsidian)', () => {
         const { editor, rows } = render(TABLE, { isMissing: (concept) => !pages.has(concept) })
         const before = tableWidget(editor)
         const fernClasses = (widget: WidgetType) => classes(rows(widget)[1][0])
-        expect(fernClasses(before)).toEqual(['cm-wikilink cm-wikilink--missing'])
+        // The link in the box that keeps it whole on a row, as on a line (wikilink-whole.ts).
+        expect(fernClasses(before)).toEqual(['cm-wikilink-whole', 'cm-wikilink cm-wikilink--missing'])
 
         pages.add('Fern')
         editor.dispatch(editor.state.update({ effects: refreshWikilinks.of(null) }))
 
         const after = tableWidget(editor)
         expect(after.eq(before)).toBe(false)
-        expect(fernClasses(after)).toEqual(['cm-wikilink'])
+        expect(fernClasses(after)).toEqual(['cm-wikilink-whole', 'cm-wikilink'])
     })
 
     // EtherPK: the star of a favourite and the padlock of a Protected Document follow a link's
@@ -489,7 +490,12 @@ describe('a table cell renders its inline markdown (Obsidian)', () => {
         const favourites = new Set<string>()
         const { editor, rows } = render(TABLE, { indicators: (concept) => ({ favourite: favourites.has(concept), protected: concept === 'Fern' }) })
         const before = tableWidget(editor)
-        const fernCell = (widget: WidgetType) => (rows(widget)[1][0].children as FakeElement[]).map((el) => el.className)
+        // The cell holds the link's box, and the box the link and its indicators.
+        const fernCell = (widget: WidgetType) => {
+            const [box, ...rest] = rows(widget)[1][0].children as FakeElement[]
+            expect([box.className, rest.length]).toEqual(['cm-wikilink-whole', 0])
+            return (box.children as FakeElement[]).map((el) => el.className)
+        }
         const indicatorsOf = (widget: WidgetType) => all(rows(widget)[1][0]).find((el) => el.className === 'cm-wikilink-indicators')
         expect(fernCell(before)).toEqual(['cm-wikilink', 'cm-wikilink-indicators'])
         expect(indicatorsOf(before)?.attrs.get('data-concept')).toBe('Fern')
@@ -505,7 +511,7 @@ describe('a table cell renders its inline markdown (Obsidian)', () => {
 
     it('a link to a page with no mark is followed by nothing', () => {
         const [, [fern]] = render(TABLE, { indicators: () => ({ favourite: false, protected: false }) }).rows()
-        expect((fern.children as FakeElement[]).map((el) => el.className)).toEqual(['cm-wikilink'])
+        expect(((fern.children[0] as FakeElement).children as FakeElement[]).map((el) => el.className)).toEqual(['cm-wikilink'])
     })
 })
 
@@ -2144,6 +2150,31 @@ function pictureShown(state: EditorState, n: number): boolean {
     }
     return shown
 }
+
+// The margin beside a bullet's picture is the picture's (augmentations/image-embed.ts, Editor Content
+// Rules → "A tap on a rendered image shows its actions"): a press there is a press on the picture, a
+// finger's tap selecting it and a mouse's click opening it as text with the caret at the end, never
+// at the start of the line. The keyboard onto the line still opens the markdown. Which press lands
+// beside a picture is the browser's to say: tests-client/image-touch.test.ts and image-mouse.test.ts.
+describe('a press in the margin beside a picture is a press on the picture (EtherPK)', () => {
+    const imageAugmentation = imageEmbedAugmentation({ resolveAsset: async () => null })
+    const nested = () => editorFixture('- Garden beds\n  - ![beds|300](../assets/beds.png)\n- Kitchen¦', { caret: '¦', extensions: [imageAugmentation] })
+
+    it('a finger’s tap selects the picture and leaves the caret where it was', () => {
+        const editor = nested()
+        editor.dispatch(editor.state.update(imagePressSpec(editor.state, editor.state.doc.line(2).from, 'finger')))
+        expect(selectedImageLine(editor.state)).toBe(2)
+        expect(pictureShown(editor.state, 2)).toBe(true)
+        expect(editor.state.doc.lineAt(editor.head()).number).toBe(3)
+    })
+
+    it('a mouse’s click opens it as text with the caret at the end of its markdown', () => {
+        const editor = nested()
+        editor.dispatch(editor.state.update(imagePressSpec(editor.state, editor.state.doc.line(2).from, 'mouse')))
+        expect(pictureShown(editor.state, 2)).toBe(false)
+        expect(editor.head()).toBe(editor.state.doc.line(2).to)
+    })
+})
 
 // A clicked image shows its markdown only while the caret is on its line: however the caret leaves
 // (a key, a new line under it, a click CodeMirror places, a jump from elsewhere), the picture is

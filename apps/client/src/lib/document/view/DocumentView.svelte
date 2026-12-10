@@ -616,7 +616,8 @@
     /** Whether the live editor is bound to a `Y.Text` — decided once, at mount. */
     let collabBound = false
     /**
-     * The id of the document this editor is bound to, when the store can say (a Server Backend).
+     * The id of the document this editor is bound to, when the store can say (a Server Backend,
+     * and a Folder graph's open document).
      * Watched so the tab follows its name when that document leaves it (`followMovedName`).
      */
     let boundDocId: string | undefined

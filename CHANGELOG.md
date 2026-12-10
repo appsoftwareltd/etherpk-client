@@ -23,11 +23,98 @@ starts at 0.9.3.
 - **The Task Editor works without the Kanban Board.** Open in task editor on a task's line or a
   Tasks view row no longer needs the Kanban Board extension, and the editor's Lane field is now
   **Status**.
+- **Settings on the Activity Bar.** **Settings** is a button at the foot of the Activity Bar, just
+  above **Sidebar views**, on a desktop and on a phone, and is no longer a row of that menu. In a
+  Plain Folder the button is **Folder settings**. The **Settings** row at the foot of the Explorer on
+  a phone is gone.
+- **The tab limit closes tabs without a notice.** When a new tab takes the main area past **Tabs to
+  keep open**, EtherPK closes the tab used longest ago and no longer shows a notice with **Undo**.
+- **Backlinks to a much-linked page open faster.** The Backlinks panel and the backlinks beneath a
+  document show the first 50 linking documents, with **Show 50 more** and **Show all** under them.
+  The count at the top is still every reference. On a page linked from 1,000 journal days, the
+  backlinks took about three seconds to show and held the window still for more than a second;
+  they now show in under one second. Backlinks, Search and Tasks also answer during **Rebuild
+  index** from the index as it was, instead of waiting for the rebuild to finish.
+- **Typing while a file uploads.** A picture or file pasted, dropped or added from the upload dialog
+  shows "Uploading beds.png…" at the end of its block's line until it is stored. Anything typed
+  meanwhile stays where it was typed: the picture lands in the block it was pasted into, on a line
+  of its own, and the caret stays where you are typing. It used to land where the caret had been,
+  which could split a word or leave the next block out of the outline. If the block is deleted
+  before the upload ends, the file is kept and the notice says to find it in the Library.
+- **Upload progress in the dialog.** The upload dialog shows each file with its percentage while it
+  uploads. The dialog can be closed meanwhile: the upload continues, and its notice says when it is
+  done. The box is now named **Optimise images (images only)**.
+- **Back after a rename.** After a page is renamed with **Update the links**, Back, Forward and an
+  address under its old name open the page under its new name, and a notice says so: "Garden is now
+  Vegetable Garden." They used to open an empty page under the old name. This device remembers the
+  old names of each graph, renames made on your other devices included. A page created under an old
+  name, or renamed onto it, is the one that opens.
+- **Links stay on one line.** A wikilink that does not fit at the end of a line moves to the next
+  line whole, where it broke after a hyphen of `[[2026-03-14]]` or between the words of a longer
+  name. A bracket or comma written against a link stays on its line. Only a link wider than the
+  whole line wraps inside it. This holds in the editor, tables, the backlinks, the Tasks View,
+  Kanban cards, and the bundled docs and blog themes for published sites.
+- **Links that open another site say so.** A link that leaves the Client, such as **Account** and
+  **Access tokens** in the account menu or **Docs** in the header, has an open-external icon after
+  its words, and a screen reader is told how it opens: "(opens another site)", "(opens in a new
+  tab)", or "(opens in your browser)" in the Android and desktop apps. On Android, the account menu's
+  pages open in a browser tab over the app, whose close button brings you back to the app.
+- **After saving a Sync Server.** Once **Save custom server** has connected, the Sync tab offers
+  **Create a synced graph**, which asks for the new graph's name on that server, and **Back to
+  graphs**. The help under the token field says to sign in to your account on that Sync Server, or
+  create one, then create a token on its Access tokens page, and links to both pages once the
+  server's address is typed.
+- **The Theme preview draws maps and drawings.** The Theme editor's preview draws a publication's
+  maps, drawings and other extension content as **Publish** does. A map that cannot be drawn in the
+  preview is a note on its page, where the whole preview was replaced by an error. In a pane too
+  narrow for the file and the preview side by side, the preview goes under the file.
 - **Extensions.** The Proposed API gains `context.journal.add`, `context.editor.blockAtCaret` and
   `replaceBlock`, a `concept` form field, and annotation actions that name a concept.
 - **Fixes.**
   - Opening a task in the Task Editor, or moving a card, no longer fails with "This task is not
     where it was read" just after the Tasks View or a board changes its filters.
+  - Link suggestions after `[[`, and the names Search lists, leave out names that only have the
+    typed letters scattered through them when another name holds the letters together. A name with
+    a word that starts with what you typed comes before a name that holds it inside a word.
+  - A tap or click in the space beside a picture in a block is a tap or click on the picture: a tap
+    selects it, where it opened the picture's markdown with the caret at the start of the line.
+  - On a phone, a sideways swipe on a long line of code scrolls the code block, as dragging its bar
+    does. A swipe that starts at the edge of the screen is left to the system.
+  - An Agent Chat saved after `/Agent` on an empty task takes the task's place, as it does on an
+    empty block, where it was nested under the empty task.
+  - A renamed tab keeps its place in the tab strip, and on a phone in the list of open documents,
+    where it moved to the end.
+  - Renaming a concept that has no page and is linked from one document, the rename dialog says
+    "1 document links to …", where it said "1 document link to …".
+  - A picture in HTML pasted from a web page or a document, written into the page as data rather
+    than as an address, is stored as an asset whatever its size. One between 32 KB and 256 KB
+    stayed in the text and showed an error, and a larger one was left out.
+  - An upload that fails because of an unexpected error says so in plain words, with the detail in
+    the browser console, instead of the error's own text.
+  - In Search, the Enter hint is on the row Enter opens: the row the arrow keys or the pointer
+    highlight, or the top result. It no longer disappears when the pointer is over **New page**.
+  - In Search, the list of a property's values closes on a tap or click outside it, or when the
+    search box loses the keyboard, so a phone with no Esc key can close it.
+  - A single click on the bold heading path above a quoted line in the backlinks beneath a document
+    gives the keys back to the text, with the caret where it was. Typing went nowhere until the
+    text was clicked again. A double-click or a drag there still selects the words.
+  - Words in a drawing written as text, as an agent writes one, are measured in the drawing's own
+    hand-drawn font, so they are no longer cut off when the drawing is first shown, nor saved too
+    narrow.
+  - In the dark theme, the line numbers in the Theme editor's code are drawn on the editor's own
+    surface, where they were a light strip.
+  - A warning on a map, such as a line that cannot be read, has a solid fill, so its words can be
+    read over satellite tiles.
+  - A GitHub repository saved before a token is set says "Saved. Set a GitHub token to check it.",
+    with the **Set a GitHub token** link right after the words. It said to set the token above.
+  - On a folder graph, a page that takes the name of a renamed page, by a rename or as a new page,
+    opens with its own text and saves what you type into it. It showed the renamed page's old text,
+    and typing there raised **External change** and was not saved.
+  - Renaming a page of a folder graph keeps typing that had not been saved yet. It was left out of
+    the renamed page. A rename while the page's latest edits cannot be saved, such as during an
+    **External change**, is refused and says why.
+  - The Task Editor's tag field reads "Add a tag…", where it said "Add another tag…" on a task
+    with no tags.
 
 ## 1.13.0 - 2026-12-09
 

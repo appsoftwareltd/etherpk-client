@@ -114,6 +114,12 @@ class InstalledBuildTest {
         for (url in listOf("file:///etc/hosts", "javascript:alert(1)", "data:text/html,x", "intent://x#Intent;end", "content://a/b", "etherpk:/graph", "market://details", "not an address", "", "https:", "https://", "mailto:", " ", "android-app://x")) assertNull(url, openableUrl(url))
     }
 
+    @Test fun aWebPageOpensOverTheAppAndNothingElseDoes() {
+        // The scheme in any case, as openableUrl reads it: HTTPS:// is a web page too.
+        for (url in listOf("https://example.com/account", "HTTPS://example.com", "Http://example.com")) assertTrue(url, opensInCustomTab(url))
+        for (url in listOf("mailto:someone@example.com", "tel:+441234567890", "intent://x#Intent;end", "not an address")) assertFalse(url, opensInCustomTab(url))
+    }
+
     @Test fun anEtherpkLinkIsPassedOnAsItIs() {
         assertEquals("etherpk:/graph/sync/a/d/b#task=1-c", etherpkLink("etherpk:/graph/sync/a/d/b#task=1-c"))
         for (url in listOf("https://example.com", "etherpkx:/a", "etherpk:/a\nb", "etherpk:/" + "a".repeat(9000))) assertNull(etherpkLink(url))

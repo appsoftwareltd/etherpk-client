@@ -533,6 +533,16 @@ export function pageTurnFor(state: SearchState, activeIndex: number, step: 1 | -
 }
 
 /**
+ * The row Enter opens, and so the row that wears the Enter hint: the highlighted row, however the
+ * highlight got there (the arrows or the pointer), or the top result from the box (`null`). Null
+ * when there are no rows.
+ */
+export function enterRowIndex(highlighted: number | null, count: number): number | null {
+    if (count === 0) return null
+    return highlighted ?? 0
+}
+
+/**
  * Where the highlight goes when Up (`-1`) or Down (`1`) is pressed in the Search box.
  *
  * `null` is the box itself: nothing highlighted, the caret in the field. It sits above the top

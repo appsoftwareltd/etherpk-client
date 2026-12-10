@@ -83,7 +83,8 @@ export interface MemoryNative {
     clipboard: string
     update: UpdateStatus
     /** What the app asked of the system: addresses opened, prints, themes, close answers, files shown. */
-    asked: { opened: string[]; printed: number; schemes: ('light' | 'dark')[]; closeAnswers: boolean[]; shown: string[] }
+    /** `overOpened`: the addresses of `opened` asked for over the app (`overApp`). */
+    asked: { opened: string[]; overOpened: string[]; printed: number; schemes: ('light' | 'dark')[]; closeAnswers: boolean[]; shown: string[] }
 }
 
 type FileGrant = { path: string } | { name: string; bytes: Uint8Array<ArrayBuffer>; lastModified: number; type: string }
@@ -274,13 +275,14 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         passkeysHavePrf: true,
         clipboard: '',
         update: { state: 'off' },
-        asked: { opened: [], printed: 0, schemes: [], closeAnswers: [], shown: [] },
+        asked: { opened: [], overOpened: [], printed: 0, schemes: [], closeAnswers: [], shown: [] },
     }
 
     const handlers: Handlers = {
-        'shell.openExternal': ({ url }) => {
+        'shell.openExternal': ({ url, overApp }) => {
             if (!URL.canParse(url) || !OPENABLE.has(new URL(url).protocol)) throw new ShellError('SecurityError', 'That kind of address is not opened.')
             native.asked.opened.push(url)
+            if (overApp) native.asked.overOpened.push(url)
         },
         'shell.showInFileManager': ({ folder, path }) => { native.asked.shown.push(inFolder(folder, path)) },
         'shell.print': () => { native.asked.printed++ },

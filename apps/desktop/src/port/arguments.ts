@@ -25,7 +25,8 @@ const oneOf = (...values: unknown[]): Check => (value) => values.includes(value)
 const inFolder: Shape = { folder: text, path: text }
 
 const SHAPES: Record<NativeMethod, Shape> = {
-    'shell.openExternal': { url: text },
+    // The desktop has no browser tab over the app, so `overApp` opens the system browser as before.
+    'shell.openExternal': { url: text, overApp: optional(flag) },
     'shell.showInFileManager': inFolder,
     'shell.print': {},
     'shell.setTheme': { scheme: oneOf('light', 'dark') },

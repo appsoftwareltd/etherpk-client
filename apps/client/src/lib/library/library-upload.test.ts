@@ -63,6 +63,19 @@ describe('uploadToGraph', () => {
         ])
     })
 
+    it('reports each file’s own bytes, against what that file will store, ending at all of it', async () => {
+        // The upload dialog shows a line per file with its percentage.
+        const seen: [number, number, number][] = []
+        await uploadToGraph(store().store, [file('beans.png', 100, 'image/png'), file('plan.pdf', 30)], {
+            optimizer: halving,
+            onFileBytes: (index, done, total) => seen.push([index, done, total]),
+        })
+        const last = (index: number) => seen.filter(([i]) => i === index).at(-1)
+        expect(last(0)).toEqual([0, 50, 50])
+        expect(last(1)).toEqual([1, 30, 30])
+        for (const [, done, total] of seen) expect(done).toBeLessThanOrEqual(total)
+    })
+
     it('rejects when a file cannot be stored', async () => {
         await expect(uploadToGraph(store({ failOn: 'pond-notes.txt' }).store, [file('pond-notes.txt')], { optimizeImages: false })).rejects.toThrow('The Sync Server refused pond-notes.txt.')
     })

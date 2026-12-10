@@ -1,5 +1,5 @@
 /**
- * What [[Find and Replace]] remembers (ADR 0153, Q13).
+ * What [[Find and Replace]] remembers (ADR 0153).
  *
  * The query and the replacement are kept in memory only, for the session: a query typed into an
  * unlocked [[Protected Document]] can be a secret, and a device's storage outlives the session.

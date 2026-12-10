@@ -126,7 +126,7 @@ describe('publishPublication', () => {
         const { bundle } = await publishPublication(source, docs, environment())
         const guide = bundle.get('guide.html') as string
         expect(guide).toContain('<section class="backlinks"><h2>Linked references</h2>')
-        expect(guide).toContain('<a href="2026-06-02.html">2026-06-02</a><ul><li class="backlink-context">day one, see <a href="guide.html" class="wikilink">Guide</a></li></ul>')
+        expect(guide).toContain('<a href="2026-06-02.html">2026-06-02</a><ul><li class="backlink-context">day one, see <span class="wikilink-whole"><a href="guide.html" class="wikilink">Guide</a></span></li></ul>')
         expect(guide).toContain('<a href="index.html">Welcome</a>')
         expect(guide).not.toContain(SECRET_BODY)
         // A scoped source is one anchor with plain text: anchors do not nest, so its chained
@@ -138,7 +138,7 @@ describe('publishPublication', () => {
     it('fills include slots from pages, appends the styles fence, and ignores an unknown slot', async () => {
         const { bundle, report } = await publishPublication(source, docs, environment())
         const guide = bundle.get('guide.html') as string
-        expect(guide).toContain('© 2026 <a href="index.html" class="wikilink">Welcome</a> · <a href="404.html" class="wikilink-missing">Secret</a>')
+        expect(guide).toContain('© 2026 <span class="wikilink-whole"><a href="index.html" class="wikilink">Welcome</a></span> · <span class="wikilink-whole"><a href="404.html" class="wikilink-missing">Secret</a></span>')
         expect(guide).not.toContain('theme footer')
         expect(bundle.get('theme/custom.css')).toBe('body { color: red }\n')
         expect(guide).toContain('<link rel="stylesheet" href="theme/custom.css">')
@@ -582,6 +582,54 @@ describe('a Map Block in a published page', () => {
         expect(bundle.size).toBe(0)
         expect(report.errors).toEqual([expect.objectContaining({ code: 'map-not-drawn', concept: 'Trips', message: expect.stringContaining('the map tiles did not load') })])
     })
+
+    // The Theme editor's preview (ADR 0082) shows the site as Publish would make it, so a map that
+    // cannot be drawn there is a note in its place, never the whole preview refused.
+    describe('in a preview', () => {
+        it('draws the map as Publish does', async () => {
+            const { bundle, report } = await publishPublication(mapSource, site, environment({ renderMap: async () => drawn }), { preview: true })
+            expect(report.ok).toBe(true)
+            expect(bundle.get('trips.html')).toMatch(/<figure class="map"><img src="maps\/[0-9a-f]{16}\.webp" alt="Map of Pebble Cove"/)
+        })
+
+        it('puts a note in place of a map it cannot draw, and still renders the page around it', async () => {
+            for (const renderMap of [undefined, async () => Promise.reject(new Error('the map tiles did not load'))]) {
+                const { bundle, report } = await publishPublication(mapSource, site, environment({ renderMap }), { preview: true })
+                expect(report.ok).toBe(true)
+                expect(report.errors).toEqual([])
+                expect(report.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'map-not-drawn', concept: 'Trips' })]))
+                const html = bundle.get('trips.html') as string
+                expect(html).toContain('Places we liked.')
+                expect(html).toContain('<p class="etherpk-preview-left-out"><em>This map could not be drawn in the preview. A publish stops until the map can be drawn.</em></p>')
+                expect(html).not.toContain('50.7486')
+            }
+        })
+
+        // Found by preview.property.test.ts: after one map on a page failed, the next was never tried.
+        it('draws a map that follows one it cannot draw on the same page', async () => {
+            const two = [mapDocs[0], page('Trips', '---\npublic: true\npublications: [site]\n---\n```map\nGate @ 50.10000, -4.07890\n```\n\n```map\nShed @ 50.10001, -4.07890\n```\n')]
+            const renderMap = async (source: string) => (source.startsWith('Gate') ? Promise.reject(new Error('the map tiles did not load')) : drawn)
+            const { bundle, report } = await publishPublication({ documents: two, readAsset: async () => null }, site, environment({ renderMap }), { preview: true })
+            expect(report.warnings.filter((w) => w.code === 'map-not-drawn')).toHaveLength(1)
+            const html = bundle.get('trips.html') as string
+            expect(html).toContain('This map could not be drawn in the preview.')
+            expect(html).toContain('alt="Map of Shed"')
+        })
+
+        it('puts a note in place of extension content that nothing here draws', async () => {
+            const docs = [mapDocs[0], page('Trips', '---\npublic: true\npublications: [site]\n---\nThe plan.\n\n```excalidraw.drawing\n{"type":"excalidraw.drawing","version":1,"id":"k1"}\n```\n')]
+            const { bundle, report } = await publishPublication({ documents: docs, readAsset: async () => null }, site, environment(), { preview: true })
+            expect(report.ok).toBe(true)
+            expect(bundle.get('trips.html')).toContain('<p class="etherpk-preview-left-out"><em>Content from the excalidraw extension could not be drawn, so the published site leaves this content out.</em></p>')
+        })
+
+        it('leaves a site as a publish makes it when nothing fails', async () => {
+            const published = await publishPublication(mapSource, site, environment({ renderMap: async () => drawn }))
+            const previewed = await publishPublication(mapSource, site, environment({ renderMap: async () => drawn }), { preview: true })
+            expect([...previewed.bundle.keys()].sort()).toEqual([...published.bundle.keys()].sort())
+            expect(previewed.bundle.get('trips.html')).toEqual(published.bundle.get('trips.html'))
+        })
+    })
 })
 
 describe('publish contracts', () => {
@@ -796,7 +844,7 @@ describe('publish contracts', () => {
             ])
             const { bundle } = await publishPublication(s, publication, probe())
             const garden = text(bundle.get('garden.html'))
-            expect(garden).toContain('<li class="backlink-context">water the beans in <a href="garden.html" class="wikilink">Garden</a></li>')
+            expect(garden).toContain('<li class="backlink-context">water the beans in <span class="wikilink-whole"><a href="garden.html" class="wikilink">Garden</a></span></li>')
             expect(garden.match(/class="backlink-context"/g)).toHaveLength(1)
         })
     })

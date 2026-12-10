@@ -13,9 +13,15 @@ import { editorScroller } from './editor-scroller'
 export const DOCUMENT_BACKLINKS_ATTRIBUTE = 'data-document-backlinks'
 /** The attribute its header's disclosure button carries, which the Command focuses (likewise). */
 export const DOCUMENT_BACKLINKS_TOGGLE_ATTRIBUTE = 'data-document-backlinks-toggle'
+/**
+ * The attribute of what the Command focuses while the section has no header: the loading line
+ * while the answer is slow, Try again when it failed.
+ */
+export const DOCUMENT_BACKLINKS_FOCUS_ATTRIBUTE = 'data-document-backlinks-focus'
 
 /**
- * The section beneath the document `view` shows, while it is drawn (it has backlinks, or failed).
+ * The section beneath the document `view` shows, while it is drawn (it has backlinks, failed, or is
+ * slow to answer).
  * Its own, in the holder DocumentView puts in its scroller: a journal tab's scroller also holds the
  * older days of its [[Journal Roll]], each with a section of its own.
  */
@@ -42,6 +48,8 @@ export async function goToDocumentBacklinks(view: EditorView, expand: () => void
     const scroller = editorScroller(view)
     const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
     scroller.scrollTop = Math.max(0, top)
-    section.querySelector<HTMLElement>(`[${DOCUMENT_BACKLINKS_TOGGLE_ATTRIBUTE}]`)?.focus({ preventScroll: true })
+    section
+        .querySelector<HTMLElement>(`[${DOCUMENT_BACKLINKS_TOGGLE_ATTRIBUTE}], [${DOCUMENT_BACKLINKS_FOCUS_ATTRIBUTE}]`)
+        ?.focus({ preventScroll: true })
     return true
 }

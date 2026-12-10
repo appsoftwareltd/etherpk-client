@@ -35,6 +35,11 @@ export interface PastedImage {
     /** The source written into the markdown, exactly, so the reference can be found again. */
     src: string
     alt: string
+    /**
+     * The source is a stand-in for a `data:` image too large for the text ({@link HtmlBlocksOptions.largeDataImage}):
+     * a reference left holding it once the upload is over is replaced by its alt text.
+     */
+    standIn?: true
 }
 
 export interface HtmlConversion {
@@ -45,11 +50,20 @@ export interface HtmlConversion {
 export interface HtmlBlocksOptions {
     /** The [[Display Size]] hint every image reference carries (the graph's default), or none. */
     displaySize?: string
+    /**
+     * A `data:` image longer than {@link MAX_DATA_URL_LENGTH}: the short source to write in its place
+     * while it is stored as an [[Asset]] (the paste gives a `blob:` address), or null to drop it with
+     * its alt kept. Absent, every such image is dropped.
+     */
+    largeDataImage?: (href: string) => string | null
 }
 
 /** An `<img>` narrower or shorter than this by its own attributes is decoration (an icon, a pixel), not content. */
 export const TINY_IMAGE_PX = 32
-/** A `data:` image larger than this stays out of the text: a document line is no place for megabytes. */
+/**
+ * A `data:` image larger than this stays out of the text, a document line being no place for
+ * megabytes: a paste writes a stand-in source instead ({@link HtmlBlocksOptions.largeDataImage}).
+ */
 export const MAX_DATA_URL_LENGTH = 256 * 1024
 
 /** Elements whose content is never part of a selection's meaning. */
@@ -70,6 +84,7 @@ const IMAGE_SCHEMES = new Set(['http:', 'https:', 'data:'])
 interface Ctx {
     images: PastedImage[]
     displaySize?: string
+    largeDataImage?: (href: string) => string | null
     /** The address relative sources resolve against: the document's `<base href>`, or nothing. */
     base: string | null
 }
@@ -198,8 +213,15 @@ function declaredSize(el: Element, name: 'width' | 'height'): number | null {
     return m ? parseFloat(m[1]) : null
 }
 
+/** A source as the text carries it, and whether it stands in for a `data:` image too large to write. */
+interface ImageSource {
+    src: string
+    standIn?: true
+}
+
 /** The image's source as the text will carry it, or null when the image is dropped (tiny, unresolvable, a scheme the browser never reads). */
-function imageSource(el: Element, base: string | null): string | null {
+function imageSource(el: Element, ctx: Ctx): ImageSource | null {
+    const base = ctx.base
     const width = declaredSize(el, 'width')
     const height = declaredSize(el, 'height')
     if ((width !== null && width < TINY_IMAGE_PX) || (height !== null && height < TINY_IMAGE_PX)) return null
@@ -208,11 +230,16 @@ function imageSource(el: Element, base: string | null): string | null {
     if (candidate.trim() === '') return null
     const url = resolve(candidate.trim(), base) ?? (candidate !== el.getAttribute('src') ? resolve((el.getAttribute('src') ?? '').trim(), base) : null)
     if (!url || !IMAGE_SCHEMES.has(url.protocol)) return null
-    if (url.protocol === 'data:') {
-        if (!url.href.startsWith('data:image/') || url.href.length > MAX_DATA_URL_LENGTH) return null
-        return url.href
-    }
-    return encodeParens(url.href)
+    if (url.protocol === 'data:') return dataImageSource(url.href, ctx)
+    return { src: encodeParens(url.href) }
+}
+
+/** A `data:` image as the text carries it: itself up to {@link MAX_DATA_URL_LENGTH}, a stand-in beyond, or nothing. */
+function dataImageSource(href: string, ctx: Ctx): ImageSource | null {
+    if (!href.startsWith('data:image/')) return null
+    if (href.length <= MAX_DATA_URL_LENGTH) return { src: href }
+    const standIn = ctx.largeDataImage?.(href) ?? null
+    return standIn ? { src: standIn, standIn: true } : null
 }
 
 /** Alt text that survives the reference syntax: one line, no brackets, no `|` (which would read as a size hint). */
@@ -221,8 +248,8 @@ function altText(el: Element): string {
     return raw.replace(/[[\]|]/g, '').replace(/[\s\u00a0]+/g, ' ').trim()
 }
 
-function imageLine(src: string, alt: string, ctx: Ctx): string {
-    ctx.images.push({ src, alt })
+function imageLine({ src, standIn }: ImageSource, alt: string, ctx: Ctx): string {
+    ctx.images.push(standIn ? { src, alt, standIn } : { src, alt })
     return `![${ctx.displaySize ? `${alt}|${ctx.displaySize}` : alt}](${src})`
 }
 
@@ -320,7 +347,7 @@ function listItems(list: Element, ctx: Ctx): HtmlBlock[] {
 function figureBlock(el: Element, ctx: Ctx): HtmlBlock | null {
     const img = el.querySelector('img')
     if (!img) return null
-    const src = imageSource(img, ctx.base)
+    const src = imageSource(img, ctx)
     const caption = el.querySelector('figcaption')
     const captionText = caption ? oneLine(caption, ctx) : ''
     const lines: string[] = []
@@ -372,7 +399,7 @@ function walkNode(node: Node, col: Collector, ctx: Ctx): void {
             col.flush()
             return
         case 'img': {
-            const src = col.altOnly ? null : imageSource(el, ctx.base)
+            const src = col.altOnly ? null : imageSource(el, ctx)
             if (src) col.image(imageLine(src, altText(el), ctx))
             else if (altText(el)) col.text(` ${altText(el)} `)
             return
@@ -478,7 +505,7 @@ function walkNode(node: Node, col: Collector, ctx: Ctx): void {
 /** The selection's HTML as blocks: lists nested, sections flat (the outline writer nests them). */
 export function htmlToBlocks(doc: Document, options: HtmlBlocksOptions = {}): HtmlConversion {
     const base = doc.querySelector('base[href]')?.getAttribute('href') ?? null
-    const ctx: Ctx = { images: [], displaySize: options.displaySize, base: base && resolve(base, null) ? base : null }
+    const ctx: Ctx = { images: [], displaySize: options.displaySize, largeDataImage: options.largeDataImage, base: base && resolve(base, null) ? base : null }
     const col = new Collector()
     // From the document itself, not its body: `html` and `body` are containers and `head` is dropped,
     // so the walk finds the content wherever the parser hung it (linkedom puts a bare fragment's

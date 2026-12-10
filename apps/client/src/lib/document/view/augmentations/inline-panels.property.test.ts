@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { analysisFor, editorAnalysis } from '../analysis/editor-analysis'
 import { panelFencedBlocks } from '../outliner-context'
-import { addInlinePanel, inlinePanelsField, inlinePanelWidgets, panelAnchorFor, panelCloseReason, removeInlinePanel } from './inline-panels'
+import { addInlinePanel, inlinePanelsField, inlinePanelWidgets, panelAnchorFor, panelCloseReason, planPanelInsert, removeInlinePanel } from './inline-panels'
 import { isProtectedDocumentFacet } from './protected-document'
 
 /**
@@ -184,6 +184,46 @@ describe('inline panels, over any order of events', () => {
                             .sort(),
                     ).toEqual([...open].sort())
                 }
+            }),
+            fuzz(300),
+        )
+    })
+})
+
+/**
+ * Where a panel's first block lands on the line it opened at, for any such line: an empty bullet or
+ * an empty task (open or done, with or without the space after its box) is taken, the block in its
+ * place at its indentation and no box left behind; a bullet or task with anything in it, a task tag
+ * alone included, keeps its line and the block goes beneath it, deeper.
+ */
+describe('a panel’s first block, at the line it opened at', () => {
+    const marker = fc.constantFrom('- ', '- [ ] ', '- [ ]', '- [x] ')
+    const content = fc.constantFrom('', '', 'sow the peas', '#P1', '[[Garden]]')
+    const block = fc.constantFrom('- Agent Chat\n  - What?\n    - Beans.', '- Beans\n- Peas', '```garden.plan\n{"id":"k1"}\n```')
+
+    it('takes an empty bullet’s or empty task’s place, and goes beneath one with anything in it', () => {
+        fc.assert(
+            fc.property(marker, content, fc.boolean(), block, (mark, text, nested, saved) => {
+                const own = `${nested ? '  ' : ''}${mark}${text}`
+                const doc = `- Garden\n${own}\n- Kitchen`
+                let state = EditorState.create({ doc, extensions: [editorAnalysis(), inlinePanelsField, isProtectedDocumentFacet.of(() => false)] })
+                state = state.update({ effects: addInlinePanel.of({ id: 1, lineStart: state.doc.line(2).from, mode: 'line' }) }).state
+                const plan = planPanelInsert(state, 1, saved)
+                expect(plan, own).not.toBeNull()
+                state = state.update({ changes: plan!.changes, effects: plan!.effects }).state
+                const after = state.doc.toString().split('\n')
+                const first = saved.split('\n')[0]
+                const indent = nested ? '  ' : ''
+                if (text.trim() === '') {
+                    // Taken: the block's first line where the line was, a fence after a bare bullet marker.
+                    expect(after[1], own).toBe(first.startsWith('- ') ? `${indent}${first}` : `${indent}- ${first}`)
+                    expect(after.some((line) => /^\s*- \[[ x]\]\s*$/.test(line)), own).toBe(false)
+                } else {
+                    // Kept, with the block beneath it as its first child.
+                    expect(after[1], own).toBe(own)
+                    expect(after[2].length - after[2].trimStart().length, own).toBeGreaterThan(indent.length)
+                }
+                expect(after.at(-1)).toBe('- Kitchen')
             }),
             fuzz(300),
         )

@@ -25,6 +25,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -54,6 +55,7 @@ import com.etherpk.app.web.Passkeys
 import com.etherpk.app.web.WebHost
 import com.etherpk.app.web.WebHostOwner
 import com.etherpk.app.web.addressWithin
+import com.etherpk.app.web.opensInCustomTab
 import java.util.concurrent.CompletableFuture
 
 /** The app's one screen: the WebView, and what the system asks an activity for. */
@@ -205,6 +207,22 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
             tell(R.string.no_app_for_link)
         } catch (_: SecurityException) {
             tell(R.string.no_app_for_link)
+        }
+    }
+
+    override fun openOverApp(url: String) {
+        // A Custom Tab is for web pages; a mail or phone address goes to its own app.
+        if (!opensInCustomTab(url)) return openExternal(url)
+        val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
+        // The page chose this address, so it goes out as openExternal's does: only to an activity
+        // that takes addresses from the web, never one whose http filter was not meant for it.
+        tab.intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            tab.launchUrl(this, url.toUri())
+        } catch (_: ActivityNotFoundException) {
+            openExternal(url)
+        } catch (_: SecurityException) {
+            openExternal(url)
         }
     }
 

@@ -34,9 +34,10 @@ import { explainUploadFailure } from '#lib/storage/upload-failure.js'
 import { runActivity } from '#lib/activity/store.js'
 import type { Activity } from '#lib/activity/types.js'
 import { type AssetStore, type SavedAsset, isImageExt, splitNameExt } from '#lib/storage/fs/asset-store.js'
-import { type EditorState, StateEffect, StateField, type TransactionSpec } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import { type ChangeSpec, EditorState, StateEffect, StateField, type TransactionSpec } from '@codemirror/state'
+import { type EditorView, ViewPlugin } from '@codemirror/view'
 
+import { decodeDataUrl } from '../publish/host/data-url'
 import { fencedBlocks } from '../fenced-code'
 import { opaqueLineFlags } from '../outliner'
 
@@ -126,9 +127,12 @@ export function imageFileName(src: string, type: string, now: Date = new Date())
 
 /**
  * The image's bytes as a File, or null when the browser cannot have them: a host without CORS, a
- * response that is not an image, a network failure. `fetch` reads a `data:` source as well.
+ * response that is not an image, a network failure. A `data:` source is decoded in place: the
+ * Client's Content Security Policy refuses `fetch` a `data:` url (`connect-src` has no `data:`),
+ * which left every pasted `data:` image on the page as text.
  */
 export async function fetchImageFile(src: string, fetchImpl: typeof fetch = fetch, now: Date = new Date()): Promise<File | null> {
+    if (src.startsWith('data:')) return dataImageFile(src, now)
     try {
         const response = await fetchImpl(src, { mode: 'cors', credentials: 'omit', redirect: 'follow' })
         if (!response.ok) return null
@@ -141,30 +145,65 @@ export async function fetchImageFile(src: string, fetchImpl: typeof fetch = fetc
     }
 }
 
-function escapeRegExp(text: string): string {
-    return text.replace(/[.*+?^${}()|[\]\\/]/g, (ch) => '\\' + ch)
+/** A `data:` image's bytes as a File, or null when it is not an image or does not decode. */
+function dataImageFile(src: string, now: Date): File | null {
+    const type = src.slice('data:'.length, src.search(/[;,]/)).trim().toLowerCase()
+    if (!type.startsWith('image/')) return null
+    let bytes: Uint8Array
+    try {
+        bytes = decodeDataUrl(src)!
+    } catch {
+        return null // not base64 after all, or a payload with no comma
+    }
+    return new File([bytes as Uint8Array<ArrayBuffer>], imageFileName(src, type, now), { type })
 }
+
+/**
+ * The stand-in a paste writes for a `data:` image too large for the text (`html-blocks.ts`): a
+ * `blob:` address of its bytes, which the picture shows from while it uploads and which is fetched
+ * as any address is (`connect-src` allows `blob:`). Null when it does not decode, and the image is
+ * left out with its alt.
+ */
+export function dataUrlStandIn(href: string): string | null {
+    const file = dataImageFile(href, new Date())
+    return file ? URL.createObjectURL(file) : null
+}
+
+/** An image line's head, everything before `](src)`: an optional marker and checkbox, then `![alt`. */
+const IMAGE_LINE_HEAD = /^\s*(?:-\s(?:\[[ xX]\]\s)?)?!\[[^\]]*$/
 
 /**
  * The spans of `src` in the image lines of the pasted range: a line whose sole content is
  * `![alt](src)`, standalone or as a bullet's, outside any fenced block and the frontmatter.
  */
 export function imageReferenceSpans(state: EditorState, range: { from: number; to: number }, src: string): { from: number; to: number }[] {
+    return imageReferences(state, range, src).map(({ srcFrom }) => ({ from: srcFrom, to: srcFrom + src.length }))
+}
+
+/**
+ * The image lines of the pasted range whose source is `src`: where each one's `![` starts, and where
+ * the source starts. The source is compared as text, never compiled into a pattern: a `data:` source
+ * can run to hundreds of kilobytes, which no regular expression engine takes.
+ */
+function imageReferences(state: EditorState, range: { from: number; to: number }, src: string): { markupFrom: number; srcFrom: number; end: number }[] {
     const lines = state.doc.toString().split('\n')
     const opaque = opaqueLineFlags(lines, fencedBlocks(lines))
-    const imageLine = new RegExp(`^\\s*(?:-\\s(?:\\[[ xX]\\]\\s)?)?!\\[[^\\]]*\\]\\(${escapeRegExp(src)}\\)\\s*$`)
-    const spans: { from: number; to: number }[] = []
+    const tail = `](${src})`
+    const found: { markupFrom: number; srcFrom: number; end: number }[] = []
     const first = state.doc.lineAt(range.from).number
     const last = state.doc.lineAt(Math.max(range.from, range.to)).number
     for (let n = first; n <= last; n++) {
         const line = state.doc.line(n)
-        if (opaque[n - 1] || !imageLine.test(line.text)) continue
-        const at = line.text.lastIndexOf(`](${src})`) + 2
-        const from = line.from + at
-        if (from < range.from || from + src.length > range.to) continue
-        spans.push({ from, to: from + src.length })
+        if (opaque[n - 1]) continue
+        const text = line.text.trimEnd()
+        if (!text.endsWith(tail)) continue
+        const head = text.slice(0, text.length - tail.length)
+        if (!IMAGE_LINE_HEAD.test(head)) continue
+        const srcFrom = line.from + head.length + 2
+        if (srcFrom < range.from || srcFrom + src.length > range.to) continue
+        found.push({ markupFrom: line.from + head.lastIndexOf('!['), srcFrom, end: line.from + text.length })
     }
-    return spans
+    return found
 }
 
 /** Whether the paste still carries a reference to `src`. */
@@ -185,6 +224,19 @@ export function rewriteImageReferences(state: EditorState, pasteId: number, src:
     const spans = imageReferenceSpans(state, range, src)
     if (spans.length === 0) return null
     return { changes: spans.map((span) => ({ from: span.from, to: span.to, insert: ref })) }
+}
+
+/**
+ * The change that replaces every reference to a stand-in `src` inside the paste with `alt`, as a
+ * dropped image's alt is kept (`html-blocks.ts`); null when none is left. A `blob:` stand-in shows
+ * nothing once this tab is gone, so it never stays in the text.
+ */
+export function dropImageReferences(state: EditorState, pasteId: number, src: string, alt: string): TransactionSpec | null {
+    const range = pastedRange(state, pasteId)
+    if (!range) return null
+    const found = imageReferences(state, range, src)
+    if (found.length === 0) return null
+    return { changes: found.map((ref) => ({ from: ref.markupFrom, to: ref.end, insert: alt })) }
 }
 
 /** Dispatch to whichever editor now stands for `view` (a Draft's promotion remounts it), if any. */
@@ -208,6 +260,118 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T
     return out
 }
 
+/** "2 stay on the web": the sources that could not be read, but for stand-ins, which are not on the web (they become their alt text). */
+function staysOnTheWeb(fetched: readonly { src: string; file: File | null }[], standIns: ReadonlyMap<string, string>): string {
+    const remote = fetched.filter((f) => f.file === null && !standIns.has(f.src)).length
+    return remote === 0 ? '' : `${remote} ${remote === 1 ? 'stays' : 'stay'} on the web`
+}
+
+/**
+ * What each `blob:` stand-in this tab made came to once its upload ended: the asset it was stored
+ * as, or the alt text it fell back to. Kept for the tab's life (a few short strings each), since a
+ * reference to one can come back after its address is let go: a Redo of a paste undone while it
+ * uploaded, an image line edited out of the shape the rewrite finds, or a paste of text copied from
+ * it. {@link settledStandInChanges} writes such a reference as what it came to.
+ */
+const settledStandIns = new Map<string, { ref: string } | { alt: string }>()
+
+/** An image whose source is a `blob:` address: the alt, then the source. */
+const BLOB_IMAGE = /!\[([^\]\n]*)\]\((blob:[^)\s]+)\)/g
+
+/**
+ * The changes that write every reference in `text` (which starts at `offset` in the document) to a
+ * stand-in whose upload has ended as what it came to: the stored asset's reference, or the alt.
+ */
+function settledStandInChanges(text: string, offset: number): ChangeSpec[] {
+    const changes: ChangeSpec[] = []
+    for (const match of text.matchAll(BLOB_IMAGE)) {
+        const settled = settledStandIns.get(match[2])
+        if (!settled) continue
+        const from = offset + match.index
+        if ('ref' in settled) {
+            const srcFrom = from + match[0].length - 1 - match[2].length
+            changes.push({ from: srcFrom, to: srcFrom + match[2].length, insert: settled.ref })
+        } else changes.push({ from, to: from + match[0].length, insert: settled.alt })
+    }
+    return changes
+}
+
+/**
+ * The change that writes every reference in `state` to a stand-in whose upload has ended as what it
+ * came to, or null when there is none.
+ */
+export function settleStandInReferences(state: EditorState): TransactionSpec | null {
+    if (settledStandIns.size === 0) return null
+    const text = state.doc.toString()
+    if (!text.includes('blob:')) return null
+    const changes = settledStandInChanges(text, 0)
+    return changes.length === 0 ? null : { changes }
+}
+
+/**
+ * Any change that brings back a reference to a stand-in whose upload has ended writes it as what it
+ * came to, so a dead `blob:` address never reaches the saved text: a typed or pasted change in the
+ * same transaction, and an Undo or Redo (which the history dispatches past every filter) just
+ * after, in the step it undid or redid.
+ */
+const settleInTransaction = EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || settledStandIns.size === 0) return tr
+    const lines = new Set<number>()
+    tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+        for (let n = tr.newDoc.lineAt(fromB).number; n <= tr.newDoc.lineAt(toB).number; n++) lines.add(n)
+    })
+    const changes = [...lines].flatMap((n) => {
+        const line = tr.newDoc.line(n)
+        return line.text.includes('blob:') ? settledStandInChanges(line.text, line.from) : []
+    })
+    return changes.length === 0 ? tr : [tr, { changes, sequential: true }]
+})
+
+const settleAfterHistory = ViewPlugin.define((view) => ({
+    update(update) {
+        if (!update.docChanged || settledStandIns.size === 0) return
+        if (!update.transactions.some((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'))) return
+        // Not while this update runs: CodeMirror takes no dispatch from inside one.
+        queueMicrotask(() => {
+            const live = liveEditorView(view)
+            const spec = live.alive ? settleStandInReferences(live.view.state) : null
+            if (spec) dispatchIntoPreviousUndoStep(live.view, spec)
+        })
+    },
+}))
+
+/** The editor's half of {@link settledStandIns}: registered with Rich Paste (`augmentations/rich-paste.ts`). */
+export const standInSettler = [settleInTransaction, settleAfterHistory]
+
+/**
+ * Every stand-in that was not stored becomes its alt text, in the paste's undo step; every one
+ * stored but left in the text (its image line edited out of the shape the rewrite finds) becomes
+ * the stored asset; and every stand-in's address is let go, what it came to kept for a reference
+ * that comes back ({@link settledStandIns}).
+ */
+function dropStandIns(view: EditorView, pasteId: number, standIns: ReadonlyMap<string, string>, stored: ReadonlyMap<string, string>): void {
+    for (const [src, alt] of standIns) {
+        const ref = stored.get(src)
+        settledStandIns.set(src, ref === undefined ? { alt } : { ref })
+        if (ref === undefined) dispatchLiveIntoPaste(view, (state) => dropImageReferences(state, pasteId, src, alt))
+    }
+    if (standIns.size > 0) dispatchLiveIntoPaste(view, settleStandInReferences)
+    for (const src of standIns.keys()) URL.revokeObjectURL(src)
+}
+
+/** The change `plan` makes in whichever editor now stands for `view`, if any, in the paste's undo step. */
+function dispatchLiveIntoPaste(view: EditorView, plan: (state: EditorState) => TransactionSpec | null): void {
+    const live = liveEditorView(view)
+    const spec = live.alive ? plan(live.view.state) : null
+    if (spec) dispatchIntoPreviousUndoStep(live.view, spec)
+}
+
+/** Nothing is stored into a body that cannot be written; the stand-ins' addresses go all the same. */
+function refuseLockedBody(view: EditorView, pasteId: number, standIns: ReadonlyMap<string, string>): never {
+    dropStandIns(view, pasteId, standIns, new Map())
+    throw new Error(LOCKED_BODY_MESSAGE)
+}
+
 /** Store the readable images of a Rich Paste and rewrite their references, as a background Activity. */
 export function startRemoteImageUpload(view: EditorView, store: AssetStore, images: readonly PastedImage[], options: RemoteImageUploadOptions): Promise<Activity> {
     const fetchImpl = options.fetch ?? fetch
@@ -217,15 +381,21 @@ export function startRemoteImageUpload(view: EditorView, store: AssetStore, imag
     // One upload per source, however many times the selection showed it.
     const sources = [...new Set(images.map((image) => image.src))]
     const label = sources.length === 1 ? 'a pasted image' : `${sources.length} pasted images`
+    // The stand-ins for data: images too large for the text, with the alt each falls back to.
+    const standIns = new Map(images.filter((image) => image.standIn).map((image) => [image.src, image.alt]))
 
     return runActivity({
         kind: 'asset-upload',
         title: `Uploading ${label}`,
         phases: [{ label: 'Uploading', unit: 'bytes' }],
         run: async (handle) => {
-            if (!bodyWritable(view.state)) throw new Error(LOCKED_BODY_MESSAGE)
+            if (!bodyWritable(view.state)) refuseLockedBody(view, pasteId, standIns)
             const pending = sources.filter((src) => referencePresent(view.state, pasteId, src))
             const marked = new Set(pending)
+            // Each stored source, with the asset it was stored as.
+            const stored = new Map<string, string>()
+            // Named for the failure message before any file is read: the pasted image, or images.
+            let names = [sources.length === 1 ? 'The pasted image' : 'The pasted images']
             const mark = (src: string, uploading: boolean) => {
                 if (!uploading) marked.delete(src)
                 dispatchLive(view, { effects: setImageUploading.of({ src, uploading }) })
@@ -240,8 +410,8 @@ export function startRemoteImageUpload(view: EditorView, store: AssetStore, imag
                 })
                 if (handle.signal.aborted) return { state: 'partial', detail: 'Cancelled. The images stay on the web.' }
                 const readable = fetched.filter((f): f is { src: string; file: File } => f.file !== null)
-                const remote = pending.length - readable.length
-                const stays = remote === 0 ? '' : `${remote} ${remote === 1 ? 'stays' : 'stay'} on the web`
+                names = readable.map((r) => r.file.name)
+                const stays = staysOnTheWeb(fetched, standIns)
                 if (readable.length === 0) return { detail: stays || 'Nothing to upload' }
                 handle.beginPhase(0, readable.reduce((sum, r) => sum + r.file.size, 0))
                 const result = await uploadAndInsert(view, store, readable.map((r) => r.file), 0, {
@@ -252,20 +422,24 @@ export function startRemoteImageUpload(view: EditorView, store: AssetStore, imag
                         const { src } = readable[index]
                         const rewrite = rewriteImageReferences(live.state, pasteId, src, asset.ref)
                         marked.delete(src)
+                        stored.set(src, asset.ref)
                         const clear = setImageUploading.of({ src, uploading: false })
                         if (rewrite) dispatchIntoPreviousUndoStep(live, { ...rewrite, effects: clear })
                         else live.dispatch({ effects: clear })
                     },
-                }).catch((error: unknown) => {
-                    throw explainUploadFailure(error, readable.map((r) => r.file.name))
                 })
                 if (result.cancelled) {
                     return { state: 'partial', detail: `Cancelled after ${result.uploaded} of ${readable.length}. What uploaded was kept - the rest stay on the web.` }
                 }
                 return { detail: uploadOutcomeLine(view, [uploadDetail(result), stays].filter(Boolean).join(' - '), { backend: options.backend }) }
+            } catch (error) {
+                // Logged with its detail, told in plain words: never the engine's own message.
+                throw explainUploadFailure(error, names)
             } finally {
-                // Whatever the exit, no picture is left saying it is uploading, and the paste's range is let go.
+                // Whatever the exit, no picture is left saying it is uploading, no stand-in is left in
+                // the text, and the paste's range is let go.
                 for (const src of [...marked]) mark(src, false)
+                dropStandIns(view, pasteId, standIns, stored)
                 dispatchLive(view, { effects: removePastedRange.of(pasteId) })
             }
         },

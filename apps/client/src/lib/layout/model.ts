@@ -195,6 +195,28 @@ export function seatInstance(model: LayoutModel, panelId: string, region: Region
     return seat
 }
 
+/**
+ * Put `instance` in the place of the open View `panelId`: the same Pane and seat, the old one's
+ * pin, its place in front of the Pane and as the active View, and its place in the Pane's history
+ * of front tabs and the tab limit's order of use. Returns where it went, or `null` when `panelId`
+ * is not open.
+ */
+export function replaceInstance(model: LayoutModel, panelId: string, instance: ViewInstance): (InstanceLocation & { seat: number }) | null {
+    const location = locatePanel(model, panelId)
+    if (!location) return null
+    const { pane } = location
+    const seat = pane.views.indexOf(location.instance)
+    const swap = (id: string) => (id === panelId ? instance.panelId : id)
+    if (location.instance.pinned) instance.pinned = true
+    else delete instance.pinned
+    pane.views.splice(seat, 1, instance)
+    if (pane.activePanelId === panelId) pane.activePanelId = instance.panelId
+    if (pane.recent) pane.recent = pane.recent.map(swap)
+    if (model.activePanelId === panelId) model.activePanelId = instance.panelId
+    if (model.used) model.used = model.used.map(swap)
+    return { region: location.region, pane, instance, seat }
+}
+
 /** Pick a sensible new global focus after the active panel was removed. */
 export function remainingFocusTarget(model: LayoutModel): string | null {
     const main = activePaneOf(model, 'main')

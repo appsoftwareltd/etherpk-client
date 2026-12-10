@@ -350,3 +350,90 @@ export function inlineParts(text: string): InlinePart[] {
     cache.set(text, parts)
     return parts
 }
+
+/** A part of a line and its index among the line's parts, which a host keys its own state by. */
+export interface IndexedPart<T> {
+    part: T
+    index: number
+}
+
+/**
+ * A stretch of a line as a host draws it: one part on its own, or the parts a link is kept whole
+ * with ({@link wholeLinkRuns}), drawn inside one box.
+ */
+export type WholeLinkRun<T> = ({ whole: false } & IndexedPart<T>) | { whole: true; parts: IndexedPart<T>[] }
+
+/** How {@link wholeLinkRuns} reads a host's parts. */
+export interface WholeLinkShape<T> {
+    /** Whether the part is a piece of a wikilink. */
+    isLink(part: T): boolean
+    /** The part's text when it is plain text the run may be split in (a line break as `\n`), or null for a part that is one piece. */
+    text(part: T): string | null
+    /** The part with `text` in place of its own: a piece of a plain text part, with its marks. */
+    withText(part: T, text: string): T
+}
+
+/**
+ * The parts of a line grouped into what each link is kept whole on a row with (Editor Content
+ * Rules → Wikilinks): every piece of a link, the pieces of a scoped concept together, and whatever
+ * is written against it up to the white space either side, such as `(`, a quote, `),` or another
+ * link. A box around a single piece would split a scoped concept in two and drop the space inside
+ * it, and a box around the link alone would let a row break between it and the bracket before it,
+ * which no row of plain text would do. Each part keeps its own marks inside the box, so a strike
+ * over a link is drawn inside the box and crosses the link: a decoration is never drawn into an
+ * inline-block inside it. Parts with no link among them come back as they were, one run each.
+ */
+export function wholeLinkRuns<T>(parts: readonly T[], shape: WholeLinkShape<T>): WholeLinkRun<T>[] {
+    // Each part as pieces that are all white space or none of it; a part with no text is one piece.
+    const pieces: { part: T; index: number; space: boolean; link: boolean }[] = []
+    parts.forEach((part, index) => {
+        const text = shape.text(part)
+        if (text === null) {
+            pieces.push({ part, index, space: false, link: shape.isLink(part) })
+            return
+        }
+        const words = text.match(/\s+|\S+/g) ?? []
+        if (words.length <= 1) {
+            pieces.push({ part, index, space: /^\s/.test(text), link: false })
+            return
+        }
+        for (const word of words) pieces.push({ part: shape.withText(part, word), index, space: /^\s/.test(word), link: false })
+    })
+    const runs: WholeLinkRun<T>[] = []
+    let at = 0
+    while (at < pieces.length) {
+        let end = at
+        while (end < pieces.length && !pieces[end].space) end++
+        const word = pieces.slice(at, end)
+        if (word.some((piece) => piece.link)) {
+            runs.push({ whole: true, parts: word.map(({ part, index }) => ({ part, index })) })
+        } else {
+            for (const { part, index } of word) runs.push({ whole: false, part, index })
+        }
+        if (end < pieces.length) runs.push({ whole: false, part: pieces[end].part, index: pieces[end].index })
+        at = end + 1
+    }
+    return joinSplitText(runs, parts, shape)
+}
+
+/** The runs with each plain text part that was split for nothing put back together, as it was. */
+function joinSplitText<T>(runs: WholeLinkRun<T>[], parts: readonly T[], shape: WholeLinkShape<T>): WholeLinkRun<T>[] {
+    const out: WholeLinkRun<T>[] = []
+    for (const run of runs) {
+        const last = out.at(-1)
+        if (!run.whole && last && !last.whole && last.index === run.index && shape.text(run.part) !== null) {
+            const joined = shape.withText(run.part, `${shape.text(last.part)}${shape.text(run.part)}`)
+            out[out.length - 1] = { whole: false, part: shape.text(joined) === shape.text(parts[run.index]) ? parts[run.index] : joined, index: run.index }
+            continue
+        }
+        out.push(run)
+    }
+    return out
+}
+
+/** How {@link wholeLinkRuns} reads the parts {@link inlineParts} gives. */
+export const INLINE_PART_SHAPE: WholeLinkShape<InlinePart> = {
+    isLink: (part) => part.kind === 'wikilink',
+    text: (part) => (part.kind === 'text' ? part.text : part.kind === 'break' ? '\n' : null),
+    withText: (part, text) => (part.kind === 'text' ? { ...part, text } : part),
+}

@@ -4,6 +4,7 @@
     import ThemeToggle from "@appsoftwareltd/etherpk-shared/theme-toggle";
     import { PUBLIC_DOCS_URL, buildApplicationNavigation, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
     import ApplicationHeader from "@appsoftwareltd/etherpk-shared/application-header";
+    import { linkOpening } from "#lib/native/links.js";
     import MarketingFooter from "@appsoftwareltd/etherpk-shared/marketing-footer";
     import { MANAGED_SERVICE_OPERATOR, MANAGED_SERVICE_OPERATOR_NOTICE } from "@appsoftwareltd/etherpk-shared/legal";
 
@@ -54,6 +55,7 @@
         itemMenu={{ label: "Graphs", panel: graphsMenu }}
         {mobileUtilities}
         brandHref={data.deploymentHomeUrl}
+        linkOpening={linkOpening("same-tab")}
         testId="marketing-header"
     />
 

@@ -39,7 +39,7 @@ import { documentProtection } from '#lib/document/protection/cipher-fence.js'
 import { containsCipherFence } from '#lib/document/protection/fence-info.js'
 import { portableFileName, suffixedFileName } from '../file-names'
 import { mergeDocuments } from '../merge'
-import { aliasesAfterRename, planRename, refuseProtectedMerges, refuseUnreadableBlocks, unreadableBlockRefusal } from '../rename-plan'
+import { aliasesAfterRename, planRename, refuseProtectedMerges, refuseUnreadableBlocks, unreadableBlockRefusal, unsavedRefusal } from '../rename-plan'
 import {
     type AliasRewrite,
     type RenameLinkStrategy,
@@ -163,6 +163,17 @@ export interface FilesystemDocumentStore extends DocumentStore {
     flushAll(): Promise<void>
     /** The open documents whose edits are not in the folder: waiting for their autosave, or refused by a save. */
     unsavedTargets(): string[]
+    /**
+     * The id of the open document `target` opens now, or undefined when that name opens no
+     * document that is open. A plain read: nothing is opened. The id is the open document's, not
+     * the file's: it stays while the same buffer answers to the name, by its title or an alias,
+     * and follows it when its title is edited outside the app (`followFile`). A rename retires the
+     * buffer (`applyStep`), so a page that takes the old name afterwards opens under another id.
+     * Whoever keeps something per name - the Protected Document wrapper's editor documents, an
+     * editor bound at mount - asks this to see that the name still opens the document they hold,
+     * as on a Server Backend, where the id is the document's own.
+     */
+    documentIdOf(target: string): string | undefined
     /** Build the registry from disk at graph open: every file is read and its identity learnt. */
     scan(): Promise<void>
     /** Current registry snapshot (journals date-desc, then pages alpha). */
@@ -265,6 +276,8 @@ export interface FilesystemDocumentStore extends DocumentStore {
 }
 
 interface OpenDoc {
+    /** This open document's own id, never reused in the store's life (`documentIdOf`). */
+    id: string
     key: string
     target: string
     subdir: Subdir
@@ -332,6 +345,8 @@ export function createFilesystemDocumentStore(
      */
     let announced: ReadonlyMap<string, DocumentEntry> = new Map()
     const open = new Map<string, OpenDoc>()
+    /** How many documents have been opened, which numbers each one's id. */
+    let openedCount = 0
     const documentsChanged = new Set<() => void>()
     const documentRemoved = new Set<(target: string) => void>()
     const documentRenamed = new Set<(from: string, to: string) => void>()
@@ -536,6 +551,33 @@ export function createFilesystemDocumentStore(
     }
 
     /**
+     * Before a rename moves `doc`'s file: its typing is saved, and every write to the file has
+     * landed. A writable still open on the old path would recreate the file at close(), after the
+     * step removes it, and reading the file mid-write would carry stale text to the new name.
+     * Typing still waiting for its autosave is written first, since the file is what moves and the
+     * buffer is retired: cancelling that wait dropped it. A buffer that could not be saved (a failed
+     * write, a conflict to settle) stops the rename rather than leave its typing behind.
+     */
+    async function saveBeforeMoving(doc: OpenDoc | undefined): Promise<void> {
+        if (!doc) return
+        await saveNow(doc)
+        if (doc.dirty) throw new Error(unsavedRefusal(doc.target, doc.conflict ? 'conflict' : 'save-failed'))
+    }
+
+    /**
+     * Save the open document of every step of `plan` before the first step moves anything, and
+     * refuse the whole rename when one cannot be saved: a refusal from inside a step would leave
+     * the steps before it done (the page moved, its links not yet rewritten). The steps still save
+     * again before they move, for typing that arrives meanwhile.
+     */
+    async function saveEveryStepFirst(steps: readonly RenameStep[]): Promise<void> {
+        for (const step of steps) {
+            const entry = registry.get(conceptKey(step.from))
+            if (entry) await saveBeforeMoving(open.get(entry.key))
+        }
+    }
+
+    /**
      * One step of a rename plan: retitle the document, and if the target name is already
      * taken, [[Merge]] into it instead.
      *
@@ -548,14 +590,8 @@ export function createFilesystemDocumentStore(
         if (!entry) return // a pageless concept: nothing to rename, links still move (ADR 0064)
         if (conceptKey(step.from) === conceptKey(step.to) && step.from === step.to) return
 
-        // An open document's autosave is stopped before its file is touched: a writable still
-        // open on the old path would recreate the file at close(), after the remove below, and
-        // reading the file mid-write would carry stale text to the new name.
         const openDoc = open.get(entry.key)
-        if (openDoc) {
-            openDoc.save.cancel()
-            await settled(openDoc)
-        }
+        await saveBeforeMoving(openDoc)
 
         const { text } = await adapter.read(entry.subdir, entry.fileName)
         // planRename refused this before any step ran; the file may have changed since.
@@ -853,17 +889,23 @@ export function createFilesystemDocumentStore(
         return undefined
     }
 
-    /** The open document `target` names, opening it if it is not; throws when nothing has that name. */
-    function openDocNamed(target: string): OpenDoc {
+    /** The open document `target` opens now, or undefined when none is open under it. Opens nothing. */
+    function openDocAnswering(target: string): OpenDoc | undefined {
         // An open document answers to its name even after its file went (an edit brings it back),
         // unless it went by the user's own delete: then the name is free until a file has it.
         const existing = open.get(conceptKey(target))
         if (existing && !(existing.removed && existing.deletedHere)) return existing
+        // Reached by an alias: the document it names, open under that name's key, which it keeps.
+        const entry = entryNamed(target)
+        return entry ? open.get(entry.key) : undefined
+    }
+
+    /** The open document `target` names, opening it if it is not; throws when nothing has that name. */
+    function openDocNamed(target: string): OpenDoc {
+        const opened = openDocAnswering(target)
+        if (opened) return opened
         const entry = entryNamed(target)
         if (!entry) throw new DocumentNotFoundError(target)
-        // Reached by an alias: the document it names, open under that name's key, which it keeps.
-        const opened = open.get(entry.key)
-        if (opened) return opened
         const doc = makeOpenDoc(entry.key === conceptKey(target) ? target : entry.concept, entry)
         open.set(entry.key, doc)
         return doc
@@ -871,6 +913,7 @@ export function createFilesystemDocumentStore(
 
     function makeOpenDoc(target: string, entry: DocumentEntry): OpenDoc {
         const doc: OpenDoc = {
+            id: `open-${++openedCount}`,
             key: entry.key,
             target,
             subdir: entry.subdir,
@@ -1138,6 +1181,10 @@ export function createFilesystemDocumentStore(
     return {
         open(target) {
             return openDocNamed(target).handle
+        },
+
+        documentIdOf(target) {
+            return openDocAnswering(target)?.id
         },
 
         async whenReady(target) {
@@ -1435,7 +1482,9 @@ export function createFilesystemDocumentStore(
             const plan = await this.planRename(from, to, 0)
             if (plan.refusal) throw new Error(plan.refusal)
 
-            for (const step of renameSteps(plan)) await applyStep(step, options.strategy)
+            const steps = renameSteps(plan)
+            await saveEveryStepFirst(steps)
+            for (const step of steps) await applyStep(step, options.strategy)
             const aliasesRewritten = await rewriteScopedAliases(plan, options.strategy, (target, aliases) =>
                 this.setAliases(target, aliases),
             )

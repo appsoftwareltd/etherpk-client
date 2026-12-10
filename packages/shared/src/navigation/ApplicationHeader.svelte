@@ -2,7 +2,10 @@
     import { afterNavigate } from "$app/navigation";
     import { onMount, type Snippet } from "svelte";
     import { MediaQuery } from "svelte/reactivity";
+    import { page } from "$app/state";
     import { dialogFocus } from "../ui/index.svelte";
+    import ExternalLinkMark from "./ExternalLinkMark.svelte";
+    import { externalLinkNote, opensAnotherSite, type LinkOpening } from "./external-link";
     import { ACCOUNT_IN_DRAWER_QUERY, type AccountPlacement } from "./account-menu";
     import { announceMenuOpened, onOtherMenuOpened } from "./dismissible-menu";
     import { releaseStageBadge } from "./release-stage";
@@ -48,6 +51,8 @@
          * graph's status dot here on a phone, where its workspace has no toolbar.
          */
         brandAside?: Snippet;
+        /** How a link to another site opens here, which the mark on such an item says (external-link.ts). */
+        linkOpening?: LinkOpening;
         testId?: string;
         mobileToggleTestId?: string;
         mobilePanelTestId?: string;
@@ -62,6 +67,7 @@
         account,
         brandHref = "/home",
         brandAside,
+        linkOpening = "same-tab",
         testId = "application-header",
         mobileToggleTestId = "mobile-navigation-toggle",
         mobilePanelTestId = "mobile-navigation-panel",
@@ -70,6 +76,8 @@
     let mobileOpen = $state(false);
     let itemMenuOpen = $state(false);
     const mobilePanelId = $derived(`${testId}-mobile-panel`);
+    /** The words a link to another site is described by (external-link.ts), drawn once, hidden. */
+    const externalNoteId = $derived(`${testId}-external-note`);
     const itemMenuId = $derived(`${testId}-item-menu`);
     // Read only once the drawer is open, which needs a press, so the server's answer (false) is
     // never what a phone draws. The bar hides its copy below `sm` with CSS, the same width.
@@ -109,6 +117,10 @@
     }}
 />
 
+
+<!-- How a link to another site opens, read after its name. Outside the drawer, which mounts only
+     while open, so the header's links find it too. -->
+<span id={externalNoteId} hidden>{externalLinkNote(linkOpening)}</span>
 <header
     data-testid={testId}
     class="sticky top-0 z-30 flex h-14 w-full shrink-0 items-center gap-4 border-b border-neutral-950/8 bg-(--gk-surface-0)/92 px-4 backdrop-blur-md sm:px-6 dark:border-white/10"
@@ -186,9 +198,10 @@
                 <a
                     href={item.href}
                     aria-current={item.current ? "page" : undefined}
+                    aria-describedby={opensAnotherSite(item.href, page.url.href) ? externalNoteId : undefined}
                     class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors {itemClass}"
                 >
-                    {item.label}
+                    {item.label}{#if opensAnotherSite(item.href, page.url.href)}<ExternalLinkMark />{/if}
                 </a>
             {/if}
         {/each}
@@ -281,10 +294,11 @@
                     <a
                         href={item.href}
                         aria-current={item.current ? "page" : undefined}
+                        aria-describedby={opensAnotherSite(item.href, page.url.href) ? externalNoteId : undefined}
                         class="rounded-lg px-3 py-2.5 text-sm font-medium transition-colors {item.current ? 'bg-neutral-100 text-neutral-950 dark:bg-white/10 dark:text-white' : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-white/5 dark:hover:text-white'}"
                         onclick={closeMobile}
                     >
-                        {item.label}
+                        {item.label}{#if opensAnotherSite(item.href, page.url.href)}<ExternalLinkMark />{/if}
                     </a>
                     {#if itemMenu && item.label === itemMenu.label}
                         <!-- No nested disclosure at this size: the menu is simply part of the

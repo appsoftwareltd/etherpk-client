@@ -159,11 +159,30 @@ const KIND_DETAIL: Record<ConceptCandidateKind, string> = {
     pageless: 'Not yet created',
 }
 
+/** The score of a match that only has the typed letters in order (`phy` in Pathway). */
+export const SUBSEQUENCE_SCORE = 50
+
+/** A letter or digit of any script: what a word is made of. Anything else starts a new word. */
+const WORD_CHARACTER = /[\p{L}\p{N}]/u
+
+/**
+ * Where `query` starts a word of `label` after its first (`gar` in Kitchen Garden, Seed-Garden,
+ * Shed/Garden), or -1. Both are already lower case.
+ */
+function wordStartIndex(label: string, query: string): number {
+    for (let at = label.indexOf(query, 1); at > 0; at = label.indexOf(query, at + 1)) {
+        if (!WORD_CHARACTER.test(label[at - 1])) return at
+    }
+    return -1
+}
+
 /**
  * How well `label` matches `query`, or null for no match. Higher is better. An
  * empty query matches everything (so `[[` lists the whole graph). Exact › prefix ›
- * substring › subsequence — match quality dominates; the small tier boost only
- * breaks ties (Dual Mode Editor.md → Wikilink completion, "fuzzy + boost tiers").
+ * word start › substring › subsequence — match quality dominates; the small tier
+ * boost only breaks ties (Dual Mode Editor.md → Wikilink completion, "fuzzy + boost
+ * tiers"). Within word start and substring an earlier match ranks higher; the two
+ * bands do not overlap (word start 200–249, substring 150–199).
  */
 export function matchScore(label: string, query: string): number | null {
     if (query === '') return 0
@@ -171,11 +190,25 @@ export function matchScore(label: string, query: string): number | null {
     const q = query.toLowerCase()
     if (l === q) return 400
     if (l.startsWith(q)) return 300
+    const word = wordStartIndex(l, q)
+    if (word > 0) return 250 - Math.min(word, 50)
     const at = l.indexOf(q)
-    if (at > 0) return 200 - Math.min(at, 50) // earlier substring ranks higher
+    if (at > 0) return 200 - Math.min(at, 50)
     let qi = 0
     for (let i = 0; i < l.length && qi < q.length; i++) if (l[i] === q[qi]) qi++
-    return qi === q.length ? 50 : null
+    return qi === q.length ? SUBSEQUENCE_SCORE : null
+}
+
+/**
+ * `matches` without the letters-in-order ones whenever any other match holds the typed text
+ * (a prefix, a word start or a substring). Letters in order are a fallback for a query that
+ * nothing holds, such as `qm` for Quantum Mechanics; listed beside real matches they read as
+ * noise. `score` gives a match's own {@link matchScore}, before any tier boost. An empty
+ * query scores 0 everywhere, so nothing is dropped.
+ */
+export function strongerMatchesOnly<T>(matches: readonly T[], score: (match: T) => number): T[] {
+    const anyStronger = matches.some((match) => score(match) > SUBSEQUENCE_SCORE)
+    return anyStronger ? matches.filter((match) => score(match) !== SUBSEQUENCE_SCORE) : [...matches]
 }
 
 /**
@@ -198,7 +231,7 @@ export function rankWikilinkCompletions(
     candidates: readonly ConceptCandidate[],
     query: string,
 ): WikilinkCompletion[] {
-    const scored: { row: WikilinkCompletion; score: number; display: string }[] = []
+    const scored: { row: WikilinkCompletion; base: number; score: number; display: string }[] = []
     for (const c of candidates) {
         const base = matchScore(c.display, query)
         if (base === null) continue
@@ -209,12 +242,14 @@ export function rankWikilinkCompletions(
                 kind: c.kind,
                 insert: `${c.display}]]`,
             },
+            base,
             score: base + TIER_BOOST[c.kind],
             display: c.display,
         })
     }
-    scored.sort((a, b) => b.score - a.score || a.display.localeCompare(b.display))
-    const rows = scored.slice(0, MAX_COMPLETION_ROWS).map((s) => s.row)
+    const kept = strongerMatchesOnly(scored, (s) => s.base)
+    kept.sort((a, b) => b.score - a.score || a.display.localeCompare(b.display))
+    const rows = kept.slice(0, MAX_COMPLETION_ROWS).map((s) => s.row)
 
     const trimmed = query.trim()
     if (trimmed.length > 0 && !candidates.some((c) => c.key === conceptKey(trimmed))) {

@@ -1077,7 +1077,7 @@
                         autocapitalize="none"
                         autocorrect="off"
                         spellcheck="false"
-                        placeholder="Add another tag…"
+                        placeholder="Add a tag…"
                         disabled={loading}
                         role="combobox"
                         aria-expanded={tagOffers.length > 0}

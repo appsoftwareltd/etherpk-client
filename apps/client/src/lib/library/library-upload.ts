@@ -28,6 +28,8 @@ export interface LibraryUploadOptions {
     /** Test seam: the optimiser to apply. Defaults to the browser's. */
     optimizer?: ImageOptimizer
     onBytes?: (done: number, total: number) => void
+    /** Each file's own progress, as an upload from an editor reports it (`UploadOptions.onFileBytes`). */
+    onFileBytes?: (index: number, done: number, total: number) => void
     signal?: AbortSignal
 }
 
@@ -60,16 +62,21 @@ export async function uploadToGraph(store: AssetStore, files: readonly File[], o
         await mapWithPool(
             files,
             async (file, index) => {
+                options.onFileBytes?.(index, 0, file.size)
                 const { file: stored, optimized } = await encoded(file)
                 if (optimized) {
                     total -= file.size - stored.size
                     options.onBytes?.(done, total)
                 }
                 const bytes = new Uint8Array(await stored.arrayBuffer())
+                let fileDone = 0
                 const asset = await store.save({ name: stored.name, bytes, type: stored.type }, (delta) => {
                     done += delta
+                    fileDone = Math.min(stored.size, fileDone + delta)
                     options.onBytes?.(done, total)
+                    options.onFileBytes?.(index, fileDone, stored.size)
                 })
+                if (fileDone < stored.size) options.onFileBytes?.(index, stored.size, stored.size)
                 saved.set(index, asset)
                 outcome.uploaded += 1
                 if (asset.reused) {
@@ -95,7 +102,11 @@ export async function uploadToGraph(store: AssetStore, files: readonly File[], o
  * Resolves with the finished Activity and what was stored. It does not reject: a failed upload is
  * an Activity in the `failed` state, with what went wrong as its detail.
  */
-export async function startLibraryUpload(store: AssetStore, files: readonly File[], options: Pick<LibraryUploadOptions, 'optimizeImages' | 'optimizer'> = {}): Promise<{ activity: Activity; saved: SavedAsset[] }> {
+export async function startLibraryUpload(
+    store: AssetStore,
+    files: readonly File[],
+    options: Pick<LibraryUploadOptions, 'optimizeImages' | 'optimizer' | 'onFileBytes'> = {},
+): Promise<{ activity: Activity; saved: SavedAsset[] }> {
     const total = files.reduce((sum, file) => sum + file.size, 0)
     const label = files.length === 1 ? files[0].name : `${files.length} files`
     let saved: SavedAsset[] = []

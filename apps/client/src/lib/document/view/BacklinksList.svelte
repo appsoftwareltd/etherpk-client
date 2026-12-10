@@ -18,8 +18,17 @@
      * The one rendering of a backlinks list, shared by the Backlinks panel (`BacklinksView`) and the
      * section beneath every document (`DocumentBacklinks`, ADR 0135), so the two cannot drift apart.
      * Everything here is read-only: a reference is changed in the document that holds it.
+     *
+     * A page many documents link to is drawn a page of groups at a time (`backlinks-window.ts`):
+     * the first 50, then **Show 50 more** or **Show all**, each drawn a few groups to a frame, so a
+     * page linked from a thousand journal days opens without holding the main thread for seconds.
+     * The count in the header above stays every reference.
      */
-    import { type DbBacklinkGroup, type DbBacklinkRef } from "../backlinks";
+    import { onDestroy, tick, untrack } from "svelte";
+
+    import LoadingSweep from "#lib/components/LoadingSweep.svelte";
+
+    import { BACKLINK_PAGE, type BacklinksWindowState, createBacklinksWindow, type DbBacklinkGroup, type DbBacklinkRef } from "../backlinks";
     import {
         attachContextMenu,
         type BacklinkContextMenuTarget,
@@ -56,6 +65,44 @@
 
     /** Emphasised only while highlighting: a reference reads best in the document's own colours. */
     const emphasis = $derived(highlight ? matches : undefined);
+
+    let list = $state<HTMLUListElement>();
+    /** How many groups are drawn and wanted, as the window last said. */
+    let shown = $state.raw<BacklinksWindowState>({ drawn: 0, wanted: 0, total: 0 });
+    /**
+     * The first group a Show press added, while the keys were on that press's button: the keys go
+     * to that group's name once it is drawn, since the button itself is gone.
+     */
+    let focusFrom: number | null = null;
+    const listWindow = createBacklinksWindow({
+        onChange(next) {
+            shown = next;
+            if (focusFrom === null || next.drawn <= focusFrom) return;
+            const at = focusFrom;
+            focusFrom = null;
+            void tick().then(() => list?.querySelectorAll<HTMLElement>('[data-testid="backlinks-source"]')[at]?.focus({ preventScroll: true }));
+        },
+        requestFrame: (callback) => requestAnimationFrame(callback),
+        cancelFrame: (handle) => cancelAnimationFrame(handle),
+    });
+    // The first answer is drawn in the first render; a later one (an edit elsewhere) keeps what
+    // was asked for. Before the DOM updates, so the slice below never runs past the groups.
+    listWindow.setGroups(untrack(() => groups));
+    $effect.pre(() => listWindow.setGroups(groups));
+    onDestroy(() => listWindow.destroy());
+
+    const drawnGroups = $derived(groups.slice(0, shown.drawn));
+    /** Groups not yet wanted: what Show 50 more and Show all would add. */
+    const remaining = $derived(shown.total - shown.wanted);
+    /** Wanted groups still being drawn, a few to a frame. */
+    const drawing = $derived(shown.drawn < shown.wanted);
+
+    /** Show 50 more, or Show all. The keys follow to the first group added when they were on the button. */
+    function showMore(all: boolean, event: MouseEvent) {
+        if ((event.currentTarget as HTMLElement).contains(document.activeElement)) focusFrom = shown.drawn;
+        if (all) listWindow.showAll();
+        else listWindow.showMore();
+    }
 
     /**
      * A click on a reference's body opens the source at the line the reference is written on.
@@ -127,14 +174,16 @@
 
 
 <ul
+    bind:this={list}
     class="groups"
     class:groups--highlight={highlight}
+    aria-busy={drawing}
     {@attach measureProse}
     style:--content-gutter={CONTENT_GUTTER}
     style:--indent-step-desktop="{INDENT_STEP_PX}px"
     style:--indent-step-phone="{INDENT_STEP_PHONE_PX}px"
 >
-    {#each groups as group (group.sourceConcept)}
+    {#each drawnGroups as group (group.sourceConcept)}
         <li class="group" data-testid="backlinks-group">
             <!-- The document's name, a step up in size, and what kind it is as quiet help text. -->
             <button
@@ -192,6 +241,29 @@
         </li>
     {/each}
 </ul>
+{#if drawing}
+    <!-- Faded in only once the wait is worth explaining (a page of groups draws in a few frames). -->
+    <div class="more more--drawing" data-testid="backlinks-drawing">
+        <LoadingSweep label="Showing more backlinks" />
+        <span>Showing more backlinks…</span>
+    </div>
+{:else if remaining > 0}
+    <div class="more">
+        <p class="more__count" data-testid="backlinks-shown" role="status">
+            Showing {shown.wanted.toLocaleString()} of {shown.total.toLocaleString()} documents.
+        </p>
+        <div class="more__actions">
+            <button type="button" class="gk-button" data-testid="backlinks-show-more" onclick={(event) => showMore(false, event)}>
+                Show {Math.min(BACKLINK_PAGE, remaining).toLocaleString()} more
+            </button>
+            {#if remaining > BACKLINK_PAGE}
+                <button type="button" class="gk-button" data-testid="backlinks-show-all" onclick={(event) => showMore(true, event)}>
+                    Show all
+                </button>
+            {/if}
+        </div>
+    </div>
+{/if}
 
 <style>
     /* The quoted text is document text, so it follows the editor's font size, in the panel and
@@ -299,6 +371,43 @@
     /* The "Title" caption of a title reference: a placement, not a chain, so it recedes. */
     .ref__origin {
         color: var(--gk-text-muted);
+    }
+    /* Below the list: how many documents are drawn, and the presses that draw more. */
+    .more {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin: 0.25rem 0 0.5rem;
+        font-family: var(--gk-sans, "Inter", system-ui, sans-serif);
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+        color: var(--gk-text-muted);
+    }
+    .more__count {
+        margin: 0;
+    }
+    /* Side by side, wrapping on a narrow drawer. */
+    .more__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    /* The sweep and its line, as Search's wait reads (SearchModal.svelte), shown only once the
+       drawing has taken long enough to notice. */
+    .more--drawing {
+        gap: 0.375rem;
+        opacity: 0;
+        animation: more-appear 150ms ease-out 200ms forwards;
+    }
+    @keyframes more-appear {
+        to {
+            opacity: 1;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .more--drawing {
+            animation-duration: 1ms;
+        }
     }
     /* The pointer on a row brightens its asset icons a step — the editor's `.cm-line:hover`
        tier — read by InlineMarkdown through this variable. */

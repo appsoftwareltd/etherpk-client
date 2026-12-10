@@ -286,6 +286,16 @@ export function imageClickSpec(state: EditorState, lineFrom: number): Transactio
 }
 
 /**
+ * What a press on the rendered picture at the line starting `lineFrom` dispatches, or one in the
+ * margin beside it, which is the picture's: a finger's tap selects it, or puts the selected one's
+ * actions away ({@link imageTapSpec}); a mouse's click opens it as text ({@link imageClickSpec}).
+ * Shared with the rule rows, so they drive the same transaction the pointer handler does.
+ */
+export function imagePressSpec(state: EditorState, lineFrom: number, pointer: 'finger' | 'mouse'): TransactionSpec {
+    return pointer === 'finger' ? imageTapSpec(state, lineFrom) : imageClickSpec(state, lineFrom)
+}
+
+/**
  * Where a click on a rendered image puts the caret: the end of its line's markdown, after the `)`,
  * so what is typed next follows the image and the size hint is a few keys to the left.
  */
@@ -1214,9 +1224,52 @@ function buildDecorations(state: EditorState, options: ImageEmbedOptions): Decor
 }
 
 /**
+ * The picture a press is on, or for a finger's plain tap the picture beside it on its line. A mouse's
+ * press beside a picture is CodeMirror's gesture instead, anchored where a click on the picture puts
+ * the caret ({@link imageLinePos}), so a drag from the margin still selects and a click still opens the
+ * markdown with the caret at its end.
+ */
+function pressedPicture(view: EditorView, event: MouseEvent): HTMLElement | null {
+    const target = event.target as HTMLElement | null
+    const on = target?.closest<HTMLElement>('[data-augmentation="image"]')
+    if (on) return on
+    const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+    return fingerPress.get(view) && plain ? pictureBeside(view, event) : null
+}
+
+/**
+ * The picture drawn on the line a press landed on beside it, or null: the margin around a bullet's
+ * picture (the space before it, which holds the bullet's marker, and after it) is the picture's, so a
+ * press there is a press on the picture and never puts the caret at the line's start. A line showing
+ * its markdown draws no picture, so a press on it places the caret as on any text. What sits on the
+ * line with an action of its own (the bullet's fold control, a task's box) takes its press first,
+ * through a handler registered ahead of this augmentation's.
+ */
+function pictureBeside(view: EditorView, event: MouseEvent): HTMLElement | null {
+    return pressedLine(view, event)?.querySelector<HTMLElement>('[data-augmentation="image"]') ?? null
+}
+
+/**
+ * The line a press is on: the one holding its target, or for a press on the content's own padding,
+ * left of a bullet's text where its marker hangs, the line at the press's height.
+ */
+function pressedLine(view: EditorView, event: MouseEvent): Element | null {
+    const target = event.target instanceof Element ? event.target : null
+    if (target === view.contentDOM) {
+        const block = view.lineBlockAtHeight(event.clientY - view.documentTop)
+        const { node } = view.domAtPos(block.from)
+        return (node instanceof Element ? node : node.parentElement)?.closest('.cm-line') ?? null
+    }
+    const line = target?.closest('.cm-line')
+    return line && view.contentDOM.contains(line) ? line : null
+}
+
+/**
  * The place in the document under a press or a drag, when the pointer is on an image line outside
  * its picture: the line's revealed markdown, the space the line holds open below it, or beside a
- * rendered bullet image. Null anywhere else, which is CodeMirror's to place.
+ * rendered bullet image, where it is the end of the picture's markdown, as for a click on the picture
+ * ({@link pictureBeside}), and with Shift the place under the pointer. Null anywhere else, which is
+ * CodeMirror's to place.
  *
  * Found by the browser's hit test at the markdown's *text rows* ({@link textRowY}), not CodeMirror's
  * coordinate model over the pointer's own Y. The revealed line reserves the image's height (so the
@@ -1228,11 +1281,16 @@ function buildDecorations(state: EditorState, options: ImageEmbedOptions): Decor
 function imageLinePos(view: EditorView, event: MouseEvent): number | null {
     const target = event.target instanceof Element ? event.target : null
     if (!target || target.closest('[data-augmentation="image"]')) return null
-    const lineEl = target.closest('.cm-line')
-    if (!lineEl || !view.contentDOM.contains(lineEl)) return null
+    const lineEl = pressedLine(view, event)
+    if (!lineEl) return null
     const line = view.state.doc.lineAt(view.posAtDOM(lineEl, 0))
     // The lines the embed renders, by the analysis: a line of code that reads as an image is CodeMirror's.
     if (!isRenderedImageLine(view.state, line.number)) return null
+    // Beside a drawn picture the press is the picture's: where a click on it puts the caret. Shift
+    // extends the selection to the place under the pointer instead.
+    if (!event.shiftKey && lineEl.querySelector('[data-augmentation="image"]')) return imageClickCaret(view.state, line.from)
+    // In the padding beside a line showing its markdown, CodeMirror places the caret, as beside any line.
+    if (target === view.contentDOM) return null
     const hitY = textRowY(view, line.from, imageClickCaret(view.state, line.from), event.clientY)
     return posFromPoint(view, lineEl, event.clientX, hitY, line.from, line.to)
 }
@@ -1639,7 +1697,8 @@ const deselectOnPressElsewhere = ViewPlugin.define((view) => {
     const onMousedown = (event: MouseEvent) => {
         const selected = selectedImageLine(view.state)
         if (selected === null) return
-        const widget = (event.target as Element | null)?.closest?.('[data-augmentation="image"]')
+        // A finger's tap beside the selected picture is one on it, which puts its actions away itself.
+        const widget = pressedPicture(view, event)
         const line = widget && view.contentDOM.contains(widget) ? widgetLineFrom(view, widget) : null
         if (line && view.state.doc.lineAt(line.lineFrom).number === selected) return
         view.dispatch(imageDeselectSpec())
@@ -1764,14 +1823,15 @@ export function imageEmbedAugmentation(options: ImageEmbedOptions): Extension {
             // the raw markdown would destroy the very widget the menu is being raised on -
             // the image would vanish and no menu would appear (caught by asset-actions.test.ts).
             if (event.button !== 0) return false
-            // A press on the rendered image. One on its line outside it (the revealed markdown, or
-            // beside a bullet's image) is a pointer selection (`imageLinePointer` below).
+            // A press on the rendered image, or in the margin beside a bullet's image, which is the
+            // picture's ({@link pictureBeside}). One on the revealed markdown is a pointer selection
+            // (`imageLinePointer` below).
             //
             // Resolve the line LIVE from the widget's DOM position — never a stored offset. CM reuses a
             // widget's DOM across edits (its `eq` ignores position), so any offset baked into the element
             // when it was created goes stale the moment text above it changes; reading it back then reveals
             // the wrong line and the image appears unclickable. `posAtDOM` always reflects the current doc.
-            const widget = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-augmentation="image"]')
+            const widget = pressedPicture(view, event)
             const line = widget && widgetLineFrom(view, widget)
             if (!widget || !line) return false
             event.preventDefault()
@@ -1782,13 +1842,13 @@ export function imageEmbedAugmentation(options: ImageEmbedOptions): Extension {
             // its controls come and go, and so does the keyboard. A picture still loading has no
             // controls to show, so the tap is a click.
             if (fingerPress.get(view) && pictures.has(widget)) {
-                view.dispatch(imageTapSpec(view.state, line.lineFrom))
+                view.dispatch(imagePressSpec(view.state, line.lineFrom, 'finger'))
                 return true
             }
             // A click reveals it, with the caret at the end of the markdown ({@link imageClickCaret}).
             // There is no character under the pointer to map the click onto: the picture stands in
             // for the whole line. Clicking the revealed markdown positions precisely.
-            view.dispatch(imageClickSpec(view.state, line.lineFrom))
+            view.dispatch(imagePressSpec(view.state, line.lineFrom, 'mouse'))
             view.focus()
             return true
         },

@@ -33,10 +33,16 @@ export interface RichPastePlan {
  * What the paste puts in, or null when the plain text should be pasted instead: the caret is in a
  * fenced block or the frontmatter, or the HTML holds nothing to paste.
  */
-export function planRichPaste(state: EditorState, html: string, parse: (html: string) => Document, displaySize?: string): RichPastePlan | null {
+export function planRichPaste(
+    state: EditorState,
+    html: string,
+    parse: (html: string) => Document,
+    displaySize?: string,
+    largeDataImage?: (href: string) => string | null,
+): RichPastePlan | null {
     const { from, to } = state.selection.main
     if (lineInFrontmatter(state, from) || fencedBlockAt(state, from)) return null
-    const { blocks, images } = htmlToBlocks(parse(html), { displaySize })
+    const { blocks, images } = htmlToBlocks(parse(html), { displaySize, largeDataImage })
     if (blocks.length === 0) return null
     const outline = blocksAsOutline(blocks)
     // The target is judged over the text that will be pasted, as the paste filter judges it: a one-line

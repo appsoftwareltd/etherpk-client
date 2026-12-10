@@ -62,10 +62,11 @@ export interface RendererOptions {
      */
     rawHtml?: boolean | 'inline'
     /**
-     * The HTML to write in place of what has no picture here, a recording among them. Absent: a site
-     * leaves an Extension Fence and a map out, and has a player for a recording.
+     * The HTML to write in place of what has no picture here, a recording among them. Absent, or
+     * answering undefined: a site leaves an Extension Fence and a map out, and has a player for a
+     * recording.
      */
-    omitted?(what: Omitted): string
+    omitted?(what: Omitted): string | undefined
 }
 
 /** Something a document shows that has no picture to print. */
@@ -244,8 +245,8 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
     /** A recording in the graph's files: the browser's player, or what is said in its place where none plays. */
     function recording(name: string | null, src: string, href: string | null, alt: ParsedAlt): string | null {
         const media = name === null ? null : mediaKindOfTarget(src)
-        if (name === null || media === null || !options.omitted) return mediaElement(name, src, href ?? src, alt)
-        return options.omitted({ kind: media, name: alt.cleanAlt || name })
+        const said = name === null || media === null ? undefined : options.omitted?.({ kind: media, name: alt.cleanAlt || name })
+        return said ?? mediaElement(name, src, href ?? src, alt)
     }
 
     /** What is written in place of a block with no picture: nothing on a site, which says so in its report. */

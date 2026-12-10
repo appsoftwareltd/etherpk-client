@@ -315,6 +315,55 @@ describe('where a block the panel puts in lands', () => {
         expect(s.doc.line(inlinePanelLine(s, 1)! + 1).text).toBe('    - Beans.')
     })
 
+    it('takes the place of the empty task /Agent was typed on, box and all, as it does an empty bullet', () => {
+        let s = withPanel('- Garden\n- [ ] \n- Kitchen', 1)
+        const plan = planPanelInsert(s, 1, '- Agent Chat with Fake Model on 2026-10-15\n  - What should I plant?\n    - Beans.')!
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        expect(s.doc.toString()).toBe('- Garden\n- Agent Chat with Fake Model on 2026-10-15\n  - What should I plant?\n    - Beans.\n- Kitchen')
+        expect(s.doc.line(inlinePanelLine(s, 1)! + 1).text).toBe('    - Beans.')
+        // Nested, the empty task's indentation is kept, and a box with no space after it is empty too.
+        let nested = withPanel('- Garden\n  - [ ]\n- Kitchen', 1)
+        const next = planPanelInsert(nested, 1, '- Agent Chat\n  - What?')!
+        nested = nested.update({ changes: next.changes, effects: next.effects }).state
+        expect(nested.doc.toString()).toBe('- Garden\n  - Agent Chat\n    - What?\n- Kitchen')
+    })
+
+    it('opens a fence after the bullet marker of the empty task it takes, without the box', () => {
+        let s = withPanel('- Garden\n- [ ] \n- Kitchen', 1)
+        const plan = planPanelInsert(s, 1, '```garden.plan\n{"id":"k1"}\n```')!
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        expect(s.doc.toString()).toBe('- Garden\n- ```garden.plan\n  {"id":"k1"}\n  ```\n- Kitchen')
+    })
+
+    it('takes the place of an empty task at the end of the document too', () => {
+        let s = state('- Garden\n- [ ] ')
+        s = s.update({ effects: addInlinePanel.of({ id: 1, ...panelAnchorFor(s, 'end')! }) }).state
+        const plan = planPanelInsert(s, 1, '- Agent Chat\n  - What?')!
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        expect(s.doc.toString()).toBe('- Garden\n- Agent Chat\n  - What?')
+    })
+
+    it('goes beneath a task that holds anything, a task tag alone included', () => {
+        for (const task of ['- [ ] sow the peas', '- [ ] #P1']) {
+            let s = withPanel(`${task}\n- Kitchen`, 0)
+            const plan = planPanelInsert(s, 1, '- Agent Chat\n  - What?')!
+            s = s.update({ changes: plan.changes, effects: plan.effects }).state
+            expect(s.doc.toString()).toBe(`${task}\n  - Agent Chat\n    - What?\n- Kitchen`)
+        }
+    })
+
+    it('takes the empty task again once Mod+Z has taken the block out', () => {
+        let s = withPanel('- Garden\n- [ ] \n- Kitchen', 1)
+        let plan = planPanelInsert(s, 1, '- Agent Chat\n  - What?')!
+        const before = s.doc
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        s = s.update({ changes: ChangeSet.of(plan.changes, before.length).invert(before) }).state
+        expect(s.doc.toString()).toBe('- Garden\n- [ ] \n- Kitchen')
+        plan = planPanelInsert(s, 1, '- Agent Chat\n  - Next?')!
+        s = s.update({ changes: plan.changes, effects: plan.effects }).state
+        expect(s.doc.toString()).toBe('- Garden\n- Agent Chat\n  - Next?\n- Kitchen')
+    })
+
     it("goes beneath a bullet with text, at the bullet's content column, by the rule insertBlock follows", () => {
         let s = withPanel('- Garden\n- Kitchen', 0)
         const plan = planPanelInsert(s, 1, '- Agent Chat\n  - What?')!

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ConceptCandidate } from './index-db'
 import { NAME_FILTER_LIMIT, NAME_MATCH_LIMIT, nameMatchKey, rankNameFilter, rankNames } from './name-match'
-import { matchScore } from './view/augmentations/wikilink-complete-core'
+import { matchScore, strongerMatchesOnly, SUBSEQUENCE_SCORE } from './view/augmentations/wikilink-complete-core'
 
 /**
  * Search's names group finds a concept by the words a person types for it. So for any name: its
@@ -18,7 +18,7 @@ function fuzz(runs: number): fc.Parameters<unknown> {
     return { numRuns: Number(process.env.DOCUMENT_FUZZ_RUNS ?? runs), seed: seed === undefined ? 20261116 : Number(seed) }
 }
 
-const WORDS = ['garden', 'kitchen', 'water', 'beans', 'shed', 'plan', 'notes', 'é', '2026']
+const WORDS = ['garden', 'kitchen', 'water', 'beans', 'shed', 'plan', 'notes', 'gift', 'card', 'cigar', 'é', '2026']
 
 /** A word as written in a name: any case, sometimes a wikilink of its own. */
 const written = fc.tuple(fc.constantFrom(...WORDS), fc.constantFrom('lower', 'upper', 'title'), fc.boolean()).map(([word, casing, linked]) => {
@@ -69,7 +69,13 @@ const candidates = fc.uniqueArray(fc.tuple(name, fc.constantFrom(...KINDS), fc.n
     ),
 )
 
-const query = fc.oneof(name.map((n) => n.text), fc.constantFrom('', '  ', 'ga', 'bns', 'KITCHEN', 'zz'))
+const query = fc.oneof(name.map((n) => n.text), fc.constantFrom('', '  ', 'ga', 'gar', 'gard', 'bns', 'KITCHEN', 'zz'))
+
+/** The candidates that match `q`, without letters-in-order ones while a name holds `q`. */
+function shown(list: readonly ConceptCandidate[], q: string): ConceptCandidate[] {
+    const matching = list.filter((c) => matchScore(nameMatchKey(c.display), q) !== null)
+    return strongerMatchesOnly(matching, (c) => matchScore(nameMatchKey(c.display), q)!)
+}
 
 describe('ranking names for a query', () => {
     it('gives the same rows whatever order the candidates come in', () => {
@@ -100,9 +106,11 @@ describe('ranking names for a query', () => {
                 const scores = found.map((row) => matchScore(nameMatchKey(row.label), q))
                 expect(scores.every((score) => score !== null)).toBe(true)
                 for (let i = 1; i < scores.length; i++) expect(scores[i]!).toBeLessThanOrEqual(scores[i - 1]!)
-                // Every match is a row until the cap, and nothing left out matches better than the last row kept.
+                // A letters-in-order match is never a row beside a name that holds the query.
+                if (scores.some((score) => score! > SUBSEQUENCE_SCORE)) expect(scores).not.toContain(SUBSEQUENCE_SCORE)
+                // Every match shown is a row until the cap, and nothing left out matches better than the last row kept.
                 const kept = new Set(found.map((row) => row.label))
-                const matching = list.filter((c) => matchScore(nameMatchKey(c.display), q) !== null)
+                const matching = shown(list, q)
                 expect(found.length).toBe(Math.min(matching.length, NAME_MATCH_LIMIT))
                 for (const c of matching) if (!kept.has(c.display)) expect(matchScore(nameMatchKey(c.display), q)!).toBeLessThanOrEqual(scores.at(-1)!)
             }),
@@ -127,8 +135,10 @@ describe('the names a Name Filter offers for a query', () => {
                 // Each offer is one of the graph's own names, offered once.
                 expect(offered.every((c) => list.includes(c))).toBe(true)
                 expect(new Set(offered).size).toBe(offered.length)
-                // Every match is offered until the limit, and nothing left out matches better than the last offer.
-                const matching = list.filter((c) => matchScore(nameMatchKey(c.display), q) !== null)
+                // A letters-in-order match is never offered beside a name that holds the query.
+                if (scores.some((score) => score! > SUBSEQUENCE_SCORE)) expect(scores).not.toContain(SUBSEQUENCE_SCORE)
+                // Every match shown is offered until the limit, and nothing left out matches better than the last offer.
+                const matching = shown(list, q)
                 expect(offered.length).toBe(Math.min(matching.length, limit))
                 for (const c of matching) if (!offered.includes(c)) expect(matchScore(nameMatchKey(c.display), q)!).toBeLessThanOrEqual(scores.at(-1)!)
             }),

@@ -51,6 +51,7 @@
     import { createExtensionSwitches } from '#lib/extensions/switches.js'
     import { RELEASE_VERSION } from '#lib/release.js'
     import { createAssetStore, createMemoryDirectoryAdapter } from '#lib/storage/index.js'
+    import type { AssetStore } from '#lib/storage/fs/asset-store.js'
     import { performanceRecorder } from '#lib/diagnostics/performance.js'
     import {
         editorAnalysisDiagnostics,
@@ -96,7 +97,33 @@
     // An in-memory Asset store so the upload routes (slash command, drag-and-drop) work
     // in the harness without a real directory.
     const assetStore = createAssetStore(createMemoryDirectoryAdapter({ now: () => Date.now() }))
-    setActiveAssetStore(assetStore)
+    // Test hook (`__holdUploads` below): while held, each save reports half its bytes and then waits,
+    // so a spec can edit the document, or watch a dialog's progress, while an upload is in flight. A
+    // memory store otherwise saves before a person could do either.
+    let uploadsHeld: { gate: Promise<void>; release: () => void } | null = null
+    const heldAssetStore: AssetStore = new Proxy(assetStore, {
+        get(target, prop) {
+            if (prop !== 'save') {
+                const value = Reflect.get(target, prop)
+                return typeof value === 'function' ? value.bind(target) : value
+            }
+            return async (input: Parameters<AssetStore['save']>[0], onBytes?: (delta: number) => void) => {
+                const held = uploadsHeld
+                if (!held) return target.save(input, onBytes)
+                const half = Math.floor(input.bytes.length / 2)
+                onBytes?.(half)
+                await held.gate
+                // The store reports every byte again; pass on only the ones not reported yet.
+                let reported = half
+                return target.save(input, (delta) => {
+                    const skip = Math.min(reported, delta)
+                    reported -= skip
+                    if (delta > skip) onBytes?.(delta - skip)
+                })
+            }
+        },
+    })
+    setActiveAssetStore(heldAssetStore)
 
     // Image footprints kept in this browser as a graph's are, under a graph id of the harness's
     // own, so a spec can reload and find them (image-footprints.ts). Set before the editor mounts;
@@ -203,6 +230,17 @@
             }
         }
         w.__getDoc = () => getActiveEditorView()?.state.doc.toString() ?? null
+        // Hold every upload that starts from now on half way, until `__releaseUploads()`.
+        w.__holdUploads = () => {
+            if (uploadsHeld) return // already held: one release lets every held upload go
+            let release = () => {}
+            const gate = new Promise<void>((resolve) => (release = resolve))
+            uploadsHeld = { gate, release }
+        }
+        w.__releaseUploads = () => {
+            uploadsHeld?.release()
+            uploadsHeld = null
+        }
         // Every range of the selection, the main one, and whether a caret stands past the end of its
         // line (code-carets.ts draws those itself): what a history step must give back whole.
         w.__getSelection = () => {
@@ -214,6 +252,8 @@
         // A document that cannot be written, as nothing else in this harness makes one.
         w.__setReadOnly = () => getActiveEditorView()?.dispatch({ effects: StateEffect.appendConfig.of(EditorState.readOnly.of(true)) })
         // Raw change (no keymap) — e2e uses it to simulate a paste and prove the fence-guard backstop.
+        // Raw deletion (no keymap): a block cut or deleted elsewhere, as Bombadil's uploads run deletes one.
+        w.__deleteRaw = (from: number, to: number) => getActiveEditorView()?.dispatch({ changes: { from, to } })
         w.__insertRaw = (pos: number, text: string) => {
             const view = getActiveEditorView()
             if (view) view.dispatch({ changes: { from: pos, insert: text } })

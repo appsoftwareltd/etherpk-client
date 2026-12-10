@@ -73,16 +73,30 @@ export function convertSkeletons(kit: ExcalidrawKit, written: readonly SkeletonR
 }
 
 /**
- * The elements a picture of a drawing draws: what it holds, and shapes written by hand, converted as
- * the document would convert them.
+ * Skeletons converted as `convertSkeletons` converts them, with their words measured in the fonts
+ * the drawing names.
  *
- * A conversion measures its words in the page's fonts, and nothing has loaded them where no editor
- * has opened, so words would measure in a fallback font and run past the picture's edge. Exporting to
- * a canvas loads the fonts that the elements name, and the conversion then measures in them.
+ * A conversion measures its words in the page's fonts, and nothing has loaded Excalidraw's until a
+ * drawing has been drawn, so on a first open words would measure in a fallback font: the text box
+ * would be too narrow for them, and the picture would cut them off. Converted where the document
+ * can be written, that width would be written back for good. Exporting to a canvas loads the fonts
+ * that the elements name, so the elements are converted once to learn those, and then again,
+ * measured in them.
+ */
+export async function convertMeasured(
+    kit: ExcalidrawKit,
+    written: readonly SkeletonRecord[],
+    existing: readonly ElementRecord[] = [],
+): Promise<{ elements: ElementRecord[]; converted: Set<string> }> {
+    if (written.length === 0) return { elements: [], converted: new Set() }
+    await kit.excalidraw.exportToCanvas({ elements: convertSkeletons(kit, written, existing).elements as never, appState: {}, files: null })
+    return convertSkeletons(kit, written, existing)
+}
+
+/**
+ * The elements a picture of a drawing draws: what it holds, and shapes written by hand, converted as
+ * the document would convert them, in the fonts they name.
  */
 export async function elementsToDraw(kit: ExcalidrawKit, drawing: Pick<Drawing, 'elements' | 'skeletons'>): Promise<ElementRecord[]> {
-    if (drawing.skeletons.length > 0) {
-        await kit.excalidraw.exportToCanvas({ elements: convertSkeletons(kit, drawing.skeletons, drawing.elements).elements as never, appState: {}, files: null })
-    }
-    return [...drawing.elements, ...convertSkeletons(kit, drawing.skeletons, drawing.elements).elements]
+    return [...drawing.elements, ...(await convertMeasured(kit, drawing.skeletons, drawing.elements)).elements]
 }

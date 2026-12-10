@@ -210,8 +210,12 @@ export interface AccessTokenGrant {
  * inside the folder `SecurityError`. contract.ts checks all of it.
  */
 export interface NativeCalls {
-    /** http, https, mailto and tel only. */
-    'shell.openExternal': (args: { url: string }) => void
+    /**
+     * http, https, mailto and tel only. `overApp` asks for a browser tab over the app that comes back
+     * to it when closed (an account page): Android's Custom Tab. A shell without one opens the
+     * system browser, as without it.
+     */
+    'shell.openExternal': (args: { url: string; overApp?: boolean }) => void
     'shell.showInFileManager': (args: { folder: FolderId; path: string }) => void
     'shell.print': (args: Record<string, never>) => void
     'shell.setTheme': (args: { scheme: 'light' | 'dark' }) => void

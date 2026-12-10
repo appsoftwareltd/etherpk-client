@@ -6,7 +6,7 @@
 import { DOMParser } from 'linkedom'
 import { describe, expect, it } from 'vitest'
 
-import { blocksAsMarkdown, blocksAsOutline, htmlToBlocks, nestSections } from './html-blocks'
+import { MAX_DATA_URL_LENGTH, blocksAsMarkdown, blocksAsOutline, htmlToBlocks, nestSections } from './html-blocks'
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html') as unknown as Document
 const convert = (html: string, displaySize?: string) => htmlToBlocks(parse(html), { displaySize })
@@ -149,6 +149,27 @@ describe('blocks: images', () => {
             { src: 'data:image/png;base64,AAAA', alt: 'D' },
         ])
         expect(outline('<img src="https://x.test/a.png" alt="A">'.replace('>', '>'))).toContain('![A](https://x.test/a.png)')
+    })
+
+    it('a data: image too large for the text is written with the stand-in source the paste gives it, and marked so', () => {
+        // Stored as an Asset like any other, never dropped for its size,
+        // and never written into a line as megabytes of text.
+        const big = `data:image/png;base64,${'A'.repeat(MAX_DATA_URL_LENGTH)}`
+        const seen: string[] = []
+        const { blocks, images } = htmlToBlocks(parse(`<p><img src="${big}" alt="Beds"></p>`), {
+            largeDataImage: (href) => {
+                seen.push(href)
+                return 'blob:https://app.test/1'
+            },
+        })
+        expect(seen).toEqual([big])
+        expect(blocksAsOutline(blocks)).toBe('- ![Beds](blob:https://app.test/1)')
+        expect(images).toEqual([{ src: 'blob:https://app.test/1', alt: 'Beds', standIn: true }])
+        // With no stand-in to give, as in a converter nothing uploads from, it is dropped with its alt.
+        expect(outline(`<p><img src="${big}" alt="Beds"></p>`)).toBe('- Beds')
+        // One that fits is written as it is, as before.
+        const small = 'data:image/png;base64,AAAA'
+        expect(htmlToBlocks(parse(`<img src="${small}" alt="S">`), { largeDataImage: () => 'blob:x' }).images).toEqual([{ src: small, alt: 'S' }])
     })
 
     it('carries the graph’s display-size hint on every image', () => {

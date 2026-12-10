@@ -759,6 +759,11 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
         if (active && api.activePanel !== active) active.api.setActive()
     }
 
+    /** The seat a View takes in its group's strip, when the placement names one (`replaceView`). */
+    function seatOf(placement: ViewPlacement): { index?: number } {
+        return placement.index === undefined ? {} : { index: placement.index }
+    }
+
     const renderer: DockviewRenderer = {
         api,
 
@@ -775,7 +780,7 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
                     component: VIEW_COMPONENT,
                     title: registry.title(view),
                     params,
-                    position: { referenceGroup: groupId },
+                    position: { referenceGroup: groupId, ...seatOf(placement) },
                     inactive: placement.activate === false,
                 })
                 showSidebar(placement.region)
@@ -813,7 +818,7 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
                     component: VIEW_COMPONENT,
                     title: registry.title(view),
                     params,
-                    position: { referenceGroup: sibling?.api.group.id ?? groupId },
+                    position: { referenceGroup: sibling?.api.group.id ?? groupId, ...seatOf(placement) },
                     inactive: placement.activate === false || placement.background === true,
                 })
                 if (placement.background && placement.activate !== false) frontInGroup(panel)

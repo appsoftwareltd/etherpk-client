@@ -142,6 +142,18 @@ describe('rankNames', () => {
         expect(rows.map((r) => r.label).slice(0, 3)).toEqual(['Physics', 'Physics Notes', 'Quantum Physics'])
     })
 
+    it('ranks a name with a word starting with the typed text above one holding it inside a word', () => {
+        const rows = rankNames([page('Cigar Box'), page('Kitchen Garden')], 'gar')
+        expect(rows.map((r) => r.label)).toEqual(['Kitchen Garden', 'Cigar Box', 'gar'])
+    })
+
+    it('leaves out letters-in-order matches while a name holds the typed text', () => {
+        const graph = [page('Beans Plan'), page('Bed Easter Ants Notes Shed')]
+        expect(rankNames(graph, 'beans').map((r) => r.label)).toEqual(['Beans Plan', 'beans'])
+        // When letters in order are all that match, they are listed.
+        expect(rankNames(graph, 'bens').map((r) => r.label)).toEqual(['Beans Plan', 'Bed Easter Ants Notes Shed', 'bens'])
+    })
+
     it('caps the list, leaving the draft row reachable', () => {
         const many = Array.from({ length: 40 }, (_, n) => page(`Physics ${n}`))
         const rows = rankNames(many, 'physics')
@@ -168,6 +180,13 @@ describe('rankNameFilter', () => {
 
     it('stops at the limit', () => {
         expect(rankNameFilter(graph, 'g', 2)).toHaveLength(2)
+    })
+
+    it('leaves out letters-in-order matches while a name holds the typed text', () => {
+        // g..d..n spells out Garden; "gdn" is held by none, so letters in order are listed.
+        expect(rankNameFilter(graph, 'gdn').length).toBeGreaterThan(0)
+        // "gard" starts Garden, and Gift Card holds g..a..r..d only in order: it is left out.
+        expect(rankNameFilter([...graph, page('Gift Card')], 'gard').map((c) => c.display)).not.toContain('Gift Card')
     })
 
     it('says what kind of name each offer is', () => {

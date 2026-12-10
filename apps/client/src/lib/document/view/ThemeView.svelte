@@ -149,6 +149,15 @@
             EditorView.theme({
                 "&": { height: "100%", fontSize: "14px" },
                 ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+                // In the app's colours in both themes, as the Text Editor's (Style Guide, The Text
+                // Editor's gutter): CodeMirror's own are light, a pale strip in the dark theme.
+                ".cm-content": { caretColor: "var(--gk-text-default)" },
+                ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--gk-text-default)" },
+                ".cm-gutters": { backgroundColor: "transparent", border: "none", color: "var(--gk-text-subtle)" },
+                ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--gk-text-default)" },
+                // A translucent neutral wash, so a selection on the caret's line shows through it.
+                ".cm-activeLine": { backgroundColor: "var(--gk-border-soft)" },
+                "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "var(--gk-selection)" },
             }),
         ];
     }
@@ -336,13 +345,21 @@
             const publication: Publication = chosen ? { ...chosen, theme: view.target } : { ...SAMPLE_PUBLICATION, theme: view.target };
             const source = chosen && previewSource ? previewSource : SAMPLE_SOURCE;
             const loadTheme = async () => ({ theme: themeFilesOf(draft), source: "graph" as const });
-            const { bundle, report } = await publishPublication(source, publication, {
-                loadTheme,
-                renderMermaid: environment?.renderMermaid,
-                // The preview frame cannot load fonts by relative url, so the stylesheet alone is
-                // enough: formulas render, in the fallback font.
-                katexAssets: environment?.katexAssets ? async () => new Map([...(await environment.katexAssets!())].filter(([path]) => path.endsWith('.css'))) : undefined,
-            });
+            // The environment a publish uses, so maps, drawings and other extension content
+            // draw as they will on the site. A block that still cannot be drawn is a note in its
+            // place (`preview`), never the whole preview refused.
+            const { bundle, report } = await publishPublication(
+                source,
+                publication,
+                {
+                    ...environment,
+                    loadTheme,
+                    // The preview frame cannot load fonts by relative url, so the stylesheet alone is
+                    // enough: formulas render, in the fallback font.
+                    katexAssets: environment?.katexAssets ? async () => new Map([...(await environment.katexAssets!())].filter(([path]) => path.endsWith('.css'))) : undefined,
+                },
+                { preview: true },
+            );
             if (!report.ok) {
                 previewError = report.errors.map((e) => e.message).join(" ");
                 previewBundle = null;
@@ -449,8 +466,12 @@
                 <button type="button" class={buttonClass} onclick={() => (deleteArmed = true)} data-testid="theme-view-delete">Delete…</button>
             {/if}
         </header>
-        <div class="flex min-h-0 flex-1">
-            <nav class="w-56 shrink-0 overflow-y-auto border-r border-neutral-200 dark:border-neutral-800 py-2 text-sm" aria-label="Theme files">
+        <!-- Laid out by the view's own width, which the panes around it decide, not the window's: the
+             files beside the editor from 36rem, and the preview beside the file from 64rem. Narrower,
+             each goes under the one before, so the file's bar and code keep a column they fit in. -->
+        <div class="@container/theme flex min-h-0 flex-1 flex-col">
+        <div class="flex min-h-0 flex-1 flex-col @xl/theme:flex-row">
+            <nav class="max-h-40 shrink-0 overflow-y-auto border-b border-neutral-200 py-2 text-sm dark:border-neutral-800 @xl/theme:max-h-none @xl/theme:w-56 @xl/theme:border-r @xl/theme:border-b-0" aria-label="Theme files">
                 <ul>
                     {#each files as path (path)}
                         <li>
@@ -489,7 +510,8 @@
                     {/if}
                 </div>
             </nav>
-            <section class="flex min-w-0 flex-1 flex-col" aria-label="File editor">
+            <div class="flex min-h-0 min-w-0 flex-1 flex-col @5xl/theme:flex-row">
+            <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="File editor">
                 <div class="flex flex-wrap items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-sm">
                     <span class="font-medium text-neutral-950 dark:text-neutral-100" data-testid="theme-view-selected">{selected ?? "No file selected"}</span>
                     {#if selected !== null && changedElsewhere.has(selected)}
@@ -511,7 +533,7 @@
                 <div class="min-h-0 flex-1 overflow-hidden" bind:this={host} data-testid="theme-view-editor"></div>
             </section>
             {#if previewOpen}
-                <section class="flex w-1/2 min-w-0 shrink-0 flex-col border-l border-neutral-200 dark:border-neutral-800" aria-label="Preview" data-testid="theme-view-preview">
+                <section class="flex min-h-0 min-w-0 flex-1 flex-col border-t border-neutral-200 dark:border-neutral-800 @5xl/theme:w-1/2 @5xl/theme:flex-none @5xl/theme:border-t-0 @5xl/theme:border-l" aria-label="Preview" data-testid="theme-view-preview">
                     <div class="flex flex-wrap items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-sm">
                         <label class="flex items-center gap-1 text-neutral-600 dark:text-neutral-400">
                             <span>Content</span>
@@ -567,6 +589,8 @@
                     </div>
                 </section>
             {/if}
+            </div>
+        </div>
         </div>
     {:else}
         <p class="p-4 text-sm text-neutral-500 dark:text-neutral-400">Loading…</p>

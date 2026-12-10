@@ -6,6 +6,7 @@
  * In a browser every function here leaves the browser to do what it does.
  */
 import { goto } from '$app/navigation'
+import type { LinkOpening } from '@appsoftwareltd/etherpk-shared'
 
 import { showNotice } from '#lib/activity/notices.js'
 
@@ -21,17 +22,31 @@ export function externalAddress(href: string, origin: string): string | null {
     return url.href
 }
 
-/** Open an address in the system browser, or in this browser's own tab where there is no shell. */
-export function openExternal(url: string): void {
+/**
+ * Open an address in the system browser, or in this browser's own tab where there is no shell.
+ * `overApp` is for an account page (a link marked `data-account-page`): Android opens it in a
+ * browser tab over the app, a Custom Tab, whose close button comes back to the app, where the system
+ * browser would leave the person with no sign of the way back.
+ */
+export function openExternal(url: string, { overApp = false }: { overApp?: boolean } = {}): void {
     const bridge = nativeBridge()
     if (!bridge) {
         window.open(url, '_blank', 'noopener,noreferrer')
         return
     }
-    bridge.call('shell.openExternal', { url }).catch((error: unknown) => {
+    const args = overApp && nativePlatform() === 'android' ? { url, overApp: true } : { url }
+    bridge.call('shell.openExternal', args).catch((error: unknown) => {
         console.error('[native] an address could not be opened', error)
         showNotice({ id: 'open-external', tone: 'error', text: 'That address could not be opened. Copy the address, and open it in your browser.' })
     })
+}
+
+/**
+ * How a link to another site opens here, for the words its mark reads (ExternalLinkMark): in a
+ * Native App every such link goes to the browser; in a browser, as the link itself asks.
+ */
+export function linkOpening(inBrowser: 'new-tab' | 'same-tab'): LinkOpening {
+    return nativeBridge() ? 'browser' : inBrowser
 }
 
 /** Go on to another of EtherPK's sites: this tab goes there, or the system browser opens it for a Native App. */
@@ -53,7 +68,7 @@ export function watchExternalLinks(): () => void {
         const external = externalAddress(link.href, location.origin)
         if (external) {
             event.preventDefault()
-            openExternal(external)
+            openExternal(external, { overApp: link.hasAttribute('data-account-page') })
         } else if (link.target === '_blank' && opensInPlace(link.href)) {
             event.preventDefault()
             void goto(link.href)

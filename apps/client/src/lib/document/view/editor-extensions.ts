@@ -22,6 +22,7 @@ import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 import type { ConceptCandidate } from '../index-db'
 import type { RemoteGraphIndex } from '../index-worker/client'
 import { assetDropAugmentation } from './augmentations/asset-drop'
+import { uploadPlaces } from './upload-places'
 import { assetLinkAugmentation } from './augmentations/asset-link'
 import type { Backend } from '#lib/document/frontmatter/proposal.js'
 
@@ -78,6 +79,7 @@ import { wikilinkAugmentation } from './augmentations/wikilink'
 import type { WikilinkIndicators } from './augmentations/wikilink-indicators'
 import type { WikilinkEdit } from './augmentations/wikilink-episode'
 import { wikilinkCompletion } from './augmentations/wikilink-complete'
+import { wikilinkWholeAugmentation } from './augmentations/wikilink-whole'
 import { blockSelection } from './block-select'
 import { caretClamp } from './caret-clamp'
 import { selectionOrder } from './selection-order'
@@ -420,6 +422,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
             extension: markdownLinkAugmentation(profile.link),
         },
         { name: 'asset-drop', extension: assetDropAugmentation({ store }) },
+        // Where each upload's reference will land, mapped through what is typed while the bytes are
+        // in flight, with a placeholder at the end of its line (upload-places.ts).
+        { name: 'upload-places', extension: uploadPlaces() },
         // A Plain Paste (the browser's paste-as-plain-text shortcut) is the text as it is: before every
         // other paste route, so no extension's fence or file upload reshapes it.
         { name: 'plain-paste', extension: plainPasteAugmentation() },
@@ -450,6 +455,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
                 onIndexUpdated: (listener) => services.graphIndex()?.onUpdated(listener) ?? (() => {}),
             })),
         },
+        // Each link kept whole on a row: a box around it that moves to the next row whole and is
+        // never split by another mark, so it is the outermost mark over a link (Prec.lowest inside).
+        { name: 'wikilink-whole', extension: graphOnly(wikilinkWholeAugmentation()) },
         // Extensions' buttons after links to a concept (Flashcards' after `[[Flashcard]]`), as an
         // asset link's are drawn. Not in an editor holding part of a document: its lines are not the
         // document's, and the buttons name a line of it.

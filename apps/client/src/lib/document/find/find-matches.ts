@@ -87,7 +87,7 @@ export function regexpError(source: string): string | null {
 
 /**
  * Whether a regular expression asks for a line break with `\n`, the one way a match may cross
- * lines (Q5). An escaped backslash before the `n` (`\\n`) is a backslash and a letter.
+ * lines. An escaped backslash before the `n` (`\\n`) is a backslash and a letter.
  */
 export function asksForLineBreak(source: string): boolean {
     return /(^|[^\\])(\\\\)*\\n/.test(source)
@@ -181,7 +181,7 @@ export interface MatchLine {
     keep: KeptText | null
 }
 
-/** The most lines the Match List shows (Q22): the count and a Replace all still cover every match. */
+/** The most lines the Match List shows: the count and a Replace all still cover every match. */
 export const MATCH_LIST_LIMIT = 1000
 
 /** The Match List's rows, the first `limit` matching lines, and whether more were left out. */

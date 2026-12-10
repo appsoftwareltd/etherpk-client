@@ -10,7 +10,7 @@
  */
 
 import { nameMatchKey } from '#lib/document/name-match.js'
-import { matchScore } from '#lib/document/view/augmentations/wikilink-complete-core.js'
+import { matchScore, strongerMatchesOnly } from '#lib/document/view/augmentations/wikilink-complete-core.js'
 
 export interface LibraryDocument {
     concept: string
@@ -41,9 +41,10 @@ function ordered(documents: readonly LibraryDocument[], sort: DocumentSort): Lib
 export function listLibraryDocuments(documents: readonly LibraryDocument[], filter: string, sort: DocumentSort): LibraryDocument[] {
     const query = nameMatchKey(filter)
     if (query === '') return ordered(documents, sort)
-    return documents
+    const matches = documents
         .map((doc) => ({ doc, score: matchScore(nameMatchKey(doc.concept), query) }))
         .filter((match): match is { doc: LibraryDocument; score: number } => match.score !== null)
+    return strongerMatchesOnly(matches, (match) => match.score)
         .sort((a, b) => b.score - a.score || byName(a.doc, b.doc))
         .map((match) => match.doc)
 }

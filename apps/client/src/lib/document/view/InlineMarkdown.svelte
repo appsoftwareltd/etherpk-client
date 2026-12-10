@@ -27,7 +27,7 @@
     import { conceptIsMissing, followWikilink, panelToOpenBeside } from "../open-concept";
     import { assetClickCommand, assetExtension, assetExtensionAction, runAssetCommand } from "../asset-affordances";
     import { LINK_COPY_PATH, fileLinkActions, runLinkCommand } from "../link-affordances";
-    import { type InlineMark, type InlinePart, inlineParts } from "../inline-parts";
+    import { INLINE_PART_SHAPE, type InlineMark, type InlinePart, inlineParts, wholeLinkRuns } from "../inline-parts";
     import { liveConceptIndicators } from "../live-concept-indicators";
     import { closesWikilink, WIKILINK_INDICATORS } from "../wikilink/indicators";
     import AssetActions from "./AssetActions.svelte";
@@ -68,6 +68,8 @@
     } = $props();
 
     const parts = $derived(inlineParts(text));
+    /** The parts, each link together with what is written against it (`wholeLinkRuns`). */
+    const runs = $derived(wholeLinkRuns(parts, INLINE_PART_SHAPE));
 
     /** The panel a link to a file opens beside, when the host asks for that. */
     const besidePanel = $derived(opensBeside ? sourcePanelId : undefined);
@@ -245,7 +247,12 @@
             style={part.html[depth].style || undefined}>{@render layered(part, i, depth + 1)}</svelte:element
         >{:else}{@render marked(part, i)}{/if}{/snippet}
 
-{#each parts as part, i (`${i}-${part.kind}`)}{@render layered(part, i, 0)}{/each}
+<!-- A link and what is written against it are one box of no role that keeps the link whole on a
+     row, as the editor's does (wikilink-whole.ts), with each part's marks inside it
+     (`wholeLinkRuns`). A press on the box's space right of a long link's last row is the row's,
+     not the link's. -->{#each runs as run, r (r)}{#if run.whole}<span class="wikilink-whole"
+            >{#each run.parts as { part, index } (index)}{@render layered(part, index, 0)}{/each}</span
+        >{:else}{@render layered(run.part, run.index, 0)}{/if}{/each}
 
 <style>
     /* The inline marks, value for value as markdown-format.ts styles `.cm-md-*`. One difference:
@@ -320,9 +327,14 @@
     .wikilink--match {
         font-weight: 600;
     }
-    /* A long link wraps anywhere, as the text around it does. */
-    .wikilink {
+    /* A link is kept whole on a row: a box no wider than the row moves to the next one whole, and
+       only a link wider than a whole row wraps inside it, between words first and anywhere where a
+       word is itself too wide. The editor draws its links the same way (wikilink-whole.ts). */
+    .wikilink-whole {
+        display: inline-block;
+        max-width: 100%;
         overflow-wrap: anywhere;
+        text-indent: 0;
     }
     .wikilink:focus-visible {
         outline: 2px solid var(--gk-accent, #2563eb);

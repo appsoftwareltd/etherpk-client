@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { type InlinePart, inlineParts } from './inline-parts'
+import { type InlinePart, inlineParts, wholeLinkRuns, type WholeLinkRun } from './inline-parts'
 
 /**
  * The read-only reading of a line of document source. What matters in each case is that the
@@ -277,5 +277,49 @@ describe('Inline HTML (Editor Content Rules → Inline HTML)', () => {
 
     it('leaves HTML that is not drawn as the text it is', () => {
         expect(rendered('<abbr>x</abbr> and <b>open')).toBe('<abbr>x</abbr> and <b>open')
+    })
+})
+
+/**
+ * A link is kept whole on a row with the characters written against it (Editor Content Rules →
+ * Wikilinks): a bracket, a quote or a comma touching a link is in the link's box, every piece of a
+ * scoped concept is in one box, and the marks over each piece are drawn inside the box, never
+ * around it, so a strike over a link still crosses the link.
+ */
+describe('the runs a link is kept whole in', () => {
+    const PARTS = { isLink: (part: InlinePart) => part.kind === 'wikilink', text: (part: InlinePart) => (part.kind === 'text' ? part.text : part.kind === 'break' ? '\n' : null), withText: (part: InlinePart, text: string): InlinePart => (part.kind === 'text' ? { ...part, text } : part) }
+
+    function shown(line: string): string[] {
+        const runs: WholeLinkRun<InlinePart>[] = wholeLinkRuns(inlineParts(line), PARTS)
+        const textOf = (part: InlinePart) => ('text' in part ? part.text : part.kind)
+        return runs.map((run) => (run.whole ? `{${run.parts.map(({ part }) => textOf(part)).join('|')}}` : textOf(run.part)))
+    }
+
+    it('take in the punctuation written against a link, and stop at white space', () => {
+        expect(shown('- water ([[Kitchen]]), then rest')).toEqual(['- water ', '{(|[[Kitchen]]|),}', ' then rest'])
+    })
+
+    it('hold every piece of a scoped concept in one box, the space inside it kept', () => {
+        expect(shown('see [[[[Garden]] Notes]] end')).toEqual(['see ', '{[[|[[Garden]]| Notes]]}', ' end'])
+    })
+
+    it('join two links written against each other', () => {
+        expect(shown('[[Garden]]/[[Shed]] now')).toEqual(['{[[Garden]]|/|[[Shed]]}', ' now'])
+    })
+
+    it('keep each piece’s marks, so a strike over a link is drawn inside its box', () => {
+        const [, box] = wholeLinkRuns(inlineParts('~~cleared [[Garden]] path~~'), PARTS)
+        expect(box.whole && box.parts.map(({ part }) => part.marks)).toEqual([['strike']])
+    })
+
+    it('leave text with no link in it as the parts it was, and keep each part’s index', () => {
+        const parts = inlineParts('plain **bold** words')
+        const runs = wholeLinkRuns(parts, PARTS)
+        expect(runs.map((run) => !run.whole && run.part)).toEqual(parts)
+        expect(runs.map((run) => !run.whole && run.index)).toEqual(parts.map((_, i) => i))
+    })
+
+    it('stop at a line break', () => {
+        expect(shown('[[Garden]]<br>next')).toEqual(['{[[Garden]]}', 'break', 'next'])
     })
 })

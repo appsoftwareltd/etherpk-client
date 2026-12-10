@@ -162,6 +162,13 @@ mark { background: var(--mark); color: inherit; padding: 0 0.15em; border-radius
 a.wikilink { text-decoration: none; border-bottom: 1px solid var(--agent-100); }
 a.wikilink:hover { border-bottom-color: var(--agent-500); }
 a.wikilink-missing { color: var(--missing); text-decoration: none; border-bottom: 1px dashed var(--missing); }
+/* A wikilink is kept whole on a row, as the editor keeps it: the publisher puts its anchors, and
+   what is written against it (a bracket, a comma), in one box. One that does not fit moves to the
+   next row whole, and only one wider than the line wraps inside it, so nothing runs past the column.
+   A strike or an underline is not drawn into an inline-block, so the box carries it in. */
+.wikilink-whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; text-indent: 0; }
+:is(del, s, strike) .wikilink-whole { text-decoration: line-through; }
+:is(u, ins) .wikilink-whole { text-decoration: underline; }
 
 /* Tasks and their badges. */
 li.task { list-style: none; margin-left: -1.4rem; padding-left: 0; }

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { IndexDoc, SqlDb } from '../index-db'
 import { openInMemorySqlDb } from '../index-db-sqlite'
-import { createIndexCore, type IndexCore, type IndexDbHost } from './core'
+import { createIndexCore, INDEX_DISCARDED_PREFIX, type IndexCore, type IndexDbHost } from './core'
 import { createConnectionRouter, type IndexConnection } from './connection-router'
-import type { IndexResponse } from './protocol'
+import type { IndexRequest, IndexResponse } from './protocol'
 
 /**
  * The multi-tab routing of ADR 0042: one core, several connections. What these protect:
@@ -248,6 +248,153 @@ describe('connection router', () => {
             'ingest-1',
             'ingest-2',
         ])
+    })
+
+    describe('a query a person is waiting on', () => {
+        /**
+         * A core whose first `rebuild-docs` holds until released, so the rest of a rebuild stream
+         * queues up behind it, as it does when the worker is slower than the tab sends. `indexed`
+         * is how many documents the open finds committed: none on a first build.
+         */
+        async function heldRebuild(indexed = 3) {
+            let release!: () => void
+            const held = new Promise<void>((resolve) => (release = resolve))
+            let markHeld!: () => void
+            const holding = new Promise<void>((resolve) => (markHeld = resolve))
+            const order: string[] = []
+            let docs = 0
+            const core: IndexCore = {
+                async handle(request) {
+                    if (request.type === 'open') return [{ type: 'opened', persisted: true, indexedDocuments: indexed }]
+                    if (request.type === 'rebuild-docs') {
+                        docs += 1
+                        order.push(`docs-${docs}`)
+                        if (docs === 1) {
+                            markHeld()
+                            await held
+                        }
+                    } else order.push(request.type)
+                    return []
+                },
+                dispose() {},
+            }
+            const router = createConnectionRouter(core)
+            const tab = connection()
+            router.attach(tab)
+            const send = (request: IndexRequest) => router.handle(tab, request)
+            await send({ type: 'open', graphId: 'g1' })
+            return { order, holding, release, send }
+        }
+        const docs = (rebuildId: string): IndexRequest => ({ type: 'rebuild-docs', rebuildId, docs: [] })
+
+        it('overtakes the rebuild batches queued before it, after the one running', async () => {
+            const { order, holding, release, send } = await heldRebuild()
+            const sent = [send({ type: 'rebuild-begin', rebuildId: 'r', total: 3 }), send(docs('r'))]
+            await holding
+            sent.push(send(docs('r')), send(docs('r')), send({ type: 'backlinks', id: 1, concept: 'Garden' }))
+            release()
+            await Promise.all(sent)
+            expect(order).toEqual(['rebuild-begin', 'docs-1', 'backlinks', 'docs-2', 'docs-3'])
+        })
+
+        it('overtakes the commit too, but never an ingest, which changes what it reads', async () => {
+            const { order, holding, release, send } = await heldRebuild()
+            const sent = [send({ type: 'rebuild-begin', rebuildId: 'r', total: 3 }), send(docs('r'))]
+            await holding
+            sent.push(
+                send({ type: 'ingest', docs: [] }),
+                send(docs('r')),
+                send({ type: 'rebuild-commit', rebuildId: 'r' }),
+                send(docs('s')),
+                send({ type: 'search-text', id: 2, query: 'beans', offset: 0, limit: 10 }),
+            )
+            release()
+            await Promise.all(sent)
+            expect(order).toEqual(['rebuild-begin', 'docs-1', 'ingest', 'search-text', 'docs-2', 'rebuild-commit', 'docs-3'])
+        })
+
+        it('never runs ahead when it decides a permanent delete: what a rebuild adds must count', async () => {
+            // A rebuild can bring in references the committed index lacks (a file written while
+            // the app was closed). A delete asked from the older generation would read an Asset
+            // still referenced there as unused.
+            const { order, holding, release, send } = await heldRebuild()
+            const sent = [send({ type: 'rebuild-begin', rebuildId: 'r', total: 3 }), send(docs('r'))]
+            await holding
+            sent.push(
+                send(docs('r')),
+                send({ type: 'rebuild-commit', rebuildId: 'r' }),
+                send({ type: 'asset-usage', id: 3, needles: ['beans.png'] }),
+                send({ type: 'asset-references', id: 4 }),
+            )
+            release()
+            await Promise.all(sent)
+            expect(order).toEqual(['rebuild-begin', 'docs-1', 'docs-2', 'rebuild-commit', 'asset-usage', 'asset-references'])
+        })
+
+        it('waits its turn on a first build, where there is nothing committed to answer from', async () => {
+            const { order, holding, release, send } = await heldRebuild(0)
+            const sent = [send({ type: 'rebuild-begin', rebuildId: 'r', total: 2 }), send(docs('r'))]
+            await holding
+            sent.push(send(docs('r')), send({ type: 'backlinks', id: 1, concept: 'Garden' }), send({ type: 'rebuild-commit', rebuildId: 'r' }))
+            release()
+            await Promise.all(sent)
+            // An answer from the empty index would say nothing links to Garden.
+            expect(order).toEqual(['rebuild-begin', 'docs-1', 'docs-2', 'backlinks', 'rebuild-commit'])
+        })
+
+        it('waits its turn behind the rebuild that follows a corrupt index thrown away, which left nothing committed', async () => {
+            // A committed index whose `ingest` finds the database corrupt: the core throws it away for an
+            // empty one and says so, and the tab rebuilds with no open first (client.ts, recoverIfDiscarded).
+            let release!: () => void
+            const held = new Promise<void>((resolve) => (release = resolve))
+            let markHeld!: () => void
+            const holding = new Promise<void>((resolve) => (markHeld = resolve))
+            const order: string[] = []
+            let batches = 0
+            const core: IndexCore = {
+                async handle(request) {
+                    if (request.type === 'open') return [{ type: 'opened', persisted: true, indexedDocuments: 3 }]
+                    order.push(request.type === 'rebuild-docs' ? `docs-${++batches}` : request.type)
+                    if (request.type === 'ingest') return [{ type: 'error', message: `${INDEX_DISCARDED_PREFIX} malformed` }, { type: 'snapshot', existing: [], tasks: [], revision: 1 } as unknown as IndexResponse]
+                    if (request.type === 'rebuild-docs' && batches === 1) {
+                        markHeld()
+                        await held
+                    }
+                    return []
+                },
+                dispose() {},
+            }
+            const router = createConnectionRouter(core)
+            const tab = connection()
+            router.attach(tab)
+            const send = (request: IndexRequest) => router.handle(tab, request)
+            await send({ type: 'open', graphId: 'g1' })
+            await send({ type: 'ingest', docs: [] }).catch(() => undefined)
+            const sent = [send({ type: 'rebuild-begin', rebuildId: 'r', total: 2 }), send(docs('r'))]
+            await holding
+            sent.push(send(docs('r')), send({ type: 'backlinks', id: 1, concept: 'Garden' }), send({ type: 'rebuild-commit', rebuildId: 'r' }))
+            release()
+            await Promise.all(sent)
+            // An answer from the empty index would say nothing links to Garden.
+            expect(order).toEqual(['ingest', 'rebuild-begin', 'docs-1', 'docs-2', 'backlinks', 'rebuild-commit'])
+        })
+
+        it('keeps queries in the order they came, and a barrier behind every batch', async () => {
+            const { order, holding, release, send } = await heldRebuild()
+            const sent = [send({ type: 'rebuild-begin', rebuildId: 'r', total: 3 }), send(docs('r'))]
+            await holding
+            sent.push(
+                send(docs('r')),
+                send({ type: 'backlinks', id: 1, concept: 'Garden' }),
+                send({ type: 'barrier', id: 2 }),
+                send({ type: 'property-keys', id: 3 }),
+            )
+            release()
+            await Promise.all(sent)
+            // The barrier confirms what came before it, so it stays behind docs-2; the keys query
+            // overtakes nothing the barrier holds back, and the backlinks query keeps its place.
+            expect(order).toEqual(['rebuild-begin', 'docs-1', 'backlinks', 'docs-2', 'barrier', 'property-keys'])
+        })
     })
 
     it('reports a terminal failure when an accepted open never completes', async () => {

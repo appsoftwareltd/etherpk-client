@@ -1,8 +1,8 @@
 /**
  * The [[Command]]s and [[Context Menu]] rows of the two Sidebars (ADR 0198): hide a View, bring a
  * hidden one back, reorder an icon, move a View between the Primary and the Secondary Sidebar,
- * move the Primary Sidebar to the other side, and the workspace's own settings, Keyboard shortcuts
- * and Reset workspace.
+ * move the Primary Sidebar to the other side, Keyboard shortcuts and Reset workspace. The
+ * workspace's settings are a button on the Activity Bar instead (`sidebars.svelte.ts`).
  *
  * Rows over the registry, as the tab rows are (`tab-commands.ts`). Each acts on the person's
  * [[Sidebar Arrangement]] through the binding, which rearranges the Layout to match.
@@ -28,7 +28,7 @@ export const SIDEBAR_SWAP = 'sidebar.swapSides'
 export const WORKSPACE_RESET = 'workspace.reset'
 /**
  * Keyboard shortcuts: the card that lists every shortcut. Registered by the workspace, a graph's or
- * a Plain Folder's. The Activity Bar's menu offers it, with the workspace's settings.
+ * a Plain Folder's. The Activity Bar's menu offers it.
  */
 export const HELP_SHORTCUTS = 'help.openShortcuts'
 
@@ -42,12 +42,6 @@ export interface SidebarCommandDeps {
     icon?: (view: ViewRef) => string | undefined
     /** Ask before these Views are hidden, then run `proceed`. Without it they are hidden at once. */
     confirmHide?: (kinds: readonly string[], proceed: () => void) => void
-    /**
-     * The row of the Activity Bar's menu that opens the workspace's settings: what it is called
-     * ("Settings", "Folder settings") and the workspace's own Command for it. Without it the menu
-     * has no such row.
-     */
-    settingsRow?: { label: string; command: string }
 }
 
 /** The kind of the arranged View a row acts on: an icon of the Activity Bar, or a tab of the Secondary Sidebar. */
@@ -105,25 +99,10 @@ export function registerSidebarCommands(commands: CommandRegistry, contributions
         commands.register(SIDEBAR_SWAP, () => binding.swapSides()),
     )
 
-    // The settings and the Keyboard shortcuts card, above the bar's own rows. Each is the workspace's
-    // Command, so its row is offered only while the workspace has registered it: a dev harness
-    // with no settings dialog has no row for one.
+    // The Keyboard shortcuts card, above the bar's own rows. It is the workspace's Command, so its
+    // row is offered only while the workspace has registered it. The workspace's settings are not
+    // here: they have a button of their own on the bar, above the menu button.
     const onBar = (command: string) => (target: ContextMenuTarget) => target.kind === 'activity-bar' && commands.has(command)
-    const settingsRow = deps.settingsRow
-    const settingsOffered = () => settingsRow !== undefined && commands.has(settingsRow.command)
-    if (settingsRow) {
-        disposers.push(
-            registerContextMenuItem(contributions, {
-                id: 'sidebar.settings',
-                label: settingsRow.label,
-                icon: 'settings',
-                command: settingsRow.command,
-                order: 180,
-                separatorBefore: true,
-                when: onBar(settingsRow.command),
-            }),
-        )
-    }
     disposers.push(
         registerContextMenuItem(contributions, {
             id: 'sidebar.keyboardShortcuts',
@@ -131,8 +110,7 @@ export function registerSidebarCommands(commands: CommandRegistry, contributions
             icon: 'keyboard',
             command: HELP_SHORTCUTS,
             order: 190,
-            // The rule is above whichever of the two rows comes first.
-            separatorBefore: () => !settingsOffered(),
+            separatorBefore: true,
             when: onBar(HELP_SHORTCUTS),
         }),
     )
@@ -189,7 +167,7 @@ export function registerSidebarCommands(commands: CommandRegistry, contributions
             icon: () => (binding.sideOf('primary') === 'left' ? 'sidebar-right' : 'sidebar-left'),
             command: SIDEBAR_SWAP,
             order: 200,
-            // Under the hidden Views, or the settings and Keyboard shortcuts. The menu draws no rule above its first row.
+            // Under the hidden Views, or Keyboard shortcuts. The menu draws no rule above its first row.
             separatorBefore: true,
             when: (target) => target.kind === 'activity-bar',
         }),

@@ -46,6 +46,8 @@ export interface AssetUploadOptions {
      * chose a file. A drop and a paste have no surface to say it on first, so they say it after.
      */
     notedAlready?: boolean
+    /** Each file's own progress (`UploadOptions.onFileBytes`): the upload dialog's line per file. */
+    onFileBytes?: (index: number, done: number, total: number) => void
 }
 
 /**
@@ -89,6 +91,7 @@ export function startAssetUpload(
             const result = await uploadAndInsert(view, store, files, pos, {
                 // The total shrinks as optimised files replace their originals; the bar follows.
                 onBytes: (done, remaining) => handle.report({ phase: 0, done, total: remaining }),
+                onFileBytes: options.onFileBytes,
                 signal: handle.signal,
                 optimize,
             }).catch((error: unknown) => {
@@ -101,9 +104,28 @@ export function startAssetUpload(
                     detail: `Cancelled after ${result.uploaded} of ${files.length}. What uploaded was kept.`,
                 }
             }
+            // A file whose block was deleted before it landed is stored and referenced nowhere: the
+            // outcome stays on screen and says where the file is.
+            if (result.unplaced) return { state: 'partial', detail: uploadOutcomeLine(view, unplacedDetail(result.unplaced, result.uploaded), options) }
             return { detail: uploadOutcomeLine(view, uploadDetail(result), options) }
         },
     })
+}
+
+/** "a.png, b.png and c.png". */
+function listNames(names: readonly string[]): string {
+    return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/**
+ * The outcome line of an upload some of whose files landed nowhere, their block deleted while they
+ * uploaded: what did land first, then which files did not and where they are.
+ */
+export function unplacedDetail(unplaced: readonly string[], uploaded: number): string {
+    const one = unplaced.length === 1
+    const said = `${listNames(unplaced)} ${one ? 'was' : 'were'} uploaded, but ${one ? 'its' : 'their'} block was deleted. Find ${one ? 'it' : 'them'} in the Library.`
+    const landed = uploaded - unplaced.length
+    return landed > 0 ? `${landed} ${landed === 1 ? 'asset' : 'assets'} uploaded. ${said}` : said
 }
 
 /**

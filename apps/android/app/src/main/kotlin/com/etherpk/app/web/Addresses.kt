@@ -20,6 +20,9 @@ fun openableUrl(url: String): String? {
     return trimmed.takeIf { complete }
 }
 
+/** Whether an address is a web page, which a Custom Tab can show over the app: its scheme read in any case, as [openableUrl] reads it. */
+fun opensInCustomTab(url: String): Boolean = parsed(url.trim())?.scheme?.lowercase() in setOf("http", "https")
+
 /** Whether an address is a page of the app. */
 fun isAppUrl(url: String): Boolean {
     val uri = parsed(url) ?: return false

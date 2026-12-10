@@ -177,6 +177,8 @@ class AppTest {
         assertEquals("NotAllowedError", refusal("fs.list", "{folder: '../../data', path: '', stamps: true}"))
         assertEquals("NotAllowedError", refusal("fs.read", "{folder: '/data/data/com.etherpk.app', path: 'files/folders.json'}"))
         for (url in listOf("intent://x#Intent;scheme=http;end", "file:///sdcard", "content://a/b", "javascript:1", "market://details?id=x", "etherpk:/graph", "")) assertEquals(url, "SecurityError", refusal("shell.openExternal", "{url: '$url'}"))
+        // An account page asked for over the app is checked the same way before any tab opens.
+        for (url in listOf("intent://x#Intent;scheme=http;end", "file:///sdcard", "javascript:1", "")) assertEquals(url, "SecurityError", refusal("shell.openExternal", "{url: '$url', overApp: true}"))
         assertEquals("OperationError", refusal("shell.setTheme", "{scheme: 'purple'}"))
         assertEquals("OperationError", refusal("fs.read", "{folder: 1n, path: ''}"))
         assertEquals("OperationError", js("(() => { const loop = {}; loop.loop = loop; return etherpkNative.call('fs.list', loop).then((r) => r.name) })()"))

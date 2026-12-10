@@ -24,7 +24,7 @@ import { EditorState, type Extension, Prec, type Text, type Transaction } from '
 import { EditorView, keymap, type Rect, WidgetType } from '@codemirror/view'
 
 import { displayNameForRef } from '../../../storage/fs/asset-store'
-import { type InlinePart, inlineParts } from '../../inline-parts'
+import { INLINE_PART_SHAPE, type InlinePart, inlineParts, wholeLinkRuns } from '../../inline-parts'
 import { type Align, cellDisplaySource, findTables, type MarkdownTable } from '../../markdown-table'
 import { addColumns, addRows, tableWidth } from '../../markdown-table-edit'
 import { type CellAddress, type CellRect, HEADER_ROW, rectHolds, rectSize } from '../../table-cells'
@@ -140,15 +140,31 @@ function wrapped(part: InlinePart, node: Node): Node {
     return out
 }
 
-/** Fill a cell with its source's parts, each inside the spans of the marks over it. */
+/**
+ * Fill a cell with its source's parts, each inside the spans of the marks over it. A link and what
+ * is written against it are one box (`wholeLinkRuns`), kept whole on a row as on a line
+ * (wikilink-whole.ts).
+ */
 function fillCell(cell: HTMLElement, source: string, looks: LinkLooks): void {
-    for (const part of cellParts(source)) {
-        cell.appendChild(wrapped(part, partNode(part, looks)))
-        // A favourite's star and a Protected Document's padlock, after the link's closing brackets.
-        if (part.kind !== 'wikilink' || !closesWikilink(part.text)) continue
-        const linkIndicators = looks.indicators.get(part.concept)
-        if (linkIndicators) cell.appendChild(wikilinkIndicatorsElement(part.concept, linkIndicators))
+    for (const run of wholeLinkRuns(cellParts(source), INLINE_PART_SHAPE)) {
+        if (!run.whole) {
+            appendPart(cell, run.part, looks)
+            continue
+        }
+        const box = document.createElement('span')
+        box.className = 'cm-wikilink-whole'
+        for (const { part } of run.parts) appendPart(box, part, looks)
+        cell.appendChild(box)
     }
+}
+
+/** One part into `parent`, inside the spans of its marks. */
+function appendPart(parent: HTMLElement, part: InlinePart, looks: LinkLooks): void {
+    parent.appendChild(wrapped(part, partNode(part, looks)))
+    // A favourite's star and a Protected Document's padlock, after the link's closing brackets.
+    if (part.kind !== 'wikilink' || !closesWikilink(part.text)) return
+    const linkIndicators = looks.indicators.get(part.concept)
+    if (linkIndicators) parent.appendChild(wikilinkIndicatorsElement(part.concept, linkIndicators))
 }
 
 /**
@@ -703,6 +719,10 @@ const theme = EditorView.baseTheme({
         wordBreak: 'normal',
     },
     '.cm-md-table .cm-md-link': { overflowWrap: 'anywhere' },
+    // A link in a cell is one word: the column is at least as wide as the link and what is written
+    // against it (fillCell), as it is at least as wide as its longest word. Inline, not the line's
+    // inline-block (wikilink-whole.ts), since the column never draws it narrower than itself.
+    '.cm-md-table .cm-wikilink-whole': { display: 'inline', whiteSpace: 'nowrap' },
     '.cm-md-table th': { background: 'var(--gk-surface-2, rgba(0,0,0,0.06))', fontWeight: '700' },
     // The controls on a grid's borders (table-grid-controls.ts): out of the flow, each centred on the
     // point it is given, drawn only while the caret or the pointer is in the grid. The handle is a

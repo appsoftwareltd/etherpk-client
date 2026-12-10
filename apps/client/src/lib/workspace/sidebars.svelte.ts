@@ -37,6 +37,12 @@ export interface SidebarsOptions {
     chord: (command: string | undefined) => string | null
     /** The shortcuts under the Views' icons. Read by the bar, which follows what it reads reactively. */
     shortcuts: () => readonly Omit<ActivityShortcut, 'chord'>[]
+    /**
+     * The button at the foot of the Activity Bar, above its menu, that opens the workspace's
+     * settings: what it is called ("Settings", "Folder settings") and the workspace's Command.
+     * Without it the bar has no such button.
+     */
+    settingsButton?: { title: string; command: string }
     /** Run a Command the workspace has; one gone with its extension does nothing. */
     run: (command: string, args: unknown) => void
     /** False while the Layout is being built or taken down. */
@@ -49,6 +55,8 @@ export interface ActivityBarState {
     side: SidebarSide
     items: ActivityItem[]
     shortcuts: readonly ActivityShortcut[]
+    /** The Settings button above the bar's menu, or null with none. */
+    settings: ActivityShortcut | null
     showingPanelId: string | null
 }
 
@@ -64,7 +72,7 @@ export interface Sidebars {
     choose(item: ActivityItem): void
     /** The Primary Sidebar's close button: collapse it, leaving its Views open (ADR 0198, amended 2026-11-24). */
     closePrimary(): void
-    /** A shortcut was pressed. */
+    /** A shortcut, or the Settings button, was pressed. */
     runShortcut(shortcut: ActivityShortcut): void
     reorder(item: ActivityItem, index: number): void
     step(item: ActivityItem, delta: -1 | 1): void
@@ -126,6 +134,12 @@ export function createSidebars(options: SidebarsOptions): Sidebars {
         return open.filter((instance) => panelIds.includes(instance.panelId) && binding.roleOfKind(instance.view.kind) !== undefined).map((instance) => instance.view.kind)
     }
 
+    /** The Settings button, its shortcut read each time: a presenter swap changes whether one is named. */
+    function settingsButton(): ActivityShortcut | null {
+        const button = options.settingsButton
+        return button ? { id: 'settings', icon: 'settings', ...button, chord: options.chord(button.command) } : null
+    }
+
     const regionOfSide = (side: SidebarSide): SidebarRegion => (side === 'left' ? 'left-sidebar' : 'right-sidebar')
 
     function bar(): ActivityBarState | null {
@@ -146,6 +160,7 @@ export function createSidebars(options: SidebarsOptions): Sidebars {
                 arranged: binding.roleOfKind(instance.view.kind) === 'primary',
             })),
             shortcuts: options.shortcuts().map((shortcut) => ({ ...shortcut, chord: options.chord(shortcut.command) })),
+            settings: settingsButton(),
             showingPanelId: collapsed ? null : frontPanelId,
         }
     }

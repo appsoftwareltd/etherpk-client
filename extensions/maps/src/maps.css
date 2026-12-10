@@ -187,8 +187,11 @@
     box-shadow: var(--gk-control-shadow);
 }
 
+/* The warning tint laid over the surface's own colour: opaque, so the words read over any tiles,
+   satellite photos included, and keep the contrast the tokens are chosen for. */
 .gk-map-notice--warn {
-    background: var(--gk-warning-surface);
+    background-color: var(--gk-surface-0);
+    background-image: linear-gradient(var(--gk-warning-surface), var(--gk-warning-surface));
     color: var(--gk-text-warning);
 }
 

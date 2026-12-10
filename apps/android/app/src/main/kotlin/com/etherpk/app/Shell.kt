@@ -146,7 +146,11 @@ class Shell(private val context: Context) {
         .apply { shellStore()?.let { put("store", it) } }
 
     private fun shellMethods(): Map<String, MethodHandler> = mapOf(
-        "shell.openExternal" to { args -> openableUrl(args.text("url"))?.let { url -> onScreen { it.openExternal(url).let(::done) } } ?: throw BridgeFailure(Failure.SECURITY, "That kind of address is not opened.") },
+        "shell.openExternal" to { args ->
+            val overApp = args.flag("overApp")
+            openableUrl(args.text("url"))?.let { url -> onScreen { screen -> (if (overApp) screen.openOverApp(url) else screen.openExternal(url)).let(::done) } }
+                ?: throw BridgeFailure(Failure.SECURITY, "That kind of address is not opened.")
+        },
         "shell.showInFileManager" to { _ -> throw BridgeFailure(Failure.NOT_SUPPORTED, "There is no file manager to show it in.") },
         "shell.print" to { _ -> onScreen { it.print() } },
         "shell.setTheme" to { args -> theme(args) },
