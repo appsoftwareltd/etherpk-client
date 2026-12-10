@@ -5,7 +5,7 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
-## Unreleased
+## 1.14.0 - 2026-12-10
 
 ### Client
 
@@ -167,17 +167,16 @@ starts at 0.9.3.
 
 ### Headless Client
 
-- **Fixes.**
-  - The Headless Client starts when it is installed without hoisting, such as with pnpm set to
-    `hoist=false` or with Yarn Plug'n'Play. It stopped at once with `Cannot find package
-    '@codemirror/lang-yaml'`.
-
-### Headless Client
-
 - **A minus word in a text search.** `search` in text mode leaves out the blocks that contain a
   word or phrase typed after a minus (`-kitchen`, `-"seed tray"`). Minus words alone are refused
   with `invalid_argument`, since they leave blocks out of nothing. Curly quote marks quote a phrase
   as `"` does.
+- **A Local Mirror's folder is refused.** `serve --folder` and `publish --folder` refuse a folder
+  that holds `etherpk/mirror.json`, and name the synced graph to serve instead.
+- **Fixes.**
+  - The Headless Client starts when it is installed without hoisting, such as with pnpm set to
+    `hoist=false` or with Yarn Plug'n'Play. It stopped at once with `Cannot find package
+    '@codemirror/lang-yaml'`.
 
 ## 1.13.0 - 2026-12-09
 
