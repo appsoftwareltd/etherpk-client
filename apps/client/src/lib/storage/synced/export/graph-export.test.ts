@@ -101,6 +101,8 @@ describe('graph export', () => {
         expect(sink.calls).toEqual(['finish'])
 
         const { entries, text } = await archiveOf(sink)
+        // No etherpk/mirror.json and no AGENTS.md: those mark a Local Mirror's folder, and an
+        // export is meant to open as a folder graph (mirror-marker.ts).
         expect(entries.map((e) => e.path).sort()).toEqual([
             `Graph/assets/diagram.${ASSET_ID}.png`,
             'Graph/etherpk/graph.json',
@@ -246,6 +248,8 @@ describe('graph export', () => {
         }).done
         expect(report).toMatchObject({ documents: 2, assets: 1, excludedProtected: 1, skipped: [], complete: true })
         const { entries, text } = await archiveOf(sink)
+        // No etherpk/mirror.json and no AGENTS.md: those mark a Local Mirror's folder, and an
+        // export is meant to open as a folder graph (mirror-marker.ts).
         expect(entries.map((e) => e.path).sort()).toEqual([
             `Graph/assets/diagram.${ASSET_ID}.png`,
             'Graph/etherpk/graph.json',

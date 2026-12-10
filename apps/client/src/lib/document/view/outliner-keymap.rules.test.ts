@@ -70,11 +70,13 @@ import { taskChangeSpec } from './task-change'
 import { anchorLine, lineAnchor } from './line-anchor'
 import { type ShownRangeEdge } from './edit-refused'
 import { shownRange, shownRangeIn, showsPart } from './shown-range'
+import { readOnlyFile } from './read-only-file'
 import { editorWaits, endTextWait, textArriving } from './text-arriving'
 import { followKeyboard, requestReveal, revealCellFocus, revealFocus, revealOnlyWhileFocused } from './augmentations/reveal-policy'
 import { findHighlight, selectMatch, showFindMatches } from './augmentations/find-highlight'
 import { deleteTableAtCaret } from './table-edit'
 import { activeCell, cellBlock, editTableAsText, fromCell } from './table-cell'
+import { scanInlineMath } from './augmentations/math-inline-core'
 import {
     allCellsSelected,
     arrowIntoTable,
@@ -110,7 +112,7 @@ import { setActiveGraphSettings } from '../active-graph-settings'
 interface Rule {
     rule: string
     /** Which editor the behaviour is borrowed from, so a reviewer has a reference to check against. */
-    precedent: 'Logseq' | 'Obsidian' | 'VS Code' | 'CommonMark' | 'EtherPK' | 'AS Notes'
+    precedent: 'Logseq' | 'Obsidian' | 'VS Code' | 'CommonMark' | 'EtherPK' | 'AS Notes' | 'Pandoc'
     before: string
     key: string
     after: string
@@ -142,6 +144,39 @@ describe('completion popovers (EtherPK)', () => {
             editor.dispatch(editor.state.update(editor.state.replaceSelection('more ')))
             expect(editor.state.facet(showTooltip).filter(Boolean).map((tooltip) => tooltip!.pos))
                 .toEqual([editor.head()])
+        })
+    }
+})
+
+// Which names wikilink completion offers (Editor Content Rules → Completion popovers): every typed
+// word in any order, or the starts of a name's words, never letters scattered inside one word.
+describe('completion offers names by their words and the starts of their words (EtherPK)', () => {
+    const concepts = [
+        { display: 'Quantum Mechanics', key: 'quantum mechanics', kind: 'page' as const },
+        { display: 'Physics', key: 'physics', kind: 'page' as const },
+    ]
+    /** Type `typed` at the caret, then take the popover's top row with its own Enter. */
+    function acceptTop(before: string, typed: string): string {
+        const editor = editorFixture(before, { extensions: [wikilinkCompletion({ concepts: () => concepts })] })
+        for (const key of typed) editor.type(key)
+        const view = {
+            get state() {
+                return editor.state
+            },
+            dispatch: (spec: TransactionSpec) => editor.dispatch(editor.state.update(spec)),
+        }
+        const bindings = editor.state.facet(keymap).flat().filter((binding) => binding.key === 'Enter')
+        expect(bindings.some((binding) => binding.run?.(view as never) ?? false)).toBe(true)
+        return editor.fixture()
+    }
+
+    for (const row of [
+        { rule: 'typed words find a name that holds them in another order', typed: '[[mechanics quantum', after: '- see [[Quantum Mechanics]]|' },
+        { rule: 'the starts of a name_s words find it', typed: '[[qm', after: '- see [[Quantum Mechanics]]|' },
+        { rule: 'letters scattered inside one word find nothing, so the typed name is new', typed: '[[pys', after: '- see [[pys]]|' },
+    ]) {
+        it(`Enter: ${row.rule}`, () => {
+            expect(acceptTop('- see |', row.typed)).toBe(row.after)
         })
     }
 })
@@ -3106,6 +3141,7 @@ describe('a Task Tag written later in a task moves into its run as the caret lea
         { rule: 'a tag in a wikilink stays', precedent: 'EtherPK', before: '- [ ] read [[Garden #P1]]|\n- b', leave: 'down', after: '- [ ] read [[Garden #P1]]\n- b|' },
         { rule: 'a tag in a URL or a markdown link stays', precedent: 'EtherPK', before: '- [ ] read https://example.com/#P1 [the #P2 notes](https://example.com)|\n- b', leave: 'down', after: '- [ ] read https://example.com/#P1 [the #P2 notes](https://example.com)\n- b|' },
         { rule: 'a tag in inline maths stays', precedent: 'EtherPK', before: '- [ ] solve $a #P1 b$|\n- b', leave: 'down', after: '- [ ] solve $a #P1 b$\n- b|' },
+        { rule: 'a tag between two prices moves: the prices are not maths', precedent: 'Pandoc', before: '- [ ] seeds $5 each #P1 and the shed $10|\n- b', leave: 'down', after: '- [ ] #P1 seeds $5 each and the shed $10\n- b|' },
         { rule: 'a tag the run already carries stays set, the repeat removed', precedent: 'EtherPK', before: '- [ ] #P1 water the beans #P1|\n- b', leave: 'down', after: '- [ ] #P1 water the beans\n- b|' },
         { rule: 'a plain bullet is not a task: its tag stays', precedent: 'EtherPK', before: '- water the beans #P1|\n- b', leave: 'down', after: '- water the beans #P1\n- b|' },
         { rule: 'a caret that stays on the task changes nothing', precedent: 'EtherPK', before: '- [ ] water the beans #P1|\n- b', leave: 'within', after: '- [ ] |water the beans #P1\n- b' },
@@ -5293,6 +5329,50 @@ describe('an editor whose text is still arriving (EtherPK)', () => {
                 expect(writable(editor.state)).toEqual([true])
             })
         }
+        /** Each table's grid, as whether it is edited in place (its controls and its cells' editor), or 'text' where the table shows its markdown. */
+        const tables = (state: EditorState): (boolean | 'text')[] => {
+            const found: (boolean | 'text')[] = []
+            for (const table of analysisFor(state).tables) {
+                const from = state.doc.line(table.startLine + 1).from + table.headerStart
+                let grid: boolean | null = null
+                for (const source of state.facet(EditorView.decorations)) {
+                    if (typeof source === 'function') continue
+                    source.between(from, from, (_from, _to, deco) => {
+                        const widget = (deco.spec as { widget?: { editable?: unknown; table?: unknown } }).widget
+                        if (widget && typeof widget.editable === 'boolean' && widget.table) grid = widget.editable
+                    })
+                }
+                found.push(grid ?? 'text')
+            }
+            return found
+        }
+        const GARDEN_TABLE = '| Crop | Sow |\n| --- | --- |\n| Beans | April |\n\n- water the beans'
+        // The caret is on the table's first line when the text lands. Drawn as its markdown there,
+        // the table turned into a grid only at the person's first press, and a grid drawn in the
+        // wait kept no controls until then (found 2026-12-10).
+        it('a table is drawn as a grid in the wait, without its controls, wherever the caret is (EtherPK)', () => {
+            const editor = waiting('|', [markdownTableAugmentation()])
+            editor.dispatch(editor.state.update({ changes: { from: 0, insert: GARDEN_TABLE }, annotations: EXTERNAL.of(true) }))
+            expect(editor.state.selection.main.head).toBe(0)
+            expect(tables(editor.state)).toEqual([false])
+        })
+        it('a table is edited in its grid once the text has arrived, as in an editor that never waited (EtherPK)', () => {
+            const editor = waiting('|', [markdownTableAugmentation()])
+            editor.dispatch(editor.state.update({ changes: { from: 0, insert: GARDEN_TABLE }, annotations: EXTERNAL.of(true) }))
+            arrive(editor)
+            expect(tables(editor.state)).toEqual([true])
+            expect(tables(editorFixture(`¦${GARDEN_TABLE}`, { caret: '¦', extensions: [markdownTableAugmentation(), textArriving(false)] }).state)).toEqual([true])
+        })
+        // A read-only file stays read-only as the wait ends, so the wait ending is itself a reveal
+        // input: the grid drawn in the wait stayed over the caret's table lines until the first press.
+        it("a read-only file's table shows its text under the caret once the wait is over (EtherPK)", () => {
+            const editor = waiting('|', [markdownTableAugmentation(), readOnlyFile()])
+            editor.dispatch(editor.state.update({ changes: { from: 0, insert: GARDEN_TABLE }, annotations: EXTERNAL.of(true) }))
+            expect(tables(editor.state)).toEqual([false])
+            arrive(editor)
+            expect(tables(editor.state)).toEqual(['text'])
+            expect(tables(editorFixture(`¦${GARDEN_TABLE}`, { caret: '¦', extensions: [markdownTableAugmentation(), readOnlyFile(), textArriving(false)] }).state)).toEqual(['text'])
+        })
     })
 })
 
@@ -5932,6 +6012,7 @@ describe('the buttons an extension draws after a link, and the bullet one puts u
         { rule: 'a link inside another has none', precedent: 'EtherPK', doc: '- [[[[Flashcard]] Tips]]', shows: '- [[[[Flashcard]] Tips]]' },
         { rule: 'a link in code or in the frontmatter has none', precedent: 'EtherPK', doc: '---\ntags: [[Flashcard]]\n---\n- `[[Flashcard]]`', shows: '---\ntags: [[Flashcard]]\n---\n- `[[Flashcard]]`' },
         { rule: 'a link inside inline math has none', precedent: 'EtherPK', doc: '- $x = [[Flashcard]]$', shows: '- $x = [[Flashcard]]$' },
+        { rule: 'a link between two prices has its buttons: the prices are not maths', precedent: 'Pandoc', doc: '- $5 for [[Flashcard]] and $10 more', shows: '- $5 for [[Flashcard]]▸ and $10 more' },
         { rule: 'a link in a table a bullet holds has none: the grid stands in for the text', precedent: 'EtherPK', doc: '- | Bed [[Flashcard]] | Crop\n  | --- | ---\n  | north | [[Flashcard]]', shows: '- | Bed [[Flashcard]] | Crop\n  | --- | ---\n  | north | [[Flashcard]]' },
     ]
     for (const row of drawn) {
@@ -6256,4 +6337,34 @@ describe('a dragged selection kept in the part shown (ADR 0021, Editor Content R
         expect(selection.head).toBe(line2)
         expect(selection.anchor).toBe(end3)
     })
+})
+
+// ── Editor Content Rules → Rendered fences and Inline Math → What is inline maths ──────────────
+// Pandoc's rule for `$…$`, so a line with two prices on it stays text. `shows` writes each span the
+// scan finds as ⟦tex⟧ in place of its `$…$`. The publisher reads a line with the same scan.
+describe('what is inline maths', () => {
+    const shows = (line: string): string => {
+        let out = line
+        for (const span of scanInlineMath(line).reverse()) out = `${out.slice(0, span.from)}⟦${span.tex}⟧${out.slice(span.to)}`
+        return out
+    }
+    const rows: { rule: string; precedent: Rule['precedent']; line: string; shows: string }[] = [
+        { rule: 'a formula between two dollars is maths', precedent: 'Pandoc', line: '- the energy is $E=mc^2$ here', shows: '- the energy is ⟦E=mc^2⟧ here' },
+        { rule: 'two prices on one line stay text', precedent: 'Pandoc', line: '- The seeds cost $0.40 per packet, and the shed cost $10 last spring', shows: '- The seeds cost $0.40 per packet, and the shed cost $10 last spring' },
+        { rule: 'a dollar with a space after it opens nothing', precedent: 'Pandoc', line: '- costs $ 5 and $x$', shows: '- costs $ 5 and ⟦x⟧' },
+        { rule: 'a dollar with a space before it closes nothing', precedent: 'Pandoc', line: '- a $x $ b', shows: '- a $x $ b' },
+        { rule: 'a dollar with a digit after it closes nothing', precedent: 'Pandoc', line: '- $20,000 and $30,000', shows: '- $20,000 and $30,000' },
+        { rule: 'a price left open does not stop maths later on the line', precedent: 'Pandoc', line: '- $5 then $x$', shows: '- $5 then ⟦x⟧' },
+        { rule: 'punctuation may follow the closing dollar', precedent: 'Pandoc', line: '- so $x$, then $y$.', shows: '- so ⟦x⟧, then ⟦y⟧.' },
+        { rule: 'the maths ends at the first dollar after it', precedent: 'Pandoc', line: '- $a$b$', shows: '- ⟦a⟧b$' },
+        { rule: 'an escaped dollar is text', precedent: 'CommonMark', line: '- costs \\$5 and $x$', shows: '- costs \\$5 and ⟦x⟧' },
+        { rule: 'a dollar in inline code is code', precedent: 'CommonMark', line: '- `$x$` and $y$', shows: '- `$x$` and ⟦y⟧' },
+        { rule: 'two dollars together are text: display maths is a math fence', precedent: 'EtherPK', line: '- $$x$$ and $$', shows: '- $$x$$ and $$' },
+        { rule: 'a dollar touching another is text, the pair it would close included', precedent: 'EtherPK', line: '- $a$$b$', shows: '- $a$$b$' },
+    ]
+    for (const row of rows) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            expect(shows(row.line)).toBe(row.shows)
+        })
+    }
 })

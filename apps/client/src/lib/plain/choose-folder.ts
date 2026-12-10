@@ -8,6 +8,8 @@
  * acts on what it returns.
  */
 import { findFolderOwner, type FolderOwner, type KnownFolder, openAsFolderGraphRefusal } from '../storage/synced/mirror-takeover'
+import { type FoundMirror, markedMirrorRefusal } from '../storage/synced/mirror-marker'
+import type { ImportFormat } from '../import/types'
 
 import { type FolderVerdict, classifyFolder, probeFolder } from './classify-folder'
 import type { FolderTreeAdapter } from './folder-tree-adapter'
@@ -28,6 +30,11 @@ export type ChosenFolder =
     | { kind: 'folder-graph' }
     | { kind: 'refused'; message: string }
     | { kind: 'ask'; verdict: Extract<FolderVerdict, { kind: 'ask' }> }
+    /**
+     * A Local Mirror's folder that this device does not know (classify-folder.ts): warn, and offer
+     * to import it, which copies the files into a new graph read as `format`.
+     */
+    | { kind: 'mirror-copy'; mirror: FoundMirror & { relation: 'same' }; format: ImportFormat }
 
 export interface ExamineDeps<Handle extends ChosenHandle> {
     /** This device's Plain Folders. */
@@ -44,6 +51,16 @@ export function refusalFor(folder: string, reason: 'mirror' | 'inside-graph', ow
     return `“${folder}” is inside the folder of the graph “${owner.name}”, so opening it by itself would change that graph's files behind its back. Open “${owner.name}” instead.`
 }
 
+/**
+ * Why a chosen folder cannot be opened here, in words for the person, or null when it can. For the
+ * places that answer in a line of text: a Local Mirror's folder is refused there, where the Graphs
+ * page warns in a dialog and offers Import.
+ */
+export function chosenFolderRefusal(chosen: ChosenFolder, folder: string): string | null {
+    if (chosen.kind === 'refused') return chosen.message
+    return chosen.kind === 'mirror-copy' ? markedMirrorRefusal(folder, chosen.mirror) : null
+}
+
 /** Look at a chosen folder and say what to do with it. Nothing is written. */
 export async function examineChosenFolder<Handle extends ChosenHandle>(handle: Handle, deps: ExamineDeps<Handle>): Promise<ChosenFolder> {
     for (const folder of await deps.plainFolders()) {
@@ -58,6 +75,12 @@ export async function examineChosenFolder<Handle extends ChosenHandle>(handle: H
     const verdict = classifyFolder(await probeFolder(deps.treeOf(handle)), owner)
     if (verdict.kind === 'refuse') return { kind: 'refused', message: refusalFor(handle.name, verdict.reason, verdict.owner) }
     if (verdict.kind === 'ask') return { kind: 'ask', verdict }
+    if (verdict.kind === 'mirror-copy') {
+        const { mirror } = verdict
+        // A mirror kept in this folder's pages/ (say) is no copy to import: the way on is another folder.
+        if (mirror.relation !== 'same') return { kind: 'refused', message: markedMirrorRefusal(handle.name, mirror) }
+        return { kind: 'mirror-copy', mirror, format: verdict.probe.format }
+    }
     return { kind: 'folder-graph' }
 }
 

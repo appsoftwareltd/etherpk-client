@@ -41,6 +41,7 @@ import {
     READ_MANY_TEXT_CAP,
     READ_TEXT_CAP,
     SEARCH_PAGE_LIMIT,
+    readTextQuery,
     searchText as searchIndexText,
     TASK_PAGE_LIMIT,
     textWindow,
@@ -51,6 +52,7 @@ import { todayISO } from '#lib/document/calendar/month-grid-core.js'
 import { normaliseIndentUnit } from '#lib/document/indent-unit.js'
 import { lineFeedsOnly } from '#lib/document/line-endings.js'
 import { isJournalConcept } from '#lib/document/journal-concept.js'
+import { onlyLeavesOut } from '#lib/document/search-query.js'
 import { DocumentUnconfirmedError } from '#lib/document/types.js'
 import { withAliasesInAddedBlock } from '#lib/document/frontmatter/identity.js'
 import { withFrontmatterPatch } from '#lib/document/frontmatter/patch.js'
@@ -671,6 +673,10 @@ export async function search(graph: HeadlessGraph, args: SearchArgs): Promise<Se
     const limit = bounded(args.limit, 20, SEARCH_PAGE_LIMIT)
     const mode: SearchMode = args.mode ?? 'text'
     if (mode !== 'text' && mode !== 'semantic' && mode !== 'hybrid') throw new ToolError('invalid_argument', 'mode must be text, semantic or hybrid.')
+    // Minus words alone leave blocks out of nothing: an empty answer would read as "no matches".
+    if (mode !== 'semantic' && onlyLeavesOut((await readTextQuery(graph.index, query)).words)) {
+        throw new ToolError('invalid_argument', 'A minus word only leaves out the blocks that contain it: add a word to search for.')
+    }
     if (mode === 'text') return { mode, ...(await searchText(graph, query, offset, limit)) }
     if (mode === 'semantic') return { mode, ...(await searchSemantic(graph, query, offset, limit)) }
     const [text, semantic] = await Promise.all([searchText(graph, query, offset, limit), searchSemantic(graph, query, offset, limit)])

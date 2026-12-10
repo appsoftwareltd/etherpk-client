@@ -9,6 +9,7 @@
  */
 import { AGENTS_MD_BEGIN, AGENTS_MD_FILE } from '../storage/fs/agents-md'
 import type { FolderOwner } from '../storage/synced/mirror-takeover'
+import { type FoundMirror, findMirrorMarker } from '../storage/synced/mirror-marker'
 import { detectFormat } from '../import/detect'
 import type { ImportFormat } from '../import/types'
 
@@ -34,6 +35,12 @@ export interface FolderProbe {
     hasJournalsAndPages: boolean
     /** Its `AGENTS.md` carries the section EtherPK writes into every Graph Folder. */
     hasManagedAgentsSection: boolean
+    /**
+     * The marker a [[Local Mirror]] leaves in its folder, in this folder or in one of the four a
+     * graph writes into (mirror-marker.ts), or null. Read even when this device knows nothing of
+     * the mirror: another device's mirror is found by this alone.
+     */
+    mirror: FoundMirror | null
     /** What the import would read it as. `markdown` is a folder with no other tool's marks. */
     format: ImportFormat
     counts: FolderCounts
@@ -53,6 +60,12 @@ export type FolderVerdict =
     | { kind: 'graph-folder' }
     /** It belongs to something else here. Opening it either way would damage that. */
     | { kind: 'refuse'; reason: 'mirror' | 'inside-graph'; owner: FolderOwner }
+    /**
+     * It is a Local Mirror's folder that this device does not know, by its marker. Edits made in
+     * it would be overwritten by that mirror, so it is never opened as it stands: the person is
+     * warned, and offered Import. A folder that holds such a mirror in its pages/ (say) is refused.
+     */
+    | { kind: 'mirror-copy'; mirror: FoundMirror; probe: FolderProbe }
     /** Ask. `choices` are in the order shown, and `preferred` is the one selected. */
     | { kind: 'ask'; empty: boolean; choices: FolderChoice[]; preferred: FolderChoice; probe: FolderProbe }
 
@@ -146,6 +159,7 @@ export async function probeFolder(tree: Pick<FolderTreeAdapter, 'list' | 'read'>
         hasEtherpkDir: paths.some((path) => path.startsWith('etherpk/')) || rootNames.includes('etherpk'),
         hasJournalsAndPages: rootNames.includes('journals') && rootNames.includes('pages'),
         hasManagedAgentsSection: await hasManagedSection(tree, rootNames),
+        mirror: await findMirrorMarker(tree),
         format: detectFormat(paths),
         counts: walk.counts,
         skipped: [...walk.skipped].sort(),
@@ -185,6 +199,8 @@ function preferredChoice(format: FolderProbe['format']): FolderChoice {
 export function classifyFolder(probe: FolderProbe, owner: FolderOwner | null): FolderVerdict {
     const held = verdictForOwner(owner)
     if (held) return held
+    // Before the Graph Folder test: a mirror's folder has an etherpk/ like any graph's.
+    if (probe.mirror) return { kind: 'mirror-copy', mirror: probe.mirror, probe }
     if (isGraphFolder(probe)) return { kind: 'graph-folder' }
     if (probe.empty) return { kind: 'ask', empty: true, choices: ['graph', 'plain'], preferred: 'graph', probe }
     return { kind: 'ask', empty: false, choices: ['plain', 'graph', 'import'], preferred: preferredChoice(probe.format), probe }

@@ -69,3 +69,21 @@ describe('quickNoteTextsIn', () => {
         expect(quickNoteTextsIn(root).sort()).toEqual(['first member', 'second member', 'shared note'])
     })
 })
+
+describe('shareNamesOf: what the Quick Note page says about the graph (ADR 0230)', () => {
+    it("lists the member's own held notes, and the shared array's when the record names no member", () => {
+        const root = rootDoc()
+        root.getArray('quickNotes:m1').push([{ id: 'a', text: 'water the beans', createdAt: 1, device: 'device-a' }])
+        root.getArray('quickNotes').push([{ id: 'b', text: 'fix the gate', createdAt: 2 }])
+        expect(shareNamesOf(root, 'm1').held).toEqual([{ id: 'a', text: 'water the beans', createdAt: 1, device: 'device-a' }])
+        expect(shareNamesOf(root, undefined).held).toEqual([{ id: 'b', text: 'fix the gate', createdAt: 2 }])
+    })
+
+    it('calls the graph shared when another member keeps lists in it', () => {
+        const root = rootDoc()
+        root.getArray('favourites:m1').push(['Garden'])
+        expect(shareNamesOf(root, 'm1').shared).toBe(false)
+        root.getMap('memberFlags:m2').set('favouritesSeeded', true)
+        expect(shareNamesOf(root, 'm1').shared).toBe(true)
+    })
+})

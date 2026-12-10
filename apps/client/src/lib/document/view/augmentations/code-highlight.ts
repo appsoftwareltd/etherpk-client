@@ -27,7 +27,7 @@ import { NUMBER_BOX_PAD_RIGHT } from './code-number-column'
 import { CODE_TOKEN_STYLES } from './code-token-styles'
 import { collapsedFenceStarts, collapseMayHaveChanged, shownCodeBlocks } from './rendered-common'
 import { rangeRevealed, revealedLines, revealUpdated } from './reveal-policy'
-import { editorMarkdownExtensions } from './scheme-url-autolink'
+import { editorMarkdownExtensions } from './frontmatter-parse'
 
 /** Code renders slightly smaller than prose: 14px at the default 16px zoom, the app's floor for
  *  text. Exported for the read-only quotes (QuotedCode), which size their code off the same scale. */

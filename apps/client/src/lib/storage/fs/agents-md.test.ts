@@ -7,8 +7,10 @@ import {
     CLAUDE_MD_FILE,
     buildAgentsMdSection,
     buildClaudeMdSection,
+    buildMirrorAgentsMdSection,
     ensureAgentInstructions,
     ensureAgentsMd,
+    ensureMirrorAgentInstructions,
     mergeAgentsMdSection,
 } from './agents-md'
 import { createMemoryDirectoryAdapter } from './memory-adapter'
@@ -229,5 +231,39 @@ describe('ensureAgentsMd', () => {
         }
         await expect(ensureAgentsMd(denied)).rejects.toThrow('permission revoked')
         expect(await adapter.readRootFile(AGENTS_MD_FILE)).toBeNull()
+    })
+})
+
+describe('the Local Mirror section', () => {
+    const section = buildMirrorAgentsMdSection()
+
+    it('is fenced by the same two sentinels, so opening the folder as a folder graph replaces it', () => {
+        expect(section.startsWith(AGENTS_MD_BEGIN)).toBe(true)
+        expect(section.endsWith(AGENTS_MD_END)).toBe(true)
+        const replaced = mergeAgentsMdSection(mergeAgentsMdSection('# My notes\n', section), buildAgentsMdSection())
+        expect(replaced).toBe(mergeAgentsMdSection('# My notes\n', buildAgentsMdSection()))
+    })
+
+    it('tells an agent the folder is a one-way copy whose edits are overwritten, and to use the Headless Client', () => {
+        expect(section).toMatch(/one-way copy of a synced graph/)
+        expect(section).toMatch(/Do not edit, add, rename or delete files here/)
+        expect(section).toMatch(/Headless\s+Client/)
+        expect(section).toMatch(/MCP server/)
+        expect(section).toContain('etherpk/mirror.json')
+        // An editable copy is an import, never this folder.
+        expect(section).toMatch(/\*\*Import\*\*/)
+    })
+
+    it('never tells an agent to write here, as the folder graph section does', () => {
+        expect(section).not.toMatch(/Folder Graph/)
+        expect(section).not.toMatch(/Write each file once/)
+    })
+
+    it('ensureMirrorAgentInstructions writes both files and leaves a current folder untouched', async () => {
+        const adapter = tickingAdapter()
+        expect(await ensureMirrorAgentInstructions(adapter)).toEqual({ agents: 'created', claude: 'created' })
+        expect((await adapter.readRootFile(AGENTS_MD_FILE))?.text).toBe(`${section}\n`)
+        expect((await adapter.readRootFile(CLAUDE_MD_FILE))?.text).toBe(`${buildClaudeMdSection()}\n`)
+        expect(await ensureMirrorAgentInstructions(adapter)).toEqual({ agents: 'unchanged', claude: 'unchanged' })
     })
 })

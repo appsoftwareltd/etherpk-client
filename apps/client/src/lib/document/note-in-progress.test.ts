@@ -85,6 +85,37 @@ describe('adding', () => {
         expect(note.announcement).toBe('Note added')
     })
 
+    it('holds the note on this device, then hands it to the journal and says where it went (ADR 0230)', async () => {
+        const delivered: string[] = []
+        note.text = 'water the beans'
+        note.under = 'Garden'
+        await note.add(storage(), {
+            device: 'device-a',
+            deliver: async (added) => {
+                delivered.push(`${added.text} on ${added.device}`)
+                return { kind: 'added', placed: { id: added.id, document: '2026-12-10', line: 1, fingerprint: null, concept: 'Garden' } }
+            },
+        })
+        expect(delivered).toEqual(['water the beans on device-a'])
+        expect(note.outcome).toEqual({ kind: 'added', placed: { id: expect.any(String), document: '2026-12-10', line: 1, fingerprint: null, concept: 'Garden' } })
+        expect(note.announcement).toBe('Added to 2026-12-10 under Garden')
+    })
+
+    it("says a note is waiting when the journal cannot be reached, and keeps it held", async () => {
+        note.text = 'water the beans'
+        await note.add(storage(), { deliver: async () => ({ kind: 'held', why: 'offline' }) })
+        expect(note.outcome).toEqual({ kind: 'held', why: 'offline' })
+        expect(texts()).toEqual(['water the beans'])
+        expect(note.announcement).toBe('Kept on this device until the journal can be reached')
+    })
+
+    it('forgets what the last add did once the box is cleared, or the next note goes', async () => {
+        note.text = 'water the beans'
+        await note.add(storage(), { deliver: async () => ({ kind: 'held', why: 'offline' }) })
+        note.clear()
+        expect(note.outcome).toBeNull()
+    })
+
     it('stores the files first and names them after the text', async () => {
         note.text = 'the plan'
         note.files.add([file('plan.txt')])

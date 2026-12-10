@@ -6,6 +6,7 @@ import {
     isSearchableTextQuery,
     MATCH_CLOSE,
     MATCH_OPEN,
+    onlyLeavesOut,
     parseSearchQuery,
     parseSearchTerms,
     removeSearchTerm,
@@ -42,6 +43,27 @@ describe('parseSearchTerms', () => {
         expect(parseSearchTerms('[[Physics]]')).toEqual([{ text: 'Physics', phrase: false }])
     })
 
+    it('marks a word or phrase straight after a minus as left out', () => {
+        expect(parseSearchTerms('water -kitchen -"seed tray"')).toEqual([
+            { text: 'water', phrase: false },
+            { text: 'kitchen', phrase: false, negated: true },
+            { text: 'seed tray', phrase: true, negated: true },
+        ])
+        // Inside a word, or standing alone, a minus is punctuation.
+        expect(parseSearchTerms('seed-tray - shed')).toEqual([
+            { text: 'seed', phrase: false },
+            { text: 'tray', phrase: false },
+            { text: 'shed', phrase: false },
+        ])
+    })
+
+    it('reads the curly quote marks a phone types as quote marks', () => {
+        // Smart punctuation, on by default on iOS, turns " into “ and ”, and some keyboards type „.
+        expect(parseSearchTerms('“quantum mechanics” notes')).toEqual(parseSearchTerms('"quantum mechanics" notes'))
+        expect(parseSearchTerms('„seed tray“ -“shed door”')).toEqual(parseSearchTerms('"seed tray" -"shed door"'))
+        expect(buildFtsMatch('-“seed tray” water')).toBe(buildFtsMatch('-"seed tray" water'))
+    })
+
     it('yields nothing for punctuation alone', () => {
         expect(parseSearchTerms('--- !!! ***')).toEqual([])
         expect(parseSearchTerms('   ')).toEqual([])
@@ -63,9 +85,25 @@ describe('buildFtsMatch', () => {
         // every word starting with c, while `c` matches what someone typing C++ meant.
         expect(buildFtsMatch('C++')).toBe('"C"')
         expect(buildFtsMatch("don't")).toBe('"don" "t"')
-        expect(buildFtsMatch('orphan -asset')).toBe('"orphan" "asset"*')
+        // A minus with a space after it is punctuation, not a minus word.
+        expect(buildFtsMatch('orphan - asset')).toBe('"orphan" "asset"*')
         expect(buildFtsMatch('NOT NEAR OR')).toBe('"NOT" "NEAR" "OR"*')
         expect(buildFtsMatch('a * b')).toBe('"a" "b"')
+    })
+
+    it('leaves out the blocks holding a word or phrase typed after a minus', () => {
+        expect(buildFtsMatch('water -kitchen')).toBe('("water") NOT "kitchen"')
+        expect(buildFtsMatch('-kitchen water')).toBe('("water"*) NOT "kitchen"')
+        expect(buildFtsMatch('water -"seed tray" -shed')).toBe('("water") NOT "seed tray" NOT "shed"')
+        // A minus word is never a prefix: -gar leaves out the word gar, not garden.
+        expect(buildFtsMatch('beans -gar')).toBe('("beans") NOT "gar"')
+        // Words joined by punctuation after a minus are left out together, as a phrase.
+        expect(buildFtsMatch('beans -seed-tray')).toBe('("beans") NOT "seed tray"')
+    })
+
+    it('is null when only minus words were typed: there is nothing to look for', () => {
+        expect(buildFtsMatch('-kitchen')).toBeNull()
+        expect(buildFtsMatch('-kitchen -"seed tray"')).toBeNull()
     })
 
     it('is null when there is nothing to search for', () => {
@@ -84,6 +122,15 @@ describe('isSearchableTextQuery', () => {
         // Nothing searchable at all, however long.
         expect(isSearchableTextQuery('!!!')).toBe(false)
         expect(isSearchableTextQuery('!')).toBe(false)
+    })
+
+    it('is false for minus words alone, which onlyLeavesOut names', () => {
+        expect(isSearchableTextQuery('-kitchen')).toBe(false)
+        expect(onlyLeavesOut('-kitchen')).toBe(true)
+        expect(onlyLeavesOut('-kitchen -"seed tray"')).toBe(true)
+        expect(onlyLeavesOut('water -kitchen')).toBe(false)
+        expect(onlyLeavesOut('')).toBe(false)
+        expect(onlyLeavesOut('-')).toBe(false)
     })
 })
 
@@ -157,6 +204,15 @@ describe('parseSearchQuery: Property Filters (ADR 0107)', () => {
         const parsed = parseSearchQuery('meeting status:', keys)
         expect(parsed.filters).toEqual([])
         expect(parsed.words).toBe('meeting')
+    })
+
+    it('reads a value in curly quote marks, and keeps each filter where it was typed', () => {
+        const parsed = parseSearchQuery('status:“in progress” water', keys)
+        expect(parsed.filters).toEqual([{ key: 'status', value: 'in progress', prefix: false, negated: false }])
+        expect(parsed.words).toBe('water')
+        expect(parsed.terms[0]).toMatchObject({ from: 0, to: 'status:“in progress”'.length })
+        // A fully quoted term stays words, whichever marks quote it.
+        expect(parseSearchQuery('“status:done”', keys).filters).toEqual([])
     })
 
     it('reads an unclosed quoted value to the end, as the words do', () => {

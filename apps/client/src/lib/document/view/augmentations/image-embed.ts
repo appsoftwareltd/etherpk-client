@@ -1810,8 +1810,7 @@ export function imageEmbedAugmentation(options: ImageEmbedOptions): Extension {
             if (tr.startState.field(selectedImageField) !== tr.state.field(selectedImageField)) return buildDecorations(tr.state, options)
             // Rotate began, turned, counted, saved or ended: that widget changes in place.
             if (tr.startState.field(rotationField) !== tr.state.field(rotationField)) return buildDecorations(tr.state, options)
-            // The editor became writable, or stopped being: the pictures offer their handles, or not.
-            if (tr.startState.readOnly !== tr.state.readOnly) return buildDecorations(tr.state, options)
+            // The editor becoming writable, or read-only, is a reveal input above: the pictures offer their handles, or not.
             return deco
         },
         provide: (f) => EditorView.decorations.from(f),

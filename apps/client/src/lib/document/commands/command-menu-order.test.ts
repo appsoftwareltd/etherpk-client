@@ -9,7 +9,6 @@ import { registerFrontmatterCommands } from './frontmatter-commands'
 import { registerLinkCommands } from './link-commands'
 import { registerPrintCommands } from './print-commands'
 import { registerProtectionCommands } from './protection-commands'
-import { registerQuickNotesCommands } from './quick-notes-commands'
 import { registerSpellingCommands } from './spelling-commands'
 import { registerAgentInstructionCommands } from './agent-instruction-commands'
 import { registerTemplateCommands } from './template-commands'
@@ -25,7 +24,6 @@ function firstPartyRows() {
     registerEditorCommands(commands, contributions)
     registerLinkCommands(commands, contributions)
     registerAgentInstructionCommands(commands, contributions, unused)
-    registerQuickNotesCommands(commands, contributions, unused)
     registerProtectionCommands(commands, contributions, unused)
     registerFrontmatterCommands(commands, contributions, unused)
     registerBacklinksCommands(commands, contributions, unused)
@@ -88,7 +86,6 @@ describe('the Command Menu order', () => {
                 'Highlight',
                 'Copy file path',
                 'Copy agent instruction',
-                "Move quick notes to today's journal",
                 'Add frontmatter',
             ],
             'Go to': ['Search', 'Find and replace', 'Go to backlinks', 'Show older entry', 'Toggle bookmark', 'Print or save as PDF…'],

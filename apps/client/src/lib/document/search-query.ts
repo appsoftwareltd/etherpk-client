@@ -10,8 +10,10 @@
  * error is not an edge case — it is the normal state halfway through typing a query. So we
  * tokenize ourselves and quote every term.
  *
- * The one syntax Search reads is its own: a [[Property Filter]] (`public:true`, ADR 0107), which
- * `parseSearchQuery` takes out of the input before the remaining words reach FTS5 the same way.
+ * The syntax Search reads is its own: a [[Property Filter]] (`public:true`, ADR 0107), which
+ * `parseSearchQuery` takes out of the input before the remaining words reach FTS5 the same way, and
+ * a minus word (`-kitchen`, `-"seed tray"`), which `buildFtsMatch` writes as FTS5's `NOT` around a
+ * quoted term of its own.
  */
 
 /** Below this a query is not specific enough to be worth a round trip. Counts TYPED
@@ -46,33 +48,93 @@ interface ParsedTerm {
     text: string
     /** A `"quoted phrase"` is taken literally and never gets a prefix `*`. */
     phrase: boolean
+    /** Typed after a minus: a block holding it is left out. Present only when true. */
+    negated?: true
+}
+
+/** One whitespace-separated piece of a query, as typed: a run, or a `"quoted phrase"`, after a minus or not. */
+export interface QueryToken {
+    /** The text, without its quote marks or its minus. */
+    text: string
+    phrase: boolean
+    /** Typed straight after a minus that starts a token: what it holds is left out. */
+    negated: boolean
+}
+
+/**
+ * The curly double quote marks a keyboard may type for `"`: “ and ” from smart punctuation (on by
+ * default on iOS), „ and ‟ from keyboards that open a quote low. Each is one UTF-16 unit, like `"`,
+ * so folding them keeps every position in the input where it was.
+ */
+const CURLY_QUOTE_MARKS = /[\u201C\u201D\u201E\u201F]/g
+
+/** `input` with every curly double quote mark read as `"`, so a phone's quotes mean what a desktop's do. */
+export function foldQuoteMarks(input: string): string {
+    return input.replace(CURLY_QUOTE_MARKS, '"')
+}
+
+/**
+ * Whether the `-` at `index` starts a minus word: it starts a whitespace-separated token and has
+ * something after it. A minus inside a word (`seed-tray`) or standing alone is punctuation.
+ */
+function startsMinusWord(input: string, index: number): boolean {
+    if (input[index] !== '-' || index + 1 >= input.length || /\s/.test(input[index + 1])) return false
+    return index === 0 || /\s/.test(input[index - 1])
+}
+
+/** The token that starts at `index`, and where the next one may begin. */
+function readToken(input: string, index: number): { text: string; phrase: boolean; end: number } {
+    if (input[index] === '"') {
+        // An unclosed quote runs to the end, so a query stays valid while it is being typed.
+        const close = input.indexOf('"', index + 1)
+        const end = close === -1 ? input.length : close + 1
+        return { text: input.slice(index + 1, close === -1 ? input.length : close), phrase: true, end }
+    }
+    let end = index
+    while (end < input.length && !/\s/.test(input[end]) && input[end] !== '"') end++
+    return { text: input.slice(index, end), phrase: false, end }
+}
+
+/**
+ * Split input into the pieces [[Search]] reads: `"quoted phrases"` whole, everything else runs
+ * between whitespace and quotes, each marked when a minus starts it (`-kitchen`, `-"seed tray"`).
+ * Text matching and name matching both read a query from these, so they agree on what a quote and
+ * a minus mean. A curly quote mark (“ ” „) counts as `"`.
+ */
+export function queryTokens(typed: string): QueryToken[] {
+    const input = foldQuoteMarks(typed)
+    const tokens: QueryToken[] = []
+    let index = 0
+    while (index < input.length) {
+        if (/\s/.test(input[index])) {
+            index++
+            continue
+        }
+        const negated = startsMinusWord(input, index)
+        const token = readToken(input, negated ? index + 1 : index)
+        tokens.push({ text: token.text, phrase: token.phrase, negated })
+        index = token.end
+    }
+    return tokens
 }
 
 /**
  * Split input into terms: `"quoted phrases"` survive whole, everything else is words, and all
  * punctuation is discarded. An unclosed quote is treated as if closed at the end, so a query
  * stays valid while the user is still typing it.
+ *
+ * A word or a phrase after a minus that starts a token (`-kitchen`, `-"seed tray"`) is marked as
+ * left out. Words joined by punctuation after it (`-seed-tray`) are one phrase, as they are written
+ * in a note. A minus inside a word or standing alone is punctuation like any other.
  */
 export function parseSearchTerms(input: string): ParsedTerm[] {
-    const terms: ParsedTerm[] = []
-    let index = 0
-    while (index < input.length) {
-        const char = input[index]
-        if (char === '"') {
-            const end = input.indexOf('"', index + 1)
-            const raw = end === -1 ? input.slice(index + 1) : input.slice(index + 1, end)
-            const words = wordsIn(raw)
-            if (words.length > 0) terms.push({ text: words.join(' '), phrase: true })
-            index = end === -1 ? input.length : end + 1
-            continue
-        }
-        // A run up to the next quote, tokenized into words.
-        const nextQuote = input.indexOf('"', index)
-        const chunk = nextQuote === -1 ? input.slice(index) : input.slice(index, nextQuote)
-        for (const word of wordsIn(chunk)) terms.push({ text: word, phrase: false })
-        index = nextQuote === -1 ? input.length : nextQuote
-    }
-    return terms
+    return queryTokens(input).flatMap((token): ParsedTerm[] => {
+        const words = wordsIn(token.text)
+        if (words.length === 0) return []
+        if (token.negated) return [{ text: words.join(' '), phrase: token.phrase || words.length > 1, negated: true }]
+        if (token.phrase) return [{ text: words.join(' '), phrase: true }]
+        return words.map((text) => ({ text, phrase: false }))
+    })
 }
 
 /**
@@ -93,21 +155,33 @@ function wordsIn(text: string): string[] {
  */
 export function buildFtsMatch(input: string): string | null {
     const terms = parseSearchTerms(input)
-    if (terms.length === 0) return null
-    return terms
-        .map((term, i) => {
-            const quoted = `"${term.text.replace(/"/g, '""')}"`
-            const isLast = i === terms.length - 1
+    const wanted = terms.filter((term) => !term.negated)
+    if (wanted.length === 0) return null
+    const quote = (term: ParsedTerm) => `"${term.text.replace(/"/g, '""')}"`
+    const positive = wanted
+        .map((term) => {
+            // The last term TYPED, not the last one wanted: after a minus word nothing is half typed.
+            const isLast = term === terms[terms.length - 1]
             const prefixable = !term.phrase && term.text.length >= MIN_PREFIX_LENGTH
-            return isLast && prefixable ? `${quoted}*` : quoted
+            return isLast && prefixable ? `${quote(term)}*` : quote(term)
         })
         .join(' ')
+    const leftOut = terms.filter((term) => term.negated)
+    if (leftOut.length === 0) return positive
+    // A minus term is matched whole, never as a prefix: -gar leaves out gar, not garden.
+    return `(${positive})${leftOut.map((term) => ` NOT ${quote(term)}`).join('')}`
 }
 
 /** True when a query is worth sending to the text index at all. */
 export function isSearchableTextQuery(input: string): boolean {
-    if (parseSearchTerms(input).length === 0) return false
+    if (!parseSearchTerms(input).some((term) => !term.negated)) return false
     return input.trim().length >= MIN_TEXT_QUERY_LENGTH
+}
+
+/** True when a query is only minus words: it leaves things out of nothing, so it cannot search. */
+export function onlyLeavesOut(input: string): boolean {
+    const terms = parseSearchTerms(input)
+    return terms.length > 0 && terms.every((term) => term.negated)
 }
 
 /**
@@ -181,7 +255,9 @@ export interface SearchToken {
  * Whitespace-separated tokens. A quote opens a run that spaces do not end, whether it starts the
  * token (`"a phrase"`) or follows a key (`status:"in progress"`); an unclosed one runs to the end.
  */
-export function searchTokens(input: string): SearchToken[] {
+export function searchTokens(typed: string): SearchToken[] {
+    // Folded, so `status:“in progress”` reads as `status:"in progress"` at the same positions.
+    const input = foldQuoteMarks(typed)
     const out: SearchToken[] = []
     let index = 0
     while (index < input.length) {

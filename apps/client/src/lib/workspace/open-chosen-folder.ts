@@ -6,10 +6,11 @@
  * gives it the browser.
  */
 import { crossTabLocksAvailable } from '#lib/cross-tab-lock.js'
-import { directoryAdapterFor, type FolderHandle } from '#lib/storage/folder-access.js'
+import { directoryAdapterFor, type FolderHandle, treeAdapterFor } from '#lib/storage/folder-access.js'
 import { readKnownGraphFolders } from '#lib/storage/folder-ownership.js'
 import type { GraphRegistry } from '#lib/storage/graph-registry.js'
 import { findFolderOwner, openAsFolderGraphRefusal } from '#lib/storage/synced/mirror-takeover.js'
+import { findMirrorMarker, markedMirrorRefusal } from '#lib/storage/synced/mirror-marker.js'
 import { leaveWelcomeClaimForEmptyFolder } from '#lib/welcome/welcome-claims-browser.js'
 
 import { registerChosenFolder, type ChosenFolderOutcome } from './register-chosen-folder'
@@ -37,6 +38,8 @@ export function openChosenFolder(handle: FolderHandle, registry: GraphRegistry):
         // Read inside the lock, so a folder another tab has just registered is seen.
         findOwner: async (chosen) => findFolderOwner(chosen, await readKnownGraphFolders()),
         refusal: openAsFolderGraphRefusal,
+        findMirrorMarker: (chosen) => findMirrorMarker(treeAdapterFor(chosen)),
+        markedRefusal: markedMirrorRefusal,
         beforeInsert: () => adapter.ensureSkeleton(),
         // A folder with no notes in it starts with the Welcome page (ADR 0183); one that already
         // has notes is left as it is.

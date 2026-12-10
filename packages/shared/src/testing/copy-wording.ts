@@ -79,6 +79,8 @@ export const RETIRED_TERMS: readonly { pattern: RegExp; now: string }[] = [
     // The Library's Deleted tab: the button, and every sentence about what it does.
     // "It stops working for good" removes nothing, and is plain English.
     { pattern: /\bremov(?:e|ed|es|ing|al)\b[^.?!\n]{0,60}?\bfor good\b/gi, now: 'Delete permanently' },
+    // Quick notes is a dialog, and a note goes straight into the journal (ADR 0230).
+    { pattern: /\bQuick [Nn]otes [Vv]iew\b/g, now: 'the Quick note dialog' },
 ]
 
 const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accounts?|cop(?:y|ies)|tasks?|flashcards?'

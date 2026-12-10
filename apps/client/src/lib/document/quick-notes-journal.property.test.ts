@@ -2,13 +2,13 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { quickNoteAssetRefs } from './quick-note-files'
-import type { QuickNote } from './quick-notes'
-import { quickNotesAsJournalBlocks } from './quick-notes-journal'
+import { journalPlacement } from './journal-placement'
+import { quickNoteLines } from './quick-notes-journal'
 import { applyStrayTaskTags, parseTaskLine } from './task-tags'
 
 /**
  * A Quick Note's text is words and, on lines of their own, the references of its files (ADR 0186).
- * The move to the journal writes the words as one bullet and each file as a bullet nested under
+ * Writing it into the journal (ADR 0230) puts the words in one bullet and each file as a bullet nested under
  * it. Over any note: no file is lost or written twice, every file is a bullet of its own directly
  * under its note's words, the words keep their order, and a task has no Task Tag left after its
  * words.
@@ -40,17 +40,16 @@ const note = fc
         return { text, under, files: lines.filter((line) => line.file).map((line) => line.text), words: lines.filter((line) => !line.file).map((line) => line.text), task: task && hasWords }
     })
 
-const dayOf = () => '2026-09-17'
 const indentOf = (line: string) => line.length - line.trimStart().length
 
-describe('a quick note moved into the journal', () => {
+describe('a quick note written into the journal', () => {
     it('keeps every file once, as a bullet of its own nested under the note it came with', () => {
         fc.assert(
             fc.property(note, (written) => {
-                const moved: QuickNote = { id: '1', text: written.text, createdAt: 1, ...(written.under ? { under: written.under } : {}) }
-                const lines = quickNotesAsJournalBlocks([moved], dayOf).split('\n').filter((line) => line !== '')
-                const base = written.under ? 4 : 2
-                expect(lines[0]).toBe('- [[2026-09-17]]')
+                const placement = journalPlacement('', written.under ?? null, (name) => name === written.under, quickNoteLines(written.text), { join: true })
+                const lines = placement.insert.split('\n').filter((line) => line !== '')
+                const base = written.under ? 2 : 0
+                if (written.under) expect(lines[0]).toBe(`- [[${written.under}]]`)
                 // The same files, each once: none lost to the move, none doubled by it.
                 expect(quickNoteAssetRefs(lines.join('\n')).sort()).toEqual(quickNoteAssetRefs(written.text).sort())
                 const fileBullets = lines.filter((line) => written.files.includes(line.trim().replace(/^- /, '')) && line.trim().startsWith('- '))
@@ -61,7 +60,7 @@ describe('a quick note moved into the journal', () => {
                     return
                 }
                 // One bullet for the note's words, its later lines continuing it, then the files one level in.
-                const body = lines.slice(written.under ? 2 : 1)
+                const body = lines.slice(written.under ? 1 : 0)
                 expect(indentOf(body[0])).toBe(base)
                 expect(body[0].trim().startsWith('- ')).toBe(true)
                 const firstFile = body.findIndex((line) => fileBullets.includes(line))

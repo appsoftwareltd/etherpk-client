@@ -7,6 +7,7 @@
 
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
+import './katex-inline.css'
 
 import type { AugmentationRenderer } from './contract'
 

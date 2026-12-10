@@ -2,7 +2,7 @@ import { parser } from '@lezer/markdown'
 import { describe, expect, it } from 'vitest'
 
 import { type LinkPiece, caretBesideLink, isOpenableUrl, linkPieces, parseInlineLink, safeHref } from './markdown-link-core'
-import { editorMarkdownExtensions } from './scheme-url-autolink'
+import { editorMarkdownExtensions } from './frontmatter-parse'
 
 /** The same parser configuration the editor mounts (code-highlight.ts → markdownWithCodeHighlight). */
 const markdown = parser.configure(editorMarkdownExtensions)

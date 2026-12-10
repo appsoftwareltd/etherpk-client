@@ -152,7 +152,13 @@
     function onfocusin(event: FocusEvent) {
         const target = owner(event.target)
         // Only a control reached with the keyboard: a click focuses its button too.
-        if (target && target.matches(':focus-visible')) tooltips.focus(target)
+        if (!target || !target.matches(':focus-visible')) return
+        // After the work that moved the focus is done. A dialog going away gives the focus back to its
+        // button from inside Svelte's own update, and drawing the tooltip there (`draw` flushes)
+        // would start a second update inside the first, which Svelte cannot finish.
+        queueMicrotask(() => {
+            if (document.activeElement === event.target) tooltips.focus(target)
+        })
     }
 
     function onfocusout(event: FocusEvent) {

@@ -20,9 +20,9 @@
 import type { GraphKeyring } from '#lib/crypto/index.js'
 import type { GraphRecord } from '#lib/storage/graph-registry.js'
 import {
-    addQuickNoteOverSession,
-    type QuickNoteDelivery,
-    type QuickNoteSessionDeps,
+    addQuickNoteToJournalOverSession,
+    type QuickNoteJournalDelivery,
+    type QuickNoteJournalSessionDeps,
     type QuickNoteSessionHooks,
 } from '#lib/sync/quick-note-session.js'
 import { openAssetCopies } from '#lib/storage/synced/asset-copies.js'
@@ -31,6 +31,8 @@ import { NO_SHARE_NAMES, type ShareNames, readShareNames } from '#lib/sync/share
 import { heldGraphKeyring, resolveSyncedGraphConnection, type SyncedGraphConnection } from '#lib/sync/synced-graph-access.js'
 import { isVaultUnlocked } from '#lib/sync/vault-session.js'
 
+import { thisDevice } from './quick-note-outbox'
+import type { PlacedQuickNote } from './quick-note-place'
 import type { QuickNote } from './quick-notes'
 
 /** A failure on the way to the direct write, named so the console can say what went wrong. */
@@ -60,15 +62,18 @@ export interface DirectShareRoute {
 
 export type ShareRoute = DirectShareRoute | ShareHandoff
 
-/** How the direct write ended: the note added (and whether the relay acknowledged it), or a hand-off after all. */
-export type ShareLanding = { kind: 'added'; synced: boolean } | FailedHandoff
+/**
+ * How the direct write ended: the note saved on this device (and whether the relay acknowledged it,
+ * and where in the journal it went, or null while it is held), or a hand-off after all.
+ */
+export type ShareLanding = { kind: 'added'; synced: boolean; placed: PlacedQuickNote | null } | FailedHandoff
 
 /** The three seams, injectable so the decision is pinned down without a relay or a vault. */
 export interface ShareLandingDeps {
     /** The connection to the server the graph lives on (its record's scope), or null when none is held. */
     connection: (graph: GraphRecord) => SyncedGraphConnection | null
     keyring: (connection: SyncedGraphConnection, graphId: string) => Promise<GraphKeyring | null>
-    session: (deps: QuickNoteSessionDeps, note: QuickNote, hooks?: QuickNoteSessionHooks) => Promise<QuickNoteDelivery>
+    session: (deps: QuickNoteJournalSessionDeps, note: QuickNote, hooks?: QuickNoteSessionHooks) => Promise<QuickNoteJournalDelivery>
 }
 
 const productionDeps: ShareLandingDeps = {
@@ -77,7 +82,7 @@ const productionDeps: ShareLandingDeps = {
         return origin ? resolveSyncedGraphConnection(graph.id, origin) : null
     },
     keyring: (connection, graphId) => heldGraphKeyring(connection, graphId),
-    session: addQuickNoteOverSession,
+    session: addQuickNoteToJournalOverSession,
 }
 
 function failure(err: unknown): FailedHandoff {
@@ -158,9 +163,11 @@ export function shareFileStore(route: DirectShareRoute): ServerAssetStore {
     })
 }
 
-/** What the caller hears and controls: `onSaved`, and a signal that ends the sync wait early. */
+/** What the caller hears and controls: `onSaved`, a signal that ends the sync wait early, and this device. */
 export interface ShareLandingOptions extends QuickNoteSessionHooks {
     signal?: AbortSignal
+    /** This device's id; `thisDevice()` by default. */
+    device?: string
 }
 
 /**
@@ -186,6 +193,7 @@ export async function landShareDirectly(
                 token: connection.token,
                 signal: hooks.signal,
                 memberKey: route.memberKey,
+                device: hooks.device ?? thisDevice(),
             },
             note,
             {
@@ -195,9 +203,9 @@ export async function landShareDirectly(
                 },
             },
         )
-        return { kind: 'added', synced: delivery.synced }
+        return { kind: 'added', synced: delivery.synced, placed: delivery.placed }
     } catch (err) {
-        if (saved) return { kind: 'added', synced: false }
+        if (saved) return { kind: 'added', synced: false, placed: null }
         return failure(err)
     }
 }

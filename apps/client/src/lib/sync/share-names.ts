@@ -1,6 +1,7 @@
 /**
- * What the [[Share Target]]'s page offers from a synced graph without opening it: the names a
- * `[[` completes to, and the concepts a note can be filed under (ADR 0186).
+ * What the Quick Note page offers from a synced graph without opening it: the names a `[[` and the
+ * Concept field complete to, the Favourites offered as chips (ADR 0186), the person's held notes and
+ * whether other members can read the journal (ADR 0230).
  *
  * Both are in the root document, and this device's copy of it is a row in the Local Cache that
  * reads without a keyring or a relay (as `unsent-changes.ts` reads it). The page asks only for a
@@ -13,19 +14,24 @@ import { conceptKey } from '#lib/document/backlinks/backlink-index.js'
 import type { Favourite } from '#lib/document/favourite-entry.js'
 import type { ConceptCandidate } from '#lib/document/index-db.js'
 import { fileUnderChoices } from '#lib/document/quick-note-filing.js'
+import { type QuickNote, sanitizeQuickNotes } from '#lib/document/quick-notes.js'
 import { normalizeDisplaySize } from '#lib/document/view/augmentations/image-display-size.js'
 import { type GraphSettings, imageDisplaySizeOf, sanitizeFavourites, sanitizeGraphSettings } from '#lib/storage/fs/graph-settings.js'
 
-import type { RegistryEntry } from './graph-sync'
+import { memberKeysIn, type RegistryEntry } from './graph-sync'
 import { openGraphCache } from './local-cache'
 
 export interface ShareNames {
     /** Every page, journal day and alias the graph's registry names, for wikilink completion. */
     concepts: ConceptCandidate[]
-    /** The concepts to offer under "Link to Favourite", in the person's Favourites order. */
+    /** The Favourites offered as chips under the Concept field, in the person's Favourites order. */
     fileUnder: string[]
     /** The graph's default display size for a picture, as a document's upload would write it. */
     imageSize?: string
+    /** The person's [[Held Quick Note]]s as this device's copy has them: what is waiting to be added. */
+    held?: QuickNote[]
+    /** Another member keeps lists in the graph, so the journal is read by others. */
+    shared?: boolean
 }
 
 export const NO_SHARE_NAMES: ShareNames = { concepts: [], fileUnder: [] }
@@ -84,10 +90,13 @@ function favouritesOf(root: Y.Doc, memberKey: string | undefined): Favourite[] {
 export function shareNamesOf(root: Y.Doc, memberKey: string | undefined): ShareNames {
     const size = imageDisplaySizeOf(settingsOf(root))
     const imageSize = size ? (normalizeDisplaySize(size) ?? undefined) : undefined
+    const held = sanitizeQuickNotes(root.getArray<unknown>(memberKey ? `quickNotes:${memberKey}` : 'quickNotes').toArray())
     return {
         concepts: registryConcepts(root),
         fileUnder: fileUnderChoices(favouritesOf(root, memberKey)),
         ...(imageSize ? { imageSize } : {}),
+        held,
+        shared: memberKeysIn(root).some((key) => key !== memberKey),
     }
 }
 

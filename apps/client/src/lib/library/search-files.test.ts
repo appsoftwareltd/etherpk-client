@@ -11,8 +11,8 @@ describe('createFileNameSearch', () => {
         const search = createFileNameSearch(async () => [file('seed-list.pdf'), file('bean-rows.png'), file('Seed orders 2027.csv'), file('pond.txt')])
         // Both names start with the word typed, so they tie and go by name.
         expect(await search('seed')).toEqual([
-            { label: 'Seed orders 2027.csv', target: '../assets/Seed orders 2027.csv', detail: 'File' },
-            { label: 'seed-list.pdf', target: '../assets/seed-list.pdf', detail: 'PDF' },
+            { label: 'Seed orders 2027.csv', target: '../assets/Seed orders 2027.csv', detail: 'File', score: 300 },
+            { label: 'seed-list.pdf', target: '../assets/seed-list.pdf', detail: 'PDF', score: 300 },
         ])
         expect(await search('heron')).toEqual([])
     })
@@ -20,6 +20,21 @@ describe('createFileNameSearch', () => {
     it('matches a name written with hyphens by its words, as the Library_s filter does', async () => {
         const search = createFileNameSearch(async () => [file('the-vegetable-year.epub')])
         expect((await search('vegetable year')).map((row) => row.label)).toEqual(['the-vegetable-year.epub'])
+    })
+
+    it('leaves out a file matched only by the starts of its words beside one that holds the words', async () => {
+        // p, l, a and n start the words of photo-lake-at-night, so alone it still matches "plan".
+        const search = createFileNameSearch(async () => [file('photo-lake-at-night.jpg'), file('garden-plan.pdf')])
+        expect((await search('plan')).map((row) => row.label)).toEqual(['garden-plan.pdf'])
+        const alone = createFileNameSearch(async () => [file('photo-lake-at-night.jpg')])
+        expect((await alone('plan')).map((row) => row.label)).toEqual(['photo-lake-at-night.jpg'])
+    })
+
+    it('reads quote marks and minus words as Search reads them for names', async () => {
+        const search = createFileNameSearch(async () => [file('garden-plan.pdf'), file('plan-of-the-garden.pdf'), file('kitchen-plan.pdf')])
+        expect((await search('"garden plan"')).map((row) => row.label)).toEqual(['garden-plan.pdf'])
+        expect((await search('plan -garden')).map((row) => row.label)).toEqual(['kitchen-plan.pdf'])
+        expect(await search('-garden')).toEqual([])
     })
 
     it('leaves out a file whose name this device cannot read', async () => {

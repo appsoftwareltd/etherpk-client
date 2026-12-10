@@ -9,6 +9,9 @@ import { createMemoryDirectoryAdapter } from '#lib/storage/fs/memory-adapter.js'
 
 import { RelayUnansweredError } from '#lib/sync/graph-sync.js'
 
+import { AGENTS_MD_FILE, CLAUDE_MD_FILE, buildMirrorAgentsMdSection } from '#lib/storage/fs/agents-md.js'
+
+import { MIRROR_MARKER_FILE, parseMirrorMarker } from './mirror-marker'
 import { assetIdFromRef } from './server-asset-store'
 import {
     type MirrorAssetResult,
@@ -1873,7 +1876,7 @@ describe('local mirror', () => {
 
 describe('local mirror — names, failures and the pass lifecycle', () => {
     it('counts every metadata file it writes as its own, and nothing else', () => {
-        for (const name of ['settings.json', 'graph.json', 'dictionary.txt', 'protection.json', 'theme-garden.jsonc', 'records.garden.beds.json']) {
+        for (const name of ['settings.json', 'graph.json', 'mirror.json', 'dictionary.txt', 'protection.json', 'theme-garden.jsonc', 'records.garden.beds.json']) {
             expect(isMirrorMetadataFileName(name), name).toBe(true)
         }
         for (const name of ['notes.md', 'garden.json', 'theme-garden.json']) expect(isMirrorMetadataFileName(name), name).toBe(false)
@@ -2367,5 +2370,128 @@ describe('local mirror — names, failures and the pass lifecycle', () => {
             expect(feed.readCalls).toHaveLength(reads)
             mirror.dispose()
         })
+    })
+})
+
+describe('local mirror — the marker and the note for agents', () => {
+    const GRAPH_ID = '6f1c2a3b-0000-4000-8000-00000000abcd'
+    const garden = () => [{ docId: 'p1', kind: 'page' as const, concept: 'Garden', text: '- water the beans\n' }]
+
+    async function markerIn(adapter: DirectoryAdapter) {
+        return (await adapter.exists('etherpk', MIRROR_MARKER_FILE)) ? parseMirrorMarker((await adapter.read('etherpk', MIRROR_MARKER_FILE)).text) : null
+    }
+
+    it('marks the folder as this graph’s mirror before it writes any document', async () => {
+        const adapter = tickingAdapter()
+        const order: string[] = []
+        const watched: DirectoryAdapter = {
+            ...adapter,
+            write: async (subdir, name, text, expected) => {
+                order.push(`${subdir}/${name}`)
+                return adapter.write(subdir, name, text, expected)
+            },
+        }
+        const mirror = createLocalMirror(source(garden(), { metadata: () => ({ name: 'Garden' }) }), watched, { marker: { graphId: GRAPH_ID } })
+        await mirror.sync()
+        expect(await markerIn(adapter)).toEqual({ graphId: GRAPH_ID, name: 'Garden' })
+        // A folder half-written by a first pass that failed is a mirror already.
+        expect(order.indexOf(`etherpk/${MIRROR_MARKER_FILE}`)).toBeLessThan(order.indexOf('pages/Garden.md'))
+        mirror.dispose()
+    })
+
+    it('writes AGENTS.md and CLAUDE.md telling an agent the folder is read only, and keeps the person’s own notes in them', async () => {
+        const adapter = tickingAdapter()
+        await adapter.writeRootFile(AGENTS_MD_FILE, '# My notes\n')
+        const mirror = createLocalMirror(source(garden()), adapter, { marker: { graphId: GRAPH_ID } })
+        await mirror.sync()
+        const agents = (await adapter.readRootFile(AGENTS_MD_FILE))!.text
+        expect(agents.startsWith('# My notes\n')).toBe(true)
+        expect(agents).toContain(buildMirrorAgentsMdSection())
+        expect((await adapter.readRootFile(CLAUDE_MD_FILE))!.text).toContain('@AGENTS.md')
+        // A file at the root is never a stray: the second pass leaves both where they are.
+        await mirror.sync()
+        expect((await adapter.readRootFile(AGENTS_MD_FILE))!.text).toBe(agents)
+        mirror.dispose()
+    })
+
+    it('writes neither the marker nor the note for agents when run without a marker, as an export runs it', async () => {
+        const adapter = tickingAdapter()
+        const mirror = createLocalMirror(source(garden(), { metadata: () => ({ name: 'Garden' }) }), adapter)
+        await mirror.sync()
+        expect(await markerIn(adapter)).toBeNull()
+        expect(await adapter.readRootFile(AGENTS_MD_FILE)).toBeNull()
+        expect(await adapter.readRootFile(CLAUDE_MD_FILE)).toBeNull()
+        mirror.dispose()
+    })
+
+    it('puts the marker back when it is deleted by hand, and follows the graph’s new name', async () => {
+        const adapter = tickingAdapter()
+        let name = 'Garden'
+        const mirror = createLocalMirror(source(garden(), { metadata: () => ({ name }) }), adapter, { marker: { graphId: GRAPH_ID } })
+        await mirror.sync()
+        await adapter.remove('etherpk', MIRROR_MARKER_FILE)
+        name = 'Allotment'
+        await mirror.sync()
+        expect(await markerIn(adapter)).toEqual({ graphId: GRAPH_ID, name: 'Allotment' })
+        mirror.dispose()
+    })
+
+    it('reverts a hand edit and deletes a page added by hand: the folder is the mirror’s', async () => {
+        // What a folder graph opened over a mirror would lose (ADR 0008), and why the marker exists.
+        const adapter = tickingAdapter()
+        const mirror = createLocalMirror(source(garden()), adapter, { marker: { graphId: GRAPH_ID } })
+        await mirror.sync()
+        await adapter.write('pages', 'Garden.md', '- water the beans\n- sow the peas\n')
+        await adapter.write('pages', 'Kitchen.md', '- clean the oven\n')
+        await mirror.sync()
+        expect(await textOf(adapter, 'pages', 'Garden.md')).toBe('---\ntitle: Garden\n---\n- water the beans\n')
+        expect(await namesIn(adapter, 'pages')).toEqual(['Garden.md'])
+        mirror.dispose()
+    })
+
+    it('unmark stops the mirror, waits for the pass under way, then takes the marker out for good', async () => {
+        const adapter = tickingAdapter()
+        let release!: () => void
+        const held = new Promise<void>((resolve) => {
+            release = resolve
+        })
+        let reached!: () => void
+        const atMarker = new Promise<void>((resolve) => {
+            reached = resolve
+        })
+        // The first pass stops where it reads the marker before writing it: a removal that does not
+        // wait for the pass lands here, and the pass then writes the marker back.
+        const watched: DirectoryAdapter = {
+            ...adapter,
+            read: async (subdir, name) => {
+                if (subdir === 'etherpk' && name === MIRROR_MARKER_FILE) {
+                    reached()
+                    await held
+                }
+                return adapter.read(subdir, name)
+            },
+        }
+        const mirror = createLocalMirror(source(garden()), watched, { marker: { graphId: GRAPH_ID } })
+        mirror.start()
+        await atMarker
+        const unmarked = mirror.unmark()
+        release()
+        await unmarked
+        expect(await markerIn(adapter)).toBeNull()
+        expect(mirror.status().running).toBe(false)
+        // Nothing comes back afterwards: no timer or later pass writes it again.
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(await markerIn(adapter)).toBeNull()
+        mirror.dispose()
+    })
+
+    it('unmark keeps the folder’s other files, the note for agents included', async () => {
+        const adapter = tickingAdapter()
+        const mirror = createLocalMirror(source(garden()), adapter, { marker: { graphId: GRAPH_ID } })
+        await mirror.sync()
+        await mirror.unmark()
+        expect(await namesIn(adapter, 'pages')).toEqual(['Garden.md'])
+        expect((await adapter.readRootFile(AGENTS_MD_FILE))!.text).toContain(buildMirrorAgentsMdSection())
+        mirror.dispose()
     })
 })

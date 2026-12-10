@@ -15,6 +15,7 @@ import type { DirectoryAdapter } from './directory-adapter'
 // Vite's `?raw` import: the markdown arrives as a string at build time, so the section ships in
 // the bundle and needs no fetch. Node tests get the same through Vitest's Vite pipeline.
 import sectionMarkdown from './agents-md-section.md?raw'
+import mirrorSectionMarkdown from './agents-md-mirror-section.md?raw'
 
 /** The file, at the graph root beside `journals/ pages/ assets/ etherpk/`. */
 export const AGENTS_MD_FILE = 'AGENTS.md'
@@ -44,10 +45,25 @@ export const AGENTS_MD_END = '<!-- END ETHERPK -->'
  * `Frontmatter.md`, `Wikilinks.md` and `Protected Documents.md`.
  */
 export function buildAgentsMdSection(): string {
-    // Whatever the editor left at the ends of the resource is not the section's: one newline
-    // after the opener, one before the closer, LF throughout.
-    const body = sectionMarkdown.replaceAll('\r\n', '\n').trim()
+    return fence(sectionMarkdown)
+}
+
+/** A section's markdown between the sentinels: one newline after the opener, one before the closer, LF throughout. */
+function fence(markdown: string): string {
+    // Whatever the editor left at the ends of the resource is not the section's.
+    const body = markdown.replaceAll('\r\n', '\n').trim()
     return `${AGENTS_MD_BEGIN}\n${body}\n${AGENTS_MD_END}`
+}
+
+/**
+ * The section a [[Local Mirror]] writes into the `AGENTS.md` at its folder's root, from
+ * `agents-md-mirror-section.md`: the folder is a one-way copy, an edit there is overwritten, and an
+ * agent changes the notes through the Headless Client instead. Same sentinels as the folder graph's
+ * section, so when the person stops mirroring and opens the folder as a folder graph, the open
+ * replaces this section with that one and keeps the person's own notes around it.
+ */
+export function buildMirrorAgentsMdSection(): string {
+    return fence(mirrorSectionMarkdown)
 }
 
 /**
@@ -122,6 +138,18 @@ export function ensureAgentsMd(adapter: DirectoryAdapter): Promise<EnsureAgentsM
 /** {@link ensureAgentInstructions} for `CLAUDE.md` alone. */
 export function ensureClaudeMd(adapter: DirectoryAdapter): Promise<EnsureAgentsMdOutcome> {
     return ensureManagedSection(adapter, CLAUDE_MD_FILE, buildClaudeMdSection())
+}
+
+/**
+ * What each full pass of a Local Mirror runs: the mirror's section in AGENTS.md, and the same
+ * CLAUDE.md import a folder graph has, AGENTS.md first.
+ */
+export async function ensureMirrorAgentInstructions(
+    adapter: DirectoryAdapter,
+): Promise<{ agents: EnsureAgentsMdOutcome; claude: EnsureAgentsMdOutcome }> {
+    const agents = await ensureManagedSection(adapter, AGENTS_MD_FILE, buildMirrorAgentsMdSection())
+    const claude = await ensureClaudeMd(adapter)
+    return { agents, claude }
 }
 
 /**

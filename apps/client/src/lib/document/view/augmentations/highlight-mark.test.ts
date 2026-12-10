@@ -3,7 +3,7 @@ import { syntaxTree } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 
-import { editorMarkdownExtensions } from './scheme-url-autolink'
+import { editorMarkdownExtensions } from './frontmatter-parse'
 
 /** Parsed against the editor's own markdown configuration, as the frontmatter test does. */
 function nodes(doc: string): string[] {

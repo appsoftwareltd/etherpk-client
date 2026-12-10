@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { builtinModules } from 'node:module'
+import { readFileSync } from 'node:fs'
+
+import { headlessExternal } from './src/bundle-imports'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -28,6 +30,13 @@ const bundled = new Set([
 /** A bundled package, or one of its entry points (`@appsoftwareltd/etherpk-extension-graph-view/model`). */
 const isBundled = (id: string) => [...bundled].some((name) => id === name || id.startsWith(`${name}/`))
 
+/**
+ * What an installed Headless Client has: the packages in `dependencies`, and no others. A bare import
+ * of any other package stops the build (src/bundle-imports.ts), since the bundle would start only
+ * where an installer happened to hoist that package.
+ */
+const { dependencies } = JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
+
 export default defineConfig({
     // The Client's library reads this build setting in a Native App (apps/client/src/app.d.ts).
     define: { __INSTALLED_BUILD__: 'null' },
@@ -46,10 +55,7 @@ export default defineConfig({
         rollupOptions: {
             input: resolve(here, 'src/main.ts'),
             output: { entryFileNames: 'main.js', format: 'es' },
-            external: (id) =>
-                builtinModules.includes(id) ||
-                id.startsWith('node:') ||
-                (!id.startsWith('.') && !id.startsWith('/') && !id.startsWith('#lib') && !isBundled(id) && !id.includes('/client/src/lib')),
+            external: headlessExternal({ dependencies: Object.keys(dependencies), bundled: isBundled }),
         },
     },
     ssr: {

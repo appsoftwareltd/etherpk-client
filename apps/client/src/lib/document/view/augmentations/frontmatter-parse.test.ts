@@ -3,7 +3,7 @@ import { EditorState } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { describe, expect, it } from 'vitest'
 
-import { editorMarkdownExtensions } from './scheme-url-autolink'
+import { editorMarkdownExtensions } from './frontmatter-parse'
 
 /**
  * Parsed against the editor's own markdown configuration, not a hand-built one — the point is

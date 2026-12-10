@@ -41,6 +41,8 @@ const typed = fc
             '"',
             '*',
             '-',
+            ' -',
+            '-garden',
             '^',
             ':',
             '(',
@@ -72,13 +74,24 @@ describe('a text query reaches FTS5 as quoted terms only', () => {
             fc.property(fc.oneof(typed, fc.string({ unit: 'grapheme', maxLength: 30 })), (input) => {
                 const match = buildFtsMatch(input)
                 const terms = parseSearchTerms(input)
-                if (terms.length === 0) {
+                const wanted = terms.filter((term) => !term.negated)
+                if (wanted.length === 0) {
                     expect(match).toBeNull()
                     return
                 }
+                // Minus words come last, each as NOT and a quoted term, after the wanted terms in brackets.
+                const leftOut = terms.filter((term) => term.negated)
+                let positive = match!
+                if (leftOut.length > 0) {
+                    const tail = leftOut.map((term) => ` NOT "${term.text}"`).join('')
+                    for (const term of leftOut) expect(`"${term.text}"`).toMatch(QUOTED)
+                    expect(match!.startsWith('(')).toBe(true)
+                    expect(match!.endsWith(`)${tail}`)).toBe(true)
+                    positive = match!.slice(1, match!.length - tail.length - 1)
+                }
                 // Split between terms: a quote closes a term only where a space or the end follows.
-                const parts = match!.split(/(?<=["*]) (?=")/)
-                expect(parts).toHaveLength(terms.length)
+                const parts = positive.split(/(?<=["*]) (?=")/)
+                expect(parts).toHaveLength(wanted.length)
                 parts.forEach((part, i) => {
                     const star = part.endsWith('*')
                     if (star) expect(i).toBe(parts.length - 1)

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AGENTS_MD_FILE, CLAUDE_MD_FILE, ensureAgentInstructions } from './agents-md'
 import { createMemoryDirectoryAdapter } from './memory-adapter'
+import { MIRROR_MARKER_PATH } from '../synced/mirror-marker'
 
 /**
  * The `etherpk` Agent Skill's starter Graph Folders carry the `AGENTS.md` and `CLAUDE.md` that
@@ -49,5 +50,22 @@ describe.each(['docs', 'blog'])('the %s starter', (starter) => {
     it('holds no file named AGENTS.md or CLAUDE.md, in any case', () => {
         const names = readdirSync(join(SKILL!, 'assets', starter), { recursive: true }).map(String)
         expect(names.filter((name) => /(^|\/)(agents|claude)\.md$/i.test(name))).toEqual([])
+    })
+})
+
+describe('the skill\'s route table', () => {
+    /**
+     * A Local Mirror is told apart by its marker, `etherpk/mirror.json` (ADR 0231). An Export, which
+     * is meant to be opened as a folder graph, carries `etherpk/graph.json` as a mirror does, so a
+     * route keyed on `graph.json` would send an agent away from an ordinary folder graph.
+     */
+    it('names the mirror\'s marker as what makes a folder a Local Mirror, and never graph.json', () => {
+        const skill = readFileSync(join(SKILL!, 'SKILL.md'), 'utf8')
+        const mirrorRow = skill.split('\n').find((line) => line.startsWith('|') && line.includes('**Local Mirror**'))
+        expect(mirrorRow, 'a route-table row for a Local Mirror').toBeDefined()
+        // The row's first cell is the condition an agent tests a folder against.
+        const condition = mirrorRow!.split('|')[1]
+        expect(condition).toContain(`\`${MIRROR_MARKER_PATH}\``)
+        expect(condition).not.toContain('graph.json')
     })
 })

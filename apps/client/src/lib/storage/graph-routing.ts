@@ -25,6 +25,9 @@ import {
 
 import type { GraphRecord } from './graph-registry'
 
+/** The Quick Note page: a note put down outside the workspace (ADR 0230). */
+export const QUICK_NOTE_PATH = '/quick-note'
+
 export type GraphTarget = { kind: 'open'; graph: GraphRecord } | { kind: 'picker' } | { kind: 'home' }
 
 /**
@@ -37,12 +40,15 @@ export type GraphTarget = { kind: 'open'; graph: GraphRecord } | { kind: 'picker
  *   whose first-run card is where a new graph starts. `installedApp` says every launch is one: an
  *   app with its own shell (`lib/native`) holds none of the public pages.
  * - A shortcut opens in the graph `/` would have resumed: `today` as today's [[Journal Entry]],
- *   with today read now (a launch can come days after the last), and `search` and `quick-note`
- *   as an action the workspace runs once open. With no graph to resume it opens the Graphs page.
+ *   with today read now (a launch can come days after the last), and `search` as an action the
+ *   workspace runs once open. With no graph to resume it opens the Graphs page.
+ * - `quick-note` opens the Quick Note page whatever graphs there are (ADR 0230): a note is put down
+ *   there without opening a graph, and the page has the graph selector.
  */
 export function rootDestination(target: GraphTarget, search: string, today: () => string, options: { installedApp?: boolean } = {}): string {
     const shortcut = launchShortcutFrom(search)
     const rest = withoutParams(search, [INSTALLED_LAUNCH_PARAM, SHORTCUT_PARAM])
+    if (shortcut === 'quick-note') return `${QUICK_NOTE_PATH}${rest}`
     if (target.kind === 'open') {
         const address = graphAddressOf(target.graph)
         if (shortcut === 'today') return `${documentUrl(address, today())}${rest}`

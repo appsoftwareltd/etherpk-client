@@ -32,6 +32,7 @@ import { analysisFor } from '../analysis/editor-analysis'
 import { activeCell, cellBlock, cellBlockField, cellCaret, editTableAsText, fromCell, gridEditable, selectCells, tableAt, tableDrawnAsGrid, tablesAsTextField, tableStartingAt } from '../table-cell'
 import { arrowIntoTable, selectCellsTo } from '../table-cell-keys'
 import { editTableAtCaret } from '../table-edit'
+import { waitingForText } from '../text-arriving'
 import { blockWidgetField } from './base-renderer'
 import { BLOCK_WIDGET_SPACING, BULLET_BLOCK_DROP, blockWidgetIndent } from './content-clamp'
 import { LINK_SELECTORS } from './link-cursor'
@@ -434,9 +435,13 @@ class TableWidget extends WidgetType {
 // A block widget from the state (base-renderer.ts): the grid stands in for the table. In a document
 // that is edited the grid stays while the caret is in it, with the caret's cell drawn as the one
 // being edited, and the pipe-source shows only on request. In one that is not, a caret anywhere on
-// the table's lines reveals the source. On a bullet line the marker stays and the grid is inline
-// after it (the parser's `headerStart`). The wikilink augmentation's index refresh rebuilds it too,
-// so a cell's link stops being dashed once its page exists, as the same link on a line does.
+// the table's lines reveals the source. An editor still waiting for its document's text is read-only
+// only for the wait (text-arriving.ts): there the grid is drawn without its controls, wherever the
+// caret is, so the table does not turn from its text into a grid as the wait ends. The editor
+// becoming writable is a reveal input, so the grid is drawn again with its controls then. On a
+// bullet line the marker stays and the grid is inline after it (the parser's `headerStart`). The
+// wikilink augmentation's index refresh rebuilds it too, so a cell's link stops being dashed once
+// its page exists, as the same link on a line does.
 function tableField(options: MarkdownTableOptions) {
     return blockWidgetField<MarkdownTable>({
         blocks: (state) => analysisFor(state).tables,
@@ -444,7 +449,7 @@ function tableField(options: MarkdownTableOptions) {
         markerLength: (t) => t.headerStart,
         // A bullet's grid holds the editor of the cell being edited, which must stay in the page while it is typed in.
         besideHiddenText: true,
-        collapsed: (t, state) => (gridEditable(state) ? tableDrawnAsGrid(state, t) : undefined),
+        collapsed: (t, state) => (gridEditable(state) || waitingForText(state) ? tableDrawnAsGrid(state, t) : undefined),
         widget: (t, state, from) => {
             const inline = t.headerStart > 0
             const cell = activeCell(state)

@@ -1098,10 +1098,12 @@ describe('graph-sync', () => {
         const b = await client(relay, keyring)
         const ids = (notes: { id: string }[]) => notes.map((n) => n.id).sort()
 
-        a.quickNotesOf('m1').add({ id: 'own-1', text: 'water the beans', createdAt: 100 })
+        a.quickNotesOf('m1').add({ id: 'own-1', text: 'water the beans', createdAt: 100, device: 'device-a' })
         a.quickNotesOf('m1').add({ id: 'own-2', text: 'buy flour', createdAt: 200 })
         a.quickNotes().add({ id: 'legacy-1', text: 'sweep the porch', createdAt: 50 })
         await vi.waitFor(() => expect(ids(b.quickNotesOf('m1').list())).toEqual(['own-1', 'own-2']), { timeout: 2000 })
+        // The device that wrote a note travels with it: only that device moves it into the journal (ADR 0230).
+        expect(b.quickNotesOf('m1').list().find((note) => note.id === 'own-1')?.device).toBe('device-a')
         expect(ids(b.quickNotes().list())).toEqual(['legacy-1'])
         expect(b.quickNotesOf('m2').list()).toEqual([])
         expect(() => b.quickNotesOf('')).toThrow(/member key/)

@@ -3,7 +3,7 @@
  * `file://` url (a [[File Link]]) —
  * `http://localhost:5173/graph/sync/…`, `https://intranet/page`, `http://127.0.0.1:8080`.
  *
- * GFM's extended autolink (the `Autolink` parser in `@lezer/markdown`'s {@link GFM} bundle)
+ * GFM's extended autolink (the `Autolink` parser in `@lezer/markdown`'s `GFM` bundle)
  * only recognises a *dotted* domain: `example.com` yes, `localhost` no. That is the right rule
  * for scheme-less text (`www.` is what tells `www.example.com` from a word), but a url that
  * carries `https://` has already announced itself, and a note full of links to a dev server or
@@ -16,9 +16,7 @@
  */
 
 import { fileLinkPath, isFileUrl } from '../../file-link'
-import { Frontmatter } from './frontmatter-parse'
-import { Highlight } from './highlight-mark'
-import { GFM, type InlineContext, type MarkdownExtension } from '@lezer/markdown'
+import type { InlineContext, MarkdownExtension } from '@lezer/markdown'
 
 /**
  * `scheme://host[:port][/path]` — the host is anything up to a `/`, `:`, whitespace or angle bracket.
@@ -61,7 +59,7 @@ export function schemeUrlEnd(text: string, from: number, hasOpenLink = false): n
     return end
 }
 
-/** The extension itself — combine with {@link GFM}; it defers to GFM's `Autolink`. */
+/** The extension itself — combine with `GFM`; it defers to GFM's `Autolink`. */
 export const SchemeUrlAutolink: MarkdownExtension = {
     parseInline: [
         {
@@ -77,6 +75,3 @@ export const SchemeUrlAutolink: MarkdownExtension = {
         },
     ],
 }
-
-/** Every parser extension the editor's markdown language is built with. */
-export const editorMarkdownExtensions: MarkdownExtension[] = [...GFM, Highlight, SchemeUrlAutolink, Frontmatter]

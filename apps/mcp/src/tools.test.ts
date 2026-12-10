@@ -334,6 +334,17 @@ describe('search and backlinks', () => {
         const g = await graph('g-search-empty')
         await rejectsWith(search(g, { query: '  ' }), 'invalid_argument')
     })
+
+    it('refuses minus words alone, which leave out blocks but look for nothing, and reads them beside a word', async () => {
+        const g = await graph('g-search-minus')
+        await seed(g, 'Garden', '- water the beans')
+        await seed(g, 'Kitchen', '- water the herbs')
+        await indexed(g, async () => (await g.index.searchText('water', 0, 10)).groups.length === 2)
+
+        await expect(search(g, { query: '-beans' })).rejects.toMatchObject({ code: 'invalid_argument', message: expect.stringContaining('add a word to search for') })
+        await rejectsWith(search(g, { query: '-beans -"the herbs"', mode: 'hybrid' }), 'invalid_argument')
+        expect((await search(g, { query: 'water -beans' })).results.map((r) => r.concept)).toEqual(['Kitchen'])
+    })
     it('narrows text results by a Property Filter, and lists the matching documents on its own (ADR 0107)', async () => {
         const g = await graph('g-search-properties')
         await seed(g, 'Launch', '- the meeting plan')

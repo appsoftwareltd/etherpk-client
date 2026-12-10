@@ -163,6 +163,14 @@ describe('convertLogseq', () => {
         expect(text).toContain('- already ==done==')
     })
 
+    // EtherPK reads `$` as Pandoc does: prices stay text and a formula written with no space inside
+    // its dollar signs stays maths, so the converter carries each line across unchanged.
+    it('carries prices and inline maths across as written', async () => {
+        const lines = '- the seeds cost $0.40, and the shed $10\n- the energy is $E=mc^2$'
+        const graph = await convertLogseq([src('pages/garden.md', lines)])
+        expect(doc(graph, 'garden').text).toContain(lines)
+    })
+
     it('writes an empty block as an empty bullet with its space, which the editor reads as a bullet', async () => {
         const graph = await convertLogseq([src('pages/garden.md', '- beds\n  - north\n  -\n-')])
         expect(doc(graph, 'garden').text).toContain('- beds\n  - north\n  - \n- ')

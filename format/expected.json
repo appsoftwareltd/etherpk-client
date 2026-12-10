@@ -1,5 +1,5 @@
 {
-    "format": 2,
+    "format": 3,
     "documents": {
         "journals/2026-06-02.md": {
             "kind": "journal",
@@ -85,6 +85,28 @@
                 },
                 {
                     "text": "<b>Net</b> the brassicas",
+                    "status": "open",
+                    "priority": null,
+                    "due": null,
+                    "scheduled": null,
+                    "completed": null,
+                    "freeTags": [],
+                    "subtaskOf": null,
+                    "about": ["garden"]
+                },
+                {
+                    "text": "Buy seeds at $3 a packet #P3 and a hose at $12",
+                    "status": "open",
+                    "priority": 3,
+                    "due": null,
+                    "scheduled": null,
+                    "completed": null,
+                    "freeTags": [],
+                    "subtaskOf": null,
+                    "about": ["garden"]
+                },
+                {
+                    "text": "Measure the slope $y = mx #P1$ of the bed",
                     "status": "open",
                     "priority": null,
                     "due": null,

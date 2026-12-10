@@ -58,6 +58,10 @@ describe('listFiles', () => {
     it('narrows by name as Search does, the best match first whatever the sort, with the other choices applied', () => {
         expect(names(listFiles(FILES, USAGE, choice({ filter: 'bed', sort: 'largest' })))).toEqual(['Bed 2.png', 'Bed 10.png'])
         expect(names(listFiles(FILES, USAGE, choice({ filter: 'seed cat' })))).toEqual(['seed-catalogue.pdf'])
+        // A file matched only by the starts of its words goes while another file holds the text.
+        const plans = [file('photo-lake-at-night.jpg', 1, 1), file('garden-plan.pdf', 1, 1)]
+        expect(names(listFiles(plans, USAGE, choice({ filter: 'plan' })))).toEqual(['garden-plan.pdf'])
+        expect(names(listFiles(plans.slice(0, 1), USAGE, choice({ filter: 'plan' })))).toEqual(['photo-lake-at-night.jpg'])
         expect(listFiles(FILES, USAGE, choice({ filter: 'bed', kinds: new Set(['pdf']) }))).toEqual([])
     })
 

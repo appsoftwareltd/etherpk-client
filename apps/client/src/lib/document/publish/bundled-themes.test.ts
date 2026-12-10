@@ -243,3 +243,16 @@ describe.each(['etherpk-docs', 'etherpk-blog'])('the %s theme keeps a link whole
         expect(css).toMatch(/:is\(u, ins\) \.wikilink-whole\s*\{[^}]*text-decoration:\s*underline/)
     })
 })
+
+// KaTeX draws a formula as boxes that do not wrap, so a formula wider than the column would widen
+// the page. Each theme scrolls inline maths inside a box of its own instead, as `.math-block` does
+// for a math fence, with a column that lets the box shrink to the line.
+describe.each(bundledThemeNames())('the %s theme keeps inline maths to the column', (name) => {
+    it('scrolls a formula wider than the line inside its own box', () => {
+        const css = bundledTheme(name)?.files.get('assets/theme.css') ?? ''
+        const rule = /(^|\n)\.math-inline\s*\{([^}]*)\}/.exec(css)?.[2] ?? ''
+        expect(rule).toMatch(/max-width:\s*100%/)
+        expect(rule).toMatch(/overflow-x:\s*auto/)
+        expect(rule).toMatch(/grid-template-columns:\s*minmax\(0,\s*max-content\)/)
+    })
+})

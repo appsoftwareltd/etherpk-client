@@ -37,18 +37,18 @@ import { assetNameFromRef, displayNameForRef } from '#lib/storage/fs/asset-store
 import { parseImageLine } from './image-line'
 import { type InlineHtmlElement, inlineHtmlInTree } from './inline-html'
 import { markdownLinks } from './markdown-link-target'
+import { documentMarkdownExtensions } from './markdown-syntax'
 import { parseImageDisplaySizeHint } from './view/augmentations/image-display-size'
 import { linkPieces } from './view/augmentations/markdown-link-core'
 import { scanInlineMath } from './view/augmentations/math-inline-core'
-import { editorMarkdownExtensions } from './view/augmentations/scheme-url-autolink'
 import { codeRanges, isInCode, wikilinkSegmentsInSource } from './wikilink'
 
 /**
- * The editor's own markdown parser — GFM plus this app's extensions (scheme-url-autolink.ts) — so
- * a url is recognised here exactly where the editor recognises one, `http://localhost:5285/…`
- * included.
+ * The document's markdown parser — GFM plus this app's extensions (`markdown-syntax.ts`), the
+ * editor's own less its YAML colouring — so a url is recognised here exactly where the editor
+ * recognises one, `http://localhost:5285/…` included.
  */
-export const markdownParser = parser.configure(editorMarkdownExtensions)
+export const markdownParser = parser.configure(documentMarkdownExtensions)
 
 /** A style over a run of a line, as the editor applies it (markdown-format.ts). */
 export type InlineMark = 'strong' | 'em' | 'code' | 'strike' | 'highlight'

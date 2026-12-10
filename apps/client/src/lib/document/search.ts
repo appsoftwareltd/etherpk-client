@@ -17,8 +17,9 @@
 
 import { conceptKey } from './backlinks'
 import type { PropertyKeyInfo, PropertyMatch, PropertyValueInfo, SearchDocumentGroup } from './index-db'
-import { rankNames, type NameMatchRow } from './name-match'
-import { isSearchableTextQuery, parseSearchQuery, type PropertyFilter, type PropertyFilterTerm } from './search-query'
+import { parseNameQuery, rankNames, type NameMatchRow } from './name-match'
+import { isSearchableTextQuery, onlyLeavesOut, parseSearchQuery, type PropertyFilter, type PropertyFilterTerm } from './search-query'
+import { strongerMatchesOnly } from './view/augmentations/wikilink-complete-core'
 
 /**
  * Rows of names per page. Few, because Names is a jump list, not something to page through, and
@@ -51,6 +52,8 @@ export type TextStatus =
     /** Filters and no words: the names group lists the matching documents, and text has none. */
     | { kind: 'hidden' }
     | { kind: 'too-short' }
+    /** Minus words and nothing to look for: a minus word only leaves blocks out of what is found. */
+    | { kind: 'only-left-out' }
     | { kind: 'building'; done: number; total: number }
     | { kind: 'loading' }
     | { kind: 'ready' }
@@ -129,9 +132,10 @@ export interface SearchSources {
     hasEncryptedContent?(): boolean
     /**
      * The graph's files whose names match `words`, best first: each a label, the file's reference
-     * as its target, and its kind as the detail. Absent where the graph has no files to list.
+     * as its target, its kind as the detail, and its match score. Absent where the graph has no
+     * files to list.
      */
-    fileNames?(words: string): Promise<readonly Pick<SearchNameRow, 'label' | 'target' | 'detail'>[]>
+    fileNames?(words: string): Promise<readonly (Pick<SearchNameRow, 'label' | 'target' | 'detail'> & { score: number })[]>
 }
 
 export interface SearchController {
@@ -237,13 +241,19 @@ export function createSearchController(sources: SearchSources): SearchController
         })
         // The graph's files follow the documents, and land after them: listing files is a round
         // trip on a synced graph, and the names above must not wait for it. They go below every
-        // row already shown, the row that makes a new page included, so nothing on screen moves.
-        if (words.trim() === '' || !sources.fileNames) return
+        // row already shown, the row that makes a new page included.
+        //
+        // Documents and files are one group under one rule: a name found only by the starts of its
+        // words is listed only while no name, document or file, holds the typed text. So a file
+        // that holds it takes away documents matched by the starts of their words, the one case
+        // where a row already shown moves; the New page row, which has no score, always stays.
+        if (parseNameQuery(words).key === '' || !sources.fileNames) return
         void sources
             .fileNames(words)
             .then((files) => {
                 if (token !== nameToken || files.length === 0) return
-                const rows = [...all, ...files.map((file): SearchNameRow => ({ ...file, kind: 'file' }))]
+                const listed = [...all, ...files.map((file): SearchNameRow => ({ ...file, kind: 'file' }))]
+                const rows = strongerMatchesOnly(listed, (row) => row.score ?? 0)
                 set({ nameRows: rows, nameTotal: rows.length })
             })
             .catch(() => {
@@ -337,7 +347,7 @@ export function createSearchController(sources: SearchSources): SearchController
                 textHasMore: false,
                 textCount: 0,
                 textCountCapped: false,
-                textStatus: query.trim() === '' ? { kind: 'idle' } : { kind: 'too-short' },
+                textStatus: query.trim() === '' ? { kind: 'idle' } : onlyLeavesOut(query) ? { kind: 'only-left-out' } : { kind: 'too-short' },
             })
             return
         }
@@ -530,6 +540,52 @@ export function pageTurnFor(state: SearchState, activeIndex: number, step: 1 | -
     if (page < 0) return null
     if (step > 0 && (!state.textHasMore || state.textShownPage !== state.textPage)) return null
     return { group: 'text', page }
+}
+
+/**
+ * One row the modal's single selection can land on, across BOTH groups: ArrowDown from the last
+ * name row enters the text results. A name row opens a document, a file row a file, and a text hit
+ * a document at the block that matched, which is why they carry different payloads. `id` tells
+ * one row from another as the rows change, an alias from the page it names included.
+ */
+export type SearchSelectable =
+    | { kind: 'name'; target: string; id: string }
+    /** One of the graph's files, by its reference. */
+    | { kind: 'file'; target: string; id: string }
+    | { kind: 'hit'; target: string; line: number; id: string }
+
+/** The rows on screen the highlight can be on, in order: this page's names, then the text hits. */
+export function selectableResults(state: SearchState): SearchSelectable[] {
+    const items: SearchSelectable[] = namePageRows(state).map((row) => ({
+        kind: row.kind === 'file' ? 'file' : 'name',
+        target: row.target,
+        id: `${row.kind}\u0000${row.label}\u0000${row.target}`,
+    }))
+    for (const group of state.textGroups) {
+        for (const hit of group.hits) items.push({ kind: 'hit', target: group.concept, line: hit.line, id: `hit\u0000${group.concept}\u0000${hit.line}` })
+    }
+    return items
+}
+
+/**
+ * Where the highlight goes when the state changes under it: `null` is the box.
+ *
+ * A new query, or closing, returns to the box. A page turn is left as it was, since the turn puts
+ * the highlight on the new page's first row itself. Otherwise the rows changed for the same query,
+ * as when the files land after the documents and take away the ones matched only by the starts of
+ * their words. Then the highlight stays on the row it was on, wherever that row now is, or goes
+ * back to the box when the row is gone: Enter must open the row the person chose, never the one
+ * that slid under the highlight.
+ */
+export function highlightAfterUpdate(previous: SearchState, next: SearchState, highlighted: number | null): number | null {
+    if (next.query !== previous.query || !next.open) return null
+    if (highlighted === null) return null
+    const turned = next.namePage !== previous.namePage || next.textPage !== previous.textPage || next.textShownPage !== previous.textShownPage
+    if (turned) return highlighted
+    const chosen = selectableResults(previous)[highlighted]
+    if (!chosen) return highlighted
+    const at = selectableResults(next).findIndex((item) => item.id === chosen.id)
+    return at === -1 ? null : at
 }
 
 /**

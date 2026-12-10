@@ -385,3 +385,74 @@ describe('openAsFolderGraphRefusal', () => {
         )
     })
 })
+
+describe('checkMirrorTakeover and a mirror this device does not know', () => {
+    const marked = (graphId: string | null, relation: 'same' | 'holds' = 'same') => async () =>
+        relation === 'same'
+            ? { marker: { graphId, name: graphId ? 'Team Archive' : null }, relation: 'same' as const }
+            : { marker: { graphId, name: 'Team Archive' }, relation: 'holds' as const, subfolder: 'pages' }
+
+    it('refuses a folder another graph’s mirror has marked, naming that graph', async () => {
+        const decision = await checkMirrorTakeover({
+            handle: handle('/backup'),
+            folder: 'backup',
+            known: [],
+            reader: await folder({ pages: { 'A.md': 'a' } }),
+            docs,
+            heldAssetIds: async () => [],
+            graphId: 'sv-this',
+            findMarker: marked('sv-other'),
+        })
+        expect(decision).toEqual({
+            kind: 'refuse',
+            title: 'This folder is another graph’s mirror',
+            message:
+                '“backup” is a mirror of the synced graph “Team Archive”. Two graphs mirrored to one folder ' +
+                'delete each other’s files. Choose another folder, or stop mirroring “Team Archive” on the ' +
+                'device that mirrors it. When no device mirrors to “backup” any more, delete ' +
+                'etherpk/mirror.json from that folder.',
+        })
+    })
+
+    it('refuses a folder that holds another graph’s marked mirror in its pages/', async () => {
+        const decision = await checkMirrorTakeover({
+            handle: handle('/work'),
+            folder: 'work',
+            known: [],
+            reader: await folder({}),
+            docs,
+            heldAssetIds: async () => [],
+            graphId: 'sv-this',
+            findMarker: marked('sv-other', 'holds'),
+        })
+        expect(decision).toMatchObject({ kind: 'refuse', title: 'This folder holds another graph’s mirror' })
+    })
+
+    it('goes on as before in this graph’s own mirror folder, chosen again', async () => {
+        const decision = await checkMirrorTakeover({
+            handle: handle('/backup'),
+            folder: 'backup',
+            known: [],
+            reader: await folder({}),
+            docs,
+            heldAssetIds: async () => [],
+            graphId: 'sv-this',
+            findMarker: marked('sv-this'),
+        })
+        expect(decision).toEqual({ kind: 'start' })
+    })
+
+    it('goes on to count the files when the marker names no graph, rather than refusing this graph’s own damaged one', async () => {
+        const decision = await checkMirrorTakeover({
+            handle: handle('/backup'),
+            folder: 'backup',
+            known: [],
+            reader: await folder({ pages: { 'A.md': 'a' } }),
+            docs,
+            heldAssetIds: async () => [],
+            graphId: 'sv-this',
+            findMarker: marked(null),
+        })
+        expect(decision.kind).toBe('confirm')
+    })
+})

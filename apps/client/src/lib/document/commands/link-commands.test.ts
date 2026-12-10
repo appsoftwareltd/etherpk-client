@@ -5,7 +5,7 @@ import { createCommandRegistry, createContributionRegistry, listCommandMenuItems
 
 import { clearActiveEditorView, setActiveEditorView } from '../active-editor'
 import { LINK_COPY_PATH } from '../link-affordances'
-import { editorMarkdownExtensions } from '../view/augmentations/scheme-url-autolink'
+import { editorMarkdownExtensions } from '../view/augmentations/frontmatter-parse'
 import { editorFixture as bareFixture } from '../view/testing/editor-state-fixture'
 import { registerLinkCommands } from './link-commands'
 

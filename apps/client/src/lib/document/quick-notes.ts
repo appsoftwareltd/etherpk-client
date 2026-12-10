@@ -1,5 +1,8 @@
 /**
- * The open graph's [[Quick Note]]s (CONTEXT.md; ADR 0078).
+ * The open graph's [[Held Quick Note]]s (CONTEXT.md; ADR 0078, ADR 0230): the notes that have not
+ * reached the journal yet. A [[Quick Note]] goes into the journal entry of the day it was written
+ * (`quick-note-place.ts`); this list is its outbox while the journal cannot be reached, and the
+ * person's own Client moves what is here into the journal by itself (`quick-note-drain.ts`).
  *
  * **Shared graph content in its own container.** Not a field of [[Graph Settings]]: that
  * object is written whole into one key, so two devices adding notes while one is offline
@@ -30,6 +33,12 @@ export interface QuickNote {
      * picture renders only as a line's whole content. Absent for a note filed under nothing.
      */
     under?: string
+    /**
+     * The device that wrote the note (`device-id.ts`). Only that device moves it into the journal
+     * (ADR 0230), so two of the person's devices never both write it there. Absent on a note held
+     * before the field existed, which any of the person's devices may move.
+     */
+    device?: string
 }
 
 export interface QuickNotesPersist {
@@ -65,7 +74,8 @@ export function sanitizeQuickNotes(raw: unknown): QuickNote[] {
         if (typeof text !== 'string' || text.trim() === '') continue
         if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) continue
         seen.add(id)
-        out.push(filedUnder({ id, text: text.trim(), createdAt }, (entry as Record<string, unknown>).under))
+        const fields = entry as Record<string, unknown>
+        out.push(writtenOn(filedUnder({ id, text: text.trim(), createdAt }, fields.under), fields.device))
         if (out.length >= MAX_QUICK_NOTES) break
     }
     return out
@@ -86,6 +96,12 @@ export function sanitizeUnder(raw: unknown): string | undefined {
 function filedUnder(note: QuickNote, under: unknown): QuickNote {
     const filed = sanitizeUnder(under)
     return filed ? { ...note, under: filed } : note
+}
+
+/** `note` with the device that wrote it when that is a name, and with none otherwise. */
+function writtenOn(note: QuickNote, device: unknown): QuickNote {
+    const name = typeof device === 'string' ? device.trim() : ''
+    return name === '' ? note : { ...note, device: name }
 }
 
 /** `existing` plus every `incoming` note whose id it does not hold: the [[Import]] merge. */
@@ -114,7 +130,8 @@ function sameList(a: readonly QuickNote[], b: readonly QuickNote[]): boolean {
     const sa = sorted(a)
     const sb = sorted(b)
     return sa.every(
-        (n, i) => n.id === sb[i].id && n.text === sb[i].text && n.createdAt === sb[i].createdAt && n.under === sb[i].under,
+        (n, i) =>
+            n.id === sb[i].id && n.text === sb[i].text && n.createdAt === sb[i].createdAt && n.under === sb[i].under && n.device === sb[i].device,
     )
 }
 
@@ -159,6 +176,10 @@ export interface AddQuickNoteOptions {
     createdAt?: number
     /** The concept to file the note under ({@link QuickNote.under}). */
     under?: string | null
+    /** The device writing it ({@link QuickNote.device}). */
+    device?: string
+    /** The note's id when it already has one: a note handed over from another page keeps its own. */
+    id?: string
 }
 
 /**
@@ -169,7 +190,7 @@ export interface AddQuickNoteOptions {
 export async function addQuickNote(text: string, options: AddQuickNoteOptions = {}): Promise<QuickNote | null> {
     const trimmed = text.trim()
     if (trimmed === '') return null
-    const note = filedUnder({ id: newId(), text: trimmed, createdAt: options.createdAt ?? Date.now() }, options.under)
+    const note = writtenOn(filedUnder({ id: options.id ?? newId(), text: trimmed, createdAt: options.createdAt ?? Date.now() }, options.under), options.device)
     list = [...list, note]
     emit()
     try {

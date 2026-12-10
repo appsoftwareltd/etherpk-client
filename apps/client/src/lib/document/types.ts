@@ -31,6 +31,28 @@ export class DocumentSyncDegradedError extends Error {
 }
 
 /**
+ * A document that could not be brought up to date with its other copies in time, refused by a
+ * `holdCurrent` that asked for it (`requireCaughtUp`): a write that must not land in a copy that
+ * may be stale or empty waits rather than guessing.
+ */
+export class DocumentNotCaughtUpError extends Error {
+    constructor(readonly target: string) {
+        super(`"${target}" could not be brought up to date in time.`)
+        this.name = 'DocumentNotCaughtUpError'
+    }
+}
+
+/** What a caller of `DocumentStore.holdCurrent` asks for beyond holding the document. */
+export interface HoldCurrentOptions {
+    /**
+     * Refuse with {@link DocumentNotCaughtUpError}, rather than go on with the copy this device has,
+     * when the document cannot be caught up from its other copies within the store's bound, or
+     * when they cannot be reached at all. A [[Held Quick Note]] asks for this: it can wait.
+     */
+    requireCaughtUp?: boolean
+}
+
+/**
  * A synced document this device could not bring current in time, so a write that has to see its
  * whole text was refused rather than made blind: a block added to text that has not arrived would
  * sit above the document's own block once it does.
@@ -158,8 +180,9 @@ export interface DocumentStore {
      * offline; a copy it was about to let go of stays until then, so the handle reads the caught-up
      * text and its write is kept. Absent where the store's own copy is the only one, which
      * `whenReady` brings to its text (`withCurrentDocument` in `task-write.ts` does either).
+     * `options.requireCaughtUp` refuses rather than goes on when the bound passes.
      */
-    holdCurrent?(target: string): Promise<() => void>
+    holdCurrent?(target: string, options?: HoldCurrentOptions): Promise<() => void>
     /**
      * Hear other copies' edits to these documents while the returned function is not called, as the
      * store's change events, without showing them: what a view of tasks across documents asks for the

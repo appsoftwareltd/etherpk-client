@@ -25,7 +25,7 @@
 import type { SyntaxNode, Tree } from '@lezer/common'
 import { parser } from '@lezer/markdown'
 
-import { editorMarkdownExtensions } from './view/augmentations/scheme-url-autolink'
+import { documentMarkdownExtensions } from './markdown-syntax'
 
 /** The elements drawn: text-level ones, which style the words they hold and nothing around them. */
 export const INLINE_HTML_TAGS: ReadonlySet<string> = new Set(['span', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'mark', 'kbd', 'sub', 'sup', 'small', 'br'])
@@ -270,8 +270,8 @@ export function inlineHtmlInTree(tree: Tree, slice: (from: number, to: number) =
     return elements.sort((a, b) => a.open.from - b.open.from)
 }
 
-/** The editor's own markdown parser, as the read-only line uses it (`inline-parts.ts`). */
-const markdown = parser.configure(editorMarkdownExtensions)
+/** The document's markdown (`markdown-syntax.ts`): the editor's, without its YAML colouring. */
+const markdown = parser.configure(documentMarkdownExtensions)
 
 /** A quick test that `text` may hold a tag at all, so text with none is never parsed for one. */
 export function mayHoldInlineHtml(text: string): boolean {

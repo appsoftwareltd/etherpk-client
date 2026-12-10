@@ -159,11 +159,29 @@ const KIND_DETAIL: Record<ConceptCandidateKind, string> = {
     pageless: 'Not yet created',
 }
 
-/** The score of a match that only has the typed letters in order (`phy` in Pathway). */
-export const SUBSEQUENCE_SCORE = 50
+/**
+ * The score of a match found only by the starts of words, in order: each run of typed letters
+ * begins a later word of the name than the run before it (`qm` and `quame` in Quantum Mechanics).
+ * The weakest match there is, kept for a query no name holds.
+ */
+export const INITIALS_SCORE = 50
+
+/**
+ * The scores of a query of several words that the name holds in another order (`notes garden` in
+ * Garden Notes): every word at the start of one of the name's words, or one of them inside a word.
+ * Below the substring band (150–199), above {@link INITIALS_SCORE}.
+ */
+const EVERY_WORD_AT_STARTS_SCORE = 120
+const EVERY_WORD_SCORE = 100
 
 /** A letter or digit of any script: what a word is made of. Anything else starts a new word. */
 const WORD_CHARACTER = /[\p{L}\p{N}]/u
+const WORD_RUN = /[\p{L}\p{N}]+/gu
+/**
+ * A term only of letters and digits. Only such a term is matched by the starts of words: one with
+ * punctuation in it (`D-`, `C++`) is being typed as written, and is matched only where it is held.
+ */
+const ONLY_WORD_CHARACTERS = /^[\p{L}\p{N}]+$/u
 
 /**
  * Where `query` starts a word of `label` after its first (`gar` in Kitchen Garden, Seed-Garden,
@@ -176,39 +194,120 @@ function wordStartIndex(label: string, query: string): number {
     return -1
 }
 
+/** How `label` holds `term`: where a word starts, only inside a word, or not at all. Both lower case. */
+function holds(label: string, term: string): 'start' | 'inside' | null {
+    if (label.startsWith(term) || wordStartIndex(label, term) > 0) return 'start'
+    return label.includes(term) ? 'inside' : null
+}
+
+/**
+ * Whether `typed` (letters and digits, lower case) is made of the starts of `words`, in order:
+ * each run of it begins a later word than the run before it (`qm`: q starts Quantum, m starts
+ * Mechanics; `quame`: qua and me). Words between may be skipped. Letters scattered inside one word
+ * never match, so `blg` is not Blog.
+ */
+function startsOfWords(words: readonly string[], typed: string): boolean {
+    // Memoised on (letters matched, first word allowed): without it a long name and query would try
+    // every split again from each word.
+    const failed = new Set<number>()
+    const go = (letter: number, from: number): boolean => {
+        if (letter === typed.length) return true
+        const key = letter * (words.length + 1) + from
+        if (failed.has(key)) return false
+        for (let at = from; at < words.length; at++) {
+            const word = words[at]
+            let shared = 0
+            while (shared < word.length && letter + shared < typed.length && word[shared] === typed[letter + shared]) shared++
+            // The longest run first: it leaves the fewest letters for the words after.
+            for (let taken = shared; taken >= 1; taken--) {
+                if (go(letter + taken, at + 1)) return true
+            }
+        }
+        failed.add(key)
+        return false
+    }
+    return typed !== '' && go(0, 0)
+}
+
+/** One piece of a typed query: a word, or a quoted phrase that a name must hold as typed. */
+export interface MatchTerm {
+    text: string
+    phrase: boolean
+}
+
+/** The words of a query, split on whitespace: what {@link matchScore} matches in any order. */
+function wordsOf(query: string): MatchTerm[] {
+    return query
+        .split(/\s+/)
+        .filter((text) => text !== '')
+        .map((text) => ({ text, phrase: false }))
+}
+
 /**
  * How well `label` matches `query`, or null for no match. Higher is better. An
  * empty query matches everything (so `[[` lists the whole graph). Exact › prefix ›
- * word start › substring › subsequence — match quality dominates; the small tier
- * boost only breaks ties (Dual Mode Editor.md → Wikilink completion, "fuzzy + boost
- * tiers"). Within word start and substring an earlier match ranks higher; the two
- * bands do not overlap (word start 200–249, substring 150–199).
+ * word start › substring › every word in any order › the starts of words — match quality
+ * dominates; the small tier boost only breaks ties (Dual Mode Editor.md → Wikilink completion,
+ * "fuzzy + boost tiers"). Within word start and substring an earlier match ranks higher; the
+ * two bands do not overlap (word start 200–249, substring 150–199).
  */
 export function matchScore(label: string, query: string): number | null {
-    if (query === '') return 0
+    return matchTermsScore(label, query, wordsOf(query))
+}
+
+/**
+ * {@link matchScore} for a query already split into terms, as [[Search]] splits it: `whole` is the
+ * query as one string (quote marks taken out), and `terms` its words and quoted phrases.
+ *
+ * - `whole` held by the label scores by where it sits: exact, prefix, word start, substring.
+ * - Two or more terms each held by the label, in any order, score {@link EVERY_WORD_SCORE}, or
+ *   {@link EVERY_WORD_AT_STARTS_SCORE} when each starts a word.
+ * - Otherwise every phrase must be held, and every word held or matched by the starts of the
+ *   label's words ({@link INITIALS_SCORE}). A phrase is never matched by the starts of words: it
+ *   was quoted to be found as typed. Nor is a word with punctuation in it.
+ */
+export function matchTermsScore(label: string, whole: string, terms: readonly MatchTerm[]): number | null {
+    if (whole === '') return 0
     const l = label.toLowerCase()
-    const q = query.toLowerCase()
+    return wholeScore(l, whole.toLowerCase()) ?? termsScore(l, terms)
+}
+
+/** Where `label` holds `query` whole: exact, prefix, word start, substring, or null. Both lower case. */
+function wholeScore(l: string, q: string): number | null {
     if (l === q) return 400
     if (l.startsWith(q)) return 300
     const word = wordStartIndex(l, q)
     if (word > 0) return 250 - Math.min(word, 50)
     const at = l.indexOf(q)
-    if (at > 0) return 200 - Math.min(at, 50)
-    let qi = 0
-    for (let i = 0; i < l.length && qi < q.length; i++) if (l[i] === q[qi]) qi++
-    return qi === q.length ? SUBSEQUENCE_SCORE : null
+    return at > 0 ? 200 - Math.min(at, 50) : null
+}
+
+/** How `label` (lower case) matches the terms one by one, when it does not hold the query whole. */
+function termsScore(l: string, terms: readonly MatchTerm[]): number | null {
+    const lowered = terms.map((term) => ({ text: term.text.toLowerCase(), phrase: term.phrase }))
+    if (lowered.length === 0) return null
+    const held = lowered.map((term) => holds(l, term.text))
+    if (lowered.length > 1 && held.every((how) => how !== null)) {
+        return held.every((how) => how === 'start') ? EVERY_WORD_AT_STARTS_SCORE : EVERY_WORD_SCORE
+    }
+    const words = l.match(WORD_RUN) ?? []
+    const matched = lowered.every(
+        (term, i) => held[i] !== null || (!term.phrase && ONLY_WORD_CHARACTERS.test(term.text) && startsOfWords(words, term.text)),
+    )
+    return matched ? INITIALS_SCORE : null
 }
 
 /**
- * `matches` without the letters-in-order ones whenever any other match holds the typed text
- * (a prefix, a word start or a substring). Letters in order are a fallback for a query that
- * nothing holds, such as `qm` for Quantum Mechanics; listed beside real matches they read as
- * noise. `score` gives a match's own {@link matchScore}, before any tier boost. An empty
- * query scores 0 everywhere, so nothing is dropped.
+ * `matches` without the ones found only by the starts of words whenever any other match holds the
+ * typed text (a prefix, a word start, a substring, or every word in another order). The starts of
+ * words are a fallback for a query that nothing holds, such as `qm` for Quantum Mechanics; listed
+ * beside real matches they read as noise. `score` gives a match's own {@link matchScore}, before
+ * any tier boost. An empty query scores 0 everywhere, so nothing is dropped, and a row with no
+ * score of its own (a create row) can be given 0 to be kept and to keep nothing.
  */
 export function strongerMatchesOnly<T>(matches: readonly T[], score: (match: T) => number): T[] {
-    const anyStronger = matches.some((match) => score(match) > SUBSEQUENCE_SCORE)
-    return anyStronger ? matches.filter((match) => score(match) !== SUBSEQUENCE_SCORE) : [...matches]
+    const anyStronger = matches.some((match) => score(match) > INITIALS_SCORE)
+    return anyStronger ? matches.filter((match) => score(match) !== INITIALS_SCORE) : [...matches]
 }
 
 /**

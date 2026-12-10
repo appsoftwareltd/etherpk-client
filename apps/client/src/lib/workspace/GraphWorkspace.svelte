@@ -77,7 +77,7 @@
     } from "#lib/layout/renderers/tab-renderer.js";
     // Type only: the adapter itself is `import()`ed in the browser (see mountPresenter).
     import type { DockviewRenderer } from "#lib/layout/renderers/dockview-adapter.js";
-    import { PROTECTED_DOCUMENTS_VIEW, QUICK_NOTES_VIEW, TASKS_VIEW } from "#lib/layout/serialization.js";
+    import { PROTECTED_DOCUMENTS_VIEW, RETIRED_QUICK_NOTES_VIEW, TASKS_VIEW } from "#lib/layout/serialization.js";
     import type { Resident } from "./residents";
     import { createSidebars } from "./sidebars.svelte";
     import { createSubscriber } from "svelte/reactivity";
@@ -147,7 +147,7 @@
     import type { AgentReach } from "#lib/document/agent-instruction.js";
     import { parseTaskReference, resolveTaskReference, type TaskReference } from "#lib/document/task-reference.js";
     import ProtectedDocumentsView from "#lib/document/view/ProtectedDocumentsView.svelte";
-    import QuickNotesView from "#lib/document/view/QuickNotesView.svelte";
+    import QuickNoteDialog from "#lib/document/view/QuickNoteDialog.svelte";
     import {
         createTaskFilterStore,
         type TaskFilterStore,
@@ -171,19 +171,24 @@
         copyFailureMessage,
         writeClipboardText,
     } from "#lib/document/commands/clipboard-text.js";
-    import {
-        QUICK_NOTES_OPEN,
-        registerQuickNotesCommands,
-    } from "#lib/document/commands/quick-notes-commands.js";
+    import { QUICK_NOTES_OPEN } from "#lib/document/commands/quick-notes-commands.js";
     import {
         addQuickNote,
+        discardQuickNotes,
         getQuickNotes,
         type QuickNote,
         setQuickNoteDiscardHandler,
         adoptQuickNotes,
+        removeQuickNotes,
         resetQuickNotes,
         setQuickNotes,
     } from "#lib/document/quick-notes.js";
+    import { createQuickNoteDelivery, type QuickNoteDeliverer } from "#lib/document/quick-note-delivery.js";
+    import { drainLock, placedLog, thisDevice } from "#lib/document/quick-note-outbox.js";
+    import { journalTemplateText, type PlacedQuickNote } from "#lib/document/quick-note-place.js";
+    import { findBlock } from "#lib/document/block-link.js";
+    import { sameConcept as sameConceptAs } from "#lib/document/concept-rules.js";
+    import { NOTE_AT_PARAM, noteAtFrom } from "#lib/navigation/launch-shortcuts.js";
     import { draftConceptNowExists } from "#lib/document/draft-presence.js";
     import { noteInProgress } from "#lib/document/note-in-progress.js";
     import { deleteFilesOfDiscardedNotes } from "#lib/document/quick-note-file-cleanup.js";
@@ -456,6 +461,7 @@
         type ContextMenuTarget,
         type EventBus,
         attachKeybindings,
+        closeContextMenu,
         createContributionRegistry,
         createEventBus,
     } from "#lib/surface/index.js";
@@ -590,6 +596,17 @@
         type MirrorTakeover,
     } from "#lib/storage/synced/mirror-takeover.js";
     import {
+        findMirrorMarker,
+        removeMirrorMarker,
+    } from "#lib/storage/synced/mirror-marker.js";
+    import {
+        createMirrorStopGate,
+        listenForMirrorStop,
+        mirrorStoppedNotice,
+        signalMirrorStop,
+    } from "#lib/storage/synced/mirror-stop.js";
+    import { treeAdapterFor } from "#lib/storage/folder-access.js";
+    import {
         readKnownGraphFolders,
         readOnlyFolder,
     } from "#lib/storage/folder-ownership.js";
@@ -666,6 +683,8 @@
     import { usageStatistics } from "#lib/telemetry/usage-statistics-device.js";
     import { registerShareCommands } from "#lib/sync/share-commands.js";
     import { readShareAccess, vaultKeyForInvite, type ShareAccess } from "#lib/sync/share-access.js";
+    import { graphIsShared } from "#lib/sync/graph-shared.js";
+    import { memberKeysIn } from "#lib/sync/graph-sync.js";
     import { headlessClientPackage, type AgentsTabProps } from "#lib/sync/ui/agents-tab.js";
     import { RELEASE_VERSION } from "#lib/release.js";
     import ConfirmDialog from "@appsoftwareltd/etherpk-shared/confirm-dialog";
@@ -949,8 +968,16 @@
     let shareWaiting = $state(false);
     /** The share was added while the open was still running; the loading notice says so. */
     let shareLanded = $state(false);
-    /** A share landed before the Layout was up: Quick notes shows it once it is, as Settings does. */
+    /** A share landed before the Layout was up: the Quick Note dialog shows it once it is, as Settings does. */
     let shareOpensQuickNotes = false;
+    /** The [[Quick Note Dialog]] is open (ADR 0230). */
+    let quickNoteOpen = $state(false);
+    /** The dialog puts the caret in its box as it opens: not when a share opened it. */
+    let quickNoteFocusBox = $state(true);
+    /** The open graph has members besides this person, who can read its journal. */
+    let quickNotesShared = $state(false);
+    /** This browser's device id, which a held Quick Note carries (`quick-note-outbox.ts`). */
+    const quickNoteDevice = thisDevice();
     /** Set with the `missing` phase: which of the registry-miss cases this is. */
     let missing = $state<MissingGraphDiagnosis | null>(null);
     let settingUp = $state(false);
@@ -1144,7 +1171,7 @@
             const before = syncActivity?.refusal ?? null;
             const wasOpen = syncActivity?.connection === "open";
             syncActivity = activity;
-            if (activity.connection === "open" && !wasOpen) resumeMirrorAfterOutage();
+            if (activity.connection === "open" && !wasOpen) connectionBack();
             if (activity.refusal && (!before || before.quotaCode !== activity.refusal.quotaCode)) {
                 void explainRefusal(sg, activity.refusal);
             } else if (!activity.refusal && before) {
@@ -1152,6 +1179,12 @@
             }
             refreshSyncIndicator();
         });
+    }
+
+    /** The relay is reached again: the mirror catches up, and notes held while offline go into the journal (ADR 0230). */
+    function connectionBack(): void {
+        resumeMirrorAfterOutage();
+        void drainQuickNotes();
     }
 
     /**
@@ -1405,6 +1438,10 @@
     let personalLists: PersonalLists | undefined;
     /** Who holds a private document for a PDF, asked when the PDF is deleted. */
     let currentMembers: (() => Promise<GraphMember[]>) | undefined;
+    /** Whether this person owns the open synced graph, as the server says; read for the Quick Note Dialog. */
+    let currentOwnerRole: Promise<boolean | null> | undefined;
+    /** This person's member key in the open synced graph. */
+    let currentMemberKey: string | undefined;
     /**
      * This open's own [[Bookmark]] list (ADR 0159), closed through this handle when the graph
      * closes: a close never ends the list of a graph opened after it.
@@ -1547,6 +1584,8 @@
     let cancelMirrorClaim: (() => void) | undefined;
     /** True while another tab of this browser holds the folder. */
     let mirrorHeldElsewhere = $state(false);
+    /** Stops run one at a time, and a start waits for the stop under way (mirror-stop.ts). */
+    const mirrorStops = createMirrorStopGate();
     /**
      * Whether this graph's mirror and its export exclude Protected Documents (ADR 0216): kept on
      * this device for the graph, and followed from another tab of this browser through the
@@ -1692,7 +1731,6 @@
     let detachDocumentCommands: (() => void) | undefined;
     /** Copy agent instruction, and a task's status and priority rows: the Commands a task's menus run. */
     let detachTaskCommands: (() => void) | undefined;
-    let detachQuickNotesCommands: (() => void) | undefined;
     let detachBookmarkCommands: (() => void) | undefined;
     let detachPasteCommands: (() => void) | undefined;
     let detachSpellingCommands: (() => void) | undefined;
@@ -3603,11 +3641,10 @@
      * the document it opened on, so its fallback is today, the seed the default Layout uses; the
      * others are singletons.
      */
-    const RESIDENTS: Record<"graph" | "backlinks" | "tasks" | "quickNotes" | "protectedDocuments", Resident & { command: string }> = {
+    const RESIDENTS: Record<"graph" | "backlinks" | "tasks" | "protectedDocuments", Resident & { command: string }> = {
         graph: { kind: "document-tree", fallback: () => ({ kind: "document-tree", target: "root" }), command: "graph.open" },
         backlinks: { kind: "backlinks", fallback: () => ({ kind: "backlinks", target: todayISO() }), command: "backlinks.open" },
         tasks: { kind: TASKS_VIEW.kind, fallback: () => TASKS_VIEW, command: "tasks.open" },
-        quickNotes: { kind: QUICK_NOTES_VIEW.kind, fallback: () => QUICK_NOTES_VIEW, command: QUICK_NOTES_OPEN },
         protectedDocuments: { kind: PROTECTED_DOCUMENTS_VIEW.kind, fallback: () => PROTECTED_DOCUMENTS_VIEW, command: "protection.open" },
     };
 
@@ -3805,15 +3842,7 @@
         // The editor's task checkbox: what the Activity Bar draws for Tasks (ADR 0198).
         icon: "task",
     });
-    // The [[Quick Notes View]] (ADR 0200), a resident of the Primary Sidebar after Tasks.
-    registry.register({
-        kind: QUICK_NOTES_VIEW.kind,
-        component: QuickNotesView,
-        naturalRegion: "left-sidebar",
-        title: () => "Quick notes",
-        icon: "quick-notes",
-    });
-    // The [[Protected Documents View]], after Quick notes. The padlock and the name say which state
+    // The [[Protected Documents View]], after Tasks. The padlock and the name say which state
     // the graph is in, since the View itself is out of sight while another shows.
     registry.register({
         kind: PROTECTED_DOCUMENTS_VIEW.kind,
@@ -4000,8 +4029,7 @@
         return [
             { ...RESIDENTS.graph, role: "primary" },
             { ...RESIDENTS.tasks, role: "primary" },
-            { ...RESIDENTS.quickNotes, role: "primary", after: RESIDENTS.tasks.kind },
-            { ...RESIDENTS.protectedDocuments, role: "primary", after: RESIDENTS.quickNotes.kind },
+            { ...RESIDENTS.protectedDocuments, role: "primary", after: RESIDENTS.tasks.kind },
             ...declared("primary"),
             { ...RESIDENTS.backlinks, role: "secondary" },
             ...declared("secondary"),
@@ -4029,7 +4057,11 @@
     const watchShortcuts = createSubscriber((update) => contributions.subscribe(GRAPH_SIDEBAR_BUTTON_KIND, update));
     function activityShortcuts(): Omit<ActivityShortcut, "chord">[] {
         watchShortcuts();
-        return withLibraryButton(graphSidebarButtons(contributions)).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args }));
+        // Quick note first: the workspace's own button, which opens its dialog (ADR 0230).
+        return [
+            { id: "quick-note", title: "Quick note", icon: "quick-notes", command: QUICK_NOTES_OPEN },
+            ...withLibraryButton(graphSidebarButtons(contributions)).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args })),
+        ];
     }
     /**
      * The desktop toolbar's centre: Search, and Today's journal, where the graph opens. In one place
@@ -4731,6 +4763,8 @@
         // One per open: the Quick Notes, Favourites, Bookmarks and the Local Mirror all read it.
         personalLists = createPersonalLists(serverGraph, params.memberKey);
         currentMembers = params.listMembers;
+        currentOwnerRole = params.ownerRole;
+        currentMemberKey = params.memberKey;
         return createServerDocumentStore(serverGraph, {
             onResurrected: noteResurrection,
             recordVersion: (docId, reason, snapshot) =>
@@ -5265,6 +5299,16 @@
                     message: `The mirror folder for this graph could not be reopened: ${error.message}`,
                 });
             });
+            // Stop mirroring pressed in another tab of this browser, which cannot stop this tab's
+            // mirror itself (mirror-stop.ts).
+            attempt.own(
+                listenForMirrorStop(graphId, () => {
+                    // A tab waiting for permission holds the lock too, with no mirror running.
+                    if (mirror || mirrorNeedsPermission) {
+                        void mirrorStops.stop(() => stopMirrorNow("another tab"));
+                    }
+                }),
+            );
         }
         const s = store!;
         currentGraphIndex ??= startGraphIndex(s);
@@ -5566,13 +5610,9 @@
         commandRegistry.register("tasks.open", () => {
             sidebars.reveal(RESIDENTS.tasks.kind);
         });
-        // Quick Notes is a resident of the Primary Sidebar, revealed as Tasks is, and the caret goes
-        // in its box: Alt+N, type, Enter captures a thought from anywhere without a pointer. Pressed
-        // again in front of the View, the caret goes back to the box.
-        commandRegistry.register(QUICK_NOTES_OPEN, () => {
-            sidebars.reveal(RESIDENTS.quickNotes.kind);
-            noteInProgress.askFocus("box");
-        });
+        // The Quick Note dialog (ADR 0230): Alt+N, type, Enter puts a thought in today's journal
+        // from anywhere without a pointer. The dialog puts the caret in its box as it opens.
+        commandRegistry.register(QUICK_NOTES_OPEN, () => openQuickNote());
         // The Protected Documents View. It shows the View and unlocks nothing: a shortcut pressed by
         // mistake must not raise a passphrase prompt.
         commandRegistry.register(RESIDENTS.protectedDocuments.command, () => {
@@ -5881,25 +5921,6 @@
             taskEditorDialog.close();
             setTaskEditorHost(null);
         };
-        // The Quick Notes move and its Command Menu row (ADR 0078). The raw store, not the
-        // protection decorator: a journal cannot be protected, and a bare open through the
-        // decorator would leave a wrapper retained for nothing.
-        detachQuickNotesCommands = registerQuickNotesCommands(
-            commandRegistry,
-            contributions,
-            {
-                store: () => store,
-                openConcept: (concept) =>
-                    controller?.openView({ kind: "document", target: concept }),
-                onError: (text) => notify(text),
-                onMoved: (moved) =>
-                    notify(
-                        moved === 1
-                            ? "Moved 1 quick note to today's journal"
-                            : `Moved ${moved} quick notes to today's journal`,
-                    ),
-            },
-        );
         // [[Bookmark]]s (ADR 0159): Ctrl+Alt+K, the line Context Menu, the Sidebar rows.
         // Paste on the line menu, which replaces the browser's on a right-click in text.
         // With them, the block menu raised on a bullet's dot: fold, copy, paste beside, move and delete a Block.
@@ -6581,6 +6602,10 @@
         renderer?.setTitleForKind?.("document-tree", EXPLORER_NAME);
         retitleExtensionTabs(extensionHost.views());
         followRenamesObserved();
+        // Quick notes is a dialog now (ADR 0230). A Layout saved while it was a View still holds its
+        // tab, and no View of that kind is registered any more, so the tab is closed here, inside the
+        // save suppression and before the baseline save below writes the Layout without it.
+        if (controller.isOpen(RETIRED_QUICK_NOTES_VIEW)) controller.closeView(RETIRED_QUICK_NOTES_VIEW);
         // The Sidebars' Views are the person's arrangement of them (ADR 0199), not what the Layout
         // was saved with: each is opened, moved, reordered or closed to match, here and from now
         // on. A Layout saved before a View existed, or under another arrangement, is put right.
@@ -6620,6 +6645,8 @@
         else focusInitialDocument();
         runLaunchFromUrl();
         openSharedQuickNotes();
+        // Held Quick Notes go into the journal on the first open that can reach it (ADR 0230).
+        void drainQuickNotes();
         // Saves are still held back, and what a bare address just did to the Layout (today, the
         // View a share showed) is where the next open starts.
         if (!view) saveLayout();
@@ -6654,8 +6681,9 @@
     function runLaunchFromUrl() {
         if (!new URLSearchParams(location.search).has(WORKSPACE_LAUNCH_PARAM)) return;
         const launch = workspaceLaunchFrom(location.search);
+        const at = launch === "note" ? noteAtFrom(location.search) : null;
         void writeOwnHistory(() =>
-            goto(location.pathname + withoutParams(location.search, [WORKSPACE_LAUNCH_PARAM]) + location.hash, {
+            goto(location.pathname + withoutParams(location.search, [WORKSPACE_LAUNCH_PARAM, NOTE_AT_PARAM]) + location.hash, {
                 shallow: true,
                 replace: true,
                 state: page.state,
@@ -6663,6 +6691,7 @@
         );
         if (launch === "search") void commandRegistry?.execute("search.open");
         else if (launch === "quick-note") void commandRegistry?.execute(QUICK_NOTES_OPEN);
+        else if (launch === "note" && at) revealNoteAt(at);
     }
 
     /**
@@ -6825,23 +6854,17 @@
     }
 
     /**
-     * The [[Share Target]]'s hand-off (ADR 0087, amended 2026-09-21): the share page chose this
-     * graph and stashed the text; the note is added the moment the graph's quick notes are
-     * wired - the root doc hydrated from the cache on a Server Backend, the notes file read on a
-     * Filesystem Backend - before the relay wait, the index and the presenter, so a phone is not
-     * kept waiting on the whole open for a one-line write. The note carries the instant it was
-     * shared, and the Quick Notes View shows it at the top once the graph is ready.
-     * The caret is NOT put in the box - on a phone that pops the keyboard, and the user
-     * came to put something down, not to type. Taken before the add, so a reload cannot add it
-     * twice; a refused write puts the text in the box as unsent text, the same fallback a typed
-     * note gets, and the notice says why.
-     */
-    /**
-     * Add the waiting share to Quick notes. A share with files (ADR 0186) waits for the graph's
-     * asset store, which is built a little later in the open than the notes are wired: the early
-     * call leaves it stashed and the call after the store exists lands it. Its files are stored
-     * first and their references written after the text, as the Quick Notes View does. A share
-     * of text lands on the early call, as it always has.
+     * The [[Share Target]]'s hand-off (ADR 0087, amended 2026-09-21; ADR 0230): the Quick Note page
+     * chose this graph and stashed the note; it is held the moment the graph's quick notes are wired
+     * - the root doc hydrated from the cache on a Server Backend, the notes file read on a Filesystem
+     * Backend - before the relay wait, the index and the presenter, so nothing is lost if the open
+     * stalls. Once the graph is open the note goes into the journal of the day it was shared, and the
+     * Quick Note dialog says where (`openSharedQuickNotes`). Taken before the add, so a reload cannot
+     * add it twice; a refused write puts the text in the box, and the notice says why.
+     *
+     * A share with files (ADR 0186) waits for the graph's asset store, which is built a little later
+     * in the open than the notes are wired: the early call leaves it stashed and the call after the
+     * store exists lands it. Its files are stored first and their references written after the text.
      */
     async function landPendingShare(): Promise<void> {
         const waiting = peekPendingShare();
@@ -6851,7 +6874,7 @@
         if (!share) return;
         try {
             const text = share.filesId ? await shareTextWithStoredFiles(share, share.filesId) : share.text;
-            await addQuickNote(text, { createdAt: share.createdAt, under: share.under });
+            sharedNote = await addQuickNote(text, { createdAt: share.createdAt, under: share.under, device: quickNoteDevice });
             shareLanded = true;
         } catch (err) {
             notify(keepShareThatFailed(share, err as Error));
@@ -6860,25 +6883,154 @@
         openSharedQuickNotes();
     }
 
+    /** The note a share handed over, held, until the open has delivered it. */
+    let sharedNote: QuickNote | null = null;
+
     /**
-     * Show Quick notes on the share that landed, its note at the top of the list: now, or from the
-     * end of the first `mountPresenter` when the share landed before the Layout was up. The
-     * keyboard goes to the list and not to the box, where the caret would raise a phone's keyboard
-     * over the note.
+     * Show the Quick Note dialog for the share that landed: now, or from the end of the first
+     * `mountPresenter` when the share landed before the Layout was up. The note goes into the journal
+     * as the dialog opens, and the dialog says where, or that it is waiting.
      */
     function openSharedQuickNotes(): void {
         if (!seeded || !shareOpensQuickNotes) return;
         shareOpensQuickNotes = false;
-        sidebars.reveal(RESIDENTS.quickNotes.kind);
-        noteInProgress.askFocus("list");
+        openQuickNote(false);
+        const note = sharedNote;
+        sharedNote = null;
+        if (note) void quickNotes().deliver(note).then((delivery) => noteInProgress.showDelivery(delivery));
+    }
+
+    /** Open the [[Quick Note Dialog]], saying nothing yet about the last note. */
+    function openQuickNote(focusBox = true): void {
+        quickNoteFocusBox = focusBox;
+        noteInProgress.forgetOutcome();
+        // A Context Menu left open would stay over the dialog, and give the keyboard back to where it
+        // was raised once it closed, out of the dialog. It closes first, and the dialog opens after.
+        closeContextMenu();
+        void tick().then(() => {
+            quickNoteOpen = true;
+        });
+        void refreshQuickNotesShared();
+    }
+
+    /**
+     * Whether anyone else can read this graph's journal, for the dialog's line saying so
+     * (`graphIsShared`): a member who does not own the graph, the Owner's roster, or, when the server
+     * cannot say, another member's lists in this device's copy.
+     */
+    async function refreshQuickNotesShared(): Promise<void> {
+        const sg = serverGraph;
+        if (!sg) {
+            quickNotesShared = false;
+            return;
+        }
+        const owner = (await currentOwnerRole?.catch(() => null)) ?? null;
+        const members = owner === true && currentMembers ? await currentMembers().catch(() => null) : null;
+        const ownKey = currentMemberKey;
+        const otherLists = memberKeysIn(sg.rootDoc).some((key) => key !== ownKey);
+        if (sg === serverGraph) quickNotesShared = graphIsShared({ owner, members, otherLists });
+    }
+
+    /** How held Quick Notes reach this graph's journal (ADR 0230), made for the graph that is open. */
+    let quickNoteDeliverer: { graph: string; deliverer: QuickNoteDeliverer } | null = null;
+    function quickNotes(): QuickNoteDeliverer {
+        if (quickNoteDeliverer?.graph === graphId) return quickNoteDeliverer.deliverer;
+        const deliverer = createQuickNoteDelivery({
+            device: quickNoteDevice,
+            held: { list: getQuickNotes, remove: removeQuickNotes },
+            discard: discardQuickNotes,
+            journal: () =>
+                store
+                    ? {
+                          store,
+                          sameConcept: sameConceptAs,
+                          // The Journal Template, read through the store's snapshot as a new day's Draft reads it.
+                          template: (day) =>
+                              journalTemplateText(day, {
+                                  name: () => getActiveGraphSettings().journalTemplate ?? null,
+                                  read: async (concept) => templateBodyOf(await store?.snapshotDocument(concept).catch(() => null)),
+                              }),
+                      }
+                    : null,
+            async unreachable() {
+                const open = store;
+                if (!open || !canCreateDocuments(open)) return "This graph cannot create a journal entry.";
+                const sg = serverGraph;
+                if (!sg) return null;
+                // The browser's own flag too, as the sync status reads it: a socket can look open for a
+                // while after the network has gone.
+                if (!sg.isConnected() || !navigator.onLine) return "offline";
+                // A journal is found by its day in the registry: believed once the server confirms it.
+                return (await (open as unknown as ServerDocumentStore).confirmRegistry(5000)) ? null : "The graph's list of documents could not be confirmed in time.";
+            },
+            // Stored on this device: the synced graph's outbox, or the folder's file.
+            async stored(placed) {
+                if (serverGraph) await serverGraph.flushAll();
+                else await (store as FilesystemDocumentStore | undefined)?.flushDocument(placed.document);
+            },
+            log: placedLog(graphId),
+            lock: drainLock(graphId),
+        });
+        quickNoteDeliverer = { graph: graphId, deliverer };
+        return deliverer;
+    }
+
+    /**
+     * Move this device's held Quick Notes into the journal, when it can be reached: as the graph
+     * opens, and as a synced graph's connection comes back. Says so when a note it moved was waiting.
+     */
+    async function drainQuickNotes(): Promise<void> {
+        if (phase !== "ready" || getQuickNotes().length === 0) return;
+        const result = await quickNotes()
+            .drain()
+            .catch((error: unknown) => {
+                console.warn("[quick-notes] could not move the waiting notes", error);
+                return null;
+            });
+        if (!result || !("outcome" in result)) return;
+        const moved = result.outcome.placed.length;
+        if (moved > 0 && !quickNoteOpen) notify(moved === 1 ? "Added 1 waiting quick note to the journal." : `Added ${moved} waiting quick notes to the journal.`);
+    }
+
+    /** `launch=note` (Open in journal from the Quick Note page): the note's line in the document the address names. */
+    function revealNoteAt(at: { line: number; fingerprint: string | null }): void {
+        const view = viewFromParams();
+        if (view?.kind === "document") void revealNoteLine(view.target, at.line, at.fingerprint);
+    }
+
+    /** "Open in journal" in the dialog: the entry, with the note's line in view. */
+    function openQuickNoteInJournal(placed: PlacedQuickNote): void {
+        quickNoteOpen = false;
+        void revealNoteLine(placed.document, placed.line, placed.fingerprint);
+    }
+
+    /**
+     * Show a note's line in its entry, found by its number and its Block fingerprint
+     * (`block-link.ts`), so lines added above it since do not lose it. Without a fingerprint, or when
+     * the line cannot be found, the entry opens at the line named.
+     */
+    async function revealNoteLine(document: string, line: number, fingerprint: string | null): Promise<void> {
+        let at = line;
+        const open = store;
+        if (fingerprint && open) {
+            try {
+                await open.whenReady?.(document);
+                const text = open.open(document).getText();
+                const body = text.split("\n").slice(frontmatterLineOffset(text));
+                at = (await findBlock(body, line, fingerprint))?.line ?? line;
+            } catch {
+                // The entry could not be read: it opens at the line the address named.
+            }
+        }
+        openConceptAtLine(document, at);
     }
 
     /** A share that could not be added: its text goes into the box, and the notice says what happened. */
     function keepShareThatFailed(share: PendingShare, error: Error): string {
         const kept = share.text.trim() !== "";
         if (kept) noteInProgress.offer(share.text);
-        if (!share.filesId) return `Could not add the shared text to Quick notes, so it is in the box for you to add later: ${error.message}`;
-        return `Could not add what you shared to Quick notes: ${error.message}${kept ? " The text is in the box for you to add later." : ""}`;
+        if (!share.filesId) return `Could not keep the shared text, so it is in the Quick note box for you to add later: ${error.message}`;
+        return `Could not keep what you shared: ${error.message}${kept ? " The text is in the Quick note box for you to add later." : ""}`;
     }
 
     /**
@@ -8180,6 +8332,9 @@
                 excludedDocs,
                 heldAssetIds: async () =>
                     listMirrorAssetIds ? await listMirrorAssetIds() : null,
+                // Another device's mirror, known only by the marker it left there.
+                graphId,
+                findMarker: () => findMirrorMarker(treeAdapterFor(handle)),
             });
             clearTimeout(checking);
             if (decision.kind === "start") {
@@ -8210,6 +8365,9 @@
     ) {
         const s = store as ServerDocumentStore | undefined;
         if (!s || !isServerStore) return;
+        // A stop still waiting on its last pass would otherwise release this mirror's lock and
+        // forget its folder once it finished (mirror-stop.ts).
+        await mirrorStops.settled();
         mirrorTakeover = null;
         mirrorNeedsPermission = null;
         // A Web Lock cannot be taken from its holder. If another tab has the folder, remember the
@@ -8231,7 +8389,8 @@
         mirror = createLocalMirror(
             createMirrorSource(mirrorSourceDeps(s)),
             directoryAdapterFor(handle),
-            { folder, excludeProtected: copyExclusions.mirror },
+            // The marker tells any EtherPK given the folder that it is this graph's mirror.
+            { folder, excludeProtected: copyExclusions.mirror, marker: { graphId } },
         );
         const own = mirror;
         session.own(() => {
@@ -8785,20 +8944,81 @@
         await refreshExportLeftover();
     }
 
-    async function stopMirror() {
-        const own = mirror;
-        own?.stop();
+    function stopMirror(): Promise<void> {
+        return mirrorStops.stop(() => stopMirrorNow("this tab"));
+    }
+
+    /**
+     * Stop this graph's mirror, take its marker out of the folder and forget the folder. When
+     * another tab of this browser runs the mirror, that tab is asked to do the stopping, since a
+     * marker removed here would only be written back by its next pass.
+     */
+    async function stopMirrorNow(by: "this tab" | "another tab") {
+        if (!mirror && mirrorHeldElsewhere) {
+            await stopMirrorInAnotherTab();
+            return;
+        }
+        const { own, handle } = detachMirror();
+        const kept = await readMirrorFolder(graphId).catch(() => undefined);
+        const unmarked = await unmarkStoppedMirror(own, handle ?? (kept?.handle as FolderHandle | undefined));
         own?.dispose();
+        // The tab that asked has forgotten the folder already, and may since have chosen a new one.
+        if (by === "this tab") {
+            // Forgotten before the lock goes: a tab queued for the lock resumes the folder remembered.
+            await forgetMirrorFolder(graphId).catch(() => {});
+            await releaseFolder(kept?.handle);
+        }
+        releaseMirrorFolder();
+        notify(mirrorStoppedNotice({ by, unmarked }));
+    }
+
+    /** Stop the mirror and clear the workspace's hold on it. Returns the mirror and its folder. */
+    function detachMirror(): { own: LocalMirror | undefined; handle: FolderHandle | undefined } {
+        const own = mirror;
+        const handle = mirrorHandleInUse ?? mirrorNeedsPermission?.handle;
+        own?.stop();
         if (own) settleMirrorActivity(own);
         mirror = undefined;
         mirrorStatus = null;
         mirrorNeedsPermission = null;
         mirrorHandleInUse = undefined;
-        releaseMirrorFolder();
+        return { own, handle };
+    }
+
+    /**
+     * Take the marker out of a stopped mirror's folder, so the folder opens as a folder graph again.
+     * A running mirror takes it out itself once its pass under way has ended, so that pass cannot
+     * write it back; a mirror that is not running (waiting for permission, say) has no pass to wait
+     * for. Resolves whether the marker is gone.
+     */
+    function unmarkStoppedMirror(own: LocalMirror | undefined, folder: FolderHandle | undefined): Promise<boolean> {
+        const removal = own
+            ? own.unmark()
+            : folder
+              ? removeMirrorMarker(directoryAdapterFor(folder))
+              : Promise.resolve();
+        return removal.then(
+            () => true,
+            (err: unknown) => {
+                console.error("Could not remove the mirror's marker:", err);
+                return false;
+            },
+        );
+    }
+
+    /**
+     * Stop mirroring from a tab that does not hold the mirror. The folder is forgotten first, so no
+     * tab takes the mirror over when its holder lets go, and the holder is then signalled to stop
+     * and unmark the folder (mirror-stop.ts).
+     */
+    async function stopMirrorInAnotherTab() {
         const kept = await readMirrorFolder(graphId).catch(() => undefined);
+        releaseMirrorFolder();
+        mirrorHeldElsewhere = false;
         await forgetMirrorFolder(graphId).catch(() => {});
         await releaseFolder(kept?.handle);
-        notify("Stopped mirroring. The folder and contents remain in place.");
+        signalMirrorStop(graphId);
+        notify(mirrorStoppedNotice({ by: "signal sent", unmarked: false }));
     }
 
     /**
@@ -9079,6 +9299,9 @@
         resetFavourites();
         resetQuickNotes();
         noteInProgress.reset();
+        quickNoteOpen = false;
+        quickNoteDeliverer = null;
+        sharedNote = null;
         // Everything every packaged extension added to this graph is taken back (ADR 0121). Before
         // the bookmark list closes: the Task Editor is an extension's, stands outside the Layout, and
         // holds editors that store where their bookmarks are as they close.
@@ -9104,8 +9327,6 @@
         detachThemeEvents = undefined;
         detachTaskCommands?.();
         detachTaskCommands = undefined;
-        detachQuickNotesCommands?.();
-        detachQuickNotesCommands = undefined;
         detachBookmarkCommands?.();
         detachBookmarkCommands = undefined;
         detachPasteCommands?.();
@@ -9239,6 +9460,8 @@
                 serverGraph?.retryRefused();
                 void sendQueuedUploads();
                 resumeMirrorAfterOutage();
+                // Quick Notes held while offline go into the journal now (ADR 0230).
+                void drainQuickNotes();
                 if (phase === "error" && openFailedUnreachable) void retryOpen();
             }
         };
@@ -9533,6 +9756,20 @@
 {/if}
 
 <SidebarClosePrompt {sidebars} />
+
+{#if phase === "ready"}
+    <QuickNoteDialog
+        open={quickNoteOpen}
+        onclose={() => (quickNoteOpen = false)}
+        device={quickNoteDevice}
+        deliver={(note) => quickNotes().deliver(note)}
+        addFromHere={(note) => quickNotes().addFromHere(note)}
+        discard={(note) => quickNotes().discard(note)}
+        shared={quickNotesShared}
+        focusBox={quickNoteFocusBox}
+        onopenjournal={openQuickNoteInJournal}
+    />
+{/if}
 
 {#if resetDialogOpen}
     <ConfirmDialog

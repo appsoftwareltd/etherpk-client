@@ -1,7 +1,7 @@
 import { markdown } from '@codemirror/lang-markdown'
 import { describe, expect, it } from 'vitest'
 
-import { editorMarkdownExtensions } from './augmentations/scheme-url-autolink'
+import { editorMarkdownExtensions } from './augmentations/frontmatter-parse'
 import { fileLinkAtCaret, fileLinkForCaret } from './file-link-context'
 import { editorFixture as bareFixture } from './testing/editor-state-fixture'
 

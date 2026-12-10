@@ -197,6 +197,8 @@ img { max-width: 100%; height: auto; display: block; }
 .article-content pre code { padding: 0; background: none; font-size: inherit; }
 .article-content hr { border: 0; border-top: 1px solid var(--card-separator-color); margin: 2em 0; }
 .math-block { overflow-x: auto; margin: 1.5em 0; }
+/* A formula wider than the column scrolls in its own box: a grid keeps its baseline, its one column lets it shrink to the line, and the padding takes in KaTeX's overhang. */
+.math-inline { display: inline-grid; grid-template-columns: minmax(0, max-content); position: relative; box-sizing: border-box; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 0 0.15em; margin: 0 -0.15em; vertical-align: baseline; }
 mark { background: var(--mark); color: inherit; padding: 0 0.15em; border-radius: 2px; }
 
 /* Wikilinks and tasks. */

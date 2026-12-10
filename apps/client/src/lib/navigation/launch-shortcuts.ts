@@ -11,6 +11,10 @@
  *   would have opened anyway.
  * - `launch=<name>` asks the workspace to run one action once the graph is open, for a shortcut
  *   that is an action rather than a document. The workspace removes it from the address after.
+ * - `launch=note&at=<line>-<fingerprint>` on a [[Document URL]] is "Open in journal" after a
+ *   [[Quick Note]] is added from outside the workspace (ADR 0230): the entry opens with the note's
+ *   line in view, found by its number and its Block fingerprint as a Block's address finds it
+ *   (`block-link.ts`), so lines written above it since do not lose it.
  */
 
 export const INSTALLED_LAUNCH_PARAM = 'source'
@@ -22,8 +26,8 @@ export const WORKSPACE_LAUNCH_PARAM = 'launch'
 export const LAUNCH_SHORTCUTS = ['today', 'search', 'quick-note'] as const
 export type LaunchShortcut = (typeof LAUNCH_SHORTCUTS)[number]
 
-/** The shortcuts that are an action in the workspace rather than a document to open. */
-export const WORKSPACE_LAUNCHES = ['search', 'quick-note'] as const
+/** The actions the workspace runs from an address: the shortcuts that are no document to open, and "Open in journal". */
+export const WORKSPACE_LAUNCHES = ['search', 'quick-note', 'note'] as const
 export type WorkspaceLaunch = (typeof WORKSPACE_LAUNCHES)[number]
 
 /** The shortcut a query string names, or null when it names none or one this build does not know. */
@@ -53,4 +57,25 @@ export function withoutParams(search: string, names: readonly string[]): string 
     for (const name of names) params.delete(name)
     const rest = params.toString()
     return rest ? `?${rest}` : ''
+}
+
+/** The parameter that names the note's line for `launch=note`. */
+export const NOTE_AT_PARAM = 'at'
+
+/** A note's line in its entry's body (0-based), and its Block fingerprint when it was worked out. */
+export interface NoteAt {
+    line: number
+    fingerprint: string | null
+}
+
+/** The address that opens `documentPath` (a Document URL's path) with the note's line in view. */
+export function noteAddress(documentPath: string, at: NoteAt): string {
+    const params = new URLSearchParams({ [WORKSPACE_LAUNCH_PARAM]: 'note', [NOTE_AT_PARAM]: at.fingerprint ? `${at.line}-${at.fingerprint}` : String(at.line) })
+    return `${documentPath}?${params}`
+}
+
+/** The note's line a query string names, or null when it names none. */
+export function noteAtFrom(search: string): NoteAt | null {
+    const match = /^(\d+)(?:-([0-9a-f]{12}))?$/.exec(new URLSearchParams(search).get(NOTE_AT_PARAM) ?? '')
+    return match ? { line: Number(match[1]), fingerprint: match[2] ?? null } : null
 }

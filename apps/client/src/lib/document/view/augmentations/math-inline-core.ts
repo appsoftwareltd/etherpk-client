@@ -1,10 +1,16 @@
 /**
- * Inline Math delimiter scan (CONTEXT.md → Inline Math; ADR 0022). Line-local and pure:
- * a span is an unescaped `$`, non-empty trimmed content with no `$`, then an unescaped
- * closing `$` on the SAME line. An unclosed `$` (currency) is text; `\$` is text; an
- * empty pair (`$$`) is consumed as literal — which is what degrades `$$x$$` to plain
- * text with no backtracking. Content inside inline code spans is skipped. The host
- * additionally excludes lines inside fenced blocks (fence content is never inline math).
+ * Inline Math delimiter scan (CONTEXT.md → Inline Math; ADR 0022). Line-local and pure, and the
+ * one reading of `$…$` in EtherPK: the editor, the read-only lines, task tags, link buttons, spell
+ * check and the publisher (`publish/markdown/math-rule.ts`) all call it.
+ *
+ * Pandoc's rule, so that a line with two prices on it stays text:
+ * - A `$` opens maths when the character after it is not a space.
+ * - The maths ends at the next `$` on the line, which closes it only when the character before it
+ *   is not a space and the character after it is not a digit. Otherwise the opening `$` is text,
+ *   and the scan goes on from that next `$`, which may open maths of its own.
+ * - A `$` touching another `$` is text, so `$$x$$` reads as text: display maths is a `math` fence.
+ * - An escaped `\$`, and a `$` inside an inline code span, is text and neither opens nor closes.
+ * The host additionally excludes lines inside fenced blocks (fence content is never inline math).
  */
 
 export interface InlineMathSpan {
@@ -39,29 +45,36 @@ function codeSpanRanges(line: string): Array<[number, number]> {
     return ranges
 }
 
-export function scanInlineMath(line: string): InlineMathSpan[] {
-    const spans: InlineMathSpan[] = []
+/** Whether `c` is a space or a tab, or past the end of the line. */
+function isBlank(c: string | undefined): boolean {
+    return c === undefined || /\s/.test(c)
+}
+
+/** The line's dollar signs that can open or close maths: not escaped, not in inline code. */
+function delimiterDollars(line: string): number[] {
     const inCode = codeSpanRanges(line)
-    const inCodeSpan = (i: number) => inCode.some(([a, b]) => i >= a && i < b)
-    let i = 0
-    while (i < line.length) {
-        if (line[i] !== '$' || isEscaped(line, i) || inCodeSpan(i)) {
-            i++
-            continue
-        }
-        // An opener candidate: find the next unescaped `$` on the line (outside code spans).
-        let close = -1
-        for (let j = i + 1; j < line.length; j++) {
-            if (line[j] === '$' && !isEscaped(line, j) && !inCodeSpan(j)) {
-                close = j
-                break
-            }
-        }
-        if (close < 0) break // unclosed — currency; nothing further on the line can pair
-        const tex = line.slice(i + 1, close)
-        if (tex.trim().length > 0) spans.push({ from: i, to: close + 1, tex })
-        // An empty pair is consumed as literal (no backtracking) — degrades `$$x$$` to text.
-        i = close + 1
+    const dollars: number[] = []
+    for (let i = line.indexOf('$'); i !== -1; i = line.indexOf('$', i + 1)) {
+        if (!isEscaped(line, i) && !inCode.some(([a, b]) => i >= a && i < b)) dollars.push(i)
+    }
+    return dollars
+}
+
+export function scanInlineMath(line: string): InlineMathSpan[] {
+    const dollars = delimiterDollars(line)
+    const isDollar = new Set(dollars)
+    /** A `$` with another `$` beside it: part of `$$`, which is text. */
+    const touchesDollar = (i: number) => isDollar.has(i - 1) || isDollar.has(i + 1)
+    const opens = (i: number) => !touchesDollar(i) && !isBlank(line[i + 1])
+    const closes = (i: number) => !touchesDollar(i) && !isBlank(line[i - 1]) && !/[0-9]/.test(line[i + 1] ?? '')
+    const spans: InlineMathSpan[] = []
+    // Each opener's maths ends at the next delimiter, if that one can close it; otherwise the
+    // opener is text, and the next delimiter may open maths of its own.
+    for (let n = 0; n < dollars.length - 1; n++) {
+        const [from, close] = [dollars[n], dollars[n + 1]]
+        if (!opens(from) || !closes(close)) continue
+        spans.push({ from, to: close + 1, tex: line.slice(from + 1, close) })
+        n++ // the closing `$` is used
     }
     return spans
 }

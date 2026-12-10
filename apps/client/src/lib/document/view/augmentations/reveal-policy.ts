@@ -47,6 +47,8 @@
 import { type EditorState, type Extension, Facet, MapMode, StateEffect, StateField, type Transaction } from '@codemirror/state'
 import { EditorView, ViewPlugin } from '@codemirror/view'
 
+import { waitingForText } from '../waiting-for-text'
+
 // ── The keyboard: whether the editor has it ─────────────────────────────────────────────────
 
 /** The editor gained (true) or lost (false) the keyboard, in an editor that follows it ({@link followKeyboard}). */
@@ -326,14 +328,23 @@ export function requestedRevealed(state: EditorState, from: number, to: number):
 
 /**
  * Whether a transaction changed anything a reveal decision depends on: the text, the selection, a
- * request, a line kept drawn, the lines drawn or held without the keyboard, or the keyboard coming or
- * going in an editor that follows it. A consumer
- * that rebuilds on this, never on the selection alone, follows the focus rules too.
+ * request, a line kept drawn, the lines drawn or held without the keyboard, the keyboard coming or
+ * going in an editor that follows it, the editor becoming writable or read-only, or the editor's
+ * wait for its document's text ending. A consumer that rebuilds on this, never on the selection
+ * alone, follows the focus rules too.
+ *
+ * Writable or not decides what a widget draws (a table's grid and its controls, a picture's
+ * handles) and, for a table, whether it follows the caret at all. The wait decides it too: in the
+ * wait a table is drawn as its grid wherever the caret is. The wait ends with a reconfiguration that
+ * changes nothing else (`text-arriving.ts`), and in a file opened read-only it leaves the editor
+ * read-only, so a widget that rebuilt only on the other inputs kept what it drew in the wait.
  */
 export function revealInputsChanged(tr: Transaction): boolean {
     return (
         tr.docChanged ||
         tr.selection !== undefined ||
+        tr.startState.readOnly !== tr.state.readOnly ||
+        waitingForText(tr.startState) !== waitingForText(tr.state) ||
         tr.effects.some((e) => e.is(requestReveal) || e.is(revealFocus) || e.is(revealCellFocus)) ||
         tr.startState.facet(lineKeptDrawn) !== tr.state.facet(lineKeptDrawn) ||
         tr.startState.facet(drawnWithoutKeyboard) !== tr.state.facet(drawnWithoutKeyboard) ||

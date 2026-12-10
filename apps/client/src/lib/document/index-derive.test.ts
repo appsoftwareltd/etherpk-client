@@ -243,6 +243,13 @@ describe('Inline HTML is searched by its words, not its tags', () => {
         const { blocks, searchText } = deriveDoc('- <abbr>HTML</abbr> and `<b>code</b>`')
         expect(searchText.get(blocks[0].localId)).toBeUndefined()
     })
+
+    it('reads the body below Frontmatter by its words, as in a document without it', () => {
+        const { blocks, searchText } = deriveDoc('---\ntitle: <b>Garden</b>\n---\n- <b>water</b> the beans\n- plain line')
+        const water = blocks.find((b) => b.label.includes('the beans'))!
+        expect(searchText.get(water.localId)).toBe('- water the beans')
+        expect(searchText.get(blocks.find((b) => b.label === 'plain line')!.localId)).toBeUndefined()
+    })
 })
 
 describe('an Extension Fence is never read as writing (ADR 0138)', () => {

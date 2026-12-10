@@ -56,9 +56,11 @@ import { type Favourite, favouriteConcept } from '#lib/document/favourite-entry.
 import { withFrontmatterIdentity } from '#lib/document/frontmatter/identity.js'
 import { conceptKey, fileStem } from '#lib/storage/fs/identity.js'
 import type { DirectoryAdapter, Subdir } from '#lib/storage/fs/directory-adapter.js'
+import { ensureMirrorAgentInstructions } from '#lib/storage/fs/agents-md.js'
 
 import { RelayUnansweredError } from '#lib/sync/graph-sync.js'
 import { referencedAssetNames } from './mirror-assets'
+import { MIRROR_MARKER_FILE, mirrorMarkerText, removeMirrorMarker } from './mirror-marker'
 import {
     type MirrorDocument,
     type MirrorFile,
@@ -257,6 +259,14 @@ export interface LocalMirror {
     sync(): Promise<void>
     /** Stop mirroring. The folder is left exactly as it is. */
     stop(): void
+    /**
+     * Stop mirroring for good, as **Stop mirroring** does: stop, wait for a pass under way to end,
+     * then take the marker (`etherpk/mirror.json`) out of the folder, so the folder opens as a
+     * folder graph again. Waiting first matters: a pass still running could write the marker back
+     * after it was removed. Every other file stays, the note for agents in AGENTS.md included,
+     * which says the folder is read only only while the marker is there.
+     */
+    unmark(): Promise<void>
     dispose(): void
     status(): MirrorStatus
     onStatus(listener: (status: MirrorStatus) => void): () => void
@@ -289,6 +299,13 @@ export interface LocalMirrorOptions {
      * changes it on a running mirror.
      */
     excludeProtected?: boolean
+    /**
+     * Mark the folder as this graph's [[Local Mirror]]: every full pass writes `etherpk/mirror.json`
+     * with the graph's id and name before any document (mirror-marker.ts), and a note for coding
+     * agents into the root AGENTS.md and CLAUDE.md. Set for a mirror, never for an export, which is
+     * meant to open as a folder graph.
+     */
+    marker?: { graphId: string }
     /** Injectable for tests. */
     now?: () => number
 }
@@ -433,18 +450,24 @@ function isEbookMetadataFile(name: string): boolean {
     return name === EBOOK_BOOKMARKS_FILE || ebookHashFromStateFile(name) !== null
 }
 
+/** The files in `etherpk/` the mirror writes under one fixed name each. */
+const FIXED_METADATA_FILES: ReadonlySet<string> = new Set([
+    'settings.json',
+    'graph.json',
+    MIRROR_MARKER_FILE,
+    QUICK_NOTES_FILE,
+    BOOKMARKS_FILE,
+    DICTIONARY_FILE,
+    PROTECTION_FILE,
+])
+
 /** Whether a file in `etherpk/` is one {@link MirrorSource.metadata} writes or removes. */
 export function isMirrorMetadataFileName(name: string): boolean {
     return (
+        FIXED_METADATA_FILES.has(name) ||
         isPdfMetadataFile(name) ||
         isEbookMetadataFile(name) ||
         personalRecordsFromFileName(name) !== null ||
-        name === 'settings.json' ||
-        name === 'graph.json' ||
-        name === QUICK_NOTES_FILE ||
-        name === BOOKMARKS_FILE ||
-        name === DICTIONARY_FILE ||
-        name === PROTECTION_FILE ||
         themeIdOfFileName(name) !== null
     )
 }
@@ -745,7 +768,7 @@ export function createLocalMirror(
     async function runSync(sweep: boolean, check: boolean): Promise<boolean> {
         // Read once: a switch made while this pass runs is the next pass's (ADR 0216).
         const excluding = excludeProtected
-        await adapter.ensureSkeleton()
+        await prepareFolder(sweep)
         // A targeted pass writes one document's own change, so the folder cannot have moved
         // under it in a way that pass would act on; a full one always looks first.
         if (sweep || !disk) await refreshDisk()
@@ -1384,6 +1407,29 @@ export function createLocalMirror(
         }
     }
 
+    /**
+     * Say in the folder what it is: the marker any EtherPK given the folder reads before opening it
+     * (mirror-marker.ts), and the note for agents in AGENTS.md and CLAUDE.md. Both are written only
+     * when their bytes would change, and only for a mirror: an export has no marker. Nothing is
+     * written once the mirror was stopped, so a pass under `unmark` cannot write the marker back;
+     * the pass itself stops at its next check.
+     */
+    async function markFolder(): Promise<void> {
+        const marker = options.marker
+        if (!marker || halted()) return
+        await writeTextIfChanged(MIRROR_MARKER_FILE, mirrorMarkerText({ graphId: marker.graphId, name: source.metadata?.()?.name }))
+        await ensureMirrorAgentInstructions(adapter)
+    }
+
+    /**
+     * The four subfolders, and on a full pass the marker and the note for agents, first, so a folder
+     * a failed first pass left half-written already says it is a mirror.
+     */
+    async function prepareFolder(sweep: boolean): Promise<void> {
+        await adapter.ensureSkeleton()
+        if (sweep) await markFolder()
+    }
+
     async function writeIfChanged(name: string, value: Record<string, unknown> | undefined): Promise<void> {
         if (!value) return
         await writeTextIfChanged(name, `${JSON.stringify(value, null, 2)}\n`)
@@ -1514,6 +1560,18 @@ export function createLocalMirror(
         if (queued && !paused) schedule(debounceMs)
     }
 
+    function stop(): void {
+        running = false
+        continuous = false
+        retrying = undefined
+        disarmCatchUp()
+        if (timer) clearTimeout(timer)
+        timer = undefined
+        detach?.()
+        detach = undefined
+        announce()
+    }
+
     return {
         start() {
             // A paused mirror is not started over the top of its pause: `resume` is the way back,
@@ -1553,16 +1611,12 @@ export function createLocalMirror(
             }
             if (sweepPending) await pump()
         },
-        stop() {
-            running = false
-            continuous = false
-            retrying = undefined
-            disarmCatchUp()
-            if (timer) clearTimeout(timer)
-            timer = undefined
-            detach?.()
-            detach = undefined
-            announce()
+        stop,
+        async unmark() {
+            stop()
+            // A pass that fails has already been caught and reported in runPass.
+            await inFlight
+            await removeMirrorMarker(adapter)
         },
         dispose() {
             disposed = true

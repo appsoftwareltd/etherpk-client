@@ -12,6 +12,7 @@ import { readKnownGraphFolders } from '#lib/storage/folder-ownership.js'
 import { releaseFolder } from '#lib/storage/release-folder.js'
 import type { GraphRecord, GraphRegistry } from '#lib/storage/graph-registry.js'
 import { findFolderOwner, type FolderOwner, openAsFolderGraphRefusal } from '#lib/storage/synced/mirror-takeover.js'
+import { findMirrorMarker, markedMirrorRefusal } from '#lib/storage/synced/mirror-marker.js'
 
 export type RechosenFolder = { kind: 'refused'; message: string } | { kind: 'graph'; graph: GraphRecord }
 
@@ -25,6 +26,9 @@ export async function rechooseGraphFolder(graph: GraphRecord, folder: FolderHand
     const others = (await readKnownGraphFolders()).filter((known) => known.owner.graphId !== graph.id)
     const owner = await findFolderOwner(folder, others)
     if (owner) return { kind: 'refused', message: ownedRefusal(folder.name, graph.name, owner) }
+    // Another device's mirror is known by its marker alone, and its next pass would undo this graph's edits.
+    const marked = await findMirrorMarker(treeAdapterFor(folder))
+    if (marked) return { kind: 'refused', message: markedMirrorRefusal(folder.name, marked) }
     if ((await treeAdapterFor(folder).stat('etherpk'))?.kind !== 'directory') {
         return { kind: 'refused', message: `“${folder.name}” holds no EtherPK graph, so it is not the folder of “${graph.name}”. Choose another folder.` }
     }

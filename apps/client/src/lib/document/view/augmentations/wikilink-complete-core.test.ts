@@ -6,7 +6,9 @@ import {
     closingBracketOffset,
     enclosingLinkClose,
     isInFrontmatter,
+    INITIALS_SCORE,
     matchScore,
+    matchTermsScore,
     strongerMatchesOnly,
     openWikilinkContext,
     queryForWikilinkCompletion,
@@ -132,13 +134,47 @@ describe('isInFrontmatter', () => {
 })
 
 describe('matchScore', () => {
-    it('ranks exact › prefix › substring › subsequence, and rejects non-matches', () => {
+    it('ranks exact › prefix › substring › word starts, and rejects non-matches', () => {
         expect(matchScore('Physics', 'physics')).toBe(400) // exact (case-insensitive)
         expect(matchScore('Physics', 'phy')).toBe(300) // prefix
         expect(matchScore('Astrophysics', 'phy')!).toBeLessThan(300) // later substring
-        expect(matchScore('Astrophysics', 'phy')!).toBeGreaterThan(50)
-        expect(matchScore('Pathway', 'phy')).toBe(50) // subsequence p..h..y (no 'phy' substring)
+        expect(matchScore('Astrophysics', 'phy')!).toBeGreaterThan(INITIALS_SCORE)
         expect(matchScore('Chemistry', 'phy')).toBeNull() // no match
+    })
+
+    it('matches letters in order only where each run of them starts a word', () => {
+        // q starts Quantum and m starts Mechanics; "qua" and "me" are the starts of the two words.
+        expect(matchScore('Quantum Mechanics', 'qm')).toBe(INITIALS_SCORE)
+        expect(matchScore('Quantum Mechanics', 'quame')).toBe(INITIALS_SCORE)
+        expect(matchScore('Kitchen-Garden-Shed', 'kgs')).toBe(INITIALS_SCORE)
+        // A word may be skipped, but the order holds: m does not come before q.
+        expect(matchScore('Quantum Field Mechanics', 'qm')).toBe(INITIALS_SCORE)
+        expect(matchScore('Quantum Mechanics', 'mq')).toBeNull()
+        // Scattered letters inside one word no longer match: b..l..g is not Blog.
+        expect(matchScore('Blog', 'blg')).toBeNull()
+        expect(matchScore('Pathway', 'phy')).toBeNull()
+        // Each run starts a later word than the one before it.
+        expect(matchScore('Garden', 'gg')).toBeNull()
+    })
+
+    it('matches several words in any order, each held by the name', () => {
+        const inOrder = matchScore('Garden Notes', 'garden notes')!
+        const reversed = matchScore('Garden Notes', 'notes garden')!
+        expect(inOrder).toBe(400)
+        expect(reversed).toBeGreaterThan(INITIALS_SCORE)
+        // Below a name that holds the words as typed, together.
+        expect(reversed).toBeLessThan(matchScore('Cigar Box', 'gar')!)
+        // Words at word starts rank above a word held inside another word.
+        expect(matchScore('Garden Notes', 'not gar')!).toBeGreaterThan(matchScore('Garden Notes', 'ote gar')!)
+        expect(matchScore('Garden Notes', 'ote gar')!).toBeGreaterThan(INITIALS_SCORE)
+        // Every word must be held.
+        expect(matchScore('Garden Notes', 'notes kitchen')).toBeNull()
+        expect(matchScore('Quantum Mechanics', 'qua mec')!).toBeGreaterThan(INITIALS_SCORE)
+    })
+
+    it('mixes a word matched by its starts with words held as typed', () => {
+        expect(matchScore('Quantum Mechanics Notes', 'notes qm')).toBe(INITIALS_SCORE)
+        expect(matchScore('Quantum Mechanics Notes', 'notes zz')).toBeNull()
     })
 
     it('matches everything on an empty query', () => {
@@ -157,14 +193,32 @@ describe('matchScore', () => {
     })
 })
 
+describe('matchTermsScore', () => {
+    const phrase = (text: string) => ({ text, phrase: true })
+    const word = (text: string) => ({ text, phrase: false })
+
+    it('matches a quoted phrase only as typed, together and in order', () => {
+        expect(matchTermsScore('Garden Notes', 'garden notes', [phrase('garden notes')])).toBe(400)
+        expect(matchTermsScore('Kitchen Garden Notes', 'garden notes', [phrase('garden notes')])).toBeGreaterThan(INITIALS_SCORE)
+        expect(matchTermsScore('Garden Notes', 'notes garden', [phrase('notes garden')])).toBeNull()
+        // A phrase is never matched by the starts of its words.
+        expect(matchTermsScore('Garden Notes', 'gn', [phrase('gn')])).toBeNull()
+    })
+
+    it('matches a phrase and a word in any order', () => {
+        expect(matchTermsScore('Kitchen Garden Notes', 'notes kitchen garden', [word('notes'), phrase('kitchen garden')])).toBeGreaterThan(INITIALS_SCORE)
+        expect(matchTermsScore('Kitchen Garden Notes', 'notes garden kitchen', [word('notes'), phrase('garden kitchen')])).toBeNull()
+    })
+})
+
 describe('strongerMatchesOnly', () => {
-    it('drops subsequence matches when a prefix, word-start or substring match exists', () => {
-        const scores = [300, 50, 191, 50, 249]
+    it('drops word-start-letter matches when a prefix, word-start or substring match exists', () => {
+        const scores = [300, INITIALS_SCORE, 191, INITIALS_SCORE, 249]
         expect(strongerMatchesOnly(scores, (s) => s)).toEqual([300, 191, 249])
     })
 
-    it('keeps subsequence matches when nothing matches better', () => {
-        expect(strongerMatchesOnly([50, 50], (s) => s)).toEqual([50, 50])
+    it('keeps word-start-letter matches when nothing matches better', () => {
+        expect(strongerMatchesOnly([INITIALS_SCORE, INITIALS_SCORE], (s) => s)).toEqual([INITIALS_SCORE, INITIALS_SCORE])
     })
 
     it('keeps everything for an empty query, where every score is 0', () => {
@@ -210,8 +264,9 @@ describe('rankWikilinkCompletions', () => {
             { display: 'Bed Easter Ants Notes Shed', key: 'bed easter ants notes shed', kind: 'page' },
         ]
         expect(rankWikilinkCompletions(graph, 'beans').map((r) => r.label)).toEqual(['Beans Plan', 'beans'])
-        // With no name holding "bens", the letters-in-order matches are all there is, so they stay.
-        expect(rankWikilinkCompletions(graph, 'bens').map((r) => r.label)).toEqual(['Beans Plan', 'Bed Easter Ants Notes Shed', 'bens'])
+        // With no name holding "bens", the word-start letters are all there is, so they stay. Beans
+        // Plan is not one: b..e..n..s sit inside the one word Beans.
+        expect(rankWikilinkCompletions(graph, 'bens').map((r) => r.label)).toEqual(['Bed Easter Ants Notes Shed', 'bens'])
     })
 
     it('ranks an exact match (even an alias) above a mere prefix match', () => {

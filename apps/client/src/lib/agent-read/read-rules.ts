@@ -16,7 +16,7 @@ import type { ConceptCandidate, DbBacklinkGroup, PropertyKeyInfo, PropertyMatch 
 import type { SearchCountResult, SearchTextResult } from '#lib/document/index-worker/client.js'
 import { documentProtection } from '#lib/document/protection/cipher-fence.js'
 import { containsCipherFence } from '#lib/document/protection/fence-info.js'
-import { type PropertyFilter, parseSearchQuery } from '#lib/document/search-query.js'
+import { type ParsedSearchQuery, type PropertyFilter, parseSearchQuery } from '#lib/document/search-query.js'
 
 /** Documents one listing returns at most; the caller pages for more. */
 export const LIST_PAGE_LIMIT = 200
@@ -163,14 +163,19 @@ export interface TextSearchOutput {
     hasMore: boolean
 }
 
+/** `query` as text search reads it: the [[Property Filter]]s on keys the graph uses, and the words left for the index. */
+export async function readTextQuery(index: Pick<TextSearchIndex, 'propertyKeys'>, query: string): Promise<ParsedSearchQuery> {
+    const keys = await index.propertyKeys()
+    return parseSearchQuery(query, new Set(keys.map((info) => info.key.toLowerCase())))
+}
+
 /**
  * A page of the documents whose text matches `query`, as [[Search]] reads it: a `key:value` term
  * whose key some unprotected document carries is a [[Property Filter]] (ADR 0107), and anything
  * else is words. The index holds no protected text, so no answer here can quote one.
  */
 export async function searchText(index: TextSearchIndex, query: string, offset: number, limit: number): Promise<TextSearchOutput> {
-    const keys = await index.propertyKeys()
-    const { words, filters } = parseSearchQuery(query, new Set(keys.map((info) => info.key.toLowerCase())))
+    const { words, filters } = await readTextQuery(index, query)
     if (filters.length > 0 && words.trim() === '') {
         const documents = await index.propertyMatch(filters)
         return {

@@ -1,7 +1,7 @@
 import { parser } from '@lezer/markdown'
 import { describe, expect, it } from 'vitest'
 
-import { editorMarkdownExtensions } from './scheme-url-autolink'
+import { editorMarkdownExtensions } from './frontmatter-parse'
 
 const markdown = parser.configure(editorMarkdownExtensions)
 

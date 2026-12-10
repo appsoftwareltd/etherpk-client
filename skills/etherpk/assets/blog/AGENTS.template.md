@@ -8,7 +8,7 @@ anywhere else, so an edit made here is the edit, and a corrupted file is corrupt
 The user documentation is at <https://docs.etherpk.com> - the pages that matter for editing
 these files are linked at the end of this section.
 
-The files are in the **EtherPK Format**, version 2. This section describes it in full for an
+The files are in the **EtherPK Format**, version 3. This section describes it in full for an
 agent working here, and its specification, with an example folder to check a program against, is
 at <https://docs.etherpk.com/etherpk-format>.
 
@@ -48,8 +48,8 @@ AGENTS.md                                     this file
 - Keep both `journals/` and `pages/`, even when one is empty. Git does not keep an empty folder,
   so an empty one holds a `.gitkeep` file when the graph is in a git repository. Leave it there.
 - `etherpk/` is app-internal. `settings.json` holds graph settings (default image size, code
-  language, favourites). `quick-notes.json` holds quick notes the user has not yet moved into a
-  journal - EtherPK rewrites it whole, so do not edit it. `bookmarks.json` holds the user's
+  language, favourites). `quick-notes.json` holds quick notes waiting to be written into the
+  journal. EtherPK writes them there itself and rewrites the file whole, so do not edit it. `bookmarks.json` holds the user's
   bookmarks, the lines they marked to come back to. EtherPK writes it, so do not edit it. `pdf-<hash>.json` holds the
   user's annotations and form values on one PDF, under the hash of its bytes, and `pdf-bookmarks.json`
   the pages they marked across every PDF. EtherPK writes both, so do not edit them, and do not change
@@ -283,7 +283,10 @@ the block's content column. The info-string picks the rendering: any language na
 highlighted, ` ```mermaid ` is drawn as a diagram, ` ```math ` is typeset as LaTeX (`latex`
 and `tex` are not), and ` ```etherpk-cipher ` is a protected document (below). To put backticks
 inside a block, open it with four. Inline maths is `$...$` on one line - there is no `$$`
-block form.
+block form. The opening `$` has a character other than a space after it, and the closing `$` has
+one before it and no digit after it, so `costs $5 and $10` is two prices, not maths. A `$`
+touching another `$`, an escaped `\$` and a `$` in inline code are text. A task tag inside inline
+maths is part of the formula.
 
 **Apps.** A ` ```app ` block holds an HTML document that EtherPK runs as a small app, where the
 block is, while the cursor is outside it: markup, `<style>` and `<script>`, as a browser reads

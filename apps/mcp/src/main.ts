@@ -59,6 +59,7 @@ import {
 import { CLI_OPTIONS } from './cli-options'
 import { describeConnectionFailure } from './connection-errors'
 import { forgetLoginSecrets, loginCredentials, saveLogin, upgradeToAgentToken } from './logins'
+import { mirrorFolderRefusal } from './mirror-folder'
 import { systemSecretStore } from './secret-store'
 
 import { MODEL, loadEmbeddingModel, removeSemantic, semanticSetupStatus, setupSemantic, whenSemanticSetUp } from './embedder'
@@ -793,9 +794,7 @@ type NameLookups = Map<string, { graphId: string; name: string | null }>
  */
 async function findGraph(request: GraphRequest, names: NameLookups = new Map()): Promise<FoundGraph> {
     if (request.kind === 'folder') {
-        if (!(await isGraphFolder(request.path))) {
-            throw new Error(`${request.path} is not an EtherPK graph folder: it has no pages/ and journals/ directories. Open the folder in EtherPK once to make it one, then serve it.`)
-        }
+        await assertServableFolder(request.path)
         return { target: { kind: 'folder', path: request.path }, cacheDir: folderCacheDir(process.env, request.path), hostArgs: ['--folder', request.path] }
     }
     const login = selectLogin(await readConfigOrThrow(defaultConfigPath()), request.server)
@@ -977,14 +976,25 @@ async function hostCommand(args: ServeArgs & { name?: string }): Promise<void> {
 }
 
 /**
+ * Throw, in words the person can act on, unless `path` is a graph folder this process may serve:
+ * one with pages/ and journals/, and not a Local Mirror's folder, whose edits the mirror would
+ * overwrite (mirror-folder.ts).
+ */
+async function assertServableFolder(path: string): Promise<void> {
+    if (!(await isGraphFolder(path))) {
+        throw new Error(`${path} is not an EtherPK graph folder: it has no pages/ and journals/ directories. Open the folder in EtherPK once to make it one, then serve it.`)
+    }
+    const refusal = await mirrorFolderRefusal(path, CMD)
+    if (refusal) throw new Error(refusal)
+}
+
+/**
  * A graph folder: no sign-in and no server ([[2026-09-18 Headless Client Serves A Local
  * Folder]]). The folder is what it is; the CLI never creates a skeleton in whatever directory
  * was mistyped. The index lives under the cache root, keyed by the folder's path.
  */
 async function openFolderGraph(path: string): Promise<HostedGraph> {
-    if (!(await isGraphFolder(path))) {
-        throw new Error(`${path} is not an EtherPK graph folder: it has no pages/ and journals/ directories. Open the folder in EtherPK once to make it one, then serve it.`)
-    }
+    await assertServableFolder(path)
     console.error(`etherpk-mcp: opening folder ${path}…`)
     const graph = await openHeadlessFolder({
         adapter: createNodeDirectoryAdapter(path),

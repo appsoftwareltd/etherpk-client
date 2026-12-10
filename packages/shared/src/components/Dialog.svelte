@@ -164,9 +164,21 @@
     function onBackdropClick() {
         if (dismissible) close();
     }
+
+    // A press on the backdrop, or on the page's root past everything drawn, would move the keyboard
+    // to the page under the dialog, which the dialog keeps out of reach: a press that is not a click
+    // (a drag that ends on the panel or off the window) then leaves the dialog open with the keyboard
+    // nowhere in it. Such a press keeps focus where it is. Only the dialog on top takes it.
+    function onDocumentPress(event: MouseEvent) {
+        if (!place?.isTop()) return;
+        const target = event.target;
+        const backdrop = target instanceof HTMLElement && target.hasAttribute("data-dialog-backdrop");
+        if (backdrop || target === document.documentElement || target === document.body) event.preventDefault();
+    }
 </script>
 
 <svelte:window onkeydown={open ? onKeydown : undefined} />
+<svelte:document onmousedowncapture={open ? onDocumentPress : undefined} />
 
 {#if open}
     <!--

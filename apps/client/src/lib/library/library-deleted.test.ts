@@ -52,6 +52,17 @@ describe('listDeleted', () => {
         // A file's name is found by its words, whatever joins them.
         expect(listDeleted(rows, 'shed quote', 'all').map((row) => row.id)).toEqual(['a-quote'])
     })
+
+    it('lists a name matched only by the starts of its words while no name holds the text, as Search does', () => {
+        const planned = deletedRows({
+            documents: [{ docId: 'd-plan', identity: { kind: 'page' as const, title: 'Garden Plan', aliases: [] }, deletedAt: '2026-12-04T10:00:00.000Z', newestVersionId: 'v1', removeAt: null }],
+            assets: [{ assetId: 'a-photo', name: 'photo-lake-at-night.jpg', size: 10, deletedAt: '2026-12-05T10:00:00.000Z', removeAt: null }],
+        })
+        // p, l, a and n start the words of photo-lake-at-night.jpg, but Garden Plan holds plan.
+        expect(listDeleted(planned, 'plan', 'all').map((row) => row.id)).toEqual(['d-plan'])
+        // Alone, the starts of words are all there is, so the photo is listed.
+        expect(listDeleted(planned, 'plan', 'files').map((row) => row.id)).toEqual(['a-photo'])
+    })
 })
 
 /** Version History, with one document whose name is taken, one file removed for good and one refusal. */

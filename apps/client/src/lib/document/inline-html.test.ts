@@ -122,4 +122,20 @@ describe('Inline HTML: what search reads', () => {
     it('leaves HTML that is shown as text alone', () => {
         expect(withoutInlineHtml('<abbr>HTML</abbr> and `<b>code</b>`')).toBe('<abbr>HTML</abbr> and `<b>code</b>`')
     })
+
+    // Frontmatter is one opaque block to the parser search uses, as it is to the editor's: a tag in
+    // the metadata is YAML text, and the body below it is read as usual. Search reads it with no
+    // YAML grammar loaded (the Headless Client has none), and these hold either way.
+    it('leaves a tag in Frontmatter as written, and takes the tags out of the body below it', () => {
+        expect(withoutInlineHtml('---\ntitle: <b>Garden</b>\n---\n- <b>water</b> the beans')).toBe('---\ntitle: <b>Garden</b>\n---\n- water the beans')
+        expect(inlineHtmlInSource('---\ntags: [<i>a</i>]\n---\n')).toEqual([])
+    })
+
+    it('reads an opener with no closer as the start of the body, not as Frontmatter', () => {
+        expect(withoutInlineHtml('---\n- <b>water</b> the beans')).toBe('---\n- water the beans')
+    })
+
+    it('reads a --- further down as markdown, not as Frontmatter', () => {
+        expect(withoutInlineHtml('- Kitchen\n\n---\n<i>Garden</i> notes\n---\n')).toBe('- Kitchen\n\n---\nGarden notes\n---\n')
+    })
 })

@@ -13,11 +13,11 @@ This folder holds what a program needs to check that it reads the format as Ethe
 
 The example covers a page named by its `title`, a page named by its file name, an alias, a scoped
 concept, a link inside code, inline HTML with a link inside it and a task holding it, an app
-block, tasks with priority, state and date tags, subtasks, task comments, a flashcard and a cloze. The specification describes each field of `expected.json`.
+block, tasks with priority, state and date tags, a task tag between two prices and one inside inline maths, subtasks, task comments, a flashcard and a cloze. The specification describes each field of `expected.json`.
 
 EtherPK's own tests read `example/` with the code the app runs and compare what they get with
 `expected.json`, in `apps/client/src/lib/storage/fs/format-example.test.ts`. The two files are for
-version 2 of the format.
+version 3 of the format.
 
 ## Licence
 

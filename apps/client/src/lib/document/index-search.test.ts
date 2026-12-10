@@ -115,6 +115,20 @@ describe('searchText', () => {
         ).toEqual(['2026-08-14', 'Orphaned Assets'])
     })
 
+    it('leaves out the blocks holding a word typed after a minus', () => {
+        // "orphaned" is in four documents; -chunks leaves out the two blocks that also say chunks.
+        const all = searchText(db, 'orphaned', 0, 10).groups
+        const without = searchText(db, 'orphaned -chunks', 0, 10).groups
+        expect(all.map((g) => g.concept)).toContain('2026-08-14')
+        expect(without.map((g) => g.concept)).not.toContain('2026-08-14')
+        expect(without.find((g) => g.concept === 'Orphaned Assets')?.matches).toBe(
+            all.find((g) => g.concept === 'Orphaned Assets')!.matches - 1,
+        )
+        expect(searchTextCount(db, 'orphaned -chunks').total).toBe(searchTextCount(db, 'orphaned').total - 1)
+        // Minus words alone search for nothing.
+        expect(searchText(db, '-chunks', 0, 10).groups).toEqual([])
+    })
+
     it('marks the matched run inside its snippet', () => {
         const hit = searchText(db, 'sweeping', 0, 10).groups[0].hits[0]
         expect(hit.snippet.filter((s) => s.match).map((s) => s.text)).toEqual(['sweeping'])

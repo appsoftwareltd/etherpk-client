@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { parseFrontmatter } from '#lib/storage/fs/frontmatter.js'
 import { aliasesOf } from '#lib/storage/fs/identity.js'
 
+import { scanInlineMath } from '#lib/document/view/augmentations/math-inline-core.js'
+
 import { convertAsNotes } from './asnotes'
 import type { ConvertedGraph, SourceFile } from './types'
 
@@ -161,6 +163,20 @@ describe('convertAsNotes', () => {
         it('imports .markdown files as pages', async () => {
             const graph = await convertAsNotes(workspace(src('Old Note.markdown', 'legacy')))
             expect(doc(graph, 'Old Note')).toMatchObject({ kind: 'page', fileName: 'Old Note.md' })
+        })
+    })
+
+    describe('dollar signs', () => {
+        // AS Notes draws any two dollar signs on a line as maths, even with a space inside them.
+        // EtherPK reads them as Pandoc does. Each body line is carried across unchanged, because
+        // rewriting one cannot tell two prices from a formula: a formula written with a space
+        // inside its dollar signs reads as text in EtherPK, as it does in an EtherPK graph.
+        it('carries prices and inline maths across as written', async () => {
+            const lines = '- the seeds cost $0.40, and the shed $10\n- the energy is $E=mc^2$\n- the area is $ x^2 $'
+            const graph = await convertAsNotes(workspace(src('Garden.md', lines)))
+            expect(doc(graph, 'Garden').text).toContain(lines)
+            const [prices, formula, spaced] = lines.split('\n').map((line) => scanInlineMath(line).map((span) => span.tex))
+            expect({ prices, formula, spaced }).toEqual({ prices: [], formula: ['E=mc^2'], spaced: [] })
         })
     })
 

@@ -694,6 +694,19 @@ export function quickNoteTextsIn(doc: Y.Doc): string[] {
     return texts
 }
 
+/**
+ * The member keys a root document holds lists for (ADR 0159): everyone who has kept a Favourite, a
+ * Quick Note, a Bookmark or a reading place in the graph. A member who never has is not named.
+ */
+export function memberKeysIn(doc: Y.Doc): string[] {
+    const keys = new Set<string>()
+    for (const name of doc.share.keys()) {
+        const list = memberListName(name)
+        if (list) keys.add(list.memberKey)
+    }
+    return [...keys]
+}
+
 /** An empty member key would name one list every member shares: the opposite of a per-person list. */
 function requireMemberKey(memberKey: string, what: string): void {
     if (memberKey === '') throw new Error(`${what}: a member key is required`)
@@ -939,8 +952,10 @@ function quickNotesOver(doc: Y.Doc, array: Y.Array<unknown>): QuickNotesList {
     return {
         list: () => sanitizeQuickNotes(array.toArray()),
         add(note) {
-            // `under` only when the note has one, so an unfiled note's element is unchanged.
-            array.push([{ id: note.id, text: note.text, createdAt: note.createdAt, ...(note.under ? { under: note.under } : {}) }])
+            // `under` and `device` only when the note has them, so an older note's element is unchanged.
+            array.push([
+                { id: note.id, text: note.text, createdAt: note.createdAt, ...(note.under ? { under: note.under } : {}), ...(note.device ? { device: note.device } : {}) },
+            ])
         },
         remove(ids) {
             // Highest index first, in one transaction, so earlier deletions do not shift

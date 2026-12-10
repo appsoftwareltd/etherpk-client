@@ -22,16 +22,19 @@
     import { openGraphFile } from "#lib/library/open-graph-file.js";
     import {
         enterRowIndex,
+        highlightAfterUpdate,
         namePageCount,
         namePageRows,
         pageTurnFor,
+        selectableResults,
         stepSearchHighlight,
         type SearchController,
+        type SearchSelectable,
         type SearchState,
     } from "../search";
     import { revealLine } from "../reveal";
     import type { PropertyValueInfo } from "../index-db";
-    import { describePropertyFilter, removeSearchTerm, type PropertyFilterTerm } from "../search-query";
+    import { describePropertyFilter, onlyLeavesOut, removeSearchTerm, type PropertyFilterTerm } from "../search-query";
     import {
         applySearchSuggestion,
         keyCompletion,
@@ -40,7 +43,16 @@
         type SearchSuggestion,
     } from "../search-suggest";
     import { iconSvg } from "#lib/surface/icons.js";
+    import { linkOpening } from "#lib/native/links.js";
+    import { externalLinkNote, PUBLIC_DOCS_URL } from "@appsoftwareltd/etherpk-shared";
+    import ExternalLinkMark from "@appsoftwareltd/etherpk-shared/external-link-mark";
     import { dialogStack, trapTab } from "@appsoftwareltd/etherpk-shared/ui";
+
+    /** What the empty box lists: the syntax Search reads, each as typed. */
+    const SEARCH_SYNTAX = ['"exact phrase"', "-word", "key:value", "-key:value"];
+    /** The user docs' section on that syntax. */
+    const SEARCH_HELP_URL = `${PUBLIC_DOCS_URL}/search#refine-a-search`;
+    const helpLinkNote = externalLinkNote(linkOpening("new-tab"));
 
     const { controller }: { controller: SearchController } = $props();
 
@@ -86,38 +98,21 @@
     // expected, but the prop is reactive) re-subscribes instead of leaking.
     $effect(() =>
         controller.subscribe((next) => {
-            const queryChanged = next.query !== untrack(() => search.query);
+            const previous = untrack(() => search);
             search = next;
             // A query change returns to the box, and so does closing. Text rows are not
             // selectable until they land, so an arrow press during the gap cannot select a row
-            // about to be replaced.
-            if (queryChanged || !next.open) activeIndex = null;
+            // about to be replaced. Rows that change for the same query (the files landing after
+            // the documents) keep the highlight on the row it was on, or return it to the box.
+            activeIndex = highlightAfterUpdate(previous, next, untrack(() => activeIndex));
         }),
     );
 
     const nameRows = $derived(namePageRows(search));
     const namePages = $derived(namePageCount(search));
 
-    /**
-     * One continuous selection across BOTH groups — ArrowDown from the last name row enters
-     * the text results. A name row opens a document; a text hit opens one at the block that
-     * matched, which is why the two carry different payloads.
-     */
-    type Selectable =
-        | { kind: "name"; target: string }
-        /** One of the graph's files, by its reference. */
-        | { kind: "file"; target: string }
-        | { kind: "hit"; target: string; line: number };
-
-    const selectable = $derived.by<Selectable[]>(() => {
-        const items: Selectable[] = nameRows.map((row) => ({ kind: row.kind === "file" ? "file" : "name", target: row.target }));
-        for (const group of search.textGroups) {
-            for (const hit of group.hits) {
-                items.push({ kind: "hit", target: group.concept, line: hit.line });
-            }
-        }
-        return items;
-    });
+    /** One continuous selection across BOTH groups, in the order `selectableResults` gives. */
+    const selectable = $derived<SearchSelectable[]>(selectableResults(search));
 
     /** Index of the first text hit, so the template can mark the right row active. */
     const hitOffset = $derived(nameRows.length);
@@ -134,7 +129,7 @@
         }
     });
 
-    function choose(item: Selectable | undefined) {
+    function choose(item: SearchSelectable | undefined) {
         if (!item) return;
         // Close FIRST: navigation must not be able to leave the modal covering the document
         // it just opened, whatever happens downstream.
@@ -658,13 +653,31 @@
                                 </button>
                             </li>
                         {:else}
-                            <li class="search__empty" data-testid="search-names-empty">
-                                {search.query.trim() === ""
-                                    ? "Type to search."
-                                    : search.filterTerms.length > 0
-                                      ? "No documents match these filters."
-                                      : "No names match."}
-                            </li>
+                            {#if search.query.trim() === ""}
+                                <!-- In place of "Type to search.": the syntax the box reads, which
+                                     an empty box has room for and a list of results does not. -->
+                                <li class="search__empty search__syntax" data-testid="search-syntax-hint">
+                                    {#each SEARCH_SYNTAX as token (token)}
+                                        <code class="search__syntax-token">{token}</code>
+                                    {/each}
+                                    <a
+                                        href={SEARCH_HELP_URL}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        aria-describedby="search-help-link-note"
+                                        class="gk-link search__syntax-help">Search help<ExternalLinkMark /></a
+                                    >
+                                    <span id="search-help-link-note" hidden>{helpLinkNote}</span>
+                                </li>
+                            {:else}
+                                <li class="search__empty" data-testid="search-names-empty">
+                                    {search.filterTerms.length > 0
+                                        ? "No documents match these filters."
+                                        : onlyLeavesOut(search.query)
+                                          ? "Add a word to search for."
+                                          : "No names match."}
+                                </li>
+                            {/if}
                         {/each}
                     </ul>
                 </section>
@@ -723,6 +736,10 @@
                     {:else if search.textStatus.kind === "too-short"}
                         <p class="search__empty" data-testid="search-text-short">
                             Type at least two characters to search inside your notes.
+                        </p>
+                    {:else if search.textStatus.kind === "only-left-out"}
+                        <p class="search__empty" data-testid="search-text-only-left-out">
+                            A word after a minus leaves out the notes that contain it.
                         </p>
                     {:else if search.textStatus.kind === "failed"}
                         <p class="search__empty" data-testid="search-text-failed">
@@ -1162,6 +1179,26 @@
     }
     .search__more {
         padding-left: 1.75rem;
+    }
+    /* The syntax line: each term as it is typed, in the code face, at the text floor. */
+    .search__syntax {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.375rem 0.75rem;
+    }
+    .search__syntax-token {
+        border-radius: 0.25rem;
+        padding: 0 0.375rem;
+        background: var(--gk-surface-2);
+        color: var(--gk-text-default);
+        font-family: var(--gk-mono);
+        font-size: 0.875rem;
+        white-space: nowrap;
+    }
+    .search__syntax-help {
+        margin-left: auto;
+        white-space: nowrap;
     }
     .search__note {
         border-top: 1px solid var(--gk-border-soft);

@@ -14,7 +14,7 @@
  */
 
 import { nameMatchKey } from '#lib/document/name-match.js'
-import { matchScore } from '#lib/document/view/augmentations/wikilink-complete-core.js'
+import { matchScore, strongerMatchesOnly } from '#lib/document/view/augmentations/wikilink-complete-core.js'
 import type { DeletedListing } from '#lib/sync/version-history/version-history.js'
 
 import { fileMatchKey } from './library-file-list'
@@ -66,9 +66,11 @@ export function listDeleted(rows: readonly DeletedRow[], filter: string, show: D
     // Files tab matches one. A document's name is matched as it is everywhere.
     const key = (row: DeletedRow, text: string) => (row.kind === 'file' ? fileMatchKey(text) : nameMatchKey(text))
     if (nameMatchKey(filter) === '') return ofKind
-    return ofKind
+    const matches = ofKind
         .map((row, order) => ({ row, order, score: matchScore(key(row, row.name), key(row, filter)) }))
         .filter((match): match is { row: DeletedRow; order: number; score: number } => match.score !== null)
+    // A name matched only by the starts of its words is listed only while no name holds the text.
+    return strongerMatchesOnly(matches, (match) => match.score)
         .sort((a, b) => b.score - a.score || a.order - b.order)
         .map((match) => match.row)
 }

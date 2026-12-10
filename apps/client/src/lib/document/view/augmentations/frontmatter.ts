@@ -3,7 +3,7 @@
  * shaded panel, the same monospace, and its `---` delimiters **visible and dimmed** exactly as a
  * fence's backticks are. Never hidden: that was the complaint this exists to answer.
  *
- * The block itself is a real node in the tree (`frontmatter-parse.ts`), so this module only has
+ * The block itself is a real node in the tree (`frontmatter/frontmatter-block.ts`), so this module only has
  * to paint it. Everything that made the old behaviour wrong — the vanishing closing delimiter,
  * YAML values rendered as markdown — is fixed by the parse rather than patched here.
  *
@@ -41,7 +41,7 @@ import { isOwnEditing } from '../own-editing'
 import { isFindReplace } from '../../find/find-edit'
 import { frontmatterProblemsField, showFrontmatterProblems } from './frontmatter-assist'
 import { type EpisodeEnd, FrontmatterEpisode } from './frontmatter-episode'
-import { FRONTMATTER_MARK, FRONTMATTER_NODE } from './frontmatter-parse'
+import { FRONTMATTER_MARK, FRONTMATTER_NODE } from '../../frontmatter/frontmatter-block'
 
 export interface FrontmatterOptions {
     /**

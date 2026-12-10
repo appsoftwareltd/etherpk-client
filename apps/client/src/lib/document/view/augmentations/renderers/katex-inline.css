@@ -1,0 +1,32 @@
+/*
+ * Inline maths that is wider than its line scrolls inside a box of its own, so it never widens the
+ * line, the pane or the page (Editor Content Rules → Rendered fences and Inline Math). KaTeX draws a
+ * formula as boxes that do not wrap, and breaks a line only at a top-level `+` or `=`.
+ *
+ * - `inline-grid`, not `inline-block`: a scroll container that is an inline block sits on its bottom
+ *   edge rather than on the formula's baseline, which lifts the formula above the words beside it.
+ *   A grid keeps the baseline of its content.
+ * - One column from nothing up to the formula's width: the box is as wide as the formula where the
+ *   line has room, and as wide as the line where it has not. Its narrowest width is then nothing,
+ *   so a parent that sizes itself to the narrowest width of what it holds (the editor's text, a
+ *   flex or grid row, a table cell) is not widened to the formula. `max-width` alone does not do
+ *   that: it says nothing about the narrowest width.
+ * - The padding takes in the few pixels KaTeX draws past the formula's own box on its slanted last
+ *   letter, which would otherwise give every formula a scrollbar; the negative margin keeps the
+ *   formula where it sat beside the words.
+ * - `position: relative` keeps KaTeX's hidden MathML, which is positioned, inside the box.
+ * - Hidden vertical overflow: KaTeX's struts give the box the formula's full height, and a scroll
+ *   container that is not hidden vertically would take a vertical scrollbar instead.
+ */
+.gk-math--inline {
+    display: inline-grid;
+    grid-template-columns: minmax(0, max-content);
+    position: relative;
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 0.15em;
+    margin: 0 -0.15em;
+    vertical-align: baseline;
+}

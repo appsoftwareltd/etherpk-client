@@ -4,16 +4,18 @@
  * wikilink completion popover renders `rankWikilinkCompletions`, and the Tasks View's
  * [[Name Filter]] and the Library match with `nameMatchKey`.
  *
- * Pure, so it unit-tests without a DOM. It reuses {@link matchScore} rather than growing a second
- * ranker - exact › prefix › word start › substring › subsequence is already the app's answer to
- * "how well does this match", and {@link strongerMatchesOnly} leaves out the letters-in-order
- * matches whenever a name holds the typed text. What it adds is **normalisation of the label before scoring**, which is what makes
+ * Pure, so it unit-tests without a DOM. It reuses the shared matcher (`matchTermsScore`) rather
+ * than growing a second ranker - exact › prefix › word start › substring › every word in any order
+ * › the starts of words is already the app's answer to "how well does this match", and
+ * {@link strongerMatchesOnly} leaves out the matches by the starts of words whenever a name holds
+ * the typed text. What it adds is **normalisation of the label before scoring**, which is what makes
  * a [[Scoped Concept]] findable by the words a human would type.
  *
  * It began as the Explorer's Quick Find box, which Search replaced (ADR 0139).
  */
 
-import { matchScore, strongerMatchesOnly } from './view/augmentations/wikilink-complete-core'
+import { queryTokens } from './search-query'
+import { matchTermsScore, strongerMatchesOnly, type MatchTerm } from './view/augmentations/wikilink-complete-core'
 import type { ConceptCandidate } from './index-db'
 
 /** How many rows a ranking returns; beyond this the query is not specific enough to be useful. */
@@ -36,6 +38,60 @@ export function nameMatchKey(concept: string): string {
         .trim()
 }
 
+/** What a typed query asks of names: [[Search]]'s quote marks and minus words, read as names read them. */
+export interface NameQuery {
+    /** The query without quote marks or minus words, folded by {@link nameMatchKey}: what a name is compared with whole. */
+    key: string
+    /** The name a New page row offers: as typed, without quote marks or minus words, spaces collapsed. */
+    name: string
+    /** The words, and the quoted phrases a name must hold as typed, folded. */
+    terms: MatchTerm[]
+    /** Words and phrases typed after a minus, folded: a name holding one as whole words is left out. */
+    excluded: string[]
+}
+
+/**
+ * Read a query the way [[Search]] reads one, for names. `"a phrase"` is matched as typed, together
+ * and in order, and its quote marks are never part of a name; an unclosed quote runs to the end, as
+ * while typing. A word or a quoted phrase straight after a minus (`-garden`, `-"seed tray"`) leaves
+ * out the names that hold it. A minus standing alone, or inside a word (`Seed-Garden`), is text.
+ */
+export function parseNameQuery(query: string): NameQuery {
+    const terms: MatchTerm[] = []
+    const excluded: string[] = []
+    const typed: string[] = []
+    for (const token of queryTokens(query)) {
+        const folded = nameMatchKey(token.text)
+        if (folded === '') continue
+        if (token.negated) {
+            excluded.push(folded)
+            continue
+        }
+        typed.push(token.text.trim())
+        // A word with links in it (`notes[[gift]]`) folds to two words, matched one by one as typed words are.
+        if (token.phrase) terms.push({ text: folded, phrase: true })
+        else for (const word of folded.split(' ')) terms.push({ text: word, phrase: false })
+    }
+    const name = typed.join(' ').replace(/\s+/g, ' ').trim()
+    return { key: nameMatchKey(name), name, terms, excluded }
+}
+
+/** Whether `key` holds `words` as whole words: not as the start or the end of a longer word. */
+export function holdsWholeWords(key: string, words: string): boolean {
+    const isWord = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}]/u.test(char)
+    for (let at = key.indexOf(words); at !== -1; at = key.indexOf(words, at + 1)) {
+        if (!isWord(key[at - 1]) && !isWord(key[at + words.length])) return true
+    }
+    return false
+}
+
+/** The match score of a name for a parsed query, or null when it does not match or holds a minus word. */
+export function nameQueryScore(name: string, query: NameQuery): number | null {
+    const key = nameMatchKey(name)
+    if (query.excluded.some((words) => holdsWholeWords(key, words))) return null
+    return matchTermsScore(key, query.key, query.terms)
+}
+
 /** `file` is one of the graph's files, which [[Search]] lists after the documents: never a row {@link rankNames} makes. */
 export type NameMatchRowKind = 'page' | 'journal' | 'alias' | 'pageless' | 'draft' | 'file'
 
@@ -47,6 +103,11 @@ export interface NameMatchRow {
     /** Secondary text: `→ Canonical` for an alias, the kind otherwise. */
     detail: string
     kind: NameMatchRowKind
+    /**
+     * How well the name matched (`matchTermsScore`), so the documents and the files of one names
+     * group can be held to one rule ({@link strongerMatchesOnly}). Absent on the `draft` row.
+     */
+    score?: number
     /**
      * The document the row opens is a [[Protected Document]], so the row wears a padlock. The
      * index's flag, passed through untouched (`ConceptCandidate.protected`): present only when
@@ -81,6 +142,26 @@ function referencesDetail(references: number | undefined): string {
     return n === 1 ? '1 reference' : `${n} references`
 }
 
+/** The row a matching candidate makes. */
+function nameRow(candidate: ConceptCandidate, score: number): NameMatchRow {
+    const isAlias = candidate.kind === 'alias'
+    return {
+        label: candidate.display,
+        // An alias opens the document it names, not a document called by the alias.
+        // A pageless concept opens under its own (majority-cased) display, which is
+        // the name its page will take when the Draft promotes.
+        target: isAlias ? (candidate.canonical ?? candidate.display) : candidate.display,
+        detail: isAlias
+            ? `→ ${candidate.canonical ?? ''}`
+            : candidate.kind === 'pageless'
+              ? referencesDetail(candidate.references)
+              : KIND_DETAIL[candidate.kind],
+        kind: candidate.kind,
+        score,
+        ...(candidate.protected ? { protected: true } : {}),
+    }
+}
+
 /**
  * Rank candidates for `query`, most relevant first, capped at {@link NAME_MATCH_LIMIT}.
  *
@@ -96,37 +177,16 @@ function referencesDetail(references: number | undefined): string {
  * here free rather than something rename has to clean up afterwards.
  */
 export function rankNames(candidates: readonly ConceptCandidate[], query: string): NameMatchRow[] {
-    const trimmed = query.trim()
-    if (trimmed === '') return []
-    const q = nameMatchKey(trimmed)
+    const parsed = parseNameQuery(query)
+    if (parsed.key === '') return []
 
     const scored: { row: NameMatchRow; score: number; rank: number; label: string }[] = []
     let exists = false
     for (const candidate of candidates) {
-        const key = nameMatchKey(candidate.display)
-        if (key === q) exists = true
-        const score = matchScore(key, q)
+        if (nameMatchKey(candidate.display) === parsed.key) exists = true
+        const score = nameQueryScore(candidate.display, parsed)
         if (score === null) continue
-        const isAlias = candidate.kind === 'alias'
-        scored.push({
-            row: {
-                label: candidate.display,
-                // An alias opens the document it names, not a document called by the alias.
-                // A pageless concept opens under its own (majority-cased) display, which is
-                // the name its page will take when the Draft promotes.
-                target: isAlias ? (candidate.canonical ?? candidate.display) : candidate.display,
-                detail: isAlias
-                    ? `→ ${candidate.canonical ?? ''}`
-                    : candidate.kind === 'pageless'
-                      ? referencesDetail(candidate.references)
-                      : KIND_DETAIL[candidate.kind],
-                kind: candidate.kind,
-                ...(candidate.protected ? { protected: true } : {}),
-            },
-            score,
-            rank: KIND_RANK[candidate.kind],
-            label: candidate.display,
-        })
+        scored.push({ row: nameRow(candidate, score), score, rank: KIND_RANK[candidate.kind], label: candidate.display })
     }
     const kept = strongerMatchesOnly(scored, (s) => s.score)
     kept.sort(
@@ -140,8 +200,9 @@ export function rankNames(candidates: readonly ConceptCandidate[], query: string
     //
     // Pageless concepts now count as existing. They are rows in their own right, and a draft
     // row underneath would lead to exactly the same Draft while showing less about it.
+    // The name as typed, without quote marks or minus words: a quote mark is never part of a name.
     if (!exists) {
-        rows.push({ label: trimmed, target: trimmed, detail: 'New page', kind: 'draft' })
+        rows.push({ label: parsed.name, target: parsed.name, detail: 'New page', kind: 'draft' })
     }
     return rows
 }
@@ -157,10 +218,10 @@ export const NAME_FILTER_LIMIT = 8
  * [[Pageless Concept]]s are offered too, since a wikilink is enough to give a concept tasks.
  */
 export function rankNameFilter(candidates: readonly ConceptCandidate[], query: string, limit = NAME_FILTER_LIMIT): ConceptCandidate[] {
-    const q = nameMatchKey(query)
-    if (q === '') return []
+    const parsed = parseNameQuery(query)
+    if (parsed.key === '') return []
     const matches = candidates
-        .map((candidate) => ({ candidate, score: matchScore(nameMatchKey(candidate.display), q) }))
+        .map((candidate) => ({ candidate, score: nameQueryScore(candidate.display, parsed) }))
         .filter((m): m is { candidate: ConceptCandidate; score: number } => m.score !== null)
     return strongerMatchesOnly(matches, (m) => m.score)
         .sort((a, b) => b.score - a.score || a.candidate.display.localeCompare(b.candidate.display))

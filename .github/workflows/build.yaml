@@ -202,6 +202,17 @@ jobs:
           for folder in ${FOLDERS}; do
             (cd "$folder" && pnpm pack --pack-destination "$RUNNER_TEMP/npm")
           done
+      # An installed Headless Client has only the packages its package.json lists in dependencies.
+      # npm, and pnpm by default, hoist the dependencies of dependencies where a bare import still
+      # finds them, so a bundle missing one starts here and fails for someone whose installer does
+      # not hoist. Install the tarball with pnpm, hoisting off, in an empty folder and start it.
+      - name: Start the packed Headless Client from a strict install
+        if: steps.registry.outputs.publish == 'true' && contains(steps.registry.outputs.folders, 'apps/mcp')
+        # The check stops an install after five minutes and the start after one; this is the backstop.
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          node apps/mcp/src/packed-start-check.ts "$RUNNER_TEMP"/npm/appsoftwareltd-etherpk-mcp-"$VERSION".tgz
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.registry.outputs.publish == 'true'
         with:

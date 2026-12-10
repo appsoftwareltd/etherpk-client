@@ -9,6 +9,21 @@ starts at 0.9.3.
 
 ### Client
 
+- **Quick notes go straight into today's journal.** **Add** writes the note at the end of today's
+  journal entry, or under the block linking the concept you choose in the new optional **Concept**
+  field, where your favourites are one-tap chips. A new entry starts with your Journal Template. The
+  box says where the note went, with **Open in journal**, and is ready for the next note. The
+  **Move all to today's journal** button and the date blocks it wrote are gone.
+- **Quick note is a dialog, and has a page of its own.** Alt+N and the new **Quick note** button in
+  the Activity Bar open it over whatever you are reading. Outside a graph, the installed app's
+  Quick note shortcut, ChromeOS note taking and the Graphs page open the Quick Note page, which also
+  takes what you share from other apps. On a shared graph the box says that members can read the
+  journal.
+- **Notes wait on the device that wrote them.** A note added offline, or to a graph that cannot be
+  reached, is listed under **Waiting to be added** on that device, and goes into the journal of the
+  day it was written on the next open that can reach it. Notes left in your quick notes list from
+  before go into the journal of their own days the same way. A note from a device that will not open
+  the graph again has **Add from this device**.
 - **Create a Task and Create a Flashcard from anywhere.** The Tasks view has **Create a Task** under
   its filters, and the Flashcards side bar has **Create a Flashcard**. Each starts with the concept
   the view is filtered to (and the Tasks view with any tags typed in its text filter), and puts the
@@ -68,9 +83,40 @@ starts at 0.9.3.
   maps, drawings and other extension content as **Publish** does. A map that cannot be drawn in the
   preview is a note on its page, where the whole preview was replaced by an error. In a pane too
   narrow for the file and the preview side by side, the preview goes under the file.
+- **Prices are no longer maths.** A dollar sign starts inline maths only when the next character
+  is not a space, and ends it only when the character before it is not a space and the next is not
+  a digit, as Pandoc reads them. A line with two prices on it, such as `$5 and $10`, stays text,
+  and a task tag between them now counts. A formula with a space just inside a dollar sign, such
+  as `$ x $`, is text now too: remove the spaces to keep it a formula. `$$x$$` is text on a
+  published site too, as in the editor.
+  This is version 3 of the EtherPK Format, and the `AGENTS.md` EtherPK writes into a graph folder
+  says so. A formula wider than the page scrolls sideways in its own box, in the editor, the
+  backlinks and every bundled publishing theme, where it made the whole page scroll.
 - **Extensions.** The Proposed API gains `context.journal.add`, `context.editor.blockAtCaret` and
   `replaceBlock`, a `concept` form field, and annotation actions that name a concept.
+- **Search lists closer name matches, and reads a minus.** Several words find a name that holds
+  them in any order, so `notes garden` finds Garden Notes, and a quoted name is matched as typed,
+  with no quote marks in the name a **New page** row offers. Letters typed in order match only at
+  the starts of words (`qm` for Quantum Mechanics, not `blg` for Blog), and a page or file matched
+  that way is listed only when no page or file holds the text. Wikilink completion, the Library's
+  Documents, Files and Deleted tabs and the Name Filter match names the same way. A word after a
+  minus (`-kitchen`) leaves out the blocks and names that contain it. Curly quote marks, as a phone
+  types them, quote a phrase as `"` does. The empty Search box lists the terms Search reads, with a
+  link to its help. A row highlighted with the arrow keys stays highlighted when the files arrive
+  under the pages.
+- **A Local Mirror's folder is marked on every device.** The mirror writes `etherpk/mirror.json`,
+  naming the graph, and an `AGENTS.md` and `CLAUDE.md` telling coding agents the folder is read
+  only. **Open folder** on any device, not only the one that set the mirror up, warns that the
+  folder is a one-way copy and offers **Import into a new graph** instead of opening it as a folder
+  graph, whose edits the mirror would overwrite. **Stop mirroring** removes the file, from any tab,
+  and so does removing the graph from the browser. `etherpk-mcp serve --folder` and
+  `publish --folder` refuse a mirror's folder and name the synced graph to serve instead. An export
+  has no such file and opens as before.
 - **Fixes.**
+  - A task, flashcard or quick note for a scoped concept, such as `[[Garden]] Tools`, goes under
+    the block for that concept already in the day's journal, where each started a new block.
+  - A press on the dimmed page around a dialog that does not close it, such as a drag that ends on
+    the dialog, leaves the keyboard in the dialog.
   - Opening a task in the Task Editor, or moving a card, no longer fails with "This task is not
     where it was read" just after the Tasks View or a board changes its filters.
   - Link suggestions after `[[`, and the names Search lists, leave out names that only have the
@@ -115,6 +161,23 @@ starts at 0.9.3.
     **External change**, is refused and says why.
   - The Task Editor's tag field reads "Add a tag…", where it said "Add another tag…" on a task
     with no tags.
+  - A page that opens with a table shows the table as a grid, with its row and column handles, as
+    soon as the page has loaded. A table on the page's first line showed its markdown until it was
+    clicked, and other tables had no handles until then.
+
+### Headless Client
+
+- **Fixes.**
+  - The Headless Client starts when it is installed without hoisting, such as with pnpm set to
+    `hoist=false` or with Yarn Plug'n'Play. It stopped at once with `Cannot find package
+    '@codemirror/lang-yaml'`.
+
+### Headless Client
+
+- **A minus word in a text search.** `search` in text mode leaves out the blocks that contain a
+  word or phrase typed after a minus (`-kitchen`, `-"seed tray"`). Minus words alone are refused
+  with `invalid_argument`, since they leave blocks out of nothing. Curly quote marks quote a phrase
+  as `"` does.
 
 ## 1.13.0 - 2026-12-09
 

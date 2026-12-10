@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { GraphRecord } from '#lib/storage/index.js'
 
-import { forgetGraphOnDevice, graphDeviceMemoryKeys, type ForgetGraphDeps } from './graph-device-memory'
+import { forgetGraphOnDevice, forgetMirrorOnDevice, graphDeviceMemoryKeys, type ForgetGraphDeps } from './graph-device-memory'
 
 function memoryStorage(entries: Record<string, string>): Storage {
     const values = new Map(Object.entries(entries))
@@ -97,5 +97,46 @@ describe('forgetGraphOnDevice', () => {
             'etherpk-app-approved:g1',
             'etherpk-app-starting:g1',
         ])
+    })
+})
+
+describe('forgetMirrorOnDevice', () => {
+    // Removing the graph ends its mirror as Stop mirroring does, so the folder loses its marker
+    // and opens as a folder graph on any device (ADR 0231).
+    function io(options: { held?: boolean; unmark?: () => Promise<void> } = {}) {
+        const calls: string[] = []
+        const handle = { name: 'Garden Mirror' }
+        return {
+            calls,
+            handle,
+            read: vi.fn(async () => (options.held === false ? undefined : { handle })),
+            unmark: vi.fn(async (folder: unknown) => {
+                calls.push(`unmark ${(folder as { name: string }).name}`)
+                await options.unmark?.()
+            }),
+            forget: vi.fn(async (id: string) => void calls.push(`forget ${id}`)),
+            release: vi.fn(async (folder: unknown) => void calls.push(`release ${(folder as { name: string } | undefined)?.name}`)),
+            log: vi.fn(),
+        }
+    }
+
+    it('takes the marker out of the mirror folder, then forgets and releases the folder', async () => {
+        const deps = io()
+        await forgetMirrorOnDevice('g1', deps)
+        expect(deps.calls).toEqual(['unmark Garden Mirror', 'forget g1', 'release Garden Mirror'])
+    })
+
+    it('still forgets the folder when the marker cannot be removed, and logs why', async () => {
+        const denied = new DOMException('no permission', 'NotAllowedError')
+        const deps = io({ unmark: async () => Promise.reject(denied) })
+        await forgetMirrorOnDevice('g1', deps)
+        expect(deps.calls).toEqual(['unmark Garden Mirror', 'forget g1', 'release Garden Mirror'])
+        expect(deps.log).toHaveBeenCalledWith(expect.stringContaining('mirror.json'), denied)
+    })
+
+    it('has nothing to unmark for a graph with no mirror folder', async () => {
+        const deps = io({ held: false })
+        await forgetMirrorOnDevice('g1', deps)
+        expect(deps.calls).toEqual(['forget g1', 'release undefined'])
     })
 })

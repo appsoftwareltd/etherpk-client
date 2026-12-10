@@ -10,7 +10,7 @@
  */
 
 import { nameMatchKey } from '#lib/document/name-match.js'
-import { matchScore } from '#lib/document/view/augmentations/wikilink-complete-core.js'
+import { matchScore, strongerMatchesOnly } from '#lib/document/view/augmentations/wikilink-complete-core.js'
 import { FILE_KINDS, type FileKind, type GraphFile, fileKindOf } from '#lib/storage/graph-files.js'
 
 import { type FileUsage, isUnused, useCount } from './file-usage'
@@ -100,9 +100,11 @@ export function listFiles(files: readonly GraphFile[], usage: FileUsage | null, 
     )
     const query = fileMatchKey(choice.filter)
     if (query === '') return ordered(shown, choice.sort, usage)
-    return shown
+    const matches = shown
         .map((file) => ({ file, score: matchScore(fileMatchKey(fileLabel(file)), query) }))
         .filter((match): match is { file: GraphFile; score: number } => match.score !== null)
+    // A file matched only by the starts of its words is listed only while no file holds the text.
+    return strongerMatchesOnly(matches, (match) => match.score)
         .sort((a, b) => b.score - a.score || byName(a.file, b.file))
         .map((match) => match.file)
 }

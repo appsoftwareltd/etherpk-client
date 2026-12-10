@@ -14,7 +14,7 @@
     import { isPickerCancel } from '#lib/storage/fs/picker-cancel.js'
     import { pickFolder, treeAdapterFor } from '#lib/storage/folder-access.js'
     import { appHeaderHiddenOnPhone } from '#lib/workspace/app-header.svelte.js'
-    import { examineChosenFolder, registerPlainFolder } from '#lib/plain/choose-folder.js'
+    import { chosenFolderRefusal, examineChosenFolder, registerPlainFolder } from '#lib/plain/choose-folder.js'
     import { FolderTooLargeToSearch, pathInFolder } from '#lib/plain/launched-file.js'
     import { releaseFile } from '#lib/native/file-ref.js'
     import { describeChosenFolderFailure } from '#lib/workspace/folder-open-copy.js'
@@ -47,7 +47,9 @@
             }
             const registry = createIdbPlainFolderRegistry()
             const chosen = await examineChosenFolder(folder, { plainFolders: () => registry.list(), knownFolders: () => readKnownGraphFolders(), treeOf: treeAdapterFor })
-            if (chosen.kind === 'refused') say(chosen.message)
+            // A Local Mirror's folder is refused too: a file edited there is put back by the mirror's next pass.
+            const refusal = chosenFolderRefusal(chosen, folder.name)
+            if (refusal) say(refusal)
             else if (chosen.kind === 'folder-graph') say(`${folder.name} is an EtherPK graph. Open it from the Graphs page, and its pages open there.`)
             else {
                 const held = chosen.kind === 'plain-folder' ? chosen.folder : await registerPlainFolder(folder, registry, () => crypto.randomUUID(), Date.now)

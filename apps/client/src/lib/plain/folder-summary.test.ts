@@ -8,6 +8,7 @@ const probe = (over: Partial<FolderProbe>): FolderProbe => ({
     hasEtherpkDir: false,
     hasJournalsAndPages: false,
     hasManagedAgentsSection: false,
+    mirror: null,
     format: 'markdown',
     counts: { markdown: 0, images: 0, pdfs: 0, ebooks: 0, other: 0 },
     skipped: [],

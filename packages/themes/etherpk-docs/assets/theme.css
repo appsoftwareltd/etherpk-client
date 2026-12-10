@@ -193,6 +193,8 @@ li.task.done { color: var(--text-muted); }
 .app { margin: 1rem 0; }
 .app-frame { display: block; width: 100%; border: 1px solid var(--border-strong); border-radius: 8px; }
 .math-block { overflow-x: auto; margin: 1rem 0; }
+/* A formula wider than the column scrolls in its own box: a grid keeps its baseline, its one column lets it shrink to the line, and the padding takes in KaTeX's overhang. */
+.math-inline { display: inline-grid; grid-template-columns: minmax(0, max-content); position: relative; box-sizing: border-box; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 0 0.15em; margin: 0 -0.15em; vertical-align: baseline; }
 
 /* Linked references, beneath the content. */
 .backlinks { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border-soft); }

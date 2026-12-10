@@ -64,7 +64,7 @@
          * text is safe and will land once the graph opens; a failed one says where to take it.
          */
         shareWaiting?: boolean
-        /** The waiting share has been added to Quick notes while the rest of the open carries on. */
+        /** The waiting share is held on this device while the rest of the open carries on; it goes into the journal after. */
         shareLanded?: boolean
         /**
          * Why the graph stopped syncing for good: what happened, and the way back in. Shown in
@@ -138,7 +138,7 @@
 {#snippet shareWaits()}
     {#if shareWaiting}
         <p data-testid="share-waiting" class="notice__share">
-            What you shared will go into Quick notes once the graph opens.
+            What you shared will go into the journal once the graph opens.
         </p>
     {/if}
 {/snippet}
@@ -157,9 +157,9 @@
         <!-- The share lands as soon as the graph's store is reachable, before the index and the
              presenter, so the line flips to "Added" while the sweep is still running. -->
         {#if shareLanded}
-            <p data-testid="share-landed" class="notice__share">Added to Quick notes.</p>
+            <p data-testid="share-landed" class="notice__share">Kept on this device. It goes into the journal once the graph opens.</p>
         {:else if shareWaiting}
-            <p data-testid="share-waiting" class="notice__share">Adding what you shared to Quick notes…</p>
+            <p data-testid="share-waiting" class="notice__share">Keeping what you shared on this device…</p>
         {/if}
     </OpeningNotice>
 {:else if phase === 'missing'}

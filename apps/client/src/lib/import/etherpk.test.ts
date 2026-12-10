@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { convertSource } from './convert'
 import { convertEtherpk } from './etherpk'
+import { scanInlineMath } from '#lib/document/view/augmentations/math-inline-core.js'
 import { buildReportPage } from './report'
 import type { SourceFile } from './types'
 import { graphThemeFileText } from '#lib/storage/fs/theme-files.js'
@@ -38,6 +39,18 @@ describe('convertEtherpk', () => {
         expect(graph.assets[0].unreferenced).toBe(false)
         expect(graph.settings).toEqual({ defaultCodeLanguage: 'ts' })
         expect(graph.report).toHaveLength(0)
+    })
+
+    // A graph written for version 2 of the EtherPK Format can hold a formula with a space inside its
+    // dollar signs, or two prices that version 2 drew as maths. Both are carried across unchanged and
+    // read as text under version 3, as they do in the graph itself: rewriting a line cannot tell two
+    // prices from a formula.
+    it('carries prices and inline maths across as written', async () => {
+        const lines = '- the seeds cost $0.40, and the shed $10\n- the energy is $E=mc^2$\n- the area is $ x^2 $'
+        const graph = await convertEtherpk([src('pages/Garden.md', lines)])
+        expect(graph.documents.find((d) => d.concept === 'Garden')?.text).toBe(lines)
+        const [prices, formula, spaced] = lines.split('\n').map((line) => scanInlineMath(line).map((span) => span.tex))
+        expect({ prices, formula, spaced }).toEqual({ prices: [], formula: ['E=mc^2'], spaced: [] })
     })
 
     it('carries Quick Notes from etherpk/quick-notes.json, sanitised, and reports a malformed file', async () => {

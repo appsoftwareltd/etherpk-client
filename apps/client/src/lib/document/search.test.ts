@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ConceptCandidate, SearchDocumentGroup } from './index-db'
+import { INITIALS_SCORE } from './view/augmentations/wikilink-complete-core'
 import {
     createSearchController,
     namePageCount,
@@ -9,6 +10,7 @@ import {
     pageTurnFor,
     stepSearchHighlight,
     enterRowIndex,
+    highlightAfterUpdate,
     type SearchController,
     type SearchSources,
     type SearchState,
@@ -46,7 +48,7 @@ describe('createSearchController', () => {
     })
 
     describe('the graph_s files', () => {
-        const fileRow = (name: string) => ({ label: name, target: `../assets/${name}`, detail: 'PDF' })
+        const fileRow = (name: string, score = 300) => ({ label: name, target: `../assets/${name}`, detail: 'PDF', score })
 
         it('follow the documents and the new page row, landing after them without moving a row', async () => {
             let answer: (rows: ReturnType<typeof fileRow>[]) => void = () => {}
@@ -62,9 +64,39 @@ describe('createSearchController', () => {
             const after = controller.getState().nameRows
             expect(after.slice(0, 3)).toEqual(before)
             expect(after.slice(3)).toEqual([
-                { label: 'orphan-audit.pdf', target: '../assets/orphan-audit.pdf', detail: 'PDF', kind: 'file' },
-                { label: 'orphans.pdf', target: '../assets/orphans.pdf', detail: 'PDF', kind: 'file' },
+                { label: 'orphan-audit.pdf', target: '../assets/orphan-audit.pdf', detail: 'PDF', kind: 'file', score: 300 },
+                { label: 'orphans.pdf', target: '../assets/orphans.pdf', detail: 'PDF', kind: 'file', score: 300 },
             ])
+        })
+
+        it('are held to the documents_ rule: a file matched by the starts of words goes beside a name that holds the words', async () => {
+            controller = createSearchController(
+                makeSources({ concepts: () => [concept('Garden Plan')], fileNames: async () => [fileRow('photo-lake-at-night.jpg', INITIALS_SCORE)] }),
+            )
+            controller.open('plan')
+            await settle()
+            expect(controller.getState().nameRows.map((row) => row.label)).toEqual(['Garden Plan', 'plan'])
+            expect(controller.getState().nameTotal).toBe(2)
+        })
+
+        it('take the place of documents matched by the starts of words when a file holds the words', async () => {
+            controller = createSearchController(
+                makeSources({ concepts: () => [concept('Pond Lily At Night')], fileNames: async () => [fileRow('garden-plan.pdf', 250)] }),
+            )
+            controller.open('plan')
+            // Alone, the document matched by p, l, a and n is listed.
+            expect(controller.getState().nameRows.map((row) => row.label)).toEqual(['Pond Lily At Night', 'plan'])
+            await settle()
+            expect(controller.getState().nameRows.map((row) => row.label)).toEqual(['plan', 'garden-plan.pdf'])
+        })
+
+        it('are not asked for with minus words alone', async () => {
+            const fileNames = vi.fn(async (_words: string) => [fileRow('orphans.pdf')])
+            controller = createSearchController(makeSources({ fileNames }))
+            controller.open('-orphan')
+            await settle()
+            expect(fileNames).not.toHaveBeenCalled()
+            expect(controller.getState().nameRows).toEqual([])
         })
 
         it('drop an answer for a query that has since changed', async () => {
@@ -199,6 +231,20 @@ describe('createSearchController', () => {
         expect(searchText).not.toHaveBeenCalled()
         // Names run from the first character, so the modal fills in from the top.
         expect(controller.getState().nameRows.length).toBeGreaterThan(0)
+    })
+
+    it('says a query of minus words alone has nothing to look for, without searching', async () => {
+        const searchText = vi.fn(async () => ({ groups: [], hasMore: false }))
+        controller = createSearchController(makeSources({ searchText }))
+        controller.open('-kitchen -"seed tray"')
+        await settle()
+        expect(controller.getState().textStatus.kind).toBe('only-left-out')
+        expect(searchText).not.toHaveBeenCalled()
+        // A word to look for searches, leaving the minus word out.
+        controller.setQuery('water -kitchen')
+        await settle()
+        expect(searchText).toHaveBeenCalledWith('water -kitchen', 0, TEXT_PAGE_SIZE, [])
+        expect(controller.getState().textStatus.kind).toBe('ready')
     })
 
     it('is idle, not too-short, on an empty query', () => {
@@ -504,6 +550,46 @@ describe('stepSearchHighlight', () => {
 
     it('stays in the box when there is nothing to highlight', () => {
         expect(stepSearchHighlight(null, 0, 1)).toBeNull()
+    })
+})
+
+describe('highlightAfterUpdate', () => {
+    function names(...labels: string[]): SearchState {
+        const nameRows = labels.map((label) => ({ label, target: label, detail: label === 'plan' ? 'New page' : 'Page', kind: label === 'plan' ? ('draft' as const) : ('page' as const) }))
+        return { ...createSearchController(makeSources()).getState(), open: true, query: 'plan', nameRows, nameQuery: 'plan', nameTotal: nameRows.length }
+    }
+
+    it('stays on the row it was on when the rows above it change for the same query', () => {
+        // Files landing take away a document matched by the starts of its words: the New page row moves up.
+        expect(highlightAfterUpdate(names('Pond Lily At Night', 'plan'), names('plan', 'garden-plan.pdf'), 1)).toBe(0)
+    })
+
+    it('goes back to the box when the highlighted row is gone, so Enter never opens a row nobody chose', () => {
+        expect(highlightAfterUpdate(names('Pond Lily At Night', 'plan'), names('plan', 'garden-plan.pdf'), 0)).toBeNull()
+    })
+
+    it('goes back to the box when the query changes or Search closes', () => {
+        const before = names('Garden Plan', 'plan')
+        expect(highlightAfterUpdate(before, { ...before, query: 'plant' }, 0)).toBeNull()
+        expect(highlightAfterUpdate(before, { ...before, open: false }, 0)).toBeNull()
+    })
+
+    it('tells an alias from the page it names, which share a target', () => {
+        const alias = { label: 'Plot', target: 'Garden Plan', detail: '→ Garden Plan', kind: 'alias' as const }
+        const page = { label: 'Garden Plan', target: 'Garden Plan', detail: 'Page', kind: 'page' as const }
+        const before = { ...names(), nameRows: [page, alias] }
+        expect(highlightAfterUpdate(before, { ...before, nameRows: [alias, page] }, 1)).toBe(0)
+    })
+
+    it('leaves a page turn to whoever turned it', () => {
+        const before = names('Garden Plan', 'plan')
+        expect(highlightAfterUpdate(before, { ...before, namePage: 1, nameRows: [] }, 0)).toBe(0)
+        expect(highlightAfterUpdate(before, { ...before, textShownPage: 1 }, 2)).toBe(2)
+    })
+
+    it('keeps the box as the box', () => {
+        const before = names('Garden Plan', 'plan')
+        expect(highlightAfterUpdate(before, names('plan'), null)).toBeNull()
     })
 })
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import type { KnownFolder } from '../storage/synced/mirror-takeover'
+import { MIRROR_MARKER_PATH, mirrorMarkerText } from '../storage/synced/mirror-marker'
 
-import { type ChosenHandle, examineChosenFolder, registerPlainFolder } from './choose-folder'
+import { type ChosenHandle, chosenFolderRefusal, examineChosenFolder, registerPlainFolder } from './choose-folder'
 import { createMemoryTreeAdapter } from './memory-tree-adapter'
 import { type PlainFolderPort, type PlainFolderRecord, createPlainFolderRegistry } from './plain-folder-registry'
 
@@ -54,6 +55,34 @@ describe('choosing a folder on the Graphs page', () => {
         const mirror = folder('home-notes', { 'pages/Garden.md': 'x' })
         const known: KnownFolder[] = [{ handle: mirror, owner: { kind: 'mirror', graphId: 'g2', name: 'Home notes' } }]
         expect(await examineChosenFolder(folder('home-notes', mirror.files), deps([], known))).toMatchObject({ kind: 'refused', message: expect.stringContaining('mirrored') })
+    })
+
+    it('warns about a Local Mirror’s folder this device does not know, by the marker the mirror leaves in it', async () => {
+        // Another device's mirror, or this browser's after its site data was cleared: nothing here
+        // knows the folder, and only the marker says what it is.
+        const marker = mirrorMarkerText({ graphId: 'g2', name: 'Garden' })
+        const mirror = folder('Garden Mirror', { [MIRROR_MARKER_PATH]: marker, 'etherpk/graph.json': '{"name":"Garden"}', 'journals/2026-12-10.md': '- water the beans' })
+        expect(await examineChosenFolder(mirror, deps())).toEqual({
+            kind: 'mirror-copy',
+            mirror: { marker: { graphId: 'g2', name: 'Garden' }, relation: 'same' },
+            format: 'etherpk',
+        })
+    })
+
+    it('refuses a folder that holds another device’s mirror in its pages/, naming that mirror', async () => {
+        const outcome = await examineChosenFolder(folder('Notes', { [`pages/${MIRROR_MARKER_PATH}`]: mirrorMarkerText({ graphId: 'g2', name: 'Garden' }) }), deps())
+        expect(outcome).toEqual({ kind: 'refused', message: expect.stringContaining('“Notes/pages” is a mirror of the synced graph “Garden”') })
+    })
+
+    it('refuses a mirror’s folder in a line of text where no dialog can offer Import, and nothing else', async () => {
+        const mirror = folder('Garden Mirror', { [MIRROR_MARKER_PATH]: mirrorMarkerText({ graphId: 'g2', name: 'Garden' }) })
+        expect(chosenFolderRefusal(await examineChosenFolder(mirror, deps()), 'Garden Mirror')).toMatch(/^“Garden Mirror” is a mirror of the synced graph “Garden”/)
+        expect(chosenFolderRefusal({ kind: 'refused', message: 'no' }, 'x')).toBe('no')
+        expect(chosenFolderRefusal({ kind: 'folder-graph' }, 'x')).toBeNull()
+    })
+
+    it('opens an export as a Folder graph: it has etherpk/graph.json and no marker', async () => {
+        expect(await examineChosenFolder(folder('Garden Export', { 'etherpk/graph.json': '{"name":"Garden"}', 'journals/2026-12-10.md': 'x' }), deps())).toEqual({ kind: 'folder-graph' })
     })
 
     it('registers a Plain Folder under the folder’s own name', async () => {

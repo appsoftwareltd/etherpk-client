@@ -6,7 +6,9 @@ import { createGraphKeyring } from '#lib/crypto/index.js'
 import { createGraphSync, type TransportSocket } from './graph-sync'
 import { openGraphCache } from './local-cache'
 import { createLoopbackRelay } from './loopback-relay'
-import { addQuickNoteOverSession } from './quick-note-session'
+import { createServerDocumentStore } from '#lib/storage/synced/server-document-store.js'
+
+import { addQuickNoteOverSession, addQuickNoteToJournalOverSession } from './quick-note-session'
 import { fixedSyncToken } from './sync-token'
 
 const ROOT = '018f47a0-7b5d-7cc5-b5c1-f0fbcde10000'
@@ -151,4 +153,109 @@ describe('addQuickNoteOverSession: cancelling the wait', () => {
         }
         expect(await notesOnAnotherDevice(relay, graphId, keyring)).toEqual([note])
     })
+})
+
+/** What a second device reads of one journal entry, after catching up with the relay. */
+async function entryOnAnotherDevice(relay: ReturnType<typeof createLoopbackRelay>, graphId: string, keyring: ReturnType<typeof createGraphKeyring>, day: string) {
+    const cache = await openGraphCache(`${graphId}-reader-${counter++}`)
+    const other = createGraphSync({ graphId, rootDocId: ROOT, keyring, relayUrl: 'ws://loopback/sync', token: fixedSyncToken('t'), cache, connect: relay.connect, debounceMs: 5 })
+    const store = createServerDocumentStore(other, { readyTimeoutMs: 2_000 })
+    try {
+        await store.scan()
+        await store.confirmRegistry(2_000)
+        if (!store.documentIdOf(day)) return null
+        await store.holdCurrent(day)
+        return store.open(day).getText()
+    } finally {
+        await store.dispose()
+        cache.dispose()
+    }
+}
+
+/** Another device starts the day's entry holding `text`, and the relay acknowledges it. */
+async function entryWrittenElsewhere(relay: ReturnType<typeof createLoopbackRelay>, graphId: string, keyring: ReturnType<typeof createGraphKeyring>, day: string, text: string) {
+    const cache = await openGraphCache(`${graphId}-writer-${counter++}`)
+    const other = createGraphSync({ graphId, rootDocId: ROOT, keyring, relayUrl: 'ws://loopback/sync', token: fixedSyncToken('t'), cache, connect: relay.connect, debounceMs: 5 })
+    const store = createServerDocumentStore(other, { readyTimeoutMs: 2_000 })
+    try {
+        await store.scan()
+        await store.confirmRegistry(2_000)
+        await store.createJournal(day, text)
+        await other.flushAll()
+        await other.awaitAcked({ stallMs: 2_000 })
+    } finally {
+        await store.dispose()
+        cache.dispose()
+    }
+}
+
+/** The relay, with every catch-up of a document other than the root left unanswered. */
+function relayWithoutDocumentCatchUp(relay: ReturnType<typeof createLoopbackRelay>) {
+    return (url: string): TransportSocket => {
+        const socket = relay.connect(url)
+        return {
+            send(data) {
+                const message = JSON.parse(data) as { type?: string; docId?: string }
+                if (message.type === 'catchup' && message.docId !== ROOT) return
+                socket.send(data)
+            },
+            close: () => socket.close(),
+            onOpen: (cb) => socket.onOpen(cb),
+            onMessage: (cb) => socket.onMessage(cb),
+            onClose: (cb) => socket.onClose(cb),
+        }
+    }
+}
+
+describe('addQuickNoteToJournalOverSession (ADR 0230)', () => {
+    const dayOf = () => '2026-12-10'
+
+    it('writes the note into the journal of its day, under its concept, and leaves nothing held', async () => {
+        const relay = createLoopbackRelay()
+        const graphId = freshGraph()
+        const keyring = createGraphKeyring(graphId)
+        const result = await addQuickNoteToJournalOverSession(
+            { graphId, rootDocId: ROOT, keyring, relayUrl: 'ws://loopback/sync', token: fixedSyncToken('t'), connect: relay.connect, debounceMs: 5, memberKey: 'm1', device: 'device-a', dayOf },
+            { ...note, under: 'Garden' },
+        )
+        expect(result).toMatchObject({ synced: true, placed: { id: 'n1', document: '2026-12-10', line: 1, concept: 'Garden' } })
+        expect(await entryOnAnotherDevice(relay, graphId, keyring, '2026-12-10')).toBe('- [[Garden]]\n  - Ring the dentist\n')
+        expect(await notesOnAnotherDevice(relay, graphId, keyring, 'm1')).toEqual([])
+    })
+
+    it('leaves the note held, carrying this device, when the relay never opens', async () => {
+        const graphId = freshGraph()
+        const keyring = createGraphKeyring(graphId)
+        const result = await addQuickNoteToJournalOverSession(
+            { graphId, rootDocId: ROOT, keyring, relayUrl: 'ws://never/sync', token: fixedSyncToken('t'), connect: neverOpens, connectTimeoutMs: 100, debounceMs: 5, memberKey: 'm1', device: 'device-a', dayOf },
+            note,
+        )
+        expect(result).toEqual({ synced: false, placed: null })
+        const relay = createLoopbackRelay()
+        const cache = await openGraphCache(graphId)
+        const later = createGraphSync({ graphId, rootDocId: ROOT, keyring, relayUrl: 'ws://loopback/sync', token: fixedSyncToken('t'), cache, connect: relay.connect, debounceMs: 5 })
+        try {
+            await later.ready()
+            await later.connected()
+            await later.awaitAcked({ stallMs: 2_000 })
+        } finally {
+            later.dispose()
+            cache.dispose()
+        }
+        expect(await notesOnAnotherDevice(relay, graphId, keyring, 'm1')).toEqual([{ ...note, device: 'device-a' }])
+    })
+
+    it('leaves the note held, and writes nothing, when the entry of its day cannot be caught up in time', async () => {
+        const relay = createLoopbackRelay()
+        const graphId = freshGraph()
+        const keyring = createGraphKeyring(graphId)
+        await entryWrittenElsewhere(relay, graphId, keyring, '2026-12-10', '- water the beans\n')
+        const result = await addQuickNoteToJournalOverSession(
+            { graphId, rootDocId: ROOT, keyring, relayUrl: 'ws://loopback/sync', token: fixedSyncToken('t'), connect: relayWithoutDocumentCatchUp(relay), debounceMs: 5, memberKey: 'm1', device: 'device-a', dayOf, readyTimeoutMs: 200 },
+            note,
+        )
+        expect(result.placed).toBeNull()
+        expect(await entryOnAnotherDevice(relay, graphId, keyring, '2026-12-10')).toBe('- water the beans\n')
+        expect(await notesOnAnotherDevice(relay, graphId, keyring, 'm1')).toEqual([{ ...note, device: 'device-a' }])
+    }, 20_000)
 })

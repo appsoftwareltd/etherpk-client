@@ -17,13 +17,16 @@
  * whether the read worked or not: a file that could not be read leaves the editor as it was before
  * this, with the store refusing to save over it.
  */
-import { Compartment, EditorState, type Extension, Facet, Prec, type Transaction, type TransactionSpec } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, Prec, type Transaction, type TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 
 import { collaborative, EXTERNAL } from './cm-document'
 import { oneBlockEnter } from './one-block'
 import { isOwnEditing } from './own-editing'
 import { typesCharacter } from './typed-key'
+import { waitingFacet, waitingForText } from './waiting-for-text'
+
+export { waitingForText }
 
 /**
  * The wait, held in a compartment: emptied when the text has arrived (`endTextWait`), so nothing of it
@@ -33,9 +36,6 @@ import { typesCharacter } from './typed-key'
  * itself again, writable.
  */
 const wait = new Compartment()
-
-/** Present while the editor waits: what `waitingForText` reads. */
-const waitingFacet = Facet.define<boolean, boolean>({ combine: (values) => values.some(Boolean) })
 
 /**
  * Whether an editor waits for its document's text before it takes edits: only while its document
@@ -47,11 +47,6 @@ const waitingFacet = Facet.define<boolean, boolean>({ combine: (values) => value
  */
 export function editorWaits({ loading, empty, shared, part }: { loading: boolean; empty: boolean; shared: boolean; part: boolean }): boolean {
     return loading && empty && (!shared || part)
-}
-
-/** Whether `state`'s editor is still waiting for its document's text. */
-export function waitingForText(state: EditorState): boolean {
-    return state.facet(waitingFacet)
 }
 
 /**

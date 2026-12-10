@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ConceptCandidate } from './index-db'
-import { NAME_MATCH_LIMIT, nameFilterDetail, nameMatchKey, rankNameFilter, rankNames } from './name-match'
+import { NAME_MATCH_LIMIT, nameFilterDetail, nameMatchKey, parseNameQuery, rankNameFilter, rankNames } from './name-match'
 import { matchScore } from './view/augmentations/wikilink-complete-core'
 
 function page(display: string): ConceptCandidate {
@@ -55,10 +55,10 @@ describe('nameMatchKey', () => {
 })
 
 describe('normalisation is what makes scoped concepts usable', () => {
-    it('turns a bottom-ranked subsequence match into an exact one', () => {
-        // The measured reason the normalisation exists: raw, a scoped concept only matches
-        // as a bare subsequence and sorts below everything else.
-        expect(matchScore('Test [[Document]]', 'test document')).toBe(50)
+    it('turns a match of the words one by one into an exact one', () => {
+        // The measured reason the normalisation exists: raw, a scoped concept only matches word
+        // by word, below every name that holds the typed text.
+        expect(matchScore('Test [[Document]]', 'test document')!).toBeLessThan(150)
         expect(matchScore(nameMatchKey('Test [[Document]]'), nameMatchKey('test document'))).toBe(400)
     })
 })
@@ -150,8 +150,39 @@ describe('rankNames', () => {
     it('leaves out letters-in-order matches while a name holds the typed text', () => {
         const graph = [page('Beans Plan'), page('Bed Easter Ants Notes Shed')]
         expect(rankNames(graph, 'beans').map((r) => r.label)).toEqual(['Beans Plan', 'beans'])
-        // When letters in order are all that match, they are listed.
-        expect(rankNames(graph, 'bens').map((r) => r.label)).toEqual(['Beans Plan', 'Bed Easter Ants Notes Shed', 'bens'])
+        // When the starts of words are all that match, they are listed.
+        expect(rankNames(graph, 'bens').map((r) => r.label)).toEqual(['Bed Easter Ants Notes Shed', 'bens'])
+    })
+
+    it('finds a name by its words in another order', () => {
+        const rows = rankNames([page('Garden Notes'), page('Kitchen')], 'notes garden')
+        expect(rows.map((r) => r.label)).toEqual(['Garden Notes', 'notes garden'])
+    })
+
+    it('matches quoted text as a phrase, and never offers a name with a quote mark in it', () => {
+        const graph = [page('Garden Notes'), page('Notes On The Garden')]
+        expect(rankNames(graph, '"garden notes"').map((r) => r.label)).toEqual(['Garden Notes'])
+        // Not held as typed: the phrase is not found word by word, and the New page row drops the quote marks.
+        const rows = rankNames(graph, '"notes garden"')
+        expect(rows.map((r) => r.label)).toEqual(['notes garden'])
+        expect(rows[0]).toMatchObject({ kind: 'draft', target: 'notes garden' })
+        // An unclosed quote, as while typing.
+        expect(rankNames(graph, '"Garden No').map((r) => r.label)).toEqual(['Garden Notes', 'Garden No'])
+    })
+
+    it('leaves out names holding a word typed after a minus, and offers no page for it', () => {
+        const graph = [page('Kitchen Garden'), page('Kitchen'), page('Kitchen Shelves')]
+        expect(rankNames(graph, 'kitchen -garden').map((r) => r.label)).toEqual(['Kitchen', 'Kitchen Shelves'])
+        // A whole word only: -gar leaves Kitchen Garden in.
+        expect(rankNames(graph, 'kitchen -gar').map((r) => r.label)).toContain('Kitchen Garden')
+        // A minus word alone searches for nothing.
+        expect(rankNames(graph, '-garden')).toEqual([])
+        expect(rankNames(graph, 'kitchen -"kitchen garden"').map((r) => r.label)).toEqual(['Kitchen', 'Kitchen Shelves'])
+    })
+
+    it('keeps a minus that stands alone or inside a name', () => {
+        expect(rankNames([page('Garden - Notes')], 'garden - notes')[0]).toMatchObject({ label: 'Garden - Notes' })
+        expect(rankNames([page('Seed-Garden')], 'seed-garden')[0]).toMatchObject({ label: 'Seed-Garden' })
     })
 
     it('caps the list, leaving the draft row reachable', () => {
@@ -183,9 +214,11 @@ describe('rankNameFilter', () => {
     })
 
     it('leaves out letters-in-order matches while a name holds the typed text', () => {
-        // g..d..n spells out Garden; "gdn" is held by none, so letters in order are listed.
-        expect(rankNameFilter(graph, 'gdn').length).toBeGreaterThan(0)
-        // "gard" starts Garden, and Gift Card holds g..a..r..d only in order: it is left out.
+        // g and s start Garden Shed; "gs" is held by none, so the starts of words are listed.
+        expect(rankNameFilter(graph, 'gs').map((c) => c.display)).toEqual(['Garden Shed'])
+        // g..d..n are letters inside Garden, not the starts of words: nothing matches.
+        expect(rankNameFilter(graph, 'gdn')).toEqual([])
+        // "gard" starts Garden, and Gift Card holds g..ard only by the starts of its words: it is left out.
         expect(rankNameFilter([...graph, page('Gift Card')], 'gard').map((c) => c.display)).not.toContain('Gift Card')
     })
 
@@ -194,5 +227,28 @@ describe('rankNameFilter', () => {
         expect(rankNameFilter(graph, 'gardening').map(nameFilterDetail)).toEqual(['no page yet'])
         expect(rankNameFilter(graph, '2026-09').map(nameFilterDetail)).toEqual(['journal'])
         expect(rankNameFilter(graph, 'garden shed').map(nameFilterDetail)).toEqual(['page'])
+    })
+})
+
+describe('parseNameQuery', () => {
+    it('takes out quote marks and minus words, keeping the typed case for a new page', () => {
+        expect(parseNameQuery('"Garden Notes" -kitchen')).toEqual({
+            key: 'garden notes',
+            name: 'Garden Notes',
+            terms: [{ text: 'garden notes', phrase: true }],
+            excluded: ['kitchen'],
+        })
+    })
+
+    it('reads the curly quote marks a phone types as quote marks', () => {
+        expect(parseNameQuery('“Garden Notes” -„kitchen‟')).toEqual(parseNameQuery('"Garden Notes" -"kitchen"'))
+        expect(parseNameQuery('“garden notes”').name).toBe('garden notes')
+    })
+
+    it('reads words outside quotes one by one', () => {
+        expect(parseNameQuery('Notes  [[Garden]]').terms).toEqual([
+            { text: 'notes', phrase: false },
+            { text: 'garden', phrase: false },
+        ])
     })
 })

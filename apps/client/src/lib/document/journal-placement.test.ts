@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DocumentCreatingStore } from './draft'
 import { caretBlock } from './caret-block'
-import { addToJournal, journalPlacement, writeInPlaceOrJournal } from './journal-placement'
+import { addToJournal, journalPlacement, placeInJournal, writeInPlaceOrJournal } from './journal-placement'
 import type { EditorDocument } from './types'
 
 const task = ['- [ ] #P1 Build the shed', '  - measure the floor']
@@ -18,6 +18,22 @@ describe('journalPlacement', () => {
         const placement = journalPlacement('', 'Garden', isGarden, task)
         expect(apply('', placement)).toBe('- [[Garden]]\n  - [ ] #P1 Build the shed\n    - measure the floor\n')
         expect(placement.line).toBe(1)
+    })
+
+    it("reuses the entry's block linking a scoped concept, whose name keeps its inner brackets", () => {
+        const isTools = (name: string) => name === '[[Garden]] Tools'
+        const entry = '- [[[[Garden]] Tools]]\n  - oil the shears\n'
+        const placement = journalPlacement(entry, '[[Garden]] Tools', isTools, ['- sharpen the hoe'])
+        expect(apply(entry, placement)).toBe('- [[[[Garden]] Tools]]\n  - oil the shears\n  - sharpen the hoe\n')
+        expect(placement.line).toBe(2)
+    })
+
+    it('does not take a block whose link is followed by more words for the concept', () => {
+        const isTools = (name: string) => name === '[[Garden]] Tools'
+        const entry = '- [[[[Garden]] Tools]] and more\n'
+        expect(apply(entry, journalPlacement(entry, '[[Garden]] Tools', isTools, ['- sharpen the hoe']))).toBe(
+            '- [[[[Garden]] Tools]] and more\n\n- [[[[Garden]] Tools]]\n  - sharpen the hoe\n',
+        )
     })
 
     it("adds the task as the last child of the entry's bullet linking the concept, by any of its names and in any case", () => {
@@ -50,6 +66,37 @@ describe('journalPlacement', () => {
         const placement = journalPlacement(entry, null, () => false, task)
         expect(apply(entry, placement)).toBe('- water the beans\n\n- [ ] #P1 Build the shed\n  - measure the floor\n')
         expect(placement.line).toBe(2)
+    })
+})
+
+describe('journalPlacement joining the last outline (a Quick Note)', () => {
+    const note = ['- water the beans']
+    const join = { join: true }
+
+    it('adds a note with no concept as a top-level bullet in the outline the entry ends with, with no blank line', () => {
+        for (const entry of ['- fix the gate\n', '- fix the gate', '- fix the gate\n  - with the new hinge\n']) {
+            const placement = journalPlacement(entry, null, () => false, note, join)
+            expect(apply(entry, placement)).toBe(`${entry.replace(/\n$/, '')}\n- water the beans\n`)
+            expect(placement.line).toBe(entry.replace(/\n$/, '').split('\n').length)
+        }
+    })
+
+    it('starts the concept bullet in that outline too', () => {
+        const entry = '- fix the gate\n'
+        const placement = journalPlacement(entry, 'Garden', isGarden, note, join)
+        expect(apply(entry, placement)).toBe('- fix the gate\n- [[Garden]]\n  - water the beans\n')
+        expect(placement.line).toBe(2)
+    })
+
+    it('starts an outline of its own after a blank line when the entry ends with anything else', () => {
+        for (const entry of ['Some words about the day\n', '- fix the gate\n\n', '```\ncode\n```\n', '# Garden\n']) {
+            const placement = journalPlacement(entry, null, () => false, note, join)
+            expect(apply(entry, placement)).toBe(`${entry}${entry.endsWith('\n\n') ? '' : '\n'}- water the beans\n`)
+        }
+    })
+
+    it('writes into an empty entry with no blank line before it', () => {
+        expect(apply('', journalPlacement('', null, () => false, note, join))).toBe('- water the beans\n')
     })
 })
 
@@ -105,6 +152,35 @@ describe('addToJournal', () => {
         expect(texts.get('2026-11-03')).toBe('- [[Garden]]\n  - weed\n  - [ ] #P1 Build the shed\n    - measure the floor')
         expect(origins).toEqual(['external'])
         expect(added.line).toBe(2)
+    })
+})
+
+describe('placeInJournal', () => {
+    it("creates a new day's entry holding the Journal Template, the note after it, and says what the entry holds", async () => {
+        const { store, texts } = fakeStore()
+        const template = '- Morning\n- Evening\n'
+        const placed = await placeInJournal(store, { day: '2026-11-03', concept: null, sameConcept: () => false, lines: ['- water the beans'], join: true, template })
+        expect(texts.get('2026-11-03')).toBe('- Morning\n- Evening\n- water the beans\n')
+        expect(placed).toEqual({ document: '2026-11-03', line: 2, text: '- water the beans', entry: '- Morning\n- Evening\n- water the beans\n' })
+    })
+
+    it('hands the Template to the store as the start of the body, so a synced graph seeds it as one write (ADR 0157)', async () => {
+        const { store } = fakeStore()
+        const asked: (string | undefined)[] = []
+        const create = store.createJournal.bind(store)
+        store.createJournal = async (date, body, options) => {
+            asked.push(options?.template)
+            return create(date, body)
+        }
+        await placeInJournal(store, { day: '2026-11-03', concept: null, sameConcept: () => false, lines: ['- water the beans'], template: '- Morning\n' })
+        expect(asked).toEqual(['- Morning\n'])
+    })
+
+    it('leaves the Template out of an entry that exists already', async () => {
+        const { store, texts } = fakeStore({ '2026-11-03': '- fix the gate\n' })
+        const placed = await placeInJournal(store, { day: '2026-11-03', concept: null, sameConcept: () => false, lines: ['- water the beans'], join: true, template: '- Morning\n' })
+        expect(texts.get('2026-11-03')).toBe('- fix the gate\n- water the beans\n')
+        expect(placed.entry).toBe('- fix the gate\n- water the beans\n')
     })
 })
 

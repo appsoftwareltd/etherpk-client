@@ -14,9 +14,13 @@
  */
 import type { GraphRecord, GraphRegistry } from '#lib/storage/graph-registry.js'
 import type { FolderOwner } from '#lib/storage/synced/mirror-takeover.js'
+import type { FoundMirror } from '#lib/storage/synced/mirror-marker.js'
 
 export type ChosenFolderOutcome =
-    /** The folder is a synced graph's mirror, or overlaps one: nothing was written. */
+    /**
+     * The folder is a synced graph's mirror, or overlaps one, known on this device or by the marker
+     * the mirror leaves in it: nothing was written.
+     */
     | { kind: 'refused'; message: string }
     /** The graph to open: the one the folder already was, or the one just registered. */
     | { kind: 'graph'; graph: GraphRecord }
@@ -31,6 +35,10 @@ export interface FolderRegistration<Handle> {
     findOwner(handle: Handle): Promise<FolderOwner | null>
     /** Why a mirror's folder is not opened as a graph, in user copy. */
     refusal(name: string, mirror: FolderOwner): string
+    /** The marker of a mirror this device may not know, in or just under the folder (mirror-marker.ts). */
+    findMirrorMarker(handle: Handle): Promise<FoundMirror | null>
+    /** Why a folder with a mirror's marker is not opened as a graph, in user copy. */
+    markedRefusal(name: string, found: FoundMirror): string
     /** Make the folder a graph folder (its four subfolders) before it is registered. */
     beforeInsert(handle: Handle): Promise<void>
     /** What follows a new registration, such as the Welcome page for a folder with no notes. */
@@ -53,6 +61,10 @@ export function registerChosenFolder<Handle>(deps: FolderRegistration<Handle>): 
             const existing = await deps.registry.getGraph(owner.graphId)
             if (existing) return { kind: 'graph', graph: existing }
         }
+        // A mirror set up on another device, or in this browser before its site data was cleared,
+        // is known only by the marker it leaves in its folder.
+        const marked = await deps.findMirrorMarker(deps.handle)
+        if (marked) return { kind: 'refused', message: deps.markedRefusal(deps.name, marked) }
         await deps.beforeInsert(deps.handle)
         const graph: GraphRecord = {
             id: deps.newId(),

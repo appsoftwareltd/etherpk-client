@@ -193,6 +193,8 @@ img { max-width: 100%; height: auto; }
 .post-content pre { margin: 1rem 0; padding: 1rem; background: var(--global-code-bg-color); border: 1px solid var(--global-divider-color); border-radius: 4px; overflow-x: auto; font-family: var(--global-font-mono); font-size: 0.9rem; line-height: 1.5; }
 .post-content pre code { padding: 0; background: none; color: inherit; font-size: inherit; }
 .math-block { overflow-x: auto; margin: 1rem 0; }
+/* A formula wider than the column scrolls in its own box: a grid keeps its baseline, its one column lets it shrink to the line, and the padding takes in KaTeX's overhang. */
+.math-inline { display: inline-grid; grid-template-columns: minmax(0, max-content); position: relative; box-sizing: border-box; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 0 0.15em; margin: 0 -0.15em; vertical-align: baseline; }
 mark { background: var(--global-highlight-color); color: inherit; padding: 0 0.15em; border-radius: 2px; }
 
 /* Wikilinks and tasks. */

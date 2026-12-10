@@ -78,6 +78,34 @@ describe('quick notes', () => {
         ])
     })
 
+    it('records the device that wrote a note, which alone moves it into the journal later', async () => {
+        const persist = persistSpy()
+        setQuickNotes([], persist)
+        const added = await addQuickNote('water the beans', { device: 'device-a' })
+        expect(added?.device).toBe('device-a')
+        expect(persist.add).toHaveBeenCalledWith(added)
+        expect(await addQuickNote('fix the gate')).not.toHaveProperty('device')
+    })
+
+    it('keeps the id it is given, so a note handed over from another page is the same note', async () => {
+        setQuickNotes([], persistSpy())
+        expect((await addQuickNote('water the beans', { id: 'note-1' }))?.id).toBe('note-1')
+    })
+
+    it('keeps the device of a stored note and drops one that is not a name', () => {
+        expect(
+            sanitizeQuickNotes([
+                { id: 'a', text: 'beans', createdAt: 1, device: 'device-a' },
+                { id: 'b', text: 'bread', createdAt: 2, device: 7 },
+                { id: 'c', text: 'milk', createdAt: 3, device: ' ' },
+            ]),
+        ).toEqual([
+            { id: 'a', text: 'beans', createdAt: 1, device: 'device-a' },
+            { id: 'b', text: 'bread', createdAt: 2 },
+            { id: 'c', text: 'milk', createdAt: 3 },
+        ])
+    })
+
     it('tells the graph which notes were discarded, and says nothing for a plain removal', async () => {
         setQuickNotes([], persistSpy())
         const kept = await addQuickNote('beans')

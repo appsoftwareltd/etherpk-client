@@ -2,8 +2,8 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import type { ConceptCandidate } from './index-db'
-import { NAME_FILTER_LIMIT, NAME_MATCH_LIMIT, nameMatchKey, rankNameFilter, rankNames } from './name-match'
-import { matchScore, strongerMatchesOnly, SUBSEQUENCE_SCORE } from './view/augmentations/wikilink-complete-core'
+import { NAME_FILTER_LIMIT, NAME_MATCH_LIMIT, nameMatchKey, parseNameQuery, rankNameFilter, rankNames } from './name-match'
+import { matchScore, strongerMatchesOnly, INITIALS_SCORE } from './view/augmentations/wikilink-complete-core'
 
 /**
  * Search's names group finds a concept by the words a person types for it. So for any name: its
@@ -101,13 +101,14 @@ describe('ranking names for a query', () => {
                 const found = rows.filter((row) => row.kind !== 'draft')
                 expect(found.length).toBeLessThanOrEqual(NAME_MATCH_LIMIT)
                 expect(rows.length - found.length).toBe(exists ? 0 : 1)
-                if (!exists) expect(rows.at(-1)).toMatchObject({ kind: 'draft', label: typed.trim() })
+                // The name as typed, its spaces collapsed.
+                if (!exists) expect(rows.at(-1)).toMatchObject({ kind: 'draft', label: typed.trim().replace(/\s+/g, ' ') })
 
                 const scores = found.map((row) => matchScore(nameMatchKey(row.label), q))
                 expect(scores.every((score) => score !== null)).toBe(true)
                 for (let i = 1; i < scores.length; i++) expect(scores[i]!).toBeLessThanOrEqual(scores[i - 1]!)
                 // A letters-in-order match is never a row beside a name that holds the query.
-                if (scores.some((score) => score! > SUBSEQUENCE_SCORE)) expect(scores).not.toContain(SUBSEQUENCE_SCORE)
+                if (scores.some((score) => score! > INITIALS_SCORE)) expect(scores).not.toContain(INITIALS_SCORE)
                 // Every match shown is a row until the cap, and nothing left out matches better than the last row kept.
                 const kept = new Set(found.map((row) => row.label))
                 const matching = shown(list, q)
@@ -136,7 +137,7 @@ describe('the names a Name Filter offers for a query', () => {
                 expect(offered.every((c) => list.includes(c))).toBe(true)
                 expect(new Set(offered).size).toBe(offered.length)
                 // A letters-in-order match is never offered beside a name that holds the query.
-                if (scores.some((score) => score! > SUBSEQUENCE_SCORE)) expect(scores).not.toContain(SUBSEQUENCE_SCORE)
+                if (scores.some((score) => score! > INITIALS_SCORE)) expect(scores).not.toContain(INITIALS_SCORE)
                 // Every match shown is offered until the limit, and nothing left out matches better than the last offer.
                 const matching = shown(list, q)
                 expect(offered.length).toBe(Math.min(matching.length, limit))
@@ -162,6 +163,56 @@ describe('the names a Name Filter offers for a query', () => {
                 expect(rankNameFilter(list, typed).length).toBeLessThanOrEqual(NAME_FILTER_LIMIT)
             }),
             fuzz(200),
+        )
+    })
+})
+
+/** What a person types into Search: words, quoted phrases, quotes left open, and stray quote marks. */
+const quoted = fc
+    .array(
+        fc.oneof(
+            fc.constantFrom(...WORDS),
+            fc.array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 }).map((words) => `"${words.join(' ')}"`),
+            // The curly marks a phone's smart punctuation types: “a phrase” and „a phrase“.
+            fc.array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 }).map((words) => `“${words.join(' ')}”`),
+            fc.array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 }).map((words) => `„${words.join(' ')}“`),
+            fc.constantFrom('"', '""', 'Garden"', '"kitchen', 'don"t', '“', '”kitchen', 'Garden‟'),
+        ),
+        { minLength: 1, maxLength: 5 },
+    )
+    .map((tokens) => tokens.join(' '))
+
+describe('quote marks in a names query', () => {
+    it('are taken out once and for all: reading the name again changes nothing', () => {
+        fc.assert(
+            fc.property(quoted, (typed) => {
+                const once = parseNameQuery(typed)
+                const twice = parseNameQuery(once.name)
+                expect(twice.name).toBe(once.name)
+                expect(twice.key).toBe(once.key)
+            }),
+            fuzz(1000),
+        )
+    })
+
+    it('never reach the name a New page row offers', () => {
+        fc.assert(
+            fc.property(candidates, fc.oneof(quoted, fc.string()), (list, typed) => {
+                for (const row of rankNames(list, typed)) if (row.kind === 'draft') expect(row.label).not.toMatch(/["“”„‟]/)
+            }),
+            fuzz(1000),
+        )
+    })
+
+    it('match a quoted phrase only where a name holds it as typed', () => {
+        fc.assert(
+            fc.property(candidates, fc.array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 }), fc.constantFrom(['"', '"'], ['“', '”'], ['„', '“']), (list, words, [open, close]) => {
+                const phrase = words.join(' ')
+                for (const row of rankNames(list, `${open}${phrase}${close}`)) {
+                    if (row.kind !== 'draft') expect(nameMatchKey(row.label)).toContain(phrase)
+                }
+            }),
+            fuzz(500),
         )
     })
 })

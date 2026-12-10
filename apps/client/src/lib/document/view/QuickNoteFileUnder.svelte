@@ -1,10 +1,10 @@
 <script lang="ts">
     /**
-     * "File under": the concepts a [[Quick Note]] can be filed under, which are the person's
-     * [[Favourite]]s (ADR 0186, `quick-note-filing.ts`). One row that scrolls sideways, so its
-     * height is the same with three favourites as with thirty and nothing below it moves. One
-     * concept at a time, and pressing the chosen one clears it. Nothing is drawn with no
-     * favourites to offer.
+     * The person's [[Favourite]]s as one-tap chips under a [[Quick Note]]'s Concept field (ADR 0186,
+     * ADR 0230, `quick-note-filing.ts`): pressing one fills the field with it, and pressing the
+     * chosen one clears it. One row that scrolls sideways, so its height is the same with three
+     * favourites as with thirty and nothing below it moves. Nothing is drawn with no favourites to
+     * offer.
      */
     let {
         choices,
@@ -24,7 +24,7 @@
 
 {#if choices.length > 0}
     <div data-testid={testid}>
-        <p id={labelId} class="mb-1.5 text-sm font-medium text-(--gk-text-muted)">Link to Favourite</p>
+        <p id={labelId} class="mb-1.5 text-sm font-medium text-(--gk-text-muted)">Favourites</p>
         <div role="group" aria-labelledby={labelId} class="favourites-row -mx-1 flex gap-2 overflow-x-auto px-1 pt-1 pb-3">
             {#each choices as choice (choice)}
                 <button

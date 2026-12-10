@@ -16,11 +16,13 @@ import { conceptKey } from '#lib/storage/fs/identity.js'
 import type { DocumentEntry } from '#lib/storage/fs/scan.js'
 import {
     type ChangeOrigin,
+    DocumentNotCaughtUpError,
     DocumentNotFoundError,
     DocumentReleasedError,
     DocumentSyncDegradedError,
     DocumentUnconfirmedError,
     type EditorDocument,
+    type HoldCurrentOptions,
     type SpliceOutcome,
     type TextChange,
 } from '#lib/document/types.js'
@@ -147,7 +149,7 @@ export interface ServerDocumentStore {
      * its engine until the returned function is called: what a write from outside an editor reads
      * through (`DocumentStore.holdCurrent`).
      */
-    holdCurrent(target: string): Promise<() => void>
+    holdCurrent(target: string, options?: HoldCurrentOptions): Promise<() => void>
     /** The collab buffer for a target — DocumentView mounts y-codemirror over it. */
     getYText(target: string): Y.Text | undefined
     /** The per-doc presence handle for a target — remote cursors (ADR 0024). */
@@ -926,7 +928,7 @@ export function createServerDocumentStore(
                 throw new DocumentSyncDegradedError(target, health)
             }
         },
-        async holdCurrent(target: string): Promise<() => void> {
+        async holdCurrent(target: string, holdOptions: HoldCurrentOptions = {}): Promise<() => void> {
             const docId = docIdFor(target)
             if (!docId) return () => {}
             // Held from before the catch-up until the caller's write is made. Unheld, an engine
@@ -934,13 +936,24 @@ export function createServerDocumentStore(
             // catch-up ends, and the reader opens a new engine whose cache seed has not landed: it
             // reads an empty document and refuses the write.
             const release = graph.holdDoc(docId)
+            const bound = Math.max(0, options.readyTimeoutMs ?? 2000)
             try {
+                if (holdOptions.requireCaughtUp) {
+                    // The catch-up first, so a cold document is refused within the bound rather than
+                    // after `whenReady`'s longer wait for its first page. `catchUpDoc` resolves at once
+                    // while the relay is not connected, which is no catch-up: connected before and after.
+                    await graph.whenReady(docId)
+                    const reached = graph.isConnected() && (await reachedWithin(graph.catchUpDoc(docId), bound)) && graph.isConnected()
+                    if (!reached) throw new DocumentNotCaughtUpError(target)
+                    await this.whenReady(target)
+                    return release
+                }
                 await this.whenReady(target)
                 // A retained document is subscribed and hears every edit as it is made. Any other
                 // engine heard the relay only up to its last catch-up, so it is asked again; a write
                 // made on a copy that old would rewrite the line as it was then. Bounded, so a slow
                 // or silent relay delays the write rather than refusing it.
-                await reachedWithin(graph.catchUpDoc(docId), Math.max(0, options.readyTimeoutMs ?? 2000))
+                await reachedWithin(graph.catchUpDoc(docId), bound)
             } catch (error) {
                 release()
                 throw error

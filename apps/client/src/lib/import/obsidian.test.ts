@@ -34,6 +34,14 @@ describe('convertObsidian', () => {
         expect(graph.report.some((r) => r.category === 'unresolved' && r.detail.includes('ambiguous'))).toBe(true)
     })
 
+    // EtherPK reads `$` as Pandoc does: prices stay text and a formula written with no space inside
+    // its dollar signs stays maths, so the converter carries each line across unchanged.
+    it('carries prices and inline maths across as written', async () => {
+        const lines = '- the seeds cost $0.40, and the shed $10\n- the energy is $E=mc^2$'
+        const graph = await convertObsidian([src('Garden.md', lines)])
+        expect(doc(graph, 'Garden').text).toContain(lines)
+    })
+
     it('resolves a link by the end of its path, and reports an ambiguous name once', async () => {
         const graph = await convertObsidian([
             src('garden/beds/Notes.md', 'bed notes'),

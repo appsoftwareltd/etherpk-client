@@ -178,10 +178,11 @@ export interface DefaultLayoutOptions {
  */
 export const TASKS_VIEW = { kind: 'tasks', target: 'tasks' } as const
 /**
- * The Quick Notes View's one and only identity, a singleton as Tasks is (ADR 0200). The one it had
- * as a tab of the left Sidebar, so a Layout saved then still holds it.
+ * The identity Quick Notes had while it was a View of the Primary Sidebar (ADR 0200). It is a dialog
+ * now (ADR 0230) and no View of this kind is registered, but a Layout saved before then still holds
+ * the tab, so the workspace closes it after a restore. MAINTENANCE.md says when this can go.
  */
-export const QUICK_NOTES_VIEW = { kind: 'quick-notes', target: 'quick-notes' } as const
+export const RETIRED_QUICK_NOTES_VIEW = { kind: 'quick-notes', target: 'quick-notes' } as const
 /** The Protected Documents View's one and only identity, a singleton as Tasks is. */
 export const PROTECTED_DOCUMENTS_VIEW = { kind: 'protected-documents', target: 'protected-documents' } as const
 

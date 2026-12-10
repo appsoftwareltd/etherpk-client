@@ -10,6 +10,8 @@ aliases:
 - [ ] #P2 #S-2026-06-05 Sow the carrots
 - <span style="color: green">Weed the [[Kitchen]] herbs</span> on Fridays
 - [ ] <b>Net</b> the brassicas
+- [ ] Buy seeds at $3 a packet #P3 and a hose at $12
+- [ ] Measure the slope $y = mx #P1$ of the bed
 
 ```text
 [[Greenhouse]] is not a link inside a fence

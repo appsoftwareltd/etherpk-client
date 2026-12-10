@@ -76,6 +76,8 @@
     import type { PlainFoldersListing } from "#lib/plain/plain-folders-section.js";
     import { createIdbPlainFolderRegistry } from "#lib/plain/plain-folder-registry-idb.js";
     import OpenFolderDialog from "#lib/plain/ui/OpenFolderDialog.svelte";
+    import MirrorFolderDialog from "#lib/plain/ui/MirrorFolderDialog.svelte";
+    import type { MirrorMarker } from "#lib/storage/synced/mirror-marker.js";
     import PlainFoldersSection from "#lib/plain/ui/PlainFoldersSection.svelte";
     import { forgetFileEditors } from "#lib/plain/file-editors.js";
     import { forgetRemoteImageTrust } from "#lib/plain/remote-images.js";
@@ -729,6 +731,8 @@
     let folderQuestion = $state.raw<{ handle: FolderHandle; verdict: Extract<FolderVerdict, { kind: "ask" }> } | null>(null);
     let folderQuestionBusy = $state(false);
     let folderQuestionError = $state<string | null>(null);
+    /** A chosen folder that is another device's Local Mirror, by its marker: warned about, with Import offered. */
+    let mirrorFolder = $state.raw<{ handle: FolderHandle; marker: MirrorMarker; format: ImportFormat } | null>(null);
     let plainFolderMessage = $state.raw<{ id: string; text: string; tone: "info" | "error" } | null>(null);
 
     /** A list that cannot be read is said so in the section; the graphs above are not held up by it. */
@@ -2413,6 +2417,23 @@
         if (question) void releaseFolder(question.handle);
     }
 
+    /** The person closed the mirror warning. Nothing was written, and the folder is let go as after any other question. */
+    function declineMirrorFolder() {
+        const chosen = mirrorFolder;
+        mirrorFolder = null;
+        if (chosen) void releaseFolder(chosen.handle);
+    }
+
+    /** Import the mirror's folder into a new graph: the import copies the files and never writes here. */
+    function importMirrorFolder() {
+        const chosen = mirrorFolder;
+        if (!chosen) return;
+        mirrorFolder = null;
+        importSourceFolder = chosen.handle;
+        importSourceFormat = chosen.format;
+        importDialog = true;
+    }
+
     /** The person answered the question a chosen folder raised. Nothing was written before this. */
     async function answerFolderQuestion(choice: FolderChoice) {
         const question = folderQuestion;
@@ -2556,6 +2577,9 @@
         if (chosen.kind === "refused") {
             setStatus(chosen.message, "error");
             void releaseFolder(handle);
+        } else if (chosen.kind === "mirror-copy") {
+            // Another device's mirror: opening it as it stands would lose edits to the mirror's next pass.
+            mirrorFolder = { handle, marker: chosen.mirror.marker, format: chosen.format };
         } else if (chosen.kind === "plain-folder") {
             await openPlainFolder(chosen.folder);
         } else if (chosen.kind === "folder-graph") {
@@ -4765,10 +4789,16 @@
         <!-- Offered once the page knows this browser has a graph: before then, which actions apply
              (the demo, a folder) is not known, and a browser with none gets the choice panels below,
              which carry the same four actions with what each one means. All four are filled (Style
-             Guide, Layout): none of them is the right first step for everyone. The ones that create a graph of your
-             own come first, the demo last. -->
+             Guide, Layout): none of them is the right first step for everyone. Quick note comes first: it
+             writes into a graph there is already, without opening it (ADR 0230). The ones that create a
+             graph of your own come next, the demo last. -->
         {#if firstRunKnown && !firstRun}
             <div data-testid="graphs-actions" class="flex flex-wrap gap-2">
+                <a data-testid="graphs-quick-note" href="/quick-note" class={HEADER_BUTTON}>
+                    <!-- eslint-disable-next-line svelte/no-at-html-tags -- the Client's own icon markup (icons.ts) -->
+                    {@html iconSvg("quick-notes")}
+                    Quick note
+                </a>
                 {#if supported}
                     <button
                         data-testid="graphs-open-folder"
@@ -5926,6 +5956,15 @@
         error={folderQuestionError}
         onchoose={(choice) => void answerFolderQuestion(choice)}
         onclose={declineFolderQuestion}
+    />
+{/if}
+
+{#if mirrorFolder}
+    <MirrorFolderDialog
+        name={mirrorFolder.handle.name}
+        marker={mirrorFolder.marker}
+        onimport={importMirrorFolder}
+        onclose={declineMirrorFolder}
     />
 {/if}
 

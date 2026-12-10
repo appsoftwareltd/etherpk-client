@@ -20,7 +20,7 @@ Work through the steps in order. Each one ends on a check.
 | What you find | Route |
 | --- | --- |
 | The user names a synced EtherPK graph, or the `etherpk` MCP tools serve one (`graph_info` says it is synced) | **MCP.** A synced graph has no folder on this device. Read and write it through the `etherpk` tools only, as their own instructions describe, and use step 5 for its publications. |
-| A folder with `etherpk/graph.json` | A **Local Mirror** of a synced graph. EtherPK rewrites every file in it from the server, so work on that graph through the MCP route. |
+| A folder with `etherpk/mirror.json` | A **Local Mirror** of a synced graph: the file names the graph, and the folder's `AGENTS.md` says it is read only. EtherPK rewrites every file in it from the server, so work on that graph through the MCP route. A folder with `etherpk/graph.json` and no `mirror.json` is not a mirror: an exported graph carries one too. |
 | A folder with `journals/` and `pages/` | An existing **folder graph**. Go to step 3. When the `etherpk` MCP tools serve this folder (`graph_info` shows its path), edit and search through them, since they keep the format intact. |
 | No folder yet, and the user wants a blog, docs site or wiki | Make one in step 2. |
 
@@ -75,7 +75,7 @@ the renamed publication page, and every `publications:` list names the new id.
 ## 3. Read the format
 
 Read the folder's `AGENTS.md` in full before you write a file in it. Its EtherPK section is the
-format reference: page names and identity, frontmatter, outliner blocks, tasks and their comments, flashcards, links, assets,
+format reference: page names and identity, frontmatter, outliner blocks, tasks and their comments, flashcards, links, inline maths, assets,
 maps, apps (an `app` block is an HTML document EtherPK runs in the page), protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
 section to match the version the user runs, so where it and this skill differ, follow
 `AGENTS.md`. The format has a name and a version, the EtherPK Format, and its specification is at
@@ -101,6 +101,8 @@ section to match the version the user runs, so where it and this skill differ, f
   for an outside link. A public page left out of the menu is still on the site, reached through
   links and search.
 - Link pages with `[[Page Title]]`. A link to a page that is not on the site goes to its 404 page.
+- Write prices as they are, `$5 and $10`. Inline maths is a formula such as `$E=mc^2$`, with no
+  space inside either `$`. A `$` with a digit after it closes nothing, so two prices on a line stay text.
 - The theme shows the page title as the heading, so start a page's own headings at `##`.
 - On a blog, a page with `date: YYYY-MM-DD` is a post, listed newest first, and a new post takes
   today's date. A page with no date, such as About, is a fixed page. A public journal entry

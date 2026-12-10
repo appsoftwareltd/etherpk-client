@@ -64,9 +64,15 @@ describe('rootDestination', () => {
         expect(rootDestination(open, '?shortcut=today&source=pwa', today)).toBe('/graph/folder/garden/d/2026-10-17')
     })
 
-    it('asks the workspace to run the search and quick note shortcuts once it opens', () => {
+    it('asks the workspace to run the search shortcut once it opens', () => {
         expect(rootDestination(open, '?shortcut=search&source=pwa', today)).toBe('/graph/folder/garden?launch=search')
-        expect(rootDestination(open, '?shortcut=quick-note', today)).toBe('/graph/folder/garden?launch=quick-note')
+    })
+
+    it('opens the Quick Note page for the quick note shortcut, whatever graphs there are, without opening a graph (ADR 0230)', () => {
+        for (const target of [open, { kind: 'home' } as const, { kind: 'picker' } as const]) {
+            expect(rootDestination(target, '?shortcut=quick-note&source=pwa', today)).toBe('/quick-note')
+        }
+        expect(rootDestination(open, '?shortcut=quick-note&autosaveMs=150', today)).toBe('/quick-note?autosaveMs=150')
     })
 
     it('sends a shortcut with no graph to open to the Graphs page', () => {

@@ -21,7 +21,7 @@ function fuzz(runs: number): fc.Parameters<unknown> {
 }
 
 const name = fc.constantFrom('etherpk', 'journals', 'pages', 'assets', 'logseq', '.obsidian', '.asnotes', '.git', 'node_modules', 'guide', 'notes')
-const fileName = fc.constantFrom('Garden.md', 'settings.json', '2026-11-21.md', '2026_11_21.md', 'bed.png', 'pump.pdf', 'AGENTS.md', 'README.md', '.DS_Store')
+const fileName = fc.constantFrom('Garden.md', 'settings.json', 'mirror.json', '2026-11-21.md', '2026_11_21.md', 'bed.png', 'pump.pdf', 'AGENTS.md', 'README.md', '.DS_Store')
 const content = fc.constantFrom('water the beans', `${AGENTS_MD_BEGIN}\nrules`, '{}', '')
 const files = fc.dictionary(
     fc.tuple(fc.array(name, { maxLength: 3 }), fileName).map(([dirs, file]) => [...dirs, file].join('/')),
@@ -59,6 +59,19 @@ describe('choosing a folder', () => {
         )
     })
 
+    it('a Local Mirror’s folder, known by its marker, is never opened as it stands', async () => {
+        await fc.assert(
+            fc.asyncProperty(files, async (seed) => {
+                const verdict = classifyFolder(await probeFolder(createMemoryTreeAdapter({ now: () => 1000, seed })), null)
+                // Read from the files themselves: the marker at the root, or at the root of one of
+                // the four folders a graph writes into.
+                const marked = Object.keys(seed).some((path) => /^((journals|pages|assets|etherpk)\/)?etherpk\/mirror\.json$/.test(path))
+                expect(verdict.kind === 'mirror-copy').toBe(marked)
+            }),
+            fuzz(500),
+        )
+    })
+
     it('a folder holding a graph is never offered as a Plain Folder', async () => {
         await fc.assert(
             fc.asyncProperty(files, async (seed) => {
@@ -69,7 +82,8 @@ describe('choosing a folder', () => {
                 const hasGraphDirectory = paths.some((path) => path.startsWith('etherpk/'))
                 const hasManagedSection = seed['AGENTS.md']?.includes(AGENTS_MD_BEGIN) === true
                 const hasLayout = paths.some((path) => path.startsWith('journals/')) && paths.some((path) => path.startsWith('pages/'))
-                if (hasGraphDirectory || (hasLayout && hasManagedSection)) expect(verdict.kind).toBe('graph-folder')
+                // A mirror's folder is a graph's too, and is warned about rather than opened.
+                if (hasGraphDirectory || (hasLayout && hasManagedSection)) expect(['graph-folder', 'mirror-copy']).toContain(verdict.kind)
                 if (verdict.kind === 'ask') {
                     expect(verdict.choices).toContain(verdict.preferred)
                     expect(isGraphFolder(verdict.probe)).toBe(false)

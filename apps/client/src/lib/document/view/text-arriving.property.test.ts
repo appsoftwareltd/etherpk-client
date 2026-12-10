@@ -10,12 +10,22 @@
  * - The text arriving is taken whole, whatever the person did before it.
  * - Once the wait is over the editor is an editor again: a word typed at a line's end is in the
  *   document.
+ * - Once the wait is over the tables, pictures and videos are drawn as in an editor that never
+ *   waited, wherever the caret is, in a file opened read-only too; in the wait every table is drawn
+ *   as a grid that takes no edit.
  */
+import type { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
+import { analysisFor } from './analysis/editor-analysis'
+import { imageEmbedAugmentation } from './augmentations/image-embed'
+import { markdownTableAugmentation } from './augmentations/markdown-table'
+import { mediaEmbedAugmentation } from './augmentations/media-embed'
 import { collaborative, EXTERNAL } from './cm-document'
 import { anchorLine, lineAnchor } from './line-anchor'
+import { readOnlyFile } from './read-only-file'
 import { shownRange } from './shown-range'
 import { taskPartRange } from './task-part-range'
 import { endTextWait, textArriving, waitingForText } from './text-arriving'
@@ -125,6 +135,71 @@ describe.each([
                 editor.select(at + '    - measure'.length)
                 editor.type(' twice')
                 expect(editor.text()).toContain('    - measure twice')
+            }),
+            fuzz(300),
+        )
+    })
+})
+
+/** The widgets an editor draws: where each stands, what it is, and whether it is drawn to be written. */
+function drawn(state: EditorState): string[] {
+    const found: string[] = []
+    for (const source of state.facet(EditorView.decorations)) {
+        if (typeof source === 'function') continue
+        for (const each = source.iter(); each.value; each.next()) {
+            const widget = (each.value.spec as { widget?: { editable?: unknown; writable?: unknown } }).widget
+            if (!widget) continue
+            const writes = typeof widget.editable === 'boolean' ? widget.editable : typeof widget.writable === 'boolean' ? widget.writable : '-'
+            found.push(`${each.from}-${each.to} ${widget.constructor.name} ${String(writes)}`)
+        }
+    }
+    return found.sort()
+}
+
+/** The blocks a document that arrives is made of: tables (at column 0 and as a bullet's content), a picture, a video and lines. */
+const BLOCKS = [
+    '| Crop | Sow |\n| --- | --- |\n| Beans | April |',
+    '- | Crop | Sow |\n  | --- | --- |\n  | Kale | May |',
+    '- ![Garden|800](../assets/garden.png)',
+    '- ![Walk](../assets/walk.mp4)',
+    '- water the beans',
+    'Kitchen notes',
+    '',
+]
+const WIDGETS = () => [markdownTableAugmentation(), imageEmbedAugmentation({ resolveAsset: async () => null }), mediaEmbedAugmentation({ resolveAsset: async () => null })]
+const arrivals = fc.record({
+    text: fc.array(fc.constantFrom(...BLOCKS), { minLength: 1, maxLength: 6 }).map((blocks) => blocks.join('\n')),
+    caret: fc.nat(),
+    // Whether the caret is put where it ends up in the wait, or once the wait is over.
+    caretInWait: fc.boolean(),
+    // Keys pressed in the wait, all dropped.
+    keys: fc.array(fc.constantFrom('Enter', 'Backspace', 'Tab', 'ArrowDown', 'End'), { maxLength: 4 }),
+    // A file opened read-only (a Plain Folder's), which stays read-only once the wait is over.
+    readOnly: fc.boolean(),
+})
+
+describe('the widgets of an editor whose text is still arriving', () => {
+    // Found 2026-12-10: a table's grid drawn in the wait kept what it drew there once the wait was over.
+    it('are drawn once the wait is over as in an editor that never waited, and in the wait every table is a grid that takes no edit', () => {
+        fc.assert(
+            fc.property(arrivals, ({ text, caret, caretInWait, keys, readOnly }) => {
+                const at = caret % (text.length + 1)
+                const file = readOnly ? [readOnlyFile()] : []
+                const editor = editorFixture('|', { extensions: [...WIDGETS(), ...file, textArriving(true)] })
+                editor.dispatch(editor.state.update({ changes: { from: 0, insert: text }, annotations: EXTERNAL.of(true) }))
+                if (caretInWait) editor.select(at)
+                for (const key of keys) editor.key(key)
+                const grids = drawn(editor.state).filter((widget) => widget.includes('TableWidget'))
+                expect(grids).toHaveLength(analysisFor(editor.state).tables.length)
+                expect(grids.every((widget) => widget.endsWith(' false'))).toBe(true)
+                editor.dispatch(editor.state.update(endTextWait()))
+                if (!caretInWait) editor.select(at)
+
+                const never = editorFixture('|', { extensions: [...WIDGETS(), ...file, textArriving(false)] })
+                never.dispatch(never.state.update({ changes: { from: 0, insert: text }, annotations: EXTERNAL.of(true) }))
+                never.select(editor.state.selection.main.head)
+                expect(editor.text()).toBe(text)
+                expect(drawn(editor.state)).toEqual(drawn(never.state))
             }),
             fuzz(300),
         )

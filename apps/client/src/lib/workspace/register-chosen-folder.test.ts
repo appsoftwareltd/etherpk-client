@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { GraphRecord } from '#lib/storage/graph-registry.js'
 import type { FolderOwner } from '#lib/storage/synced/mirror-takeover.js'
+import type { FoundMirror } from '#lib/storage/synced/mirror-marker.js'
 
 import { registerChosenFolder, type FolderRegistration } from './register-chosen-folder'
 
@@ -13,7 +14,7 @@ interface Folder {
 }
 
 /** A registry in memory, and everything a registration needs over it. Each await yields, as IndexedDB does. */
-function world(options: { lock: 'one-at-a-time' | 'none'; mirrors?: string[] } = { lock: 'one-at-a-time' }) {
+function world(options: { lock: 'one-at-a-time' | 'none'; mirrors?: string[]; marked?: string[] } = { lock: 'one-at-a-time' }) {
     const graphs: GraphRecord[] = []
     const prepared: string[] = []
     const welcomed: string[] = []
@@ -49,6 +50,11 @@ function world(options: { lock: 'one-at-a-time' | 'none'; mirrors?: string[] } =
             welcomed.push(graph.id)
         },
         refusal: (name, owner) => `${name} is the mirror of ${owner.name}`,
+        async findMirrorMarker(handle): Promise<FoundMirror | null> {
+            await tick()
+            return options.marked?.includes(handle.disk) ? { marker: { graphId: 'synced', name: 'Garden' }, relation: 'same' } : null
+        },
+        markedRefusal: (name, found) => `${name} is another device's mirror of ${found.marker.name}`,
         oneAtATime: (run) => {
             if (options.lock === 'none') return run()
             const next = queue.then(run, run)
@@ -87,6 +93,25 @@ describe('registerChosenFolder', () => {
         expect(outcome).toEqual({ kind: 'refused', message: 'backup is the mirror of Team Archive' })
         expect(w.graphs).toEqual([])
         expect(w.prepared).toEqual([])
+    })
+
+    it("refuses a mirror this device does not know, by its marker, before anything is written into it", async () => {
+        const w = world({ lock: 'one-at-a-time', marked: ['/home/me/garden-mirror'] })
+        const outcome = await registerChosenFolder(w.deps({ name: 'garden-mirror', disk: '/home/me/garden-mirror' }))
+        expect(outcome).toEqual({ kind: 'refused', message: "garden-mirror is another device's mirror of Garden" })
+        expect(w.graphs).toEqual([])
+        expect(w.prepared).toEqual([])
+    })
+
+    it('still opens a folder graph this device already has, even when a mirror has since marked its folder', async () => {
+        // Registered before mirrors marked their folders: the graph stays reachable, and the
+        // warning is for a new registration.
+        const w = world({ lock: 'one-at-a-time' })
+        const folder = { name: 'garden-mirror', disk: '/home/me/garden-mirror' }
+        const first = await registerChosenFolder(w.deps(folder))
+        const marked = world({ lock: 'one-at-a-time', marked: [folder.disk] })
+        marked.graphs.push(...w.graphs)
+        expect(await registerChosenFolder(marked.deps(folder))).toEqual(first)
     })
 
     it('two tabs choosing one folder at the same moment make one graph, and both open it', async () => {

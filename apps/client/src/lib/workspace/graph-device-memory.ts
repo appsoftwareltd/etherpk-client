@@ -8,7 +8,8 @@
  * [[Recents]] and the [[Layout]] carry document titles and the image footprints picture
  * references (`image-footprints.ts`). Forget and "Remove synced graphs from this
  * browser" both come through here, so the list lives in one place. A folder graph's own files
- * are the person's and are never touched; neither is a mirror folder's content.
+ * are the person's and are never touched; neither is a mirror folder's content, apart from the
+ * marker the mirror wrote to say the folder is a mirror.
  *
  * Unsent changes are the caller's to settle first (`discardUnlessUnsent`): deleting the Local
  * Cache deletes them.
@@ -31,7 +32,9 @@ import {
     type GraphRecord,
     readMirrorFolder,
 } from '#lib/storage/index.js'
+import { directoryAdapterFor, type FolderHandle } from '#lib/storage/folder-access.js'
 import { releaseFolder } from '#lib/storage/release-folder.js'
+import { MIRROR_MARKER_PATH, removeMirrorMarker } from '#lib/storage/synced/mirror-marker.js'
 import { FOLDER_PATH_KEY_PREFIX, FOLDER_PATH_SKIPPED_KEY_PREFIX } from '#lib/storage/fs/folder-path.js'
 import { deleteGraphCache } from '#lib/sync/local-cache.js'
 import { deleteAssetCopies } from '#lib/storage/synced/asset-copies.js'
@@ -88,11 +91,14 @@ const browserDeps = (): ForgetGraphDeps => ({
             console.warn('[index] could not discard the search index of', graphId, error),
         )
     },
-    forgetMirrorFolder: async (graphId) => {
-        const mirror = await readMirrorFolder(graphId)
-        await forgetMirrorFolder(graphId)
-        await releaseFolder(mirror?.handle)
-    },
+    forgetMirrorFolder: (graphId) =>
+        forgetMirrorOnDevice(graphId, {
+            read: readMirrorFolder,
+            unmark: (handle) => removeMirrorMarker(directoryAdapterFor(handle as FolderHandle)),
+            forget: forgetMirrorFolder,
+            release: releaseFolder,
+            log: (message, error) => console.warn(message, error),
+        }),
     removeRecord: async (graphId) => {
         const registry = createIdbGraphRegistry()
         const graph = await registry.getGraph(graphId)
@@ -102,6 +108,32 @@ const browserDeps = (): ForgetGraphDeps => ({
     lastGraphId: getLastGraphId,
     clearLastGraphId,
 })
+
+/** What forgetting a graph's mirror folder reads, writes and says, here as a seam for its tests. */
+export interface MirrorForgetIO {
+    read(graphId: string): Promise<{ handle: unknown } | undefined>
+    /** Take the mirror's marker (`etherpk/mirror.json`) out of the folder. */
+    unmark(handle: unknown): Promise<void>
+    forget(graphId: string): Promise<void>
+    release(handle: unknown): Promise<void>
+    log(message: string, error: unknown): void
+}
+
+/**
+ * Forget a graph's mirror folder on this device. The mirror ends here as it does on Stop mirroring,
+ * so its marker goes too (ADR 0231): left behind, it would make every device refuse the folder as a
+ * mirror that no device runs any more. Best effort, since the folder may be gone or EtherPK may have
+ * lost its permission to write there; the folder is forgotten either way, and the person can delete
+ * the file by hand, as the warning on opening the folder says.
+ */
+export async function forgetMirrorOnDevice(graphId: string, io: MirrorForgetIO): Promise<void> {
+    const mirror = await io.read(graphId)
+    if (mirror?.handle) {
+        await io.unmark(mirror.handle).catch((error: unknown) => io.log(`Could not remove ${MIRROR_MARKER_PATH} from the mirror folder of ${graphId}:`, error))
+    }
+    await io.forget(graphId)
+    await io.release(mirror?.handle)
+}
 
 /**
  * Remove `record`'s graph from this browser. The record goes after the data it points at, so a

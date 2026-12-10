@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { GraphKeyring } from '#lib/crypto/index.js'
 import type { GraphRecord } from '#lib/storage/graph-registry.js'
-import type { QuickNoteSessionDeps } from '#lib/sync/quick-note-session.js'
+import type { QuickNoteJournalSessionDeps } from '#lib/sync/quick-note-session.js'
 import type { SyncedGraphConnection } from '#lib/sync/synced-graph-access.js'
 
 import { landShareDirectly, routeShare, shareNamesFor, type DirectShareRoute, type ShareLandingDeps } from './share-landing'
@@ -23,8 +23,11 @@ const direct: DirectShareRoute = { kind: 'direct', graphId: 'g1', rootDocId: 'ro
 /** A synced record that names the account it belongs to, as every record from the Graphs page does. */
 const scoped: GraphRecord = { ...synced, serverScope: { serverOrigin: 'https://sync.example.com', principalId: 'member-1' } }
 
-function deps(overrides: Partial<ShareLandingDeps> = {}): ShareLandingDeps & { sessions: QuickNoteSessionDeps[]; keyringReads: number } {
-    const sessions: QuickNoteSessionDeps[] = []
+/** Where a session wrote the note. */
+const placed = { id: 'n1', document: '2026-12-10', line: 0, fingerprint: null, concept: null }
+
+function deps(overrides: Partial<ShareLandingDeps> = {}): ShareLandingDeps & { sessions: QuickNoteJournalSessionDeps[]; keyringReads: number } {
+    const sessions: QuickNoteJournalSessionDeps[] = []
     const d = {
         sessions,
         keyringReads: 0,
@@ -33,9 +36,9 @@ function deps(overrides: Partial<ShareLandingDeps> = {}): ShareLandingDeps & { s
             d.keyringReads += 1
             return keyring
         },
-        session: async (sessionDeps: QuickNoteSessionDeps) => {
+        session: async (sessionDeps: QuickNoteJournalSessionDeps) => {
             sessions.push(sessionDeps)
-            return { synced: true }
+            return { synced: true, placed }
         },
         ...overrides,
     }
@@ -93,8 +96,10 @@ describe('landShareDirectly: the direct write over a resolved route', () => {
     it('writes over a session built from the route, and reports how far it got', async () => {
         const d = deps()
         const saved: string[] = []
-        const landing = await landShareDirectly(direct, note, d, { onSaved: () => saved.push('saved') })
-        expect(landing).toEqual({ kind: 'added', synced: true })
+        const landing = await landShareDirectly(direct, note, d, { onSaved: () => saved.push('saved'), device: 'device-a' })
+        expect(landing).toEqual({ kind: 'added', synced: true, placed })
+        // The note is written into the journal by the device that wrote it (ADR 0230).
+        expect(d.sessions[0].device).toBe('device-a')
         expect(d.sessions).toHaveLength(1)
         expect(d.sessions[0]).toMatchObject({ graphId: 'g1', rootDocId: 'root-1', keyring, relayUrl: 'wss://sync.example.com/sync' })
         expect(typeof d.sessions[0].token).toBe('function')
@@ -118,7 +123,7 @@ describe('landShareDirectly: the direct write over a resolved route', () => {
     })
 
     it('carries a saved-but-not-synced outcome through unchanged', async () => {
-        expect(await landShareDirectly(direct, note, deps({ session: async () => ({ synced: false }) }))).toEqual({ kind: 'added', synced: false })
+        expect(await landShareDirectly(direct, note, deps({ session: async () => ({ synced: false, placed: null }) }))).toEqual({ kind: 'added', synced: false, placed: null })
     })
 
     it('hands over on any failure before the note is saved, naming the failure', async () => {
@@ -137,7 +142,7 @@ describe('landShareDirectly: the direct write over a resolved route', () => {
                 throw new Error('ack timed out')
             },
         })
-        expect(await landShareDirectly(direct, note, savedThenFailed)).toEqual({ kind: 'added', synced: false })
+        expect(await landShareDirectly(direct, note, savedThenFailed)).toEqual({ kind: 'added', synced: false, placed: null })
     })
 })
 

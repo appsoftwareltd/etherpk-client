@@ -100,8 +100,9 @@ export const APP_KEYBINDINGS: AppKeybinding[] = [
     { key: 'Alt+G', command: 'graph.open', label: 'Explorer', group: 'Sidebars' },
     { key: 'Alt+B', command: 'backlinks.open', label: 'Backlinks', group: 'Sidebars' },
     { key: 'Alt+T', command: 'tasks.open', label: 'Tasks', group: 'Sidebars' },
-    // Quick notes also takes the caret: Alt+N, type, Enter (ADR 0200).
-    { key: 'Alt+N', command: 'quickNotes.open', label: 'Quick notes, ready to type', group: 'Sidebars' },
+    // The Quick Note dialog, with the caret in its box: Alt+N, type, Enter (ADR 0230). Listed with
+    // the Sidebars, where Quick notes was a View, so a person who learned it there finds it.
+    { key: 'Alt+N', command: 'quickNotes.open', label: 'Quick note: add to today\'s journal', group: 'Sidebars' },
     // K for key. It shows the View and unlocks nothing.
     { key: 'Alt+K', command: 'protection.open', label: 'Protected documents', group: 'Sidebars' },
     { key: 'Alt+L', command: 'layout.toggleSidebar', label: 'Show or hide the left sidebar', group: 'Sidebars' },

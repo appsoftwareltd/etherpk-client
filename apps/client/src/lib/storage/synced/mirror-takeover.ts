@@ -33,6 +33,7 @@ import type { GraphRecord } from '#lib/storage/graph-registry.js'
 import type { MirrorFolderRecord } from '#lib/storage/mirror-folder-idb.js'
 
 import { assetFileFates, isMirrorMetadataFileName } from './local-mirror'
+import { type FoundMirror, MIRROR_MARKER_PATH, syncedGraphPhrase } from './mirror-marker'
 import { type MirrorDocument, type MirrorFile, claimedConcept, mirrorSubdir, planMirrorNames } from './mirror-names'
 import { assetIdFromRef } from './server-asset-store'
 
@@ -400,12 +401,48 @@ export interface MirrorTakeoverCheck {
     excludedDocs?: readonly MirrorDocument[]
     /** The graph's attachments by id, or null when the server cannot say. Asked only when needed. */
     heldAssetIds: () => Promise<readonly string[] | null>
+    /** The graph choosing the folder: its own mirror's marker is no reason to refuse. */
+    graphId?: string
+    /**
+     * The marker of a mirror in or just under the folder (mirror-marker.ts), which finds a mirror
+     * this device does not know: another device's, or this browser's before its site data was cleared.
+     */
+    findMarker?: () => Promise<FoundMirror | null>
+}
+
+/**
+ * Why a folder another graph's mirror has marked is not taken over. Named by the marker, since this
+ * device does not know that mirror and cannot stop it: the way out is the device that runs it, or,
+ * when the marker is stale because no device mirrors there any more, deleting the marker by hand.
+ */
+export function markedTakeoverRefusal(folder: string, found: FoundMirror): MirrorTakeover & { kind: 'refuse' } {
+    const graph = syncedGraphPhrase(found.marker)
+    const stop = found.marker.name ? `stop mirroring “${found.marker.name}”` : 'stop that mirror'
+    if (found.relation === 'same') {
+        return {
+            kind: 'refuse',
+            title: 'This folder is another graph’s mirror',
+            message: `“${folder}” is a mirror of ${graph}. Two graphs mirrored to one folder delete each other’s files. Choose another folder, or ${stop} on the device that mirrors it. When no device mirrors to “${folder}” any more, delete ${MIRROR_MARKER_PATH} from that folder.`,
+        }
+    }
+    return {
+        kind: 'refuse',
+        title: 'This folder holds another graph’s mirror',
+        message: `“${folder}/${found.subfolder}” is a mirror of ${graph}. Mirroring into “${folder}” would write into that mirror’s folder and delete files inside. Choose another folder.`,
+    }
 }
 
 /** Decide what choosing `handle` as the mirror folder does: start, ask, or refuse. */
 export async function checkMirrorTakeover(check: MirrorTakeoverCheck): Promise<MirrorTakeover> {
     const owner = await findFolderOwner(check.handle, check.known)
     if (owner) return takeoverRefusal(check.folder, owner)
+    // A marker in the folder that names this graph is its own mirror chosen again. One that names no
+    // graph may be this graph's own, damaged: the confirmation below still counts what would go. A
+    // mirror one level down is never the folder to mirror into, whosever it is.
+    const marked = await check.findMarker?.().catch(() => null)
+    if (marked && (marked.relation === 'holds' || (marked.marker.graphId !== null && marked.marker.graphId !== check.graphId))) {
+        return markedTakeoverRefusal(check.folder, marked)
+    }
     // An empty folder needs no attachment list, and asking the server for one would only delay
     // the common case.
     const listed = await Promise.all(MANAGED.map((subdir) => check.reader.list(subdir).catch(() => [])))
