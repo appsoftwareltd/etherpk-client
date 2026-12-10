@@ -5,6 +5,22 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.15.0 - 2026-12-10
+
+### Client
+
+- **Install EtherPK from the home page.** The buttons under the headline and at the end of the home
+  page are **Demo**, **Open in Browser** and the app for your device: **Install for Windows**,
+  **Install for Linux** with a menu of the `.AppImage` and the `.deb`, or Google Play's badge on
+  Android and ChromeOS with the `.apk` in a menu beside it. On a Mac, an iPhone or an iPad the page
+  says the apps are planned. **All downloads / Ways to run EtherPK** under the buttons leads to
+  "Ways to run EtherPK", which starts with a card for each platform holding its downloads and
+  install steps.
+- **Fixes.**
+  - The open-external icon after a link that leaves for another of EtherPK's sites, such as
+    **Docs** in the header or **Account** in the account menu, is drawn on a phone and a tablet
+    only. On a desktop those links are plain again. A link that opens a new tab keeps its icon.
+
 ## 1.14.0 - 2026-12-10
 
 ### Client

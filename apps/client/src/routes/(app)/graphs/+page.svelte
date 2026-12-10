@@ -4626,7 +4626,7 @@
                         rel="noopener noreferrer"
                         aria-describedby="graphs-new-tab-note"
                         class="font-medium underline"
-                        >Access tokens<ExternalLinkMark /></a
+                        >Access tokens<ExternalLinkMark newTab /></a
                     >
                 {/if}
             </p>
@@ -4647,14 +4647,14 @@
                 rel="noopener noreferrer"
                 aria-describedby="graphs-new-tab-note"
                 class="gk-link"
-                >create one<ExternalLinkMark /></a
+                >create one<ExternalLinkMark newTab /></a
             >, then create a token on its <a
                 href="{customServerOrigin}/account/tokens"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-describedby="graphs-new-tab-note"
                 class="gk-link"
-                >Access tokens page<ExternalLinkMark /></a
+                >Access tokens page<ExternalLinkMark newTab /></a
             >.
         {:else}
             Sign in to your account on that Sync Server, or

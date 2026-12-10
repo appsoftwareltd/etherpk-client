@@ -1,29 +1,43 @@
 <script lang="ts" module>
+    import type { InstallAction } from "./marketing-downloads";
+
     /**
      * A button of the home page, named by the row it is in and what it opens: the row under the
-     * headline ("hero") or the row that closes the page.
+     * headline ("hero") or the row that closes the page. An install is named by what was pressed,
+     * the store or a file.
      */
-    export type MarketingActionId = `${"hero" | "closing"}_${"try_demo" | "open_app" | "pricing"}`;
+    export type MarketingActionId = `${"hero" | "closing"}_${"try_demo" | "open_app" | "pricing" | InstallAction}`;
 </script>
 
 <script lang="ts">
     import { page } from "$app/state";
-    import type { Snippet } from "svelte";
+    import { onMount, type Snippet } from "svelte";
     import {
         CLIENT_REPOSITORY_URL,
         COMMUNITY_DISCORD_URL,
         PUBLIC_BLOG_URL,
     } from "../deployment-navigation";
+    import { externalLinkNote } from "../navigation/external-link";
+    import MarketingDownloadCards from "./MarketingDownloadCards.svelte";
     import MarketingHeadline from "./MarketingHeadline.svelte";
+    import MarketingInstall from "./MarketingInstall.svelte";
+    import MarketingLink, { MARKETING_EXTERNAL_NOTE_ID } from "./MarketingLink.svelte";
     import MarketingScreenshots from "./MarketingScreenshots.svelte";
+    import { readPlatform, type DetectedPlatform, type Installer } from "./marketing-downloads";
 
     /**
      * The public landing page, served by Corporate (www) and by the Client (app) so the two
      * never drift. Only the destinations differ, which is why they are props: a standalone
-     * Client has no Corporate, so pricing is simply absent there, and the button row shrinks
-     * to what is offered rather than leaving a gap. `belowHero` is the one place an app adds
-     * content of its own. `onAction` tells the app that rendered the page which button of the
-     * two rows was pressed; the page itself records nothing, and the Client passes no listener.
+     * Client has no Corporate, so pricing is simply absent there, and the links under the
+     * buttons shrink to what is offered rather than leaving a gap. `belowHero` is the one place
+     * an app adds content of its own. `onAction` tells the app that rendered the page which
+     * button of the two rows was pressed; the page itself records nothing, and the Client passes
+     * no listener.
+     *
+     * The third place in each row is the app for the visitor's own device (MarketingInstall),
+     * which the page reads from the browser once it is running there: a server cannot know it
+     * for a page that may be cached. Every download is in "Ways to run EtherPK", which a link
+     * under each row jumps to.
      *
      * `canonicalUrl` is Corporate's copy of this page: Corporate names its own, a managed
      * Client names Corporate's so search engines index one copy, and a standalone Client has
@@ -89,19 +103,19 @@
         label: string;
         href: string;
         icon: "app" | "demo" | "pricing";
-        /** How much the row makes of it: the filled button, the outlined one, or a text link. */
-        variant: "primary" | "secondary" | "link";
+        /** How it is drawn: a filled button, or a text link. */
+        variant: "primary" | "link";
     };
 
-    // One row, ranked in the order a first visit needs them: look at it, use it, price it. The
-    // demo asks nothing of a visitor, so it is the filled button; the app is the outlined one
-    // beside it; pricing is a text link. Where there is no demo to offer, the app leads.
-    const actions = $derived<Action[]>([
+    // The two ways in that need nothing installed, in the order a first visit needs them: look at
+    // it, then use it. The app to install follows them (MarketingInstall). All three are the
+    // filled button: each is a first step for someone, so none is drawn as the lesser choice.
+    const webActions = $derived<Action[]>([
         ...(demoHref
             ? [
                   {
                       id: "try_demo" as const,
-                      label: "Try The Demo",
+                      label: "Demo",
                       href: demoHref,
                       icon: "demo" as const,
                       variant: "primary" as const,
@@ -110,23 +124,35 @@
             : []),
         {
             id: "open_app",
-            label: "Open The App",
+            label: "Open in Browser",
             href: appHref,
             icon: "app",
-            variant: demoHref ? "secondary" : "primary",
+            variant: "primary",
         },
-        ...(pricingHref
-            ? [
-                  {
-                      id: "pricing" as const,
-                      label: "Sync+ Pricing",
-                      href: pricingHref,
-                      icon: "pricing" as const,
-                      variant: "link" as const,
-                  },
-              ]
-            : []),
     ]);
+
+    /** Pricing is a text link under the buttons, where there is pricing to link. */
+    const pricingAction = $derived<Action | null>(
+        pricingHref
+            ? { id: "pricing", label: "Sync+ Pricing", href: pricingHref, icon: "pricing", variant: "link" }
+            : null,
+    );
+
+    /** Where "Ways to run EtherPK" starts: the section with every download. */
+    const DOWNLOADS_HREF = "#ways-heading";
+
+    // The visitor's platform, read once the page runs in their browser. Until then, and in a
+    // page a server rendered, it is not known, and the Install place is held empty.
+    let platform = $state<DetectedPlatform | null>(null);
+    onMount(() => {
+        void readPlatform(navigator).then((read) => (platform = read));
+    });
+
+    /**
+     * The file a visitor last pressed in each part of the page. A download starts and the page
+     * stays as it was, so the part says what is downloading and where its install steps are.
+     */
+    let downloading = $state<Partial<Record<"hero" | "closing" | "ways", Installer>>>({});
 
     /** The synced choice beside a folder graph: Sync+, or a self-hosted Client's own server. */
     const syncOption = $derived(managed ? "Sync+" : "your Sync Server");
@@ -181,8 +207,6 @@
     type WayLink = {
         label: string;
         href: string;
-        /** The link saves a file rather than opening a page: a download icon follows its label. */
-        download?: true;
     };
     type Way = {
         id: string;
@@ -216,7 +240,8 @@
      * The three web rows are one app served from three places, so they differ only in synced
      * graphs: a copy a person runs opens folder graphs, and synced graphs through a Sync Server
      * where its team runs one. The native apps read files directly, so a folder graph there does
-     * not depend on a browser, and each links the installer the newest release carries.
+     * not depend on a browser. Their files are on the download cards above the table
+     * (MarketingDownloadCards), so their rows here only compare.
      */
     const webWays = $derived.by<Way[]>(() => {
         const web = {
@@ -265,18 +290,12 @@
             },
         ];
     });
-    /** Each installer of the newest release that carries them, by its file name. */
-    const installer = (file: string): WayLink => ({
-        label: file,
-        href: `${CLIENT_REPOSITORY_URL}/releases/latest/download/${file}`,
-        download: true,
-    });
     const nativeApps: Way[] = [
         {
             id: "android",
             name: "Android app",
             detail: "Android 11 and later",
-            links: [installer("EtherPK-android.apk")],
+            links: [],
             runsIn: "Android",
             synced: yes,
             folder: yes,
@@ -286,7 +305,7 @@
             id: "linux",
             name: "Linux app",
             detail: "64-bit",
-            links: [installer("EtherPK-linux-x64.AppImage"), installer("EtherPK-linux-x64.deb")],
+            links: [],
             runsIn: "Linux",
             synced: yes,
             folder: yes,
@@ -297,7 +316,7 @@
             id: "windows",
             name: "Windows app",
             detail: "Windows 10 and 11, 64-bit",
-            links: [installer("EtherPK-windows-x64.exe")],
+            links: [],
             runsIn: "Windows",
             synced: yes,
             folder: yes,
@@ -338,12 +357,10 @@
         note: "",
     };
 
-    // The two buttons are the standard controls at one width, and differ only in their fill; the
-    // link beside them is padded to their height, so it is as easy to hit, and takes a line of its
-    // own on a phone.
+    // The two buttons are the standard filled control at one width, as wide as the Install place
+    // beside them. The links under them are padded to 44px, so they are as easy to hit.
     const actionClasses: Record<Action["variant"], string> = {
         primary: "gk-button gk-button--primary w-full sm:w-56",
-        secondary: "gk-button w-full sm:w-56",
         // A flex row, so the icon stays on the label's line (an `svg` is a block), and 44px to hit.
         link: "gk-link inline-flex min-h-11 items-center gap-1.5 px-3 whitespace-nowrap",
     };
@@ -444,29 +461,89 @@
     {/if}
 {/snippet}
 
-<!-- The same row opens and closes the page. A press is reported to the app that rendered the
-     page, if it listens, and the link is followed as it would be without a listener. -->
+<!-- The same row opens and closes the page: the two web buttons, then the app for the visitor's
+     device, with the links and what is downloading on lines of their own beneath. A press is
+     reported to the app that rendered the page, if it listens, and the link is followed as it
+     would be without a listener. -->
+{#snippet actionLink(action: Action, placement: "hero" | "closing")}
+    <a
+        href={action.href}
+        class={actionClasses[action.variant]}
+        data-variant={action.variant}
+        data-testid={placement === "hero" && action.id === "try_demo"
+            ? "marketing-try-demo"
+            : undefined}
+        onclick={onAction && (() => onAction(`${placement}_${action.id}`))}
+    >
+        {@render actionIcon(action.icon)}
+        {action.label}
+    </a>
+{/snippet}
+
 {#snippet actionRow(placement: "hero" | "closing")}
+    <!-- Three in a line where they fit. Under that the third wraps beneath the two, and on a
+         phone they stack. -->
     <div
         data-testid="marketing-{placement}-actions"
-        class="mx-auto flex w-full max-w-3xl flex-col items-center justify-center gap-3 sm:flex-row"
+        class="mx-auto flex w-full max-w-3xl flex-col items-center justify-center gap-3 sm:flex-row sm:flex-wrap"
     >
-        {#each actions as action (action.id)}
-            <a
-                href={action.href}
-                class={actionClasses[action.variant]}
-                data-variant={action.variant}
-                data-testid={placement === "hero" && action.id === "try_demo"
-                    ? "marketing-try-demo"
-                    : undefined}
-                onclick={onAction && (() => onAction(`${placement}_${action.id}`))}
-            >
-                {@render actionIcon(action.icon)}
-                {action.label}
-            </a>
+        {#each webActions as action (action.id)}
+            {@render actionLink(action, placement)}
         {/each}
+        <div class="w-full sm:w-56">
+            <MarketingInstall
+                {platform}
+                {placement}
+                downloadsHref={DOWNLOADS_HREF}
+                onAction={onAction && ((action) => onAction(`${placement}_${action}`))}
+                onDownload={(installer) => (downloading[placement] = installer)}
+            />
+        </div>
     </div>
+    <div
+        data-testid="marketing-{placement}-links"
+        class="mx-auto mt-2 flex max-w-3xl flex-wrap items-center justify-center gap-x-4 text-sm leading-6"
+    >
+        {#if pricingAction}
+            {@render actionLink(pricingAction, placement)}
+        {/if}
+        <a href={DOWNLOADS_HREF} class={actionClasses.link} data-testid="marketing-{placement}-downloads">
+            All downloads / Ways to run EtherPK
+            <!-- An arrow down the page, to where the link lands. -->
+            <svg
+                class="size-4 shrink-0"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+            >
+                <path d="M8 2.75v10.5M3.75 9 8 13.25 12.25 9" />
+            </svg>
+        </a>
+    </div>
+    {@render downloadNote(placement, "mx-auto max-w-3xl")}
 {/snippet}
+
+<!-- What is downloading, on a line that is always there, so the words arriving move nothing. -->
+{#snippet downloadNote(part: "hero" | "closing" | "ways", layout: string)}
+    {@const file = downloading[part]}
+    <p
+        role="status"
+        data-testid="marketing-{part}-download-note"
+        class={[layout, "min-h-6 text-pretty text-sm leading-6 text-neutral-600 dark:text-neutral-300"]}
+    >
+        {#if file}
+            Downloading {file.file}. <MarketingLink href={file.stepsHref}>Install steps</MarketingLink>
+        {/if}
+    </p>
+{/snippet}
+
+<!-- Read after each link the Install places and "Ways to run EtherPK" draw to another site
+     (MarketingLink, and Google's badge). -->
+<span id={MARKETING_EXTERNAL_NOTE_ID} class="sr-only">{externalLinkNote("same-tab")}</span>
 
 <!-- ── Hero ───────────────────────────────────────────────────────── -->
 <section aria-labelledby="hero-heading">
@@ -516,10 +593,10 @@
         </div>
         <p
             data-testid="marketing-hero-note"
-            class="mx-auto mt-4 max-w-2xl text-pretty text-sm leading-6 text-neutral-500 dark:text-neutral-400"
+            class="mx-auto mt-2 max-w-2xl text-pretty text-sm leading-6 text-neutral-500 dark:text-neutral-400"
         >
             <!-- A self-hosted page links the team's server here, where Sync+ is named on a managed one. -->
-            Free for folder graphs in Chrome or Edge. {#if managed}Sync+{:else if syncServerHref}<a
+            Free for folder graphs in the apps, and in Chrome or Edge. {#if managed}Sync+{:else if syncServerHref}<a
                     href={syncServerHref}
                     class="gk-link">Your team's Sync Server</a
                 >{:else}Your team's Sync Server{/if} works in every browser and on your phone,
@@ -657,16 +734,24 @@
     aria-labelledby="ways-heading"
     data-testid="marketing-ways-to-run"
 >
+    <!-- The links under the page's buttons land here, clear of the header. -->
     <h2
         id="ways-heading"
-        class="text-xl font-semibold tracking-tight text-neutral-950 dark:text-white"
+        class="scroll-mt-24 text-xl font-semibold tracking-tight text-neutral-950 dark:text-white"
     >
         Ways to run EtherPK
     </h2>
+    <MarketingDownloadCards {platform} {docsHref} onDownload={(installer) => (downloading.ways = installer)} />
+    {@render downloadNote("ways", "mt-3")}
+    <p class="text-sm leading-6 text-neutral-500 dark:text-neutral-400" data-testid="marketing-play-trademark">
+        Google Play and the Google Play logo are trademarks of Google LLC.
+    </p>
+
+    <h3 class="mt-10 text-base font-semibold text-neutral-950 dark:text-white">Compare</h3>
     <!-- A scrolling frame takes focus so the keyboard can scroll it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
-        class="mt-5 overflow-x-auto rounded-lg border border-neutral-950/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-white/10 dark:focus-visible:outline-white"
+        class="mt-4 overflow-x-auto rounded-lg border border-neutral-950/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-white/10 dark:focus-visible:outline-white"
         role="region"
         aria-label="Ways to get EtherPK, scrollable"
         tabindex="0"
@@ -689,33 +774,13 @@
                         <tr class="border-t border-neutral-950/10 dark:border-white/10" data-testid="marketing-way-{way.id}">
                             <th scope="row" class="px-3 py-2.5 align-top font-normal">
                                 <span class="block font-semibold text-neutral-950 dark:text-white">
-                                    {#if way.href}<a href={way.href} class="gk-link">{way.name}</a>{:else}{way.name}{/if}
+                                    {#if way.href}<MarketingLink href={way.href}>{way.name}</MarketingLink>{:else}{way.name}{/if}
                                 </span>
                                 {#if way.detail}
                                     <span class="block text-neutral-500 dark:text-neutral-400">{way.detail}</span>
                                 {/if}
                                 {#each way.links as link (link.href)}
-                                    {#if link.download}
-                                        <a href={link.href} class="gk-link flex w-fit items-center gap-1.5 whitespace-nowrap">
-                                            {link.label}
-                                            <!-- An arrow into a tray: the Client's `download` icon (icons.ts). -->
-                                            <svg
-                                                class="size-4 shrink-0"
-                                                viewBox="0 0 16 16"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                stroke-width="1.4"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                aria-hidden="true"
-                                                data-testid="marketing-download-icon"
-                                            >
-                                                <path d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" />
-                                            </svg>
-                                        </a>
-                                    {:else}
-                                        <a href={link.href} class="gk-link block w-fit whitespace-nowrap">{link.label}</a>
-                                    {/if}
+                                    <MarketingLink href={link.href} class="gk-link block w-fit whitespace-nowrap">{link.label}</MarketingLink>
                                 {/each}
                                 {#if way.pending}
                                     <span class="block text-neutral-500 dark:text-neutral-400">{way.pending}</span>
@@ -743,7 +808,7 @@
             </p>
         {/if}
         <p data-testid="marketing-ways-docs">
-            <a href={`${docsHref}/running-etherpk-on-your-own-computer`} class="gk-link">Ways to run EtherPK</a>
+            <MarketingLink href={`${docsHref}/running-etherpk-on-your-own-computer`}>Ways to run EtherPK</MarketingLink>
             in the docs has the install and set-up steps for each one.
         </p>
     </div>

@@ -4,10 +4,20 @@
     point the `<a>`'s `aria-describedby` at a hidden element holding `externalLinkNote(opening)`,
     which a screen reader reads after the link's name: how the link opens (external-link.ts). The
     icon itself is hidden from it.
+
+    A link that leaves in the same tab draws the icon under the Layout's breakpoint only (`lg`,
+    1024px): on a phone or a tablet, where a person who follows it out of the app has to find the
+    way back. On a desktop the header and the menus stay plain. A link that opens a new tab
+    (`target="_blank"`) passes `newTab`, and draws it at every width, since a new tab is a surprise
+    at any size. The words a screen reader is given are there at every width either way.
 -->
+<script lang="ts">
+    let { newTab = false }: { newTab?: boolean } = $props();
+</script>
+
 <svg
     data-external-link-mark
-    class="ml-1 inline-block h-[0.9em] w-[0.9em] shrink-0 align-[-0.1em]"
+    class={["ml-1 inline-block h-[0.9em] w-[0.9em] shrink-0 align-[-0.1em]", !newTab && "lg:hidden"]}
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"

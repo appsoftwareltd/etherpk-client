@@ -665,7 +665,7 @@
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         aria-describedby="search-help-link-note"
-                                        class="gk-link search__syntax-help">Search help<ExternalLinkMark /></a
+                                        class="gk-link search__syntax-help">Search help<ExternalLinkMark newTab /></a
                                     >
                                     <span id="search-help-link-note" hidden>{helpLinkNote}</span>
                                 </li>
