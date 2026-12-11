@@ -6,6 +6,8 @@
 ; under "Open with" only. A folder offers "Open with EtherPK" in its menu, and so does the space inside
 ; one. The app's folder is added to this account's Path, so `EtherPK` starts it from a terminal.
 
+; electron-builder includes this file before its own LogicLib in the uninstaller pass, so it brings its own.
+!include "LogicLib.nsh"
 !include "WinMessages.nsh"
 
 ; A Path near the longest string this installer holds may not have been read whole, so it is never written.

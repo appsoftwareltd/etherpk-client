@@ -2,12 +2,16 @@
  * What the Windows installer script writes, read as text: this computer cannot run it. A run under
  * Wine (Desktop App.md, "The installer's registry keys") checks what it does.
  */
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MARKDOWN_PROG_ID, WINDOWS_DEFAULT_APPS } from './default-app.ts'
 
-const script = readFileSync(join(import.meta.dirname, '../../resources/installer.nsh'), 'utf8')
+const scriptPath = join(import.meta.dirname, '../../resources/installer.nsh')
+const script = readFileSync(scriptPath, 'utf8')
+const makensis = spawnSync('makensis', ['-VERSION']).status === 0
 const macro = (name: string) => {
     const found = new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`).exec(script)
     if (!found) throw new Error(`No ${name} in installer.nsh`)
@@ -63,4 +67,42 @@ describe('the Windows installer script', () => {
             expect(under || valuesRemoved.some((one) => one.startsWith(`${key}|`)), key).toBe(true)
         }
     })
+})
+
+describe('the Windows installer script compiles', () => {
+    // electron-builder includes the script before its own LogicLib in the uninstaller pass, so a
+    // `${If}` there is an unknown command unless the script includes LogicLib itself.
+    it('includes LogicLib before its first ${If}', () => {
+        const include = script.indexOf('!include "LogicLib.nsh"')
+        expect(include, 'Add !include "LogicLib.nsh" at the top of installer.nsh').toBeGreaterThanOrEqual(0)
+        expect(include).toBeLessThan(script.indexOf('${If}'))
+    })
+
+    // Where makensis is on the PATH (`nix-shell -p nsis` on NixOS), each pass is compiled as
+    // electron-builder compiles it: the script first, before anything else is included.
+    for (const pass of ['installer', 'uninstaller'] as const) {
+        it.skipIf(!makensis)(`compiles in the ${pass} pass`, () => {
+            const dir = mkdtempSync(join(tmpdir(), 'etherpk-nsis-'))
+            try {
+                const call = pass === 'installer' ? 'Call etherpkAddToPath' : 'Call un.etherpkRemoveFromPath'
+                writeFileSync(join(dir, 'main.nsi'), [
+                    'Unicode true',
+                    ...(pass === 'uninstaller' ? ['!define BUILD_UNINSTALLER'] : []),
+                    '!define APP_EXECUTABLE_FILENAME etherpk.exe',
+                    `!include "${scriptPath}"`,
+                    `OutFile "${join(dir, 'out.exe')}"`,
+                    // makensis refuses a script with no installer section.
+                    ...(pass === 'uninstaller' ? ['Section "main"', 'SectionEnd'] : []),
+                    `Section "${pass === 'installer' ? 'main' : 'uninstall'}"`,
+                    `  ${call}`,
+                    'SectionEnd',
+                    '',
+                ].join('\n'))
+                const run = spawnSync('makensis', ['-V1', join(dir, 'main.nsi')], { encoding: 'utf8' })
+                expect(run.status, run.stderr + run.stdout).toBe(0)
+            } finally {
+                rmSync(dir, { recursive: true, force: true })
+            }
+        })
+    }
 })
