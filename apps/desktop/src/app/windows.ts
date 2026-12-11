@@ -26,6 +26,8 @@ export interface WindowsParts {
     saveState(state: WindowState): void
     /** The page of a window went, with whatever it had open. */
     released(id: number): void
+    /** The window itself closed. */
+    closed?(id: number): void
     log(message: string, error?: unknown): void
 }
 
@@ -147,6 +149,7 @@ export class AppWindows {
             this.windows.delete(id)
             if (this.lastFocused === id) this.lastFocused = null
             this.parts.released(id)
+            this.parts.closed?.(id)
         })
         // Windows that is shutting down waits a moment for a page, so the page is told to save now. Its
         // answer closes nothing: if the session does end, Windows closes the window itself.

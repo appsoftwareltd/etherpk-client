@@ -21,6 +21,8 @@
     import { sidebarButton } from '#lib/document/view/sidebar-button.js'
     import { openContextMenu } from '#lib/surface/context-menu-store.js'
     import { iconSvg } from '#lib/surface/icons.js'
+    import { createControlHelp } from '#lib/surface/control-help.js'
+    import { workspaceService } from '#lib/workspace/workspace-services.js'
     import { type ContextMenuTarget, registerContextMenuItem, tryGetActiveCommandRegistry, tryGetActiveContributionRegistry } from '#lib/surface/index.js'
 
     import { fileIconOf } from '../file-kind'
@@ -39,6 +41,9 @@
     type EntryTarget = Extract<ContextMenuTarget, { kind: 'plain-entry' }>
 
     const session = $derived(plainSession.current)
+    /** Save all's help names its chord, as every control that runs a Command does (ADR 0139). */
+    const helpFor = createControlHelp(workspaceService('keybindings'))
+    const unsavedCount = $derived(session?.unsaved?.paths.length ?? 0)
 
     let listed = $state.raw<ReadonlyMap<string, readonly TreeEntry[]>>(new Map())
     let open = $state.raw<ReadonlySet<string>>(new Set())
@@ -555,6 +560,19 @@
     <div class="heading">
         <span class="label" id="file-tree-label">Files</span>
         <span class="tools">
+            <!-- Every file with unsaved edits, saved (ADR 0235). Nothing to save: nothing it could do. -->
+            <button
+                type="button"
+                class="gk-icon-button size-7"
+                aria-label="Save all"
+                {...helpFor('Save all', 'plain.saveAll')}
+                data-testid="file-tree-save-all"
+                disabled={unsavedCount === 0}
+                onclick={() => void tryGetActiveCommandRegistry()?.execute('plain.saveAll')}
+            >
+                <!-- eslint-disable-next-line svelte/no-at-html-tags -- the icon table's own constant markup -->
+                {@html iconSvg('save-all')}
+            </button>
             <button type="button" class="gk-icon-button size-7" aria-label="New file" data-tooltip="New file" data-testid="file-tree-new-file" onclick={() => void startNaming({ mode: 'new-file', dir: nearbyDirectory() })}>
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- the icon table's own constant markup -->
                 {@html iconSvg('new-file')}

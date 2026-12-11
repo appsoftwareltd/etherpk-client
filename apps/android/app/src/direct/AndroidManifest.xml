@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The build a person downloads. It can reach shared storage by path, once the person turns that on in Android's settings. -->
+<!-- The build a person downloads. It can reach shared storage by path, once the person turns that on in Android's settings,
+     and it installs its own updates from the signed feed (update/DirectUpdates.kt). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="AllFilesAccessPolicy,ScopedStorage" />
 
+    <!-- Hands a fetched and checked update to Android's installer. Android asks the person the first time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- From Android 12, later updates the app installed itself need no question. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application>
+        <!-- How an update's install went. Only Android's installer, through the app's own pending intent, sends it. -->
+        <receiver android:name=".update.UpdateInstallReceiver" android:exported="false" />
         <activity android:name=".MainActivity">
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>

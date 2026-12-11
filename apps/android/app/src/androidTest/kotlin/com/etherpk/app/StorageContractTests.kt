@@ -95,7 +95,7 @@ class SafStorageContractTest : PortContract() {
         override val ignoresCase = true
         override val system = object : FolderSystem {
             private val saf = SafTree(app, tree)
-            override fun pick() = answer().thenApply { PickedTree(it, it.substringAfterLast('/')) }
+            override fun pick(initial: String?) = answer().thenApply { PickedTree(it, it.substringAfterLast('/')) }
             override fun files(grant: FolderGrant): FolderFiles = SafFolder(saf, listOf(mine) + grant.tree.split('/') + grant.path)
             override fun displayPath(grant: FolderGrant) = (listOf(grant.tree) + grant.path).joinToString("/")
             override fun treePath(above: String, below: String) = if (above == below) emptyList() else if (below.startsWith("$above/")) below.removePrefix("$above/").split('/') else null

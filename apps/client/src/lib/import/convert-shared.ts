@@ -6,6 +6,7 @@
  */
 
 import { frontmatterData, renderFrontmatter } from '#lib/document/frontmatter/frontmatter-yaml.js'
+import { scanInlineMath } from '#lib/document/view/augmentations/math-inline-core.js'
 import { frontmatterSpan } from '#lib/storage/fs/frontmatter-span.js'
 
 /**
@@ -68,6 +69,27 @@ export function createFenceTracker(): (line: string) => boolean {
 export function outsideInlineCode(text: string, transform: (segment: string) => string): string {
     const parts = text.split(/(`+[^`]*`+)/)
     return parts.map((part, i) => (i % 2 === 0 ? transform(part) : part)).join('')
+}
+
+/**
+ * Apply `transform` to the parts of each line of `text` outside inline maths, read as EtherPK reads
+ * it (`scanInlineMath`). Maths is opaque (EtherPK Format version 4): a tag or a link inside a formula
+ * is part of it, so a converter leaves the formula as written.
+ */
+export function outsideInlineMaths(text: string, transform: (segment: string) => string): string {
+    if (!text.includes('$')) return transform(text)
+    return text
+        .split('\n')
+        .map((line) => {
+            let out = ''
+            let at = 0
+            for (const span of scanInlineMath(line)) {
+                out += transform(line.slice(at, span.from)) + line.slice(span.from, span.to)
+                at = span.to
+            }
+            return out + transform(line.slice(at))
+        })
+        .join('\n')
 }
 
 /**

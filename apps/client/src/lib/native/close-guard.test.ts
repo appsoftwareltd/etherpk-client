@@ -11,7 +11,7 @@ import { createMemoryNative, type MemoryNative } from '@appsoftwareltd/etherpk-n
 
 import { getNotices, resetNotices } from '../activity/notices'
 import { closePrompt } from './close-guard.svelte.js'
-import { guardLeaving } from './leave-guard.js'
+import { askBeforeLeaving, guardLeaving } from './leave-guard.js'
 
 let native: MemoryNative
 let stop: () => void
@@ -52,6 +52,29 @@ describe('closing the window of a Native App', () => {
         await closePrompt.closeAnyway()
         expect(answers()).toEqual([false, true])
         expect(closePrompt.losses).toEqual([])
+    })
+
+    it('keeps the window while the page asks its own question, and closes once it is answered yes', async () => {
+        let answer: (yes: boolean) => void = () => {}
+        unguard = askBeforeLeaving(() => new Promise((resolve) => { answer = resolve }))
+        askToClose()
+        await vi.waitFor(() => expect(answers()).toEqual([false]))
+        answer(true)
+        await vi.waitFor(() => expect(answers()).toEqual([false, true]))
+    })
+
+    it('keeps the window when the person cancels the page’s question, and asks nothing when it has nothing to ask', async () => {
+        let ask = true
+        let answer: (yes: boolean) => void = () => {}
+        unguard = askBeforeLeaving(() => (ask ? new Promise((resolve) => { answer = resolve }) : null))
+        askToClose()
+        await vi.waitFor(() => expect(answers()).toEqual([false]))
+        answer(false)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        expect(answers()).toEqual([false])
+        ask = false
+        askToClose()
+        await vi.waitFor(() => expect(answers()).toEqual([false, true]))
     })
 
     it('answers the next press after the shell could not be answered', async () => {

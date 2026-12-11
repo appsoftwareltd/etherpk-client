@@ -10,10 +10,11 @@
      * plain profile, the toolbar, and the Commands that need only an editor or the Layout.
      */
     import { isNativeApp } from '#lib/native/bridge.js'
-    import { guardLeaving } from '#lib/native/leave-guard.js'
-    import { onMount, tick } from 'svelte'
+    import { askBeforeLeaving, guardLeaving } from '#lib/native/leave-guard.js'
+    import { onMount, tick, untrack } from 'svelte'
 
-    import { goto, pushState, replaceState } from '$app/navigation'
+    import { afterNavigate, beforeNavigate, goto, pushState, replaceState } from '$app/navigation'
+    import { dev } from '$app/env'
     import { page } from '$app/state'
     import ConfirmDialog from '@appsoftwareltd/etherpk-shared/confirm-dialog'
     import Dialog from '@appsoftwareltd/etherpk-shared/dialog'
@@ -75,7 +76,9 @@
     import { chosenGraphState } from '#lib/workspace/chosen-graph.js'
     import { openChosenFolder } from '#lib/workspace/open-chosen-folder.js'
     import { folderWatch } from '#lib/native/folder-watch.js'
-    import { type FileHandle, type FolderHandle, singleFileTreeFor, treeAdapterFor } from '#lib/storage/folder-access.js'
+    import { type FileHandle, type FolderHandle, singleFileOf, singleFilesTreeFor, treeAdapterFor } from '#lib/storage/folder-access.js'
+    import type { SingleFileEntry } from '../launched-file.svelte'
+    import type { SingleFilesAdapter } from '../single-file-adapter'
     import { attachFolderRescan, type ChangedPaths } from '#lib/storage/fs/folder-rescan.js'
     import { graphUrl } from '#lib/navigation/document-url.js'
     import { subscribeAppInstall } from '#lib/storage/app-install.js'
@@ -129,12 +132,16 @@
     import PlainSettingsDialog from './PlainSettingsDialog.svelte'
     import PlainStartView from './PlainStartView.svelte'
     import SearchInFolderDialog from './SearchInFolderDialog.svelte'
+    import UnsavedDialog from './UnsavedDialog.svelte'
+    import { saveAsYouType } from '../save-as-you-type'
+    import { NO_UNSAVED_COPIES, type UnsavedCopies, type UnsavedCopy, createUnsavedCopies, idbUnsavedCopyBackend } from '../unsaved-copies'
+    import { UnsavedEdits } from '../unsaved-edits.svelte'
 
     let {
         id,
         name,
         handle,
-        file,
+        files: aloneFiles,
         onopenfolder,
         autosaveMs,
     }: {
@@ -145,13 +152,13 @@
         /** The folder. Absent when one file was opened on its own. */
         handle?: FolderHandle
         /**
-         * One file opened on its own, from the device's file manager: the browser gave EtherPK the
-         * file and not its folder. The workspace shows it with no address of its own, and offers
-         * to open the folder.
+         * Files opened on their own ([[Single File]]s), from the device's file manager: the system gave
+         * EtherPK the files and not their folders. Each is a tab, with no address of its own, and the
+         * bar above offers to open the folder of the one in front. A file added later opens as a tab.
          */
-        file?: FileHandle
-        /** Asked for by the bar a file opened on its own is shown under. */
-        onopenfolder?: () => void
+        files?: readonly SingleFileEntry[]
+        /** Asked for by the bar a file opened on its own is shown under, for the file in front. */
+        onopenfolder?: (file: FileHandle) => void
         /** Dev and end-to-end tests only: how long after an edit a save starts. */
         autosaveMs?: number
     } = $props()
@@ -162,7 +169,11 @@
     // svelte-ignore state_referenced_locally
     const folderName = name
     // svelte-ignore state_referenced_locally
-    const onlyFile = file
+    const alone = aloneFiles !== undefined
+    /** The tree of the files opened on their own, which takes more as they are opened. */
+    let aloneTree: SingleFilesAdapter | null = null
+    /** Each file opened on its own, by the name it has in that tree. */
+    let aloneByName = $state.raw<ReadonlyMap<string, SingleFileEntry>>(new Map())
     /** What this folder's Layout, and everything else kept per workspace, is filed under. */
     const workspaceId = `plain-folder:${folderId}`
 
@@ -173,6 +184,8 @@
     /** The Commands that show them. */
     const SHOW_FILES = 'plain.showFiles'
     const SHOW_OUTLINE = 'plain.showOutline'
+    const SAVE = 'plain.save'
+    const SAVE_ALL = 'plain.saveAll'
 
     const commands = createCommandRegistry()
     const contributions = createContributionRegistry()
@@ -197,6 +210,9 @@
         { key: 'Alt+O', command: SHOW_OUTLINE, label: 'Outline', group: 'Sidebars' },
         // M for markdown. In a graph it is the Graph Map extension's, which a Plain Folder does not run.
         { key: 'Alt+M', command: SWITCH_EDITOR, label: 'Switch between the Markdown Editor and the Text Editor', group: 'Editor' },
+        // VS Code's, as the saving is (ADR 0235). Save all is its Mac chord, since a two-key sequence is not one a table can hold.
+        { key: 'Mod+S', command: SAVE, label: 'Save', group: 'File' },
+        { key: 'Mod+Alt+S', command: SAVE_ALL, label: 'Save all', group: 'File' },
     ]
     const keybindings = createKeybindingTable([...PLAIN_KEYBINDINGS, ...APP_KEYBINDINGS.filter((binding) => binding.command !== 'search.open')])
     const shownBindings = $derived(keybindings.bindings.filter((binding) => commands.has(binding.command)))
@@ -219,6 +235,88 @@
     let conflictError = $state<string | null>(null)
     let resolving = $state(false)
     let activePath = $state<string | null>(null)
+
+    /** Each reached folder's name in the tree, by where it is: two files from one folder share it. */
+    const reachNames = new Map<string, string>()
+
+    /**
+     * Put a file opened on its own into the tree, and answer its path there: the file alone at the top,
+     * or inside the folder the desktop app reached for it (ADR 0234).
+     */
+    function placeAlone(tree: SingleFilesAdapter, entry: SingleFileEntry): string {
+        const reach = entry.reach
+        if (!reach) return tree.add(singleFileOf(entry.handle))
+        const where = entry.folder?.displayPath ?? reach.folder.name
+        let name = reachNames.get(where)
+        if (name === undefined) {
+            name = tree.addReach(reach.folder.name, treeAdapterFor(reach.folder), reach.readOnly)
+            reachNames.set(where, name)
+        }
+        return `${name}/${reach.path}`
+    }
+
+    /** The file opened on its own that `path` is, or is in the reached folder of. */
+    function aloneEntryOf(path: string | null): SingleFileEntry | null {
+        if (path === null) return null
+        const exact = aloneByName.get(path)
+        if (exact) return exact
+        const top = path.split('/')[0]
+        for (const [name, entry] of aloneByName) if (entry.reach && name.split('/')[0] === top) return entry
+        return null
+    }
+
+    /** The file in front, when files were opened on their own: what the bar above them is about. */
+    const aloneInFront = $derived(alone ? (aloneEntryOf(activePath) ?? aloneByName.values().next().value ?? null) : null)
+    /** The name of the file in front: a file opened from a link in a reached folder is named for itself. */
+    const aloneFrontName = $derived.by(() => {
+        // A file opened on its own is named as it is on disk, not as the tree numbers a second of one name.
+        const opened = activePath === null ? undefined : aloneByName.get(activePath)
+        if (opened) return opened.handle.name
+        if (activePath !== null && aloneEntryOf(activePath)) return baseName(activePath)
+        return aloneInFront?.handle.name ?? folderName
+    })
+
+    // A file opened while others are shown on their own joins them, as a tab of its own (ADR 0234).
+    $effect(() => {
+        const list = aloneFiles
+        if (list) untrack(() => addOpenedFiles(list))
+    })
+
+    /** Add to the tree the files it does not have yet, and open each. The first ones are the tree's from the start. */
+    function addOpenedFiles(list: readonly SingleFileEntry[]): void {
+        if (!aloneTree) return
+        const known = new Set([...aloneByName.values()].map((entry) => entry.handle))
+        const added = list.filter((entry) => !known.has(entry.handle))
+        if (added.length === 0) return
+        const next = new Map(aloneByName)
+        const names = added.map((entry) => {
+            const name = placeAlone(aloneTree!, entry)
+            next.set(name, entry)
+            return name
+        })
+        aloneByName = next
+        // The tree and Go to file list the files: read the listing again for the new ones.
+        lookOver()
+        if (names.length > 0) void openAloneFiles().catch((error: unknown) => console.error('[plain-folder] an opened file could not be shown', error))
+    }
+
+    /** The files opened on their own that have a tab already. */
+    const aloneOpened = new Set<string>()
+
+    /**
+     * Give each file opened on its own a tab, once. Before the Layout is up nothing opens: the start
+     * opens them all (`openFirstFile`). Answers the names it opened.
+     */
+    async function openAloneFiles(): Promise<string[]> {
+        if (!controller || !store) return []
+        const names = [...aloneByName.keys()].filter((name) => !aloneOpened.has(name))
+        for (const name of names) {
+            aloneOpened.add(name)
+            await openFile(name)
+        }
+        return names
+    }
+
     let listingEpoch = $state(0)
     let goToFileOpen = $state(false)
     let searchOpen = $state(false)
@@ -230,6 +328,69 @@
     let stateFolder: PlainStateFolder | undefined
 
     let favourites = $state.raw<string[]>([])
+
+    /** Whether each edit is saved as it is made (save-as-you-type.ts), read as it is needed so a change applies at once. */
+    const typing = () => saveAsYouType(personSettings())
+    /** The files with unsaved edits, saving them and the question before they go (ADR 0235). */
+    let unsaved = $state.raw<UnsavedEdits | null>(null)
+    /** Copies of the unsaved edits, on this device. None for files opened on their own. */
+    let copies: UnsavedCopies = NO_UNSAVED_COPIES
+    /** The person answered the question about unsaved edits for this navigation: let it go. */
+    let leavingAnswered = false
+
+    /** Whether the file a tab shows has unsaved edits, so the tab wears a dot. */
+    function tabIsUnsaved(panelId: string): boolean {
+        const view = parseViewKey(panelId)
+        return view.kind === 'document' && (unsaved?.has(view.target) ?? false)
+    }
+    $effect(() => {
+        void unsaved?.paths
+        refreshTabIndicators()
+    })
+
+    /** Save the file in front. */
+    async function saveInFront(): Promise<void> {
+        if (!unsaved || activePath === null) return
+        await unsaved.save(activePath)
+    }
+
+    /** The files whose save failed, said once for the lot. */
+    function sayNotSaved(paths: readonly string[]): void {
+        if (paths.length === 0) return
+        showNotice({ id: 'plain-not-saved', tone: 'error', text: `${paths.map(baseName).join(', ')} could not be saved, so ${paths.length === 1 ? 'it is' : 'they are'} still open with unsaved edits.` })
+    }
+
+    /** Put one copy's edits back into its file's buffer. False when the file has gone or cannot take them. */
+    async function restoreCopy(folderTree: FolderTreeAdapter, folderStore: PlainFolderStore, copy: UnsavedCopy): Promise<boolean> {
+        const there = await folderTree.stat(copy.path).catch(() => null)
+        if (there?.kind !== 'file') return false
+        folderStore.open(copy.path)
+        await folderStore.whenReady(copy.path)
+        return folderStore.restoreUnsaved(copy.path, copy.text, copy.base)
+    }
+
+    /** Give back the unsaved edits a copy kept from the last time the folder was open, each in its tab. */
+    async function restoreCopies(): Promise<void> {
+        if (!unsaved || !store || !tree || typing()) return
+        const restored: string[] = []
+        for (const copy of await copies.list()) {
+            if (await restoreCopy(tree, store, copy)) {
+                restored.push(copy.path)
+                await openFile(copy.path)
+            } else {
+                // The file has gone, or cannot take its edits: the copy has nothing left to give back.
+                copies.note(copy.path, null)
+            }
+        }
+        if (restored.length === 0) return
+        const count = restored.length === 1 ? '1 file' : `${restored.length} files`
+        showNotice({
+            id: 'plain-unsaved-copies',
+            tone: 'info',
+            text: `EtherPK kept your unsaved edits to ${count} from the last time this folder was open.`,
+            actions: [{ label: 'Discard them', id: 'plain-discard-copies', run: () => { for (const path of restored) store?.revert(path) } }],
+        })
+    }
 
     /** Whether the file a tab shows is one of the folder's favourites, so the tab wears a star. */
     function tabIsFavourite(panelId: string): boolean {
@@ -557,8 +718,9 @@
     const profile: PlainProfile = {
         openLink,
         resolveMedia: (from, ref) => media?.resolve(from, ref) ?? Promise.resolve(null),
-        // A file of a graph kept inside the folder is that graph's to change, so it is shown, not edited.
-        readOnly: (path) => store?.stateOf(path)?.readOnly != null || directoryHolding(graphFolders, path) !== null,
+        // A file of a graph kept inside the folder is that graph's to change, so it is shown, not edited,
+        // and so is a file opened on its own from a Local Mirror, which the mirror writes over.
+        readOnly: (path) => store?.stateOf(path)?.readOnly != null || directoryHolding(graphFolders, path) !== null || aloneEntryOf(path)?.folder?.kind === 'mirror',
         textOnly: (path) => fileEditors.editorOf(path) === 'text',
         suggestPaths: (from, query) => suggestPaths(from, files, query),
         assets: (from) => createPlainAssetStore(tree!, media!, () => from, () => settings.pastedFiles),
@@ -608,6 +770,9 @@
             return favourites
         },
         toggleFavourite,
+        get unsaved() {
+            return unsaved
+        },
     }
 
     /** The Layout a folder opens with the first time: the tree on the left, the start View in the middle. */
@@ -628,7 +793,7 @@
     }
     function saveLayout(): void {
         clearTimeout(saveTimer)
-        if (controller) void layoutStore.save(workspaceId, controller.serialize())
+        if (controller && !alone) void layoutStore.save(workspaceId, controller.serialize())
     }
 
     /** The file in front of the main region, mirrored for the tree and the address bar. */
@@ -652,7 +817,7 @@
     /** Keep the address on the file in front, so a reload, Back and a copied link return to it. */
     function syncAddress(): void {
         // A file opened on its own has no address: the browser gave it once, to this page.
-        if (onlyFile) return
+        if (alone) return
         if (!ready || following !== null) return
         const wanted = activePath === null ? plainFolderUrl(folderName) : plainFileUrl(folderName, activePath)
         if (addressed === wanted) return
@@ -663,9 +828,35 @@
         else pushState(wanted + window.location.search, page.state)
     }
 
+    // A navigation in the app to another file of this folder keeps the workspace, which the route's
+    // layout holds: a file opened from the device that is in this folder (ADR 0234), a link to it.
+    afterNavigate(() => {
+        if (ready) followAddress()
+    })
+
+    /** Whether an address is this workspace's own: a file of this folder, or the files opened on their own. */
+    function staysHere(url: URL): boolean {
+        if (alone) return url.pathname === window.location.pathname
+        return parsePlainUrl(url.pathname)?.name === folderName
+    }
+
+    // Leaving the folder for another page of the app closes its tabs: unsaved edits are asked about
+    // first (ADR 0235). A page unloading is the browser's own question (`beforeunload`).
+    beforeNavigate((navigation) => {
+        if (leavingAnswered || navigation.willUnload || !navigation.to || staysHere(navigation.to.url)) return
+        if (!unsaved || typing() || unsaved.paths.length === 0) return
+        navigation.cancel()
+        const to = navigation.to.url
+        void unsaved.ask(unsaved.paths).then((answer) => {
+            if (answer === 'cancelled') return
+            leavingAnswered = true
+            void goto(to)
+        })
+    })
+
     /** Open what the address names, when it is not already in front: Back, Forward or a pasted link. */
     function followAddress(): void {
-        if (onlyFile) return
+        if (alone) return
         addressed = window.location.pathname
         const path = parsePlainUrl(addressed)?.path ?? null
         if (path === null || path === activePath || path === following) return
@@ -707,6 +898,7 @@
                 sidebars.binding.noteLayoutChanged()
             },
             favouriteFor: tabIsFavourite,
+            unsavedFor: tabIsUnsaved,
             onActiveViewChange: (view) => {
                 if (view) controller?.notePanelActivated(viewKey(view))
                 noteActive()
@@ -718,7 +910,9 @@
     }
 
     async function mountPresenter(model?: LayoutModel): Promise<void> {
-        const initial = model ? { version: LAYOUT_VERSION, model } : ((await layoutStore.load(workspaceId)) ?? freshLayout())
+        // Files opened on their own start as they are each time: a Layout kept for them would name files
+        // that were opened some other day.
+        const initial = model ? { version: LAYOUT_VERSION, model } : ((alone ? null : await layoutStore.load(workspaceId)) ?? freshLayout())
         if (disposed) return
         const made = useMobile ? await phoneRenderer() : await desktopRenderer()
         if (!made) return
@@ -754,9 +948,13 @@
         mobileRenderer = undefined
     }
 
-    /** Before a Native App's window closes: write every edit, and name the files that cannot be written. */
+    /**
+     * Before a Native App's window closes: write every edit, and name the files that cannot be written.
+     * When the person saves, they were asked first (`askBeforeLeaving`), and nothing is written here.
+     */
     async function saveBeforeLeaving(): Promise<string | null> {
         saveLayout()
+        if (!typing()) return null
         await store?.flushAll()
         const unsaved = store?.unsavedPaths() ?? []
         return unsaved.length === 0 ? null : `Your latest edits to ${unsaved.map(baseName).join(', ')} could not be saved, and closing loses those edits.`
@@ -770,6 +968,8 @@
      */
     async function resetWorkspace(): Promise<void> {
         resetOpen = false
+        // The tabs close, so their unsaved edits are asked about first.
+        if (unsaved && !typing() && (await unsaved.ask(unsaved.paths)) === 'cancelled') return
         await inLayoutTurn(async () => {
             if (!controller || !tree) return
             await store?.flushAll().catch((error: unknown) => console.warn('[plain-folder] a file could not be saved before the reset', error))
@@ -779,7 +979,7 @@
             // Replaced, not pushed: Back must not return to an address whose tab is now closed. A
             // file still being followed from the address is not wanted either.
             following = null
-            if (!onlyFile) {
+            if (!alone) {
                 addressed = plainFolderUrl(folderName)
                 replaceState(addressed + window.location.search, page.state)
             }
@@ -871,19 +1071,27 @@
         }
     }
 
-    /** The folder, or the one file opened on its own, as a tree. */
+    /** The folder, or the files opened on their own, as a tree. */
     function openTree(): FolderTreeAdapter {
-        if (onlyFile) return singleFileTreeFor(onlyFile)
+        if (alone) {
+            aloneTree = singleFilesTreeFor([])
+            aloneByName = new Map(untrack(() => aloneFiles ?? []).map((entry) => [placeAlone(aloneTree!, entry), entry]))
+            return aloneTree
+        }
         if (handle) return treeAdapterFor(handle)
         throw new Error('no folder was given')
     }
 
     /**
      * What is in front when the workspace opens with no file named by its address or kept in its
-     * Layout: the one file opened on its own, or a folder's README.
+     * Layout: the files opened on their own, each a tab, or a folder's README.
      */
     async function openFirstFile(folder: FolderTreeAdapter): Promise<void> {
-        if (onlyFile) return openFile(onlyFile.name.normalize('NFC'))
+        if (alone) {
+            // The last one opened is in front, as it is for a file opened later.
+            await openAloneFiles()
+            return
+        }
         if (following !== null || activePath !== null) return
         if ((await folder.stat('README.md'))?.kind === 'file') await openFile('README.md')
     }
@@ -899,6 +1107,7 @@
                 if (disposed) return
                 store = createPlainFolderStore(tree, {
                     autosaveMs,
+                    saveAsYouType: typing,
                     onConflict: (raised) => {
                         conflict = raised
                         conflictError = null
@@ -908,6 +1117,18 @@
                         showNotice({ id: `plain-save:${path}`, tone: 'error', text: describeFilesystemSaveFailure(error, baseName(path)) })
                     },
                 })
+                copies = alone ? NO_UNSAVED_COPIES : createUnsavedCopies(folderId, idbUnsavedCopyBackend())
+                unsaved = new UnsavedEdits({ store, copies, saveAsYouType: typing, onNotSaved: sayNotSaved })
+                detach.push(unsaved.attach())
+                if (dev) {
+                    // The random UI rules read what the store holds unsaved against the tabs' dots (ADR 0235).
+                    const hooked = window as unknown as { __etherpkPlainUnsaved?: () => { paths: string[]; asYouType: boolean } }
+                    const read = () => ({ paths: store?.unsavedPaths() ?? [], asYouType: typing() })
+                    hooked.__etherpkPlainUnsaved = read
+                    detach.push(() => {
+                        if (hooked.__etherpkPlainUnsaved === read) delete hooked.__etherpkPlainUnsaved
+                    })
+                }
                 media = createPlainMedia(tree)
                 index = createFolderIndex(tree)
                 const kept = createPlainStateFolder(tree, {
@@ -1003,6 +1224,12 @@
                 commands.register('plain.settings', () => {
                     settingsOpen = true
                 })
+                commands.register(SAVE, () => {
+                    void saveInFront()
+                })
+                commands.register(SAVE_ALL, () => {
+                    void unsaved?.saveAll().then(sayNotSaved)
+                })
                 // The phone strip offers Search wherever this Command exists; here it finds a file.
                 commands.register('search.open', () => {
                     goToFileOpen = true
@@ -1067,6 +1294,7 @@
                 followAddress()
                 noteActive()
                 await openFirstFile(tree)
+                await restoreCopies()
             } catch (error) {
                 console.warn('[plain-folder] the folder could not be opened', error)
                 openError = error instanceof Error ? error.message : String(error)
@@ -1080,7 +1308,9 @@
         window.addEventListener('popstate', onPopState)
         const onPageHide = () => {
             saveLayout()
-            void store?.flushAll()
+            // A page going may never come back: what the person has not saved is kept as copies.
+            if (typing()) void store?.flushAll()
+            else void unsaved?.keepCopies()
         }
         // The last event a phone reliably sends, and one a page has time to act on.
         const onHidden = () => {
@@ -1091,11 +1321,18 @@
         // says more). A Native App's shell waits for the page instead.
         const onBeforeUnload = (event: BeforeUnloadEvent) => {
             if (isNativeApp() || (store?.unsavedPaths().length ?? 0) === 0) return
-            void store?.flushAll()
+            // The browser's own "Leave site?" is the only question a tab can ask as it closes.
+            if (typing()) void store?.flushAll()
+            else void unsaved?.keepCopies()
             event.preventDefault()
         }
         window.addEventListener('beforeunload', onBeforeUnload)
         const stopGuarding = guardLeaving(saveBeforeLeaving)
+        // A Native App's window waits while the person answers the question about unsaved edits.
+        const stopAsking = askBeforeLeaving(() => {
+            if (!unsaved || typing() || unsaved.paths.length === 0) return null
+            return unsaved.ask(unsaved.paths).then((answer) => answer !== 'cancelled')
+        })
         window.addEventListener('pagehide', onPageHide)
         const stopRescan = attachFolderRescan(rescan, { watch: folderWatch(handle) })
 
@@ -1106,6 +1343,7 @@
             document.removeEventListener('visibilitychange', onHidden)
             window.removeEventListener('beforeunload', onBeforeUnload)
             stopGuarding()
+            stopAsking()
             stopRescan()
             saveLayout()
             sidebars.dispose()
@@ -1123,7 +1361,7 @@
     })
 </script>
 
-<svelte:head><title>{activePath === null ? folderName : `${baseName(activePath)} - ${folderName}`}</title></svelte:head>
+<svelte:head><title>{alone ? aloneFrontName : activePath === null ? folderName : `${baseName(activePath)} - ${folderName}`}</title></svelte:head>
 
 <ContextMenu />
 
@@ -1145,13 +1383,33 @@
 {/snippet}
 
 <div class={['workspace', { hidden: !ready && !container }]} data-testid="plain-folder-workspace" data-folder={folderName}>
-    {#if onlyFile}
-        <!-- One file, opened on its own: what is missing without its folder, and the way to get it. -->
+    {#if aloneInFront}
+        {@const entry = aloneInFront}
+        {@const place = entry.folder}
+        <!-- The file in front, opened on its own: what is missing without its folder, and the way to get it. -->
         <div class="alone" role="note" data-testid="plain-file-alone">
-            <p>
-                {onlyFile.name} is open on its own. Its pictures, its links to other files, bookmarks and the file tree need the folder it is in.
-            </p>
-            <button type="button" class="gk-button gk-button--small" data-testid="plain-open-its-folder" onclick={() => onopenfolder?.()}>Open the folder</button>
+            {#if place?.kind === 'mirror'}
+                <p data-testid="plain-file-in-mirror">
+                    {aloneFrontName} is in a Local Mirror of {place.graphName ? `the graph ${place.graphName}` : 'a synced graph'}. EtherPK writes over the files in a mirror, so this file is read-only. To change it, edit the graph.
+                </p>
+            {:else}
+                <!-- Where the desktop app reached the folder, the pictures and links already work (ADR 0234). -->
+                <p>
+                    {aloneFrontName} is open in single file mode.{entry.reach
+                        ? ''
+                        : place?.kind === 'graph'
+                          ? ` Its links, backlinks and pictures need the graph ${place.name}.`
+                          : ' Any pictures, links to other files, bookmarks and the file tree need access to the folder it is in.'}
+                </p>
+                <button
+                    type="button"
+                    class="gk-button gk-button--small"
+                    data-testid="plain-open-its-folder"
+                    data-tooltip={place?.displayPath ?? undefined}
+                    aria-description={place?.displayPath ?? undefined}
+                    onclick={() => onopenfolder?.(entry.handle)}>{place?.kind === 'graph' ? `Open graph ${place.name}` : place ? `Open folder ${place.name}` : 'Open folder'}</button
+                >
+            {/if}
         </div>
     {/if}
     {#if !useMobile}
@@ -1160,7 +1418,7 @@
             ontoggleright={() => void commands.execute('layout.toggleBacklinks')}
             leftLabel={sidebars.toggleLabel('left')}
             rightLabel={sidebars.toggleLabel('right')}
-            heading={plainHeading(folderName, Boolean(onlyFile))}
+            heading={plainHeading(alone ? aloneFrontName : folderName, alone)}
             actions={toolbarActions}
             history={installedDisplay ? toolbarHistory : undefined}
         />
@@ -1184,7 +1442,7 @@
     {:else}
         <div class="layout" data-testid="workspace-mobile">
             {#if controller && mobileRenderer}
-                <MobilePresenter {controller} renderer={mobileRenderer} favouriteFor={tabIsFavourite} {sidebars} />
+                <MobilePresenter {controller} renderer={mobileRenderer} favouriteFor={tabIsFavourite} unsavedFor={tabIsUnsaved} onsave={() => void saveInFront()} {sidebars} />
             {/if}
         </div>
     {/if}
@@ -1230,6 +1488,10 @@
 {/if}
 
 <SidebarClosePrompt {sidebars} />
+
+{#if unsaved}
+    <UnsavedDialog {unsaved} />
+{/if}
 
 {#if resetOpen}
     <ConfirmDialog open={true} {...RESET_WORKSPACE_PROMPT} onconfirm={() => void resetWorkspace()} oncancel={() => (resetOpen = false)} />

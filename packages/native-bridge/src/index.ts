@@ -18,7 +18,7 @@
  */
 
 /** Raised when a method's arguments or result change shape, so a page and a shell can tell they differ. */
-export const NATIVE_BRIDGE_VERSION = 1
+export const NATIVE_BRIDGE_VERSION = 2
 
 /**
  * How long a shell waits for the page's answer to `beforeClose` before it closes the window anyway.
@@ -66,6 +66,12 @@ export interface ShellFeatures {
      * certificate, and Chromium runs no WebAuthn on such a page. They belong to `passkeyDomain`.
      */
     passkeys: boolean
+    /**
+     * `shell.defaultApp` and `shell.makeDefault` work: the shell can tell whether it opens markdown
+     * files and set it, or open the system's own settings for that. False on Android, where the
+     * person chooses **Always** as a file opens.
+     */
+    defaultApp: boolean
 }
 
 export interface ShellInfo {
@@ -180,6 +186,77 @@ export interface WriteOptions {
     ifStamp?: FileStamp | 'absent'
 }
 
+/**
+ * The folder a file the person opened would be opened in, as text to show: never a grant. `graph` is
+ * the nearest folder above the file that holds an EtherPK graph (an `etherpk/` folder with the graph's
+ * files), and `mirror` one that is a [[Local Mirror]], whose files the mirror writes over. `folder` is
+ * the file's own folder, where neither is above it.
+ */
+export interface FileFolder {
+    name: string
+    displayPath: string | null
+    kind: 'folder' | 'graph' | 'mirror'
+    /** The graph a mirror copies, as its marker names it. Null otherwise, or when the marker does not say. */
+    graphName: string | null
+}
+
+/** Whether markdown files open in this app, as far as the system says. */
+export type DefaultAppState = 'default' | 'other' | 'unknown'
+
+/**
+ * The folder of a file the person opened, granted at once for this window (`files.reach`, ADR 0234):
+ * read, listed and watched, and its files already there written, so a [[Single File]] shows the
+ * pictures beside it and opens the files it links to, as Typora does. Nothing can be made, moved or
+ * removed through it. `readOnly` is a Local Mirror's: nothing is written. `path` is the file's,
+ * inside the folder.
+ */
+export interface FileReach {
+    folder: FolderInfo
+    path: string[]
+    readOnly: boolean
+}
+
+/** The file inside a folder's `etherpk/` folder that a [[Local Mirror]] writes, and only a mirror. */
+export const MIRROR_MARKER_NAME = 'mirror.json'
+/** Files of a graph's own inside its `etherpk/` folder: one of them marks a folder as a graph's. */
+export const GRAPH_MARKER_NAMES: readonly string[] = ['graph.json', 'settings.json']
+/** How many folders above a file are looked at for a graph's. */
+export const FOLDERS_LOOKED_ABOVE = 32
+
+/** What a folder's `etherpk/` folder says it is, from the names in it: a graph's, a mirror's, or neither. */
+export function markedAs(namesInEtherpk: readonly string[] | null): 'graph' | 'mirror' | null {
+    if (namesInEtherpk === null) return null
+    const names = new Set(namesInEtherpk.map((name) => name.toLowerCase()))
+    if (names.has(MIRROR_MARKER_NAME)) return 'mirror'
+    return GRAPH_MARKER_NAMES.some((name) => names.has(name)) ? 'graph' : null
+}
+
+/**
+ * The folder to offer for a file: the nearest of `dirs` (the file's own folder first, then each one
+ * above it, at most {@link FOLDERS_LOOKED_ABOVE} of them) that is a graph's or a mirror's, or else
+ * the file's own folder. `look` answers the names in a folder's `etherpk/` folder, or null when it has
+ * none. A shell whose disk answers later runs the same rule with {@link markedAs} in its own loop.
+ */
+export function folderToOffer<Dir>(dirs: readonly Dir[], look: (dir: Dir) => readonly string[] | null): { dir: Dir; kind: FileFolder['kind'] } {
+    if (dirs.length === 0) throw new Error('A file is always in a folder.')
+    for (const dir of dirs.slice(0, FOLDERS_LOOKED_ABOVE + 1)) {
+        const kind = markedAs(look(dir))
+        if (kind !== null) return { dir, kind }
+    }
+    return { dir: dirs[0], kind: 'folder' }
+}
+
+/** The graph a mirror's marker names, or null when the text does not say. */
+export function mirroredGraphName(markerText: string | null): string | null {
+    if (markerText === null) return null
+    try {
+        const value = JSON.parse(markerText) as { graphName?: unknown } | null
+        return typeof value?.graphName === 'string' && value.graphName !== '' ? value.graphName : null
+    } catch {
+        return null
+    }
+}
+
 /** Something the operating system handed to the app. */
 export type Launch =
     | { kind: 'link'; url: string }
@@ -221,6 +298,13 @@ export interface NativeCalls {
     'shell.setTheme': (args: { scheme: 'light' | 'dark' }) => void
     /** The page's answer to a `beforeClose` event. `true` lets the window close. */
     'shell.closeAnswer': (args: { allow: boolean }) => void
+    /** Whether markdown files open in this app. `NotSupportedError` where `defaultApp` is false. */
+    'shell.defaultApp': (args: Record<string, never>) => { state: DefaultAppState }
+    /**
+     * Make this app the one markdown files open in: `done` where the shell sets it, `settings` where
+     * the system lets only the person set it and the shell opened its settings for them.
+     */
+    'shell.makeDefault': (args: Record<string, never>) => { outcome: 'done' | 'settings' }
     /** Read the clipboard, where the page itself may not. */
     'clipboard.readText': (args: Record<string, never>) => string
 
@@ -256,17 +340,41 @@ export interface NativeCalls {
     'fs.unwatch': (args: { watch: string }) => void
 
     'files.read': (args: { file: FileId }) => { bytes: Uint8Array<ArrayBuffer> } & FileInfo
+    /** The file's name, size and time, without its bytes: a PDF or a recording can be large. */
+    'files.stat': (args: { file: FileId }) => FileInfo
     /** A part of a file, for one too large to hold whole. */
     'files.readPart': (args: { file: FileId; offset: number; length: number }) => { bytes: Uint8Array<ArrayBuffer> }
     'files.write': (args: { file: FileId; bytes: Uint8Array<ArrayBuffer>; ifStamp?: FileStamp }) => FileStamp
     'files.release': (args: { file: FileId }) => void
+    /**
+     * The folder `file` would be opened in (see {@link FileFolder}), or null where the shell cannot
+     * say: a shared file, or a system that does not tell an app where a file is. Grants nothing.
+     */
+    'files.folder': (args: { file: FileId }) => FileFolder | null
+    /**
+     * Ask the person whether to open the folder of `file` (the one {@link FileFolder} names), and grant
+     * it on yes. `path` is the file inside it, or null where the shell cannot say. Rejects with
+     * `AbortError` when the person says no. The question is the shell's own, which no page can answer.
+     */
+    'files.openFolder': (args: { file: FileId }) => { folder: FolderInfo; path: string[] | null }
+    /** The path of `file` inside `folder`, a folder already granted, or null when it is not inside it or the shell cannot say. */
+    'files.relation': (args: { file: FileId; folder: FolderId }) => { path: string[] | null }
+    /**
+     * The folder `files.folder` offers, granted for this window without asking (ADR 0234). Null where
+     * a shell cannot reach it (Android, a shared file) or will not: a home folder, the top of a drive
+     * or a system folder.
+     */
+    'files.reach': (args: { file: FileId }) => FileReach | null
     /** A native save dialog. Rejects with `AbortError` when cancelled. Nothing is on disk until `save.commit`. */
     'save.open': (args: { name: string; type: string }) => { save: string; name: string }
     'save.write': (args: { save: string; bytes: Uint8Array<ArrayBuffer> }) => void
     'save.commit': (args: { save: string }) => void
     'save.abort': (args: { save: string }) => void
 
-    /** What the app was started with or handed since, oldest first. Each is given once. */
+    /**
+     * What the app was started with or handed since, oldest first, for the window that asks. Each is
+     * given once, to one window.
+     */
     'launches.take': (args: Record<string, never>) => Launch[]
 
     /** Sign in to the managed service in the system browser. Rejects with `AbortError` when the person gives up. */
@@ -364,11 +472,11 @@ export interface NativeBridge {
 /** Every method name, for a shell's allow-list and the contract suite. `satisfies` keeps it complete. */
 const METHOD_TABLE = {
     'shell.openExternal': 1, 'shell.showInFileManager': 1, 'shell.print': 1,
-    'shell.setTheme': 1, 'shell.closeAnswer': 1, 'clipboard.readText': 1,
+    'shell.setTheme': 1, 'shell.closeAnswer': 1, 'shell.defaultApp': 1, 'shell.makeDefault': 1, 'clipboard.readText': 1,
     'folders.pick': 1, 'folders.get': 1, 'folders.forget': 1, 'folders.relation': 1, 'folders.child': 1,
     'fs.list': 1, 'fs.stat': 1, 'fs.canonicalPath': 1, 'fs.read': 1, 'fs.readMany': 1, 'fs.write': 1,
     'fs.createDirectory': 1, 'fs.remove': 1, 'fs.move': 1, 'fs.walk': 1, 'fs.watch': 1, 'fs.unwatch': 1,
-    'files.read': 1, 'files.readPart': 1, 'files.write': 1, 'files.release': 1,
+    'files.read': 1, 'files.stat': 1, 'files.readPart': 1, 'files.write': 1, 'files.release': 1, 'files.folder': 1, 'files.openFolder': 1, 'files.relation': 1, 'files.reach': 1,
     'save.open': 1, 'save.write': 1, 'save.commit': 1, 'save.abort': 1,
     'launches.take': 1, 'auth.signIn': 1, 'auth.accessToken': 1, 'auth.signedIn': 1, 'auth.signOut': 1,
     'passcode.remember': 1, 'passcode.recall': 1, 'passcode.forget': 1, 'passkeys.create': 1, 'passkeys.get': 1,

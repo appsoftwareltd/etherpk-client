@@ -27,6 +27,28 @@ export function guardLeaving(guard: LeaveGuard): () => void {
     }
 }
 
+/**
+ * A question the page asks in a dialog of its own before the window closes, such as which unsaved
+ * files to save (ADR 0235). Null when there is nothing to ask. Resolves true when the window may
+ * close, false when the person chose to keep it.
+ */
+export type LeaveQuestion = () => Promise<boolean> | null
+
+const questions = new Set<LeaveQuestion>()
+
+/** Ask `question` before the window closes. Returns a function that stops asking. */
+export function askBeforeLeaving(question: LeaveQuestion): () => void {
+    questions.add(question)
+    return () => {
+        questions.delete(question)
+    }
+}
+
+/** The questions that have something to ask now, each answering whether the window may close. */
+export function leaveQuestions(): Promise<boolean>[] {
+    return [...questions].map((question) => question()).filter((asked): asked is Promise<boolean> => asked !== null)
+}
+
 /** Let every guard finish, and answer with what closing now would lose: nothing when it may close. */
 export async function settleBeforeLeaving(limitMs: number = SETTLE_LIMIT_MS): Promise<string[]> {
     // All at once: one slow disk must not use up the time of the others.

@@ -235,6 +235,12 @@ describe('convertLogseq', () => {
         expect(text).toContain('- [[green beans]] and see#kitchen')
     })
 
+    // Maths is opaque (EtherPK Format version 4), as it is in Logseq: a tag inside a formula is part of it.
+    it('leaves a tag and a link inside inline maths as they are written', async () => {
+        const graph = await convertLogseq([src('pages/sums.md', '- weigh $x #tidy + [[garden/beds]]$ then #garden')])
+        expect(doc(graph, 'sums').text).toContain('- weigh $x #tidy + [[garden/beds]]$ then [[garden]]')
+    })
+
     it('reports a namespace link once per target, and leaves a web address with slashes alone', async () => {
         const graph = await convertLogseq([
             src('pages/links.md', '- [[garden/beds]] and [[garden/beds]] again\n- [[https://example.com/garden]]'),

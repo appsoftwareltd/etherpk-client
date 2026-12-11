@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { carriesFiles, dropRefusal, droppedHandle, isMarkdownFileName } from './dropped-entry'
+import { carriesFiles, dropRefusal, droppedHandle, isOpenableFileName } from './dropped-entry'
 
 const handle = (kind: 'file' | 'directory', name: string) => ({ kind, name }) as unknown as FileSystemHandle
 const item = (kind: string, found?: FileSystemHandle | null | Error) => ({
@@ -23,17 +23,19 @@ describe('what was dropped onto the app', () => {
         expect(await droppedHandle(null)).toBeNull()
     })
 
-    it('says why a drop is not opened, and nothing for a folder or a markdown file', () => {
+    it('says why a drop is not opened, and nothing for a folder or a file EtherPK can show', () => {
         expect(dropRefusal(handle('directory', 'garden'))).toBeNull()
         expect(dropRefusal(handle('file', 'watering.md'))).toBeNull()
-        expect(dropRefusal(handle('file', 'bed.png'))).toBe('EtherPK opens a folder or a markdown file dropped here. bed.png is neither.')
+        expect(dropRefusal(handle('file', 'bed.png'))).toBeNull()
+        expect(dropRefusal(handle('file', 'seeds.zip'))).toBe('EtherPK opens a folder, or a file it can show, dropped here. seeds.zip is neither.')
         expect(dropRefusal(null)).toContain('does not hand over what was dropped')
     })
 
-    it('knows a drag from the file manager, and a markdown file by its name', () => {
+    it('knows a drag from the file manager, and a file it can show by its name', () => {
         expect(carriesFiles(transfer([], ['Files', 'text/plain']))).toBe(true)
         expect(carriesFiles(transfer([], ['text/plain']))).toBe(false)
         expect(carriesFiles(null)).toBe(false)
-        expect(['a.md', 'A.MARKDOWN', 'notes.txt', 'md'].map(isMarkdownFileName)).toEqual([true, true, false, false])
+        expect(['a.md', 'A.MARKDOWN', 'notes.txt', 'plan.pdf', 'bed.png', 'book.epub', 'LICENSE'].every(isOpenableFileName)).toBe(true)
+        expect(['seeds.zip', 'setup.exe', 'sheet.xlsx', ''].some(isOpenableFileName)).toBe(false)
     })
 })

@@ -40,6 +40,11 @@ export interface ContractHarness {
     answerSave?(path: string | null): Promise<void> | void
     /** Give the app one file, as the file manager does. Left out, the suite leaves out the `files` calls. */
     openFile?(path: string): Promise<FileInfo> | FileInfo
+    /**
+     * The person's answer to the next question about a file's folder (`files.openFolder`). Left out,
+     * the suite leaves out the calls about a file's folder.
+     */
+    answerFileFolder?(yes: boolean): Promise<void> | void
     /** The disk meets names whatever their case. */
     ignoresCase: boolean
     /** Whether a name given to the disk decomposed stays decomposed. False on a volume that composes. Default true. */
@@ -578,6 +583,7 @@ export const nativePortContract: Suite = (runner, makeHarness) => {
             expect(opened.id).not.toContain('One')
             const read = await call('files.read', { file: opened.id })
             expect(text(read.bytes)).toBe('hello')
+            expect(await call('files.stat', { file: opened.id })).toEqual({ id: opened.id, name: read.name, size: read.size, lastModified: read.lastModified, type: read.type, displayPath: read.displayPath })
             expect(text((await call('files.readPart', { file: opened.id, offset: 1, length: 3 })).bytes)).toBe('ell')
             expect((await call('files.readPart', { file: opened.id, offset: 4, length: 100 })).bytes.length).toBe(1)
             expect((await call('files.readPart', { file: opened.id, offset: 100, length: 1 })).bytes.length).toBe(0)
@@ -594,6 +600,7 @@ export const nativePortContract: Suite = (runner, makeHarness) => {
             expect(await disk.read('Notes/One.md')).toBe('written elsewhere, and longer')
             await call('files.release', { file: opened.id })
             expect(await refusal('files.read', { file: opened.id })).toBe('NotAllowedError')
+            expect(await refusal('files.stat', { file: opened.id })).toBe('NotAllowedError')
             expect(await refusal('files.read', { file: 'made-up' })).toBe('NotAllowedError')
         })
 
@@ -603,6 +610,117 @@ export const nativePortContract: Suite = (runner, makeHarness) => {
             const opened = await openFile('Notes/One.md')
             expect(await refusal('fs.list', { folder: opened.id, path: '', stamps: false })).toBe('NotAllowedError')
             expect(await refusal('files.read', { file: id })).toBe('NotAllowedError')
+        })
+    })
+
+    describe('the folder of one file', () => {
+        test('the file’s own folder, offered as text, and granted only on a yes', async ({ answerFileFolder, call, disk, file, openFile, refusal }) => {
+            if (!openFile || !answerFileFolder) return
+            await file('Garden/Beans.md', 'water')
+            const opened = await openFile('Notes/Garden/Beans.md')
+            const offered = await call('files.folder', { file: opened.id })
+            expect(offered).toMatchObject({ name: 'Garden', kind: 'folder', graphName: null })
+            expect(offered?.displayPath === null || offered?.displayPath.endsWith('Garden')).toBe(true)
+            await answerFileFolder(false)
+            expect(await refusal('files.openFolder', { file: opened.id })).toBe('AbortError')
+            await answerFileFolder(true)
+            const { folder, path } = await call('files.openFolder', { file: opened.id })
+            expect(folder.name).toBe('Garden')
+            expect(path).toEqual(['Beans.md'])
+            expect(text((await call('fs.read', { folder: folder.id, path: 'Beans.md' })).bytes)).toBe('water')
+            expect(await disk.read('Notes/Garden/Beans.md')).toBe('water')
+        })
+
+        test('the nearest graph above the file, and a mirror by its marker', async ({ answerFileFolder, call, file, openFile }) => {
+            if (!openFile || !answerFileFolder) return
+            await file('etherpk/settings.json', '{}')
+            await file('pages/Garden/Beans.md', 'water')
+            const inGraph = await openFile('Notes/pages/Garden/Beans.md')
+            expect(await call('files.folder', { file: inGraph.id })).toMatchObject({ name: 'Notes', kind: 'graph' })
+            await answerFileFolder(true)
+            expect((await call('files.openFolder', { file: inGraph.id })).path).toEqual(['pages', 'Garden', 'Beans.md'])
+
+            await file('Copy/etherpk/graph.json', '{}')
+            await file('Copy/etherpk/mirror.json', JSON.stringify({ kind: 'etherpk-local-mirror', graphId: 'g1', graphName: 'Kitchen' }))
+            await file('Copy/pages/Soup.md', 'stir')
+            const inMirror = await openFile('Notes/Copy/pages/Soup.md')
+            expect(await call('files.folder', { file: inMirror.id })).toMatchObject({ name: 'Copy', kind: 'mirror', graphName: 'Kitchen' })
+        })
+
+        test('a folder named etherpk with nothing of a graph in it marks nothing', async ({ call, file, openFile, answerFileFolder }) => {
+            if (!openFile || !answerFileFolder) return
+            await file('etherpk/notes.txt', 'mine')
+            await file('Shed/Tools.md', 'rake')
+            const opened = await openFile('Notes/Shed/Tools.md')
+            expect(await call('files.folder', { file: opened.id })).toMatchObject({ name: 'Shed', kind: 'folder' })
+        })
+
+        test('where a file is inside a folder already granted, and nowhere else', async ({ answerFolder, call, disk, file, id, openFile, refusal }) => {
+            if (!openFile) return
+            await file('Garden/Beans.md', 'water')
+            const opened = await openFile('Notes/Garden/Beans.md')
+            const relation = await call('files.relation', { file: opened.id, folder: id })
+            // A shell that cannot tell where a file is says so for every folder.
+            if (relation.path === null) return
+            expect(relation.path).toEqual(['Garden', 'Beans.md'])
+            await disk.makeDirectory('Elsewhere')
+            await answerFolder('Elsewhere')
+            const elsewhere = await call('folders.pick', {})
+            expect(await call('files.relation', { file: opened.id, folder: elsewhere.id })).toEqual({ path: null })
+            expect(await refusal('files.relation', { file: 'made-up', folder: id })).toBe('NotAllowedError')
+            expect(await refusal('files.relation', { file: opened.id, folder: 'made-up' })).toBe('NotAllowedError')
+        })
+
+        test('reached without asking: read and its files written, nothing made, moved or removed', async ({ call, disk, file, openFile, refusal }) => {
+            if (!openFile) return
+            await file('Garden/Beans.md', 'water')
+            await file('Garden/beds.svg', '<svg/>')
+            await file('Garden/Peas.md', 'sow')
+            const opened = await openFile('Notes/Garden/Beans.md')
+            const reach = await call('files.reach', { file: opened.id })
+            // A shell that cannot reach a file's folder (Android) answers null, and the page asks.
+            if (reach === null) return
+            expect(reach).toMatchObject({ folder: { name: 'Garden' }, path: ['Beans.md'], readOnly: false })
+            const folder = reach.folder.id
+            expect(text((await call('fs.read', { folder, path: 'beds.svg' })).bytes)).toBe('<svg/>')
+            expect((await call('fs.list', { folder, path: '', stamps: false })).map((entry) => entry.name).sort()).toEqual(['Beans.md', 'Peas.md', 'beds.svg'])
+            await call('fs.write', { folder, path: 'Peas.md', bytes: bytes('sow early') })
+            expect(await disk.read('Notes/Garden/Peas.md')).toBe('sow early')
+            expect(await refusal('fs.write', { folder, path: 'New.md', bytes: bytes('x') })).toBe('NoModificationAllowedError')
+            expect(await refusal('fs.createDirectory', { folder, path: 'beds' })).toBe('NoModificationAllowedError')
+            expect(await refusal('fs.remove', { folder, path: 'Peas.md' })).toBe('NoModificationAllowedError')
+            expect(await refusal('fs.move', { folder, from: 'Peas.md', to: 'Leeks.md' })).toBe('NoModificationAllowedError')
+            expect(await disk.read('Notes/Garden/Peas.md')).toBe('sow early')
+        })
+
+        test('a Local Mirror is reached for reading only', async ({ call, file, openFile, refusal }) => {
+            if (!openFile) return
+            await file('Copy/etherpk/graph.json', '{}')
+            await file('Copy/etherpk/mirror.json', JSON.stringify({ kind: 'etherpk-local-mirror', graphId: 'g1', graphName: 'Kitchen' }))
+            await file('Copy/pages/Soup.md', 'stir')
+            const opened = await openFile('Notes/Copy/pages/Soup.md')
+            const reach = await call('files.reach', { file: opened.id })
+            if (reach === null) return
+            expect(reach).toMatchObject({ folder: { name: 'Copy' }, path: ['pages', 'Soup.md'], readOnly: true })
+            expect(text((await call('fs.read', { folder: reach.folder.id, path: 'pages/Soup.md' })).bytes)).toBe('stir')
+            expect(await refusal('fs.write', { folder: reach.folder.id, path: 'pages/Soup.md', bytes: bytes('x') })).toBe('NoModificationAllowedError')
+        })
+
+        test('a file the shell was not given has no folder to offer', async ({ answerFileFolder, refusal }) => {
+            if (!answerFileFolder) return
+            expect(await refusal('files.folder', { file: 'made-up' })).toBe('NotAllowedError')
+            await answerFileFolder(true)
+            expect(await refusal('files.openFolder', { file: 'made-up' })).toBe('NotAllowedError')
+        })
+    })
+
+    describe('the default app', () => {
+        test('says whether it opens markdown files, or that it cannot', async ({ port, refusal, call }) => {
+            if (!port.info.features.defaultApp) {
+                expect(await refusal('shell.defaultApp', {})).toBe('NotSupportedError')
+                return
+            }
+            expect(['default', 'other', 'unknown']).toContain((await call('shell.defaultApp', {})).state)
         })
     })
 

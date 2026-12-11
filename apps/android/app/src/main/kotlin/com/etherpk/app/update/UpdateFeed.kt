@@ -15,7 +15,8 @@ import org.json.JSONObject
 /** A public key this app trusts for the update feed: an id, and the 32 bytes in base64. */
 class UpdateKey(val id: String, val publicKey: String)
 
-class Release(val version: String, val minimumVersion: String, val page: String)
+/** One platform's newest version: its page, and the file with its size and SHA-512 (hex). */
+class Release(val version: String, val minimumVersion: String, val page: String, val url: String, val size: Long, val sha512: String)
 
 class FeedPayload(val sequence: Long, val channels: Map<String, Map<String, Release>>)
 
@@ -107,9 +108,10 @@ object UpdateFeed {
         val version = version(json.opt("version")) ?: return null
         val minimum = version(json.opt("minimumVersion")) ?: return null
         val page = https(json.opt("page")) ?: return null
-        https(json.opt("url")) ?: return null
-        if (whole(json.opt("size")) == null || (json.opt("sha512") as? String)?.matches(SHA512) != true) return null
-        return if (compare(minimum, version) > 0) null else Release(version, minimum, page)
+        val url = https(json.opt("url")) ?: return null
+        val size = whole(json.opt("size")) ?: return null
+        val sha512 = (json.opt("sha512") as? String)?.takeIf { it.matches(SHA512) } ?: return null
+        return if (compare(minimum, version) > 0) null else Release(version, minimum, page, url, size, sha512)
     }
 
     private fun version(value: Any?): String? = (value as? String)?.takeIf { it.matches(VERSION) }

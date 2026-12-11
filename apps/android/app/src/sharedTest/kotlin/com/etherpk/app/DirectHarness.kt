@@ -54,7 +54,7 @@ class DirectHarness(private val scratch: File, private val state: File, treeWatc
     private val answers = ArrayDeque<String?>()
 
     private val system = object : FolderSystem {
-        override fun pick(): CompletableFuture<PickedTree> {
+        override fun pick(initial: String?): CompletableFuture<PickedTree> {
             val path = answers.removeFirst() ?: return failed(BridgeFailure(Failure.ABORT, "The person cancelled."))
             return CompletableFuture.completedFuture(PickedTree(File(scratch, path).path, path.substringAfterLast('/')))
         }

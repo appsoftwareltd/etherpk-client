@@ -6,6 +6,8 @@ import type { NativeBridge, UpdateStatus } from '@appsoftwareltd/etherpk-native-
 
 import { dismissNotice, showNotice } from '#lib/activity/notices.js'
 
+import { nativePlatform } from './bridge.js'
+import { settleBeforeLeaving } from './leave-guard.js'
 import { openExternal } from './links.js'
 import { updateAsks, updateWords, type UpdateWords } from './update-words.js'
 
@@ -13,9 +15,29 @@ const NOTICE = 'app-update'
 /** The state and version of the notice the person closed, so that it is not shown again at each start. */
 const CLOSED_KEY = 'etherpk:app-update-closed'
 
-class AppUpdates {
+/** The notice when an update waits for saves to finish. */
+export const SAVE_FIRST_NOTICE = 'app-update-save-first'
+
+export interface AppUpdatesParts {
+    /** Finish the saves, and answer with what installing now would lose (leave-guard.ts). */
+    settle: () => Promise<string[]>
+    /**
+     * Whether the page settles its saves itself before the install. Android replaces the app at once,
+     * with no window to close first. The desktop shell closes its windows, which asks the page
+     * (close-guard.svelte.ts).
+     */
+    settlesFirst: () => boolean
+}
+
+export class AppUpdates {
     status = $state.raw<UpdateStatus>({ state: 'off' })
     #bridge: NativeBridge | null = null
+
+    readonly #parts: AppUpdatesParts
+
+    constructor(parts: AppUpdatesParts = { settle: () => settleBeforeLeaving(), settlesFirst: () => nativePlatform() === 'android' }) {
+        this.#parts = parts
+    }
 
     /** Follow the shell. Returns a function that stops. */
     follow(bridge: NativeBridge): () => void {
@@ -31,11 +53,22 @@ class AppUpdates {
         if (!bridge) return
         try {
             if (does === 'check') this.#take(await bridge.call('updates.check', {}))
-            else if (does === 'install') await bridge.call('updates.install', {})
+            else if (does === 'install') {
+                if (this.status.state === 'ready' && this.#parts.settlesFirst() && !(await this.#saved())) return
+                await bridge.call('updates.install', {})
+            }
             else if (this.status.state === 'available') openExternal(this.status.page)
         } catch (error) {
             this.#failed(error)
         }
+    }
+
+    /** Whether everything is saved. When not, the person is told, and the update waits for the next press. */
+    async #saved(): Promise<boolean> {
+        const losses = await this.#parts.settle()
+        if (losses.length === 0) return true
+        showNotice({ id: SAVE_FIRST_NOTICE, tone: 'error', text: `${losses.join(' ')} Select Restart and update again once it has finished.` })
+        return false
     }
 
     #failed(error: unknown): void {

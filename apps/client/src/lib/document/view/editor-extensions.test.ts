@@ -54,6 +54,7 @@ describe('editor feature stack', () => {
             'shown-range',
             'text-arriving',
             'follow-keyboard',
+            'reveal-placed-caret',
             'block-selection',
             'caret-clamp',
             'code-carets',
@@ -173,13 +174,14 @@ describe('editor feature stack', () => {
         before('wikilink', 'link-actions')
     })
 
-    it('a part of a document shows the caret’s line as markdown only while it has the keyboard; a tab always does', () => {
+    it('a part of a document shows the caret’s line as markdown only while it has the keyboard; a tab always does, once the caret is placed', () => {
         const doc = '- [ ] Build the shed\n  - **Garden**'
         const from = doc.indexOf('  - ')
         const description = () => ({ from, to: doc.length, nestedUnder: 1 })
         /** The lines revealed with the caret on the description's line, before focus or after `focused`. */
         const revealed = (host: EditorExtensionServices, focused?: boolean) => {
-            let state = EditorState.create({ doc, selection: { anchor: doc.length - 2 }, extensions: [editorAnalysis(), ...editorExtensions(host)] })
+            // Placed as a click places it: a tab reveals nothing at the caret it opens with (reveal-policy.ts).
+            let state = EditorState.create({ doc, extensions: [editorAnalysis(), ...editorExtensions(host)] }).update({ selection: { anchor: doc.length - 2 }, userEvent: 'select' }).state
             if (focused !== undefined) state = state.update({ effects: revealFocus.of(focused) }).state
             return [...revealedLines(state)]
         }
@@ -195,7 +197,7 @@ describe('editor feature stack', () => {
         const doc = '- Garden\n- ![Garden|800](../assets/garden.png)'
         /** Whether line 2 is revealed with the caret at its end, before focus or after `focused`. */
         const imageRevealed = (focused?: boolean) => {
-            let state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [editorAnalysis(), ...editorExtensions(services)] })
+            let state = EditorState.create({ doc, extensions: [editorAnalysis(), ...editorExtensions(services)] }).update({ selection: { anchor: doc.length }, userEvent: 'select' }).state
             if (focused !== undefined) state = state.update({ effects: revealFocus.of(focused) }).state
             return revealedLines(state).has(2)
         }
@@ -218,6 +220,15 @@ describe('editor feature stack', () => {
 
     // Sent on every tab switch: whatever the stack does with it, the text, the caret and the undo
     // history stay exactly as they were.
+    it('a tab reveals nothing at the caret it opens with, and its line once a caret is placed', () => {
+        const doc = '- **Beans** go in the [[Garden]]\n- the second line'
+        const opened = EditorState.create({ doc, extensions: [editorAnalysis(), ...editorExtensions(services)] })
+        expect([...revealedLines(opened)]).toEqual([])
+        expect([...revealedLines(opened.update({ selection: { anchor: 3 }, userEvent: 'select' }).state)]).toEqual([1])
+        // The editor of a table's cell reveals from the start: the press on the cell placed its caret.
+        expect([...revealedLines(EditorState.create({ doc, extensions: [editorAnalysis(), ...editorExtensions({ ...services, tableCell: true })] }))]).toEqual([1])
+    })
+
     it('changes nothing in the document when told the editor went behind another tab and came back', () => {
         const doc = ['- Garden', '  - ```map', '    Kitchen @ 50.7, -1.0', '    ```', '- water the beans'].join('\n')
         let state = EditorState.create({ doc, selection: { anchor: 4 }, extensions: [localHistoryExtension(), editorAnalysis(), ...editorExtensions(services)] })

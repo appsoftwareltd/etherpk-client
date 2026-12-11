@@ -105,6 +105,10 @@ export const ICON_PATHS: Record<string, string> = {
     /** A text caret, the shape a pointer takes over text: select text in a PDF. */
     /** A disk: keep what is here as a file (Save a copy). */
     'pdf-save': '<path d="M3 3.5a1 1 0 0 1 1-1h6.5l2.5 2.5v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M5.5 2.5V6h4V2.5M5 13.5V9.5h6v4"/>',
+    /** A disk: save the file in front (ADR 0235). */
+    save: '<path d="M3 3.5a1 1 0 0 1 1-1h6.5l2.5 2.5v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M5.5 2.5V6h4V2.5M5 13.5V9.5h6v4"/>',
+    /** Two disks, one behind the other: save every file. */
+    'save-all': '<path d="M5 5.5a1 1 0 0 1 1-1h5l2.5 2.5v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M7.5 4.5v2.500h3.500V4.500M7 14.500v-3h5v3M3 11.500v-8a1 1 0 0 1 1-1h6"/>',
     /** Corners pointing in: come back from full screen. */
     'pdf-full-screen-exit': '<path d="M6 2.5V6H2.5M10 2.5V6h3.5M6 13.5V10H2.5M10 13.5V10h3.5"/>',
     'pdf-select': '<path d="M5.5 2.5c1.5 0 2.5.6 2.5 2v7c0 1.400-1 2-2.500 2M10.500 2.500c-1.500 0-2.500.6-2.500 2v7c0 1.400 1 2 2.500 2M6 8h4"/>',

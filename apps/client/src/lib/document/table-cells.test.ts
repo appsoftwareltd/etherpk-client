@@ -10,6 +10,7 @@ import {
     cleanCellText,
     clearCells,
     columnAtOffset,
+    columnLinedUp,
     emptyCellGuards,
     fillCells,
     HEADER_ROW,
@@ -229,3 +230,48 @@ describe('cells on the clipboard', () => {
         expect(cellsAsHtml([['a < b', 'x \\| y'], ['1 & 2', '']])).toBe('<table><tbody><tr><td>a &lt; b</td><td>x | y</td></tr><tr><td>1 &amp; 2</td><td></td></tr></tbody></table>')
     })
 })
+
+// A cell left wider or narrower than a column whose other cells are lined up lines the column up
+// again, as Add row below wrote it (`buildTable`). A column whose cells were never lined up, as a
+// table written by hand often is, is left as written.
+describe('lining up a column again', () => {
+    const lined = (lines: string[], column: number, edited: number): string[] => {
+        const out = [...lines]
+        for (const change of [...columnLinedUp(lines.map((text) => ({ text, start: 0 })), column, edited)].reverse()) {
+            out[change.row] = out[change.row].slice(0, change.from) + change.insert + out[change.row].slice(change.to)
+        }
+        return out
+    }
+    const TABLE = ['| Crop    | Sow   | Rows |', '| ------- | ----- | ---- |', '| Beans   | April | 2    |', '|         | Kale      |      |', '| Carrots | March | 4    |']
+
+    it('widens a lined-up column to a cell that outgrew it', () => {
+        const wide = ['| Crop    | Sow   | Rows |', '| ------- | ----- | ---- |', '| Beans   | April | 2    |', '|         | Kale sprouts |      |', '| Carrots | March | 4    |']
+        expect(lined(wide, 1, 3)).toEqual([
+            '| Crop    | Sow          | Rows |',
+            '| ------- | ------------ | ---- |',
+            '| Beans   | April        | 2    |',
+            '|         | Kale sprouts |      |',
+            '| Carrots | March        | 4    |',
+        ])
+    })
+
+    it("gives back the padding a cell's text left behind", () => {
+        expect(lined(TABLE, 1, 3)[3]).toBe('|         | Kale  |      |')
+    })
+
+    it('keeps the colons of an aligned column', () => {
+        const aligned = ['| Crop  | Sow  |', '| :---- | ---: |', '| Kale sprouts | 2    |']
+        expect(lined(aligned, 0, 2)).toEqual(['| Crop         | Sow  |', '| :----------- | ---: |', '| Kale sprouts | 2    |'])
+    })
+
+    it('leaves a column that was never lined up, and one that already is', () => {
+        expect(columnLinedUp(['| Crop | Sow |', '| --- | --- |', '| Beans | April |'].map((text) => ({ text, start: 0 })), 1, 2)).toEqual([])
+        const even = ['| Crop  | Sow   |', '| ----- | ----- |', '| Beans | April |']
+        expect(columnLinedUp(even.map((text) => ({ text, start: 0 })), 1, 2)).toEqual([])
+    })
+
+    it('leaves a column a row is short of', () => {
+        expect(columnLinedUp(['| Crop  | Sow   |', '| ----- | ----- |', '| Beans |'].map((text) => ({ text, start: 0 })), 1, 0)).toEqual([])
+    })
+})
+

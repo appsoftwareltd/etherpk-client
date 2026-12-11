@@ -1,1 +1,15 @@
-[]
+[
+    {
+        "firstVersion": "1.16.0",
+        "keys": [
+            {
+                "id": "etherpk-2026-a",
+                "publicKey": "W1EX4u7d5zg+yezoDJqx1v0IkQToQqULT1XPTXU5dMo="
+            },
+            {
+                "id": "etherpk-2026-b",
+                "publicKey": "opPO3tl+ynJpH4a3JPjOrWkbFPT1dfD198fWbwAtEE8="
+            }
+        ]
+    }
+]

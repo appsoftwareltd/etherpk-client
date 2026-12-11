@@ -1,5 +1,5 @@
 {
-    "format": 3,
+    "format": 4,
     "documents": {
         "journals/2026-06-02.md": {
             "kind": "journal",
@@ -113,6 +113,17 @@
                     "scheduled": null,
                     "completed": null,
                     "freeTags": [],
+                    "subtaskOf": null,
+                    "about": ["garden"]
+                },
+                {
+                    "text": "Mark the bed $w = [[Shed]] #wide + 2$ across #outdoors",
+                    "status": "open",
+                    "priority": null,
+                    "due": null,
+                    "scheduled": null,
+                    "completed": null,
+                    "freeTags": ["outdoors"],
                     "subtaskOf": null,
                     "about": ["garden"]
                 }

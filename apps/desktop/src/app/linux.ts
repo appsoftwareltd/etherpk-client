@@ -15,13 +15,18 @@ export function dataHome(env: NodeJS.ProcessEnv): string {
     return env.XDG_DATA_HOME?.startsWith('/') ? env.XDG_DATA_HOME : join(homedir(), '.local/share')
 }
 
+/** Where the menu entry and the `etherpk` command go for this person. */
+export function placesOf(env: NodeJS.ProcessEnv): DesktopEntryPlaces {
+    return { data: dataHome(env), bin: join(homedir(), '.local/bin') }
+}
+
 /** Desktops read new entries by themselves. These make it soon, where they are installed. */
 function refresh({ data }: DesktopEntryPlaces): void {
     execFile('update-desktop-database', [join(data, 'applications')], () => {})
 }
 
 export async function offerMenuEntry(appImage: string, icon: string, told: Told, log: (message: string, error?: unknown) => void): Promise<void> {
-    const places = { data: dataHome(process.env) }
+    const places = placesOf(process.env)
     try {
         const state = await entryState(places, appImage)
         if (state === 'theirs' || state === 'current') return
@@ -40,8 +45,20 @@ export async function offerMenuEntry(appImage: string, icon: string, told: Told,
     }
 }
 
+/**
+ * Write the menu entry without asking, because the person asked for what needs it: to make EtherPK
+ * the default for markdown files. An entry of their own is left.
+ */
+export async function ensureMenuEntry(appImage: string, icon: string): Promise<void> {
+    const places = placesOf(process.env)
+    const state = await entryState(places, appImage)
+    if (state === 'theirs' || state === 'current') return
+    await writeEntry(places, appImage, await readFile(icon))
+    refresh(places)
+}
+
 export async function removeMenuEntry(appImage: string): Promise<void> {
-    const places = { data: dataHome(process.env) }
+    const places = placesOf(process.env)
     await removeEntry(places, appImage)
     refresh(places)
 }

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Installs an update of EtherPK that the app downloaded and checked against the signed feed
+# (src/update/installers.ts, ADR 0233). The .deb puts this file at /usr/lib/etherpk/install-update,
+# owned by root, and the app runs it as root through pkexec, which asks for an administrator's
+# password with the message in com.etherpk.app.update.policy.
+#
+#   install-update <downloaded .deb> <its SHA-512, 128 lower-case hex digits>
+#
+# The download sits in a folder the person's account can write to, so it could change after the app
+# checked it. This copies it into a folder only root can write to and checks the copy, so the file apt
+# installs is the one that was checked.
+#
+# Exit: 0 installed, 2 wrong arguments, 3 not the checked file, 4 not EtherPK's package, other: apt's.
+set -eu
+
+[ "$#" -eq 2 ] || exit 2
+downloaded=$1
+expected=$2
+case "$expected" in
+    *[!0-9a-f]*) exit 2 ;;
+esac
+[ "${#expected}" -eq 128 ] || exit 2
+[ -f "$downloaded" ] || exit 2
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+chmod 700 "$work"
+cp -- "$downloaded" "$work/etherpk.deb"
+
+actual=$(sha512sum "$work/etherpk.deb" | cut -d ' ' -f 1)
+[ "$actual" = "$expected" ] || exit 3
+[ "$(dpkg-deb --field "$work/etherpk.deb" Package)" = etherpk ] || exit 4
+
+# apt rather than dpkg, so that a dependency a new version adds is installed with it.
+DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends "$work/etherpk.deb"

@@ -2,7 +2,7 @@
  * Adding an AppImage to the applications menu. An AppImage installs nothing, so it has no menu entry,
  * no icon, and no file or link opens with it until one is written for this person, in their own folder.
  */
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readlink, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { replaceFile } from '../fs/atomic-write.ts'
 
@@ -11,7 +11,11 @@ export const ICON_NAME = 'etherpk'
 /** Says the entry is the app's own to change and remove. One a person wrote has no such line. */
 const OURS = 'X-EtherPK-AppImage=true'
 
-export interface DesktopEntryPlaces { data: string }
+/** Where the menu entry and its icon go (`XDG_DATA_HOME`), and where the `etherpk` command goes (`~/.local/bin`). */
+export interface DesktopEntryPlaces { data: string; bin?: string }
+
+/** The command's name on the PATH, as the deb's `/usr/bin/etherpk`. */
+export const COMMAND_NAME = 'etherpk'
 
 /**
  * One argument of `Exec`, in the two layers the Desktop Entry Specification has: the quoting of the
@@ -37,7 +41,7 @@ export function desktopEntry(appImage: string): string {
         'Categories=Office;',
         'StartupWMClass=EtherPK',
         'StartupNotify=true',
-        'MimeType=text/markdown;x-scheme-handler/etherpk;',
+        'MimeType=text/markdown;text/x-markdown;x-scheme-handler/etherpk;',
         OURS,
         '',
     ].join('\n')
@@ -61,9 +65,35 @@ export async function writeEntry(places: DesktopEntryPlaces, appImage: string, i
     await mkdir(join(paths.icon, '..'), { recursive: true })
     await replaceFile(paths.icon, icon)
     await replaceFile(paths.entry, Buffer.from(desktopEntry(appImage)))
+    if (places.bin) await linkCommand(places.bin, appImage)
+}
+
+/**
+ * `etherpk` on the PATH, for a terminal: a link to the AppImage in `~/.local/bin`. A link that is there
+ * already is the app's own from an earlier place and is moved; anything else there is the person's
+ * and is left.
+ */
+export async function linkCommand(bin: string, appImage: string): Promise<'linked' | 'theirs'> {
+    const command = join(bin, COMMAND_NAME)
+    const there = await lstat(command).catch(() => null)
+    if (there && !there.isSymbolicLink()) return 'theirs'
+    if (there) {
+        if ((await readlink(command)) === appImage) return 'linked'
+        await rm(command, { force: true })
+    }
+    await mkdir(bin, { recursive: true })
+    await symlink(appImage, command)
+    return 'linked'
+}
+
+/** Remove the command, when it is a link to this AppImage. */
+async function unlinkCommand(bin: string, appImage: string): Promise<void> {
+    const command = join(bin, COMMAND_NAME)
+    if ((await readlink(command).catch(() => null)) === appImage) await rm(command, { force: true })
 }
 
 export async function removeEntry(places: DesktopEntryPlaces, appImage: string): Promise<void> {
+    if (places.bin) await unlinkCommand(places.bin, appImage)
     const state = await entryState(places, appImage)
     if (state === 'none' || state === 'theirs') return
     const paths = desktopEntryPaths(places)

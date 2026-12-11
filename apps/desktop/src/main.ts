@@ -5,14 +5,16 @@
  */
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, safeStorage, session, shell as systemShell, type WebFrameMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { DESKTOP_APP_ORIGIN, NATIVE_BRIDGE_VERSION, type ShellInfo } from '@appsoftwareltd/etherpk-native-bridge'
 import { type AppConfig, readConfig } from './app/config.ts'
 import { takeDrop } from './app/drops.ts'
 import { readSyncServerSetting, SETTINGS_FILE, type SyncServerProblem, syncServerProblemDetail } from './app/sync-server-setting.ts'
-import { Launches } from './app/launches.ts'
-import { offerMenuEntry, REMOVE_MENU_ENTRY, removeMenuEntry, runsWithoutSandbox, sayNoSandbox } from './app/linux.ts'
+import { defaultAppState, makeDefault, type DefaultAppParts } from './app/default-app.ts'
+import { Launches, resolverFor } from './app/launches.ts'
+import { ensureMenuEntry, offerMenuEntry, REMOVE_MENU_ENTRY, removeMenuEntry, runsWithoutSandbox, sayNoSandbox } from './app/linux.ts'
 import { setMenu } from './app/menu.ts'
 import { limitPermissions, presentOrigin, SCHEME_PRIVILEGES, serveInstalledBuild } from './app/session.ts'
 import { Told } from './app/told.ts'
@@ -27,6 +29,7 @@ import { Grants } from './fs/grants.ts'
 import { ownArguments, startedWithAll } from './launch/arguments.ts'
 import { fileLog } from './log.ts'
 import { CHANNELS } from './port/channels.ts'
+import type { OfferedFolder } from './files/file-folder.ts'
 import { NativeShell } from './port/shell.ts'
 import { type AppLife, installedAs, installerFor } from './update/installers.ts'
 import { AppUpdates } from './update/updates.ts'
@@ -228,13 +231,40 @@ function connectPort(native: NativeShell, windows: AppWindows, launches: Launche
         if (caller === null) return
         void takeDrop(paths, {
             ask: (question) => askAboutDrop(windows, caller, question),
-            open: (dropped) => launches.add(dropped.map((path) => ({ kind: 'path', path }))),
+            open: (dropped) => launches.dropped(dropped.map((path) => ({ kind: 'path', path })), caller),
             log,
         }).catch((error: unknown) => log('A drop could not be opened.', error))
     })
 }
 
 interface Dialogs { windows: AppWindows }
+
+/** Ask whether to open the folder of a file the person opened (ADR 0234), in a dialog no page can draw or answer. */
+async function confirmFileFolder({ windows }: Dialogs, caller: number, folder: OfferedFolder): Promise<boolean> {
+    const window = windows.get(caller)
+    const options: Electron.MessageBoxOptions = {
+        type: 'question', message: COPY.fileFolderTitle(folder.kind, folder.name), detail: COPY.fileFolderDetail(folder.path),
+        buttons: [COPY.open, COPY.cancel], defaultId: 0, cancelId: 1, noLink: true,
+    }
+    const { response } = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options))
+    return response === 0
+}
+
+/** What the default app is asked through: the system's programs, its settings, and an AppImage's menu entry. */
+function defaultAppParts(icon: string): DefaultAppParts {
+    return {
+        platform: process.platform,
+        run: (program, args) => new Promise((resolve, reject) => {
+            execFile(program, [...args], { timeout: 10_000, windowsHide: true }, (error, stdout) => {
+                const code = error && typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : error ? null : 0
+                if (code === null) reject(error)
+                else resolve({ code, stdout: String(stdout) })
+            })
+        }),
+        openExternal: (url) => systemShell.openExternal(url),
+        ensureEntry: async () => { if (process.env.APPIMAGE) await ensureMenuEntry(process.env.APPIMAGE, icon) },
+    }
+}
 
 async function pickFolder({ windows }: Dialogs, caller: number, title?: string): Promise<string | null> {
     const window = windows.get(caller)
@@ -279,7 +309,10 @@ async function start(): Promise<void> {
         bridgeVersion: NATIVE_BRIDGE_VERSION,
         platform: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux',
         appVersion: app.getVersion(),
-        features: { watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false, rememberPasscode: false, passkeys: false },
+        features: {
+            watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false, rememberPasscode: false, passkeys: false,
+            defaultApp: process.platform === 'linux' || process.platform === 'win32',
+        },
         syncServer: syncSetting.server,
     }
     const passcode = passcodeStore()
@@ -294,6 +327,7 @@ async function start(): Promise<void> {
         preload: join(here, 'preload.cjs'), icon: process.platform === 'linux' ? icon : undefined, info, packaged, state: parseWindowState(textOf(stateFile)),
         saveState: (state) => keepNow(stateFile, JSON.stringify(state)),
         released: (id) => { void parts.native.release(id) },
+        closed: (id) => parts.launches.closed(id),
         log,
     })
     const { windows } = parts
@@ -309,30 +343,37 @@ async function start(): Promise<void> {
             setTheme: (scheme) => windows.setScheme(scheme),
             closeAnswer: (caller, allow) => windows.answer(caller, allow),
             readClipboard: (caller) => readClipboard(windows, caller),
-            takeLaunches: () => parts.launches.take(),
+            takeLaunches: (caller) => parts.launches.take(caller),
+            confirmFolder: (caller, folder) => confirmFileFolder({ windows }, caller, folder),
+            defaultApp: () => defaultAppState(defaultAppParts(icon)),
+            makeDefault: () => makeDefault(defaultAppParts(icon)),
             emit: (caller, event, detail) => windows.emit(caller, event, detail),
             log,
         },
     })
     parts.launches = new Launches({
-        shell: parts.native,
-        waiting: () => {
-            const window = windows.current()
-            if (window) windows.emit(window.webContents.id, 'launch', {})
-        },
+        resolve: resolverFor(parts.native),
+        waiting: (window) => windows.emit(window, 'launch', {}),
+        openWindow: () => windows.open().webContents.id,
+        currentWindow: () => windows.current()?.webContents.id ?? null,
         notFound: (name) => { void dialog.showMessageBox({ type: 'warning', message: COPY.notFoundTitle(name), detail: COPY.notFoundDetail, buttons: [COPY.ok], noLink: true }) },
         log,
+        now: Date.now,
     })
     connectPort(parts.native, windows, parts.launches)
     // What the app was started with is waiting before the page first asks, and then what later starts
-    // handed over while this one started, in the order they came.
-    await parts.launches.add(startedWithAll(given.argv, given.cwd))
-    for (const other of handedOver.splice(0)) void parts.launches.add(startedWithAll(other.argv, other.cwd))
+    // handed over while this one started, in the order they came: all for the first window.
+    await parts.launches.forFirstWindow(startedWithAll(given.argv, given.cwd))
+    for (const other of handedOver.splice(0)) void parts.launches.forFirstWindow(startedWithAll(other.argv, other.cwd))
     const first = windows.open()
+    parts.launches.firstWindow(first.webContents.id)
+    // A file or a folder opened while the app runs gets a window of its own (ADR 0234). A start with
+    // nothing to open, or a link, brings the window in use to the front.
     takeHandedOver = (other) => {
+        const taken = parts.launches.handedOver(startedWithAll(other.argv, other.cwd))
+        if (taken?.opened) return
         if (windows.current()) windows.show()
         else windows.open()
-        void parts.launches.add(startedWithAll(other.argv, other.cwd))
     }
     // Questions wait until the person has the window in front of them.
     const notUsed = syncSetting.problem && { problem: syncSetting.problem, managed: built.signIn !== null }

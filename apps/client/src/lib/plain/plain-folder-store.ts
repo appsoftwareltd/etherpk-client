@@ -64,7 +64,13 @@ export interface PlainFileState {
 }
 
 export interface PlainFolderStoreOptions {
-    /** How long after the last edit a save starts. */
+    /**
+     * Save each edit on its own, `autosaveMs` after the last one, as a graph does. False keeps edits
+     * as [[Unsaved Edits]] until the person saves (ADR 0235): nothing is written on a hide, a move
+     * in the tree or closing the folder. Read as each edit is made, so a change applies at once.
+     */
+    saveAsYouType?: boolean | (() => boolean)
+    /** How long after the last edit a save starts, when saving as you type. */
     autosaveMs?: number
     editLimitBytes?: number
     onConflict?: (conflict: PlainConflict) => void
@@ -86,6 +92,16 @@ export interface PlainFolderStore extends DocumentStore {
     /** Write the buffer now if it is unsaved, and wait for every write in flight. */
     flushDocument(path: string): Promise<void>
     flushAll(): Promise<void>
+    /** Put a file back as it was last saved or read: what Don't Save does to a tab that stays open elsewhere. */
+    revert(path: string): void
+    /** The file's [[Unsaved Edits]] and the text they were made over, or null when it has none. */
+    unsavedOf(path: string): { text: string; base: string } | null
+    /**
+     * Give a file back the [[Unsaved Edits]] a copy kept. Over the file as `base` was, they are
+     * unsaved edits again. Over a file another program changed since, they are a conflict, shown.
+     * False when the file cannot take them: not read yet, read-only, or not open.
+     */
+    restoreUnsaved(path: string, text: string, base: string): boolean
     /** The paths of the open files whose edits are not in the folder. After a flush, those that could not be written. */
     unsavedPaths(): string[]
     /** Compare every open file with the folder: reload, raise a conflict, or note a removal. */
@@ -111,6 +127,11 @@ interface OpenFile {
     buffer: string
     /** The file's text as last read or written, with its own line endings. */
     diskText: string
+    /**
+     * The buffer the file last agreed with: as read, or as saved. The file has [[Unsaved Edits]]
+     * exactly while the buffer differs from it. Null when nothing on disk holds the buffer's text.
+     */
+    savedBuffer: string | null
     form: FileForm
     lastModified: number
     size: number
@@ -151,6 +172,12 @@ const isUnder = (path: string, parent: string) => path === parent || path.starts
 
 export function createPlainFolderStore(adapter: FolderTreeAdapter, options: PlainFolderStoreOptions = {}): PlainFolderStore {
     const { autosaveMs = 400, editLimitBytes = EDIT_LIMIT_BYTES, onConflict, onSaveError } = options
+    const asYouType = () => {
+        const setting = options.saveAsYouType ?? true
+        return typeof setting === 'function' ? setting() : setting
+    }
+    /** Whether the buffer holds edits the file has not got. */
+    const differs = (doc: OpenFile) => doc.savedBuffer === null || doc.buffer !== doc.savedBuffer
     const open = new Map<string, OpenFile>()
     /** Files the person chose to edit although they are over the limit. */
     const limitWaived = new Set<string>()
@@ -194,6 +221,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             doc.diskText = ''
             doc.buffer = read.kind === 'not-utf8' ? lineFeedsOnly(read.text) : ''
         }
+        doc.savedBuffer = doc.buffer
     }
 
     /** The text to write for the buffer: its lines placed into the file as last read. */
@@ -219,7 +247,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             if (doc.removedElsewhere) {
                 // The file is back exactly as the buffer last agreed with it: carry on saving.
                 doc.removedElsewhere = false
-                if (doc.dirty) doc.save.call()
+                if (doc.dirty && asYouType()) doc.save.call()
                 changed(doc)
             }
             return
@@ -308,7 +336,8 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
         const written = toWrite(doc, snapshot)
         if (written === doc.diskText) {
             // Nothing a save would change (typed and taken back, say): no write, and no read.
-            doc.dirty = doc.buffer !== snapshot
+            doc.savedBuffer = snapshot
+            doc.dirty = differs(doc)
             changed(doc)
             return
         }
@@ -317,7 +346,8 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
                 (saved) => {
                     if (!saved) return
                     doc.error = null
-                    doc.dirty = doc.buffer !== snapshot
+                    doc.savedBuffer = snapshot
+                    doc.dirty = differs(doc)
                 },
                 (error: unknown) => {
                     doc.error = error
@@ -381,6 +411,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             path,
             buffer: '',
             diskText: '',
+            savedBuffer: '',
             form: { bom: false, eol: '\n' },
             lastModified: 0,
             size: 0,
@@ -413,8 +444,8 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
                 // read-only for it, and this is the last line behind that.
                 if (doc.readOnly !== null || doc.closed) return
                 doc.buffer = applyTextChange(doc.buffer, change)
-                doc.dirty = true
-                doc.save.call()
+                doc.dirty = differs(doc)
+                if (asYouType()) doc.save.call()
                 if (origin === 'external') notify(doc)
                 else if (editor) notify(doc, editor)
                 changed(doc)
@@ -516,6 +547,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
         if (file === null) {
             // Nothing to take: the file went while the person was choosing.
             doc.conflict = null
+            doc.savedBuffer = null
             doc.dirty = true
             noteRemoved(doc)
             return
@@ -591,6 +623,44 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
 
         unsavedPaths: () => [...open.values()].filter((doc) => doc.dirty).map((doc) => doc.path),
 
+        revert(path) {
+            const doc = fileAt(path)
+            if (!doc || !doc.dirty) return
+            doc.save.cancel()
+            // A file gone from disk has nothing to go back to: its tab says it was removed.
+            if (doc.savedBuffer !== null) doc.buffer = doc.savedBuffer
+            doc.dirty = false
+            doc.conflict = null
+            notify(doc)
+            changed(doc)
+        },
+
+        unsavedOf(path) {
+            const doc = fileAt(path)
+            if (!doc?.dirty || doc.savedBuffer === null) return null
+            return { text: doc.buffer, base: doc.savedBuffer }
+        },
+
+        restoreUnsaved(path, text, base) {
+            const doc = fileAt(path)
+            if (!doc || !doc.loaded || doc.closed || doc.readOnly !== null || doc.missing) return false
+            if (doc.savedBuffer === base) {
+                doc.buffer = text
+                doc.dirty = differs(doc)
+                notify(doc)
+                changed(doc)
+                return true
+            }
+            // The file moved on since the copy was made: the person chooses, shown both.
+            const disk = doc.savedBuffer ?? ''
+            doc.buffer = text
+            doc.dirty = true
+            notify(doc)
+            raiseConflict(doc, disk)
+            changed(doc)
+            return true
+        },
+
         async reconcile() {
             for (const doc of [...open.values()]) {
                 try {
@@ -612,6 +682,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             doc.readOnly = null
             doc.missing = false
             doc.removedElsewhere = false
+            doc.savedBuffer = doc.buffer
             doc.dirty = false
             doc.conflict = null
             doc.error = null
@@ -638,6 +709,7 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
             doc.loaded = true
             doc.missing = false
             doc.removedElsewhere = false
+            doc.savedBuffer = doc.buffer
             doc.dirty = false
             doc.error = null
             changed(doc)
@@ -652,7 +724,9 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
         },
 
         async settleUnder(path) {
-            await Promise.all([...open.values()].filter((doc) => isUnder(doc.path, path)).map(saveNow))
+            const under = [...open.values()].filter((doc) => isUnder(doc.path, path))
+            // Unsaved edits move with their file, still unsaved, unless they are saved as typed.
+            await Promise.all(under.map((doc) => (asYouType() ? saveNow(doc) : settled(doc))))
         },
 
         moved(from, to) {
@@ -684,7 +758,8 @@ export function createPlainFolderStore(adapter: FolderTreeAdapter, options: Plai
         },
 
         async dispose() {
-            await Promise.all([...open.values()].map(saveNow))
+            // Closing with unsaved edits was asked about before this, and the answer was not Save.
+            await Promise.all([...open.values()].map((doc) => (asYouType() ? saveNow(doc) : settled(doc))))
             for (const doc of open.values()) doc.closed = true
             open.clear()
             stateListeners.clear()

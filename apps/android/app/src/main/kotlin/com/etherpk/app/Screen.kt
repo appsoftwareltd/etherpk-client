@@ -7,7 +7,8 @@ import java.util.concurrent.CompletableFuture
 
 /** What the shell's methods need of the activity on the screen. Every call is made on the main thread. */
 interface Screen {
-    fun pickFolder(): CompletableFuture<Uri?>
+    /** The folder dialog, opened at `initial` where the system can (EXTRA_INITIAL_URI). */
+    fun pickFolder(initial: Uri? = null): CompletableFuture<Uri?>
     fun createDocument(name: String, type: String): CompletableFuture<SaveTarget>
     fun openExternal(url: String)
     /**
@@ -28,4 +29,6 @@ interface Screen {
      */
     fun passkey(create: Boolean, request: String): CompletableFuture<String>
     val signInBrowser: SignInBrowser
+    /** The activity itself, for a library that shows its own screen over it (Google Play's update question). */
+    val activity: android.app.Activity
 }

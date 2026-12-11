@@ -24,7 +24,7 @@ class FolderMethodsTest {
     private var treeWatch: (() -> Closeable)? = null
 
     private val system = object : FolderSystem {
-        override fun pick(): CompletableFuture<PickedTree> = CompletableFuture.completedFuture(PickedTree(notes.path, "Notes"))
+        override fun pick(initial: String?): CompletableFuture<PickedTree> = CompletableFuture.completedFuture(PickedTree(notes.path, "Notes"))
         override fun files(grant: FolderGrant): FolderFiles {
             val direct = DirectFolder(File(grant.tree).toPath(), treeWatch?.let { make -> { _, _, _ -> make() } })
             return object : FolderFiles by direct {

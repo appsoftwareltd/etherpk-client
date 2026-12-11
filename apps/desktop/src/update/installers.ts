@@ -18,6 +18,26 @@ export interface AppLife {
 
 export type Spawner = (command: string, args: string[], options: { detached: boolean; stdio: 'ignore' }) => ChildProcess
 
+/** What the .deb installs, by which it installs its own updates as root (resources/linux/install-update). */
+export const DEB_UPDATER = '/usr/lib/etherpk/install-update'
+export const PKEXEC = '/usr/bin/pkexec'
+/** pkexec's exit when the person closed the password question, or was not let in. */
+const PKEXEC_REFUSED = 126
+/** Where the .deb puts the app, which starts again once it is installed. */
+const DEB_EXECUTABLE = '/opt/EtherPK/etherpk'
+
+/** Whether [path] is a file this account may run. */
+export type CanRun = (path: string) => Promise<boolean>
+const canRun: CanRun = (path) => access(path, constants.X_OK).then(() => true, () => false)
+
+/** The program's exit code. Rejects when the system would not start it. */
+function ended(child: ChildProcess): Promise<number | null> {
+    return new Promise((resolve, reject) => {
+        child.once('exit', (code) => resolve(code))
+        child.once('error', reject)
+    })
+}
+
 /** Resolves once the program is running, and rejects when the system would not start it. */
 function started(child: ChildProcess): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -50,7 +70,7 @@ export async function replaceExecutable(source: string, target: string): Promise
     }
 }
 
-export async function installerFor(platform: PlatformKey, env: NodeJS.ProcessEnv, life: AppLife, spawner: Spawner = spawn): Promise<Installer> {
+export async function installerFor(platform: PlatformKey, env: NodeJS.ProcessEnv, life: AppLife, spawner: Spawner = spawn, runnable: CanRun = canRun): Promise<Installer> {
     if (platform === 'linux-x64-appimage') {
         const target = env.APPIMAGE!
         // An AppImage in a folder only an administrator writes to cannot replace itself.
@@ -86,6 +106,35 @@ export async function installerFor(platform: PlatformKey, env: NodeJS.ProcessEnv
                 }
                 life.quit()
                 return true
+            },
+        }
+    }
+    if (platform === 'linux-x64-deb') {
+        // A .deb from before EtherPK installed its own updates has no updater, and a system without
+        // pkexec cannot ask for the password: the person downloads it from the release's page.
+        const installs = (await runnable(PKEXEC)) && (await runnable(DEB_UPDATER))
+        return {
+            platform, installs,
+            async install(path, release) {
+                // Closed first, so no window runs on files apt is replacing. The password question
+                // comes from the desktop's own polkit agent.
+                if (!(await life.closeAll())) return false
+                let code: number | null
+                try {
+                    code = await ended(spawner(PKEXEC, [DEB_UPDATER, path, release.sha512], { detached: false, stdio: 'ignore' }))
+                } catch (error) {
+                    life.reopen()
+                    throw new Error('pkexec did not start.', { cause: error })
+                }
+                if (code === 0) {
+                    life.relaunch(DEB_EXECUTABLE)
+                    life.quit()
+                    return true
+                }
+                life.reopen()
+                // The person closed the password question: the update waits, as after closing a window.
+                if (code === PKEXEC_REFUSED) return false
+                throw new Error(`The updater ended with ${code}.`)
             },
         }
     }

@@ -18,8 +18,11 @@ export interface Installer {
     platform: PlatformKey
     /** False where the person installs it themselves, from the release's page. */
     installs: boolean
-    /** Close the app and install. Resolves false when the app stayed open, because a window has unsaved work. */
-    install(path: string): Promise<boolean>
+    /**
+     * Close the app and install [path], the checked file of [release]. Resolves false when the app
+     * stayed open: a window has unsaved work, or the person closed the system's own question.
+     */
+    install(path: string, release: Release): Promise<boolean>
 }
 
 export interface UpdatesParts {
@@ -181,7 +184,7 @@ export class AppUpdates {
         try {
             // Checked again at the last moment: the file has been lying in a folder since.
             if (!this.path || !this.release || !(await isRelease(this.path, this.release))) throw new Error('The downloaded file has changed.')
-            await this.parts.installer!.install(this.path)
+            await this.parts.installer!.install(this.path, this.release)
         } catch (error) {
             this.parts.log('The update was not installed.', error)
             this.path = null

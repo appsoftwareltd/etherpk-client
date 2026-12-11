@@ -6,6 +6,11 @@
  * The app reads EtherPK's signed feed (src/update/feed.ts).
  */
 const windows = process.argv.includes('--win')
+/** Files only the .deb carries, by which it installs its own updates (src/update/installers.ts, ADR 0233). */
+const debUpdater = {
+    [`${__dirname}/resources/linux/install-update`]: '/usr/lib/etherpk/install-update',
+    [`${__dirname}/resources/linux/com.etherpk.app.update.policy`]: '/usr/share/polkit-1/actions/com.etherpk.app.update.policy',
+}
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
@@ -50,11 +55,20 @@ module.exports = {
         description: 'Notes, journals and tasks, in a folder of your own or encrypted and synced.',
         maintainer: 'App Software Ltd',
         vendor: 'App Software Ltd',
-        mimeTypes: ['text/markdown', 'x-scheme-handler/etherpk'],
+        // Markdown alone: a .desktop file cannot offer a type without becoming its default where none is set (ADR 0234).
+        mimeTypes: ['text/markdown', 'text/x-markdown', 'x-scheme-handler/etherpk'],
         desktop: { entry: { Name: 'EtherPK', StartupWMClass: 'EtherPK', StartupNotify: 'true' } },
     },
     appImage: { artifactName: 'EtherPK-linux-x64.${ext}' },
-    deb: { artifactName: 'EtherPK-linux-x64.${ext}', packageName: 'etherpk' },
+    deb: {
+        artifactName: 'EtherPK-linux-x64.${ext}',
+        packageName: 'etherpk',
+        // fpm takes each `source=destination` as one more file of the package, owned by root.
+        fpm: Object.entries(debUpdater).map(([source, destination]) => `${source}=${destination}`),
+        // electron-builder's own, and pkexec, which comes with polkit. Without pkexec the app offers the
+        // release page instead.
+        recommends: ['libappindicator3-1', 'pkexec | policykit-1'],
+    },
     win: { target: [{ target: 'nsis', arch: 'x64' }], artifactName: 'EtherPK-windows-x64.${ext}' },
     nsis: {
         // For this account only, in one step: Windows asks for no administrator, on an update either.

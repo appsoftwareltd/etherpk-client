@@ -22,6 +22,7 @@ function harness(options: MemoryNativeOptions): ContractHarness {
         answerFolder: native.answerFolder,
         answerSave: native.answerSave,
         openFile: native.grantFile,
+        answerFileFolder: native.answerFileFolder,
         ignoresCase: disk.ignoreCase,
         dispose: () => {},
     }

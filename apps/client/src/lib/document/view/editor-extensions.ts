@@ -53,7 +53,7 @@ import { interactiveFenceAugmentation } from './augmentations/interactive-fence'
 import { inlinePanelsAugmentation } from './augmentations/inline-panels'
 import { protectedFenceAugmentation } from './augmentations/protected-fence'
 import { imageEmbedAugmentation } from './augmentations/image-embed'
-import { followKeyboard } from './augmentations/reveal-policy'
+import { followKeyboard, revealPlacedCaretOnly } from './augmentations/reveal-policy'
 import { mediaEmbedAugmentation } from './augmentations/media-embed'
 import { lineNumberGutter } from './augmentations/line-numbers'
 import { linkActionsAugmentation, wikilinkMenuRows } from './augmentations/link-actions'
@@ -306,6 +306,10 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // while it does, so a click outside the document or Escape draws the picture again
         // (reveal-policy.ts → drawnWithoutKeyboard). A part editor's gate follows it as well; one field.
         { name: 'follow-keyboard', extension: followKeyboard() },
+        // The caret a document opens with reveals nothing until a caret is placed (reveal-policy.ts →
+        // revealPlacedCaretOnly): a page's first line opens drawn. Not in a table cell's editor, whose
+        // caret the press on the cell placed.
+        { name: 'reveal-placed-caret', extension: services.tableCell ? [] : revealPlacedCaretOnly() },
         // Transaction filters first: a multi-line selection in a bullet region snaps to whole blocks,
         // and an empty-selection caret can never rest left of a line's content column (ADR 0021).
         { name: 'block-selection', extension: blockSelection() },

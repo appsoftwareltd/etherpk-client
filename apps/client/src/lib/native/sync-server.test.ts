@@ -6,7 +6,7 @@ const info = (syncServer?: unknown): ShellInfo => ({
     bridgeVersion: 1,
     platform: 'linux',
     appVersion: '0.0.0',
-    features: { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false },
+    features: { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: false },
     ...(syncServer === undefined ? {} : { syncServer: syncServer as string }),
 })
 

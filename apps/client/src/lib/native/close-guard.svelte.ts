@@ -6,7 +6,7 @@ import type { NativeBridge } from '@appsoftwareltd/etherpk-native-bridge'
 
 import { showNotice } from '#lib/activity/notices.js'
 
-import { settleBeforeLeaving } from './leave-guard.js'
+import { leaveQuestions, settleBeforeLeaving } from './leave-guard.js'
 
 class ClosePrompt {
     /** What closing now would lose. Empty when nothing is asked. */
@@ -45,6 +45,17 @@ class ClosePrompt {
         if (this.#asking) return
         this.#asking = true
         try {
+            const asked = leaveQuestions()
+            if (asked.length > 0) {
+                // The window stays while the person answers in the page's own dialog, however long
+                // that takes: the shell is told now, and told again once they have answered.
+                await bridge.call('shell.closeAnswer', { allow: false })
+                if (!(await Promise.all(asked)).every(Boolean)) return
+                const losses = await settleBeforeLeaving()
+                if (losses.length > 0) this.losses = losses
+                else await this.closeAnyway()
+                return
+            }
             const losses = await settleBeforeLeaving()
             this.losses = losses
             await bridge.call('shell.closeAnswer', { allow: losses.length === 0 })

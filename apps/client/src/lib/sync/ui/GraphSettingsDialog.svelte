@@ -35,6 +35,7 @@
     import { formatBytes } from "@appsoftwareltd/etherpk-shared";
     import { type GraphSettings } from "#lib/storage/index.js";
     import InstallSteps from "#lib/install/InstallSteps.svelte";
+    import DefaultAppSetting from "#lib/native/DefaultAppSetting.svelte";
     import { DEFAULT_CONTENT_WIDTH, DEFAULT_IMAGE_DISPLAY_SIZE, MAX_RECENT_COUNT, MIN_RECENT_COUNT } from "#lib/storage/fs/graph-settings.js";
     import { generalFields, readGeneralFields, sameGeneral, type GeneralField, type GeneralFields, type GeneralSaved } from "./general-settings";
     import { oneAtATime } from "./one-at-a-time";
@@ -707,6 +708,8 @@
                 <div class="space-y-2" data-testid="app-install">
                     <h3 class="text-sm font-medium text-neutral-500 dark:text-neutral-400">Install on this device</h3>
                     <InstallSteps />
+                    <!-- In a Native App: whether markdown files open in it (ADR 0234). Nothing in a browser. -->
+                    <DefaultAppSetting />
                 </div>
             {:else if activeTab === "publish" && publish}
                 <!-- Each publication card has a Save of its own: its fields only make sense together,

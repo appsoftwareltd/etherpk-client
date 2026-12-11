@@ -19,7 +19,21 @@
             "files": [{ "name": "files", "accept": ["*/*", "image/*", "video/*", "audio/*", "text/*", "application/*", "message/*", "font/*", "model/*"] }]
         }
     },
-    "file_handlers": [{ "action": "/open-file", "accept": { "text/markdown": [".md", ".markdown"] }, "launch_type": "single-client" }],
+    "file_handlers": [
+        { "action": "/open-file", "name": "Markdown", "accept": { "text/markdown": [".md", ".markdown", ".mdown", ".mkd"] }, "launch_type": "single-client" },
+        {
+            "action": "/open-file",
+            "name": "Files EtherPK can show",
+            "accept": {
+                "application/pdf": [".pdf"],
+                "application/epub+zip": [".epub"],
+                "image/*": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"],
+                "text/csv": [".csv"],
+                "text/plain": [".txt"]
+            },
+            "launch_type": "single-client"
+        }
+    ],
     "shortcuts": [
         { "name": "Today's journal", "short_name": "Today", "url": "/?shortcut=today&source=pwa" },
         { "name": "Search", "url": "/?shortcut=search&source=pwa" },

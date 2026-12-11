@@ -28,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartActivityFo
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -187,8 +188,9 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
 
     // The shell's methods
 
-    override fun pickFolder(): CompletableFuture<Uri?> =
-        documents.ask(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)).thenApply { if (it.resultCode == RESULT_OK) it.data?.data else null }
+    override fun pickFolder(initial: Uri?): CompletableFuture<Uri?> =
+        documents.ask(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { if (initial != null) putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial) })
+            .thenApply { if (it.resultCode == RESULT_OK) it.data?.data else null }
 
     override fun createDocument(name: String, type: String): CompletableFuture<SaveTarget> {
         val wanted = type.substringBefore(';').trim().ifEmpty { "application/octet-stream" }
@@ -247,6 +249,8 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
     }
 
     override fun send(message: ByteArray) { host?.send(message) }
+
+    override val activity: android.app.Activity get() = this
 
     override fun passkey(create: Boolean, request: String): CompletableFuture<String> {
         val answered = CompletableFuture<String>()
@@ -386,6 +390,7 @@ class MainActivity : ComponentActivity(), Screen, WebHostOwner {
         super.onResume()
         web?.onResume()
         signInBrowser.resumed()
+        if (host != null) shell.resumed()
         val allFiles = com.etherpk.app.folders.hasAllFilesAccess()
         if (allFiles != knewAllFiles) {
             // The page learns what the shell can do when it starts.

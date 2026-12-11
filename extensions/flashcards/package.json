@@ -1,6 +1,6 @@
 {
     "name": "@appsoftwareltd/etherpk-extension-flashcards",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "license": "Elastic-2.0",
     "description": "Spaced repetition over your own notes: a block marked [[Flashcard]] is a question, the blocks nested under it are its answer, and FSRS-6 decides when you see it again.",
     "private": true,

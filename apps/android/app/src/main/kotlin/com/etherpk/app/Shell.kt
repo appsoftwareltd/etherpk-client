@@ -30,8 +30,12 @@ import com.etherpk.app.folders.AndroidFolders
 import com.etherpk.app.folders.FolderMethods
 import com.etherpk.app.folders.FolderRegistry
 import com.etherpk.app.folders.hasAllFilesAccess
+import com.etherpk.app.update.AppUpdates
 import com.etherpk.app.update.UpdateKey
-import com.etherpk.app.update.Updates
+import com.etherpk.app.update.UpdateParts
+import com.etherpk.app.update.UpdateSchedule
+import com.etherpk.app.update.answered
+import com.etherpk.app.update.appUpdates
 import com.etherpk.app.web.openableUrl
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -65,7 +69,7 @@ class Shell(private val context: Context) {
     private val saves = Saves(File(context.cacheDir, "saves")) { name, type -> onScreen { it.createDocument(name, type) } }
     private val folders = FolderMethods(
         FolderRegistry(File(context.filesDir, "folders.json"), ::log),
-        AndroidFolders(context, { onScreen<Uri?> { it.pickFolder() } }, slow),
+        AndroidFolders(context, { initial -> onScreen<Uri?> { it.pickFolder(initial) } }, slow),
         ::emit,
         ::log,
     )
@@ -84,15 +88,11 @@ class Shell(private val context: Context) {
         ::log,
     )
 
-    private val updates = Updates(
-        if (BuildConfig.UPDATE_CHECK) BuildConfig.UPDATE_FEED else "",
-        updateKeys(),
-        BuildConfig.VERSION_NAME,
-        File(context.filesDir, "update-sequence"),
-        http,
-        { emit("updateStatus", it) },
-        ::log,
+    /** This build's updates: the signed feed in the downloaded build, Google Play in Google Play's (update/). */
+    val updates: AppUpdates = appUpdates(
+        UpdateParts(context, http, updateKeys(), { emit("updateStatus", it) }, ::log) { body -> onScreen { body(it.activity) } },
     )
+    private val updateSchedule = UpdateSchedule(File(context.filesDir, "update-checked"))
 
     val port = Port(
         Dispatcher(shellMethods() + on(folderWork, folders.handlers) + on(fileWork, opened.handlers + saves.handlers), ::log),
@@ -140,7 +140,9 @@ class Shell(private val context: Context) {
                 .put("signIn", issuer != null)
                 .put("updates", updates.status()["state"] != "off")
                 .put("rememberPasscode", true)
-                .put("passkeys", com.etherpk.app.web.Passkeys.domain() != null),
+                .put("passkeys", com.etherpk.app.web.Passkeys.domain() != null)
+                // Android has no default app to set: the person chooses Always as a file opens.
+                .put("defaultApp", false),
         )
         .apply { com.etherpk.app.web.Passkeys.domain()?.let { put("passkeyDomain", it) } }
         .apply { shellStore()?.let { put("store", it) } }
@@ -159,6 +161,9 @@ class Shell(private val context: Context) {
         // clip of a document is read from its app, which is a question to another process.
         "clipboard.readText" to { _ -> onScreen { CompletableFuture.completedFuture(it.clipboardItem()) }.thenApplyAsync({ item -> item?.coerceToText(context)?.toString().orEmpty() }, slow) },
         "launches.take" to { _ -> launches.take() },
+        "files.openFolder" to { args -> folders.pickFor(opened.locationOf(args.text("file"))) },
+        "shell.defaultApp" to { _ -> throw BridgeFailure(Failure.NOT_SUPPORTED, "Android has no default app to set.") },
+        "shell.makeDefault" to { _ -> throw BridgeFailure(Failure.NOT_SUPPORTED, "Android has no default app to set.") },
         "auth.signIn" to { _ -> slowly { granted(signIn.signIn()) } },
         "auth.accessToken" to { args -> args.flag("forceRefresh").let { force -> slowly { signIn.accessToken(force)?.let(::granted) } } },
         "auth.signedIn" to { _ -> slowly { signIn.signedIn() } },
@@ -170,7 +175,7 @@ class Shell(private val context: Context) {
         "passkeys.get" to { args -> passkey(false, args.text("request")) },
         "updates.status" to { _ -> updates.status() },
         "updates.check" to { _ -> slowly { updates.check() } },
-        "updates.install" to { _ -> updates.install() },
+        "updates.install" to { _ -> slowly { updates.install() } },
     )
 
     private fun theme(args: Arguments): CompletableFuture<Unit> {
@@ -221,6 +226,16 @@ class Shell(private val context: Context) {
         }
     }
 
+    /**
+     * The activity came to the front. The app looks for an update by itself when it is due, as the
+     * desktop app does on its timer, and an install waiting on Android's setting goes on.
+     */
+    fun resumed() {
+        inBackground { updates.resumed() }
+        if (updates.status()["state"] == "off" || !updateSchedule.due()) return
+        inBackground { if (answered(updates.check())) updateSchedule.answered() }
+    }
+
     /** A new document has the port. What the one before it left running ends. */
     fun pageStarted() {
         folders.endWatches()
@@ -236,7 +251,7 @@ class Shell(private val context: Context) {
 
     companion object {
         /** NATIVE_BRIDGE_VERSION in packages/native-bridge. A unit test keeps the two equal. */
-        const val BRIDGE_VERSION = 1
+        const val BRIDGE_VERSION = 2
         private const val WORKERS = 8
         private const val PROVIDER_WORKERS = 6
         private const val ASIDE = ".old-"

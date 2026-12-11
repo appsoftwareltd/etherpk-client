@@ -47,6 +47,11 @@ export interface TabRendererOptions {
     markFor: (panelId: string) => TabMark | null
     /** Whether what `panelId` shows is one of the person's [[Favourite]]s, re-read on every render. */
     favouriteFor: (panelId: string) => boolean
+    /**
+     * Whether the file behind `panelId` has [[Unsaved Edits]] (ADR 0235), re-read on every render.
+     * Its close button then shows a dot, and the cross only under the pointer, as VS Code does.
+     */
+    unsavedFor?: (panelId: string) => boolean
     /** Whether the View behind `panelId` is pinned, re-read on every render. */
     pinnedFor: (panelId: string) => boolean
     /** The icon name the View kind behind `panelId` registered, or undefined for none. */
@@ -158,9 +163,17 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
 
     const action = document.createElement('div')
     action.className = 'dv-default-tab-action'
-    action.append(closeButton())
+    // The dot of a tab with unsaved edits, in the close button's place. CSS swaps it for the cross on hover.
+    const unsavedDot = document.createElement('span')
+    unsavedDot.className = 'gk-tab-unsaved-dot'
+    unsavedDot.setAttribute('aria-hidden', 'true')
+    action.append(closeButton(), unsavedDot)
 
-    element.append(pin, icon, content, favourite, mark, action)
+    // What the dot says to a screen reader, read after the title: the tab's name becomes "notes.md, unsaved".
+    const unsavedWord = document.createElement('span')
+    unsavedWord.className = 'sr-only'
+
+    element.append(pin, icon, content, unsavedWord, favourite, mark, action)
 
     let title: string | undefined
     let panelId = ''
@@ -211,6 +224,14 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
         mark.title = next.title
     }
 
+    function renderUnsaved(): void {
+        const is = panelId ? (options.unsavedFor?.(panelId) ?? false) : false
+        // `data-unsaved` is what the CSS and the e2e specs read.
+        if (element.dataset.unsaved === String(is)) return
+        element.dataset.unsaved = String(is)
+        unsavedWord.textContent = is ? ', unsaved' : ''
+    }
+
     function renderIcon(): void {
         const name = panelId ? options.iconFor(panelId) : undefined
         if (icon.dataset.icon === (name ?? '')) return
@@ -225,6 +246,7 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
         renderIcon()
         renderFavourite()
         renderMark()
+        renderUnsaved()
     }
 
     return {
@@ -232,6 +254,8 @@ export function createTabRenderer(options: TabRendererOptions): ITabRenderer {
         init(params: GroupPanelPartInitParameters) {
             title = params.title
             panelId = params.api.id
+            // Which View the tab is, for the e2e specs and the random UI rules to read.
+            element.dataset.panelId = panelId
             // Per kind, so fixed for the tab's life: set once rather than on every render.
             content.style.setProperty('--gk-tab-title-width', tabTitleWidth(options.titleCharsFor(panelId)))
             const titleChange = params.api.onDidTitleChange((event: { title: string }) => {

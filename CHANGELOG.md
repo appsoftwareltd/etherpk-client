@@ -5,6 +5,46 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.16.0 - 2026-12-11
+
+### Client
+
+- **The apps install their own updates.** Once a new version is out, the `.deb` and the Android app from
+  the APK offer it, download it on **Update** and install it on **Restart and update**, as the Windows app
+  and the AppImage already do. The `.deb` asks for an administrator's password, and Android asks you to
+  confirm. The Android app looks for a new version each time it opens, at most every six hours. The app
+  from Google Play asks Google Play, which then fetches and installs the update.
+- **The apps open files and folders from your device.** A Markdown file opened from the file manager
+  opens at once on its own, in a new window when EtherPK is already open, and files opened together
+  are tabs. The bar above it names its folder, or the folder graph it is a page of, and opens it when
+  you say yes. A file in a folder EtherPK already has opens there. On Windows the app is under
+  **Open with** for PDFs, EBooks, pictures, CSV and text too, folders have **Open with EtherPK**, and
+  `etherpk` runs from a terminal. **Make EtherPK the default for markdown files** is on the Graphs
+  page's **This Device** tab. On Windows and Linux a file opened this way shows the pictures beside
+  it, lists its folder and opens the files it links to, as Typora does.
+- **A Plain Folder saves when you save.** An edit stays in its tab, which shows a dot, until you press
+  **Ctrl+S**, or **Ctrl+Alt+S** or **Save all** above the file tree for every file. Closing a tab, the
+  folder or the window with unsaved edits asks whether to save them. Unsaved edits EtherPK closed
+  without asking about come back when the folder opens again. **Save as you type** in Folder settings
+  saves each edit as before.
+- **Agents are told a Local Mirror is read only.** The `AGENTS.md` section EtherPK writes into every
+  graph folder, and the Agent Skill's starter folders, now say that a folder holding
+  `etherpk/mirror.json` is a Local Mirror, whose files EtherPK rewrites, so an agent changes the
+  synced graph instead. A mirror whose own section is missing or old is covered too.
+- **Links and tags inside maths are part of the formula.** A `[[link]]` or a `#tag` written between
+  the dollar signs of inline maths, such as `$[[Garden]] + 2$`, is no longer a link or a free tag:
+  it adds no backlink, a rename leaves it alone, and the Headless Client and a published site count
+  none. This is version 4 of the EtherPK Format. A Logseq import leaves tags inside maths as written.
+- **A page opens with its first line drawn.** The caret a page opens with, at its top or where you
+  left it, no longer shows that line's markdown until you click, use the keys or type. A table at the
+  top of a read-only file, such as a page of a graph in a Plain Folder, stays a grid as it opens
+  rather than turning into its text.
+- **Fixes.**
+  - A table stays lined up in its markdown as you type in its grid. After **Add row below**, text
+    typed into the new row no longer pushed its pipes out of line with the rows above and below.
+  - The calendar the Task Editor's **Due** and **Scheduled** fields open is a dialog of its own over
+    the Task Editor, so a screen reader reads it rather than treating it as part of the page behind.
+
 ## 1.15.0 - 2026-12-10
 
 ### Client

@@ -59,6 +59,64 @@ export function rowCellSpans(line: string, start = 0): CellSpan[] {
     return spans
 }
 
+/** A change to one line of a table: the room of one cell, as offsets into the line. */
+export interface RowChange {
+    /** The line, as an index into the lines given: 0 the header, 1 the delimiter row, then the body rows. */
+    row: number
+    from: number
+    to: number
+    insert: string
+}
+
+/**
+ * The changes that line `column` up again after the cell on line `edited` changed: each cell's room
+ * rewritten to one width, the widest of the column's lined-up width and what the edited cell's text
+ * needs, with a space either side as `buildTable` writes it. Only a table written lined up is
+ * lined up again ({@link linedUp}): a table written without padding keeps its own spacing. Empty
+ * when the column already lines up, or a row is short of the column. `rows` is every line of the
+ * table in order, with where its row starts on the line ({@link rowCellSpans}).
+ */
+export function columnLinedUp(rows: readonly { text: string; start: number }[], column: number, edited: number): RowChange[] {
+    const table = rows.map(({ text, start }) => rowCellSpans(text, start))
+    const room = (cell: CellSpan) => cell.close - cell.open
+    if (!linedUp(table, column, edited)) return []
+    const cells = table.map((row) => row[column])
+    const lined = room(cells[edited === 0 ? 1 : 0])
+    const own = cells[edited]
+    const width = Math.max(lined, own.to - own.from + 2)
+    if (cells.every((cell) => room(cell) === width)) return []
+    const out: RowChange[] = []
+    cells.forEach((cell, row) => {
+        if (room(cell) === width) return
+        const text = rows[row].text.slice(cell.from, cell.to)
+        const insert = row === 1 ? ` ${delimiterOfWidth(text, width - 2)} ` : ` ${text.padEnd(width - 2)} `
+        out.push({ row, from: cell.open, to: cell.close, insert })
+    })
+    return out
+}
+
+/**
+ * Whether a table was written lined up, as `buildTable` writes one: every row has every column, and
+ * each column's cells have one width, the cell being edited left out. A column alone can line up by
+ * chance (a three-letter header over `---`), the whole table seldom does.
+ */
+function linedUp(table: readonly CellSpan[][], column: number, edited: number): boolean {
+    const columns = table[0]?.length ?? 0
+    if (columns === 0 || table.some((row) => row.length !== columns)) return false
+    for (let c = 0; c < columns; c++) {
+        const widths = new Set(table.flatMap((row, r) => (r === edited && c === column ? [] : [row[c].close - row[c].open])))
+        if (widths.size !== 1) return false
+    }
+    return true
+}
+
+/** A delimiter cell's text at `width`, keeping its colons: `:---`, `---:` and `:---:` stay aligned. */
+function delimiterOfWidth(text: string, width: number): string {
+    const left = text.startsWith(':') ? ':' : ''
+    const right = text.length > 1 && text.endsWith(':') ? ':' : ''
+    return left + '-'.repeat(Math.max(1, width - left.length - right.length)) + right
+}
+
 /**
  * The column an offset into the row's line falls in: the cell whose room holds it. An offset on a
  * divider belongs to the cell before it, one before the first cell to the first and one past the

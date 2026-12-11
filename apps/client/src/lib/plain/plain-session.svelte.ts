@@ -10,6 +10,7 @@ import type { FileEditors } from './file-editors'
 import type { FolderTreeAdapter } from './folder-tree-adapter'
 import type { PlainFolderStore } from './plain-folder-store'
 import type { PlainMedia } from './plain-media'
+import type { UnsavedEdits } from './unsaved-edits.svelte'
 import type { LinkPlacement } from './plain-profile'
 
 export interface PlainSession {
@@ -52,6 +53,8 @@ export interface PlainSession {
     notesGoingWith(path: string): Promise<string | null>
     /** Delete `path`: the tabs showing files there close, and what the person wrote on them goes too. */
     deleteEntry(path: string): Promise<void>
+    /** The files with unsaved edits, and saving them (ADR 0235). Null until the folder has been read. Reactive. */
+    readonly unsaved: UnsavedEdits | null
 }
 
 let published = $state.raw<PlainSession | null>(null)

@@ -126,6 +126,9 @@ export function rewriteLinks(text: string, before: string, after: string, move: 
 export interface RewritePlan {
     /** The file's path now, after the move. */
     path: string
+    /** Its path before the move, and the move: what an open file's unsaved text is rewritten by. */
+    from: string
+    move: Move
     /** Its text when the plan was made, with its own line endings. */
     before: string
     after: string
@@ -158,7 +161,7 @@ export async function planRewrites(tree: Tree, files: readonly string[], move: M
         }
         if (!decoded.ok) continue
         const rewritten = rewriteLinks(decoded.text, pathBefore(path), path, move)
-        if (rewritten.changed > 0) plans.push({ path, before: decoded.text, after: rewritten.text, changed: rewritten.changed })
+        if (rewritten.changed > 0) plans.push({ path, from: pathBefore(path), move, before: decoded.text, after: rewritten.text, changed: rewritten.changed })
     }
     return plans
 }
@@ -172,13 +175,24 @@ export interface RewriteOutcome {
 
 type RewriteStore = Pick<PlainFolderStore, 'stateOf' | 'open' | 'flushDocument'>
 
-/** Change a file open in a tab through its buffer. False when the person's text must win instead. */
+/**
+ * Change a file open in a tab through its buffer. One with no unsaved edits is saved with the new
+ * links, as a file that is not open is. One with [[Unsaved Edits]] gets the new links among them and
+ * stays unsaved, so nothing the person has not saved is written (ADR 0235). False when it cannot be
+ * edited, or waits on the person's choice in a conflict.
+ */
 async function rewriteOpenFile(store: RewriteStore, plan: RewritePlan): Promise<boolean> {
     const state = store.stateOf(plan.path)!
+    if (state.readOnly !== null || state.conflict !== null) return false
     const document = store.open(plan.path)
     const buffer = document.getText()
-    // Typed in since the plan was made, or not editable: the person's text wins.
-    if (buffer !== lineFeedsOnly(plan.before) || state.readOnly !== null || state.conflict !== null) return false
+    if (state.dirty) {
+        const rewritten = rewriteLinks(buffer, plan.from, plan.path, plan.move)
+        if (rewritten.changed > 0) document.applyChange({ from: 0, to: buffer.length, insert: rewritten.text }, 'external')
+        return true
+    }
+    // Clean, but read before another program changed the file: the plan is out of date.
+    if (buffer !== lineFeedsOnly(plan.before)) return false
     document.applyChange({ from: 0, to: buffer.length, insert: lineFeedsOnly(plan.after) }, 'external')
     await store.flushDocument(plan.path)
     return true

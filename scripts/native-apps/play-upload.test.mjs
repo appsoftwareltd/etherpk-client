@@ -34,7 +34,7 @@ function fakePlay({ bundles = [], refuse = null } = {}) {
         if (request.url.startsWith(`${UPLOAD_API}/applications/com.example.app/edits/edit-1/bundles?`)) {
             return json(200, { versionCode: 1002003 })
         }
-        if (request.url === `${EDIT}/edit-1/tracks/qa` && request.method === 'PUT') return json(200, JSON.parse(request.body))
+        if (request.url === `${EDIT}/edit-1/tracks/internal` && request.method === 'PUT') return json(200, JSON.parse(request.body))
         if (request.url === `${EDIT}/edit-1:commit` && request.method === 'POST') return json(200, { id: 'edit-1' })
         return json(404, { error: { message: `No such fake: ${request.method} ${request.url}` } })
     }
@@ -46,7 +46,7 @@ const upload = (fetch, options = {}) => uploadToPlay({
     packageName: 'com.example.app',
     bundle: BUNDLE,
     version: '1.2.3',
-    track: 'qa',
+    track: 'internal',
     status: 'draft',
     fetch,
     now: () => 1_800_000_000_000,
@@ -61,7 +61,7 @@ test('a new version is uploaded and released to the track, in one edit', async (
         `POST ${EDIT}`,
         `GET ${EDIT}/edit-1/bundles`,
         `POST ${UPLOAD_API}/applications/com.example.app/edits/edit-1/bundles`,
-        `PUT ${EDIT}/edit-1/tracks/qa`,
+        `PUT ${EDIT}/edit-1/tracks/internal`,
         `POST ${EDIT}/edit-1:commit`,
     ])
     const uploaded = play.requests[3]
@@ -69,7 +69,7 @@ test('a new version is uploaded and released to the track, in one edit', async (
     assert.equal(uploaded.headers['Content-Type'], 'application/octet-stream')
     assert.deepEqual(Buffer.from(uploaded.body), BUNDLE)
     assert.deepEqual(JSON.parse(play.requests[4].body), {
-        track: 'qa',
+        track: 'internal',
         releases: [{ name: '1.2.3', versionCodes: ['1002003'], status: 'draft' }],
     })
     for (const one of play.requests.slice(1)) assert.equal(one.headers.Authorization, 'Bearer token-for-tests')
@@ -113,7 +113,7 @@ test('a key, a track or a status that is not one is refused before anything is s
         assert.doesNotMatch(error.message, /not a key/)
         return true
     })
-    await assert.rejects(upload(play.fetch, { track: 'qa/../production' }), /track/)
+    await assert.rejects(upload(play.fetch, { track: 'internal/../production' }), /track/)
     await assert.rejects(upload(play.fetch, { status: 'inProgress' }), /draft or completed/)
     assert.deepEqual(play.requests, [])
 })

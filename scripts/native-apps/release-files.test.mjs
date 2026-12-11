@@ -198,11 +198,15 @@ test('a release becomes a feed the apps take, and the next follows it', () => {
     const where = join(scratch, 'end-to-end-keys')
     run('create-update-keys.mjs', [where, '--name', 'example'])
     const trusted = join(where, 'update-keys.json')
+    // No released sets but the test's own keys: without --released-keys, make-feed reads the repository's
+    // released-update-keys.json, whose real keys never sign these feeds.
+    const releasedKeys = join(scratch, 'end-to-end-released.json')
+    writeFileSync(releasedKeys, '[]')
     const env = { UPDATE_FEED_KEY: readFileSync(join(where, 'example-a.key'), 'utf8'), GITHUB_REPOSITORY: 'example/app' }
     const assets = folder('release')
     writeFileSync(join(assets, 'EtherPK-linux-x64.deb'), 'a package')
     const first = join(scratch, 'feed-1.json')
-    const made = run('make-feed.mjs', ['--action', 'promote', '--version', '1.2.0', '--assets', assets, '--platforms', 'released', '--start-after', '0', '--keys', trusted, '--out', first], env)
+    const made = run('make-feed.mjs', ['--action', 'promote', '--version', '1.2.0', '--assets', assets, '--platforms', 'released', '--start-after', '0', '--keys', trusted, '--released-keys', releasedKeys, '--out', first], env)
     assert.equal(made.status, 0, made.stderr)
 
     const keys = JSON.parse(readFileSync(trusted, 'utf8'))
@@ -211,18 +215,18 @@ test('a release becomes a feed the apps take, and the next follows it', () => {
     assert.equal(payload.channels.stable['linux-x64-deb'].sha512, createHash('sha512').update('a package').digest('hex'))
 
     const second = join(scratch, 'feed-2.json')
-    const paused = run('make-feed.mjs', ['--action', 'pause', '--platforms', 'linux-x64-deb', '--previous', first, '--keys', trusted, '--out', second], env)
+    const paused = run('make-feed.mjs', ['--action', 'pause', '--platforms', 'linux-x64-deb', '--previous', first, '--keys', trusted, '--released-keys', releasedKeys, '--out', second], env)
     assert.equal(paused.status, 0, paused.stderr)
     assert.equal(readFeed(readFileSync(second, 'utf8'), { keys, highestSequence: 1, now: Date.now() }).sequence, 2)
 
     // A platform asked for by name, with no file in the release.
-    const without = run('make-feed.mjs', ['--action', 'promote', '--version', '1.3.0', '--assets', assets, '--platforms', 'android', '--previous', second, '--keys', trusted, '--out', join(scratch, 'feed-3.json')], env)
+    const without = run('make-feed.mjs', ['--action', 'promote', '--version', '1.3.0', '--assets', assets, '--platforms', 'android', '--previous', second, '--keys', trusted, '--released-keys', releasedKeys, '--out', join(scratch, 'feed-3.json')], env)
     assert.notEqual(without.status, 0)
     assert.match(without.stderr, /EtherPK-android\.apk/)
     assert.equal(existsSync(join(scratch, 'feed-3.json')), false)
 
     // Showing what would be signed needs no key, and signs nothing.
-    const shown = run('make-feed.mjs', ['--action', 'renew', '--previous', second, '--keys', trusted, '--show'], { GITHUB_REPOSITORY: 'example/app', UPDATE_FEED_KEY: '' })
+    const shown = run('make-feed.mjs', ['--action', 'renew', '--previous', second, '--keys', trusted, '--released-keys', releasedKeys, '--show'], { GITHUB_REPOSITORY: 'example/app', UPDATE_FEED_KEY: '' })
     assert.equal(shown.status, 0, shown.stderr)
     assert.equal(JSON.parse(shown.stdout).sequence, 3)
 })

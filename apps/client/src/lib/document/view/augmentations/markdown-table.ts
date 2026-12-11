@@ -27,6 +27,7 @@ import { displayNameForRef } from '../../../storage/fs/asset-store'
 import { INLINE_PART_SHAPE, type InlinePart, inlineParts, wholeLinkRuns } from '../../inline-parts'
 import { type Align, cellDisplaySource, findTables, type MarkdownTable } from '../../markdown-table'
 import { addColumns, addRows, tableWidth } from '../../markdown-table-edit'
+import { tablePadding } from '../table-padding'
 import { type CellAddress, type CellRect, HEADER_ROW, rectHolds, rectSize } from '../../table-cells'
 import { analysisFor } from '../analysis/editor-analysis'
 import { activeCell, cellBlock, cellBlockField, cellCaret, editTableAsText, fromCell, gridEditable, selectCells, tableAt, tableDrawnAsGrid, tablesAsTextField, tableStartingAt } from '../table-cell'
@@ -793,5 +794,5 @@ const theme = EditorView.baseTheme({
 
 /** The Table Grid augmentation (Dual Mode Editor.md): the grid, the press that edits a cell, and the cell's editor. */
 export function markdownTableAugmentation(options: MarkdownTableOptions = {}): Extension {
-    return [tablesAsTextField, cellBlockField, typedTableStaysText, tableGridHeights(), tableField(options), pressToEdit(options), arrows, tableCellEditor(options.cell), theme]
+    return [tablesAsTextField, cellBlockField, typedTableStaysText, tableGridHeights(), tableField(options), pressToEdit(options), arrows, tableCellEditor(options.cell), tablePadding(), theme]
 }

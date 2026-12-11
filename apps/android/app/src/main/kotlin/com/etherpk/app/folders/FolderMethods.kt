@@ -14,8 +14,8 @@ class PickedTree(val tree: String, val name: String)
 
 /** The part of the folders that only the system can answer. */
 interface FolderSystem {
-    /** Opens the dialog. Fails with AbortError when the person cancels. */
-    fun pick(): CompletableFuture<PickedTree>
+    /** Opens the dialog, where `initial` is when it is given. Fails with AbortError when the person cancels. */
+    fun pick(initial: String? = null): CompletableFuture<PickedTree>
     fun files(grant: FolderGrant): FolderFiles
     /** Where the folder is, for the person to read. Null where there is no path to show. */
     fun displayPath(grant: FolderGrant): String?
@@ -56,6 +56,14 @@ class FolderMethods(
         "fs.watch" to ::watch,
         "fs.unwatch" to { args -> watches.remove(args.text("watch"))?.close().let { } },
     )
+
+    /**
+     * The folder of a file the person opened (`files.openFolder`, ADR 0234): the folder dialog, opened
+     * where the file is. A file's address does not name its folder on Android, so the person chooses
+     * it, and where the file is inside it is not known.
+     */
+    fun pickFor(location: String?): CompletableFuture<Map<String, Any?>> =
+        system.pick(location).thenApply { mapOf("folder" to info(registry.grant(it.tree, emptyList(), it.name)), "path" to null) }
 
     /** Ends every watch. The page that asked for them is gone. */
     fun endWatches() {

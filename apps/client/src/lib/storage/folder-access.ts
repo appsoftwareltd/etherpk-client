@@ -19,7 +19,7 @@ import { createNativeDirectoryAdapter } from '../native/native-directory-adapter
 import { nativeSingleFile } from '../native/native-file-adapter.js'
 import { createNativeTreeAdapter } from '../native/native-tree-adapter.js'
 import type { FolderTreeAdapter } from '../plain/folder-tree-adapter.js'
-import { browserSingleFile, createSingleFileAdapter } from '../plain/single-file-adapter.js'
+import { browserSingleFile, createSingleFilesAdapter, type SingleFile, type SingleFilesAdapter } from '../plain/single-file-adapter.js'
 import { createWebTreeAdapter } from '../plain/web-tree-adapter.js'
 import type { DirectoryAdapter } from './fs/directory-adapter.js'
 import { createWebFsDirectoryAdapter, isFsaSupported, isOnDisk, pickGraphDirectory } from './fs/web-fs-adapter.js'
@@ -47,9 +47,14 @@ export function treeAdapterFor(folder: FolderHandle): FolderTreeAdapter {
     return isNativeFolder(folder) ? createNativeTreeAdapter(folder) : createWebTreeAdapter(folder)
 }
 
-/** One file opened on its own, as a folder that holds nothing else. */
-export function singleFileTreeFor(file: FileHandle): FolderTreeAdapter {
-    return createSingleFileAdapter(isNativeFile(file) ? nativeSingleFile(file) : browserSingleFile(file))
+/** A file opened on its own, as the adapter's file: through the shell, or the browser's handle. */
+export function singleFileOf(file: FileHandle): SingleFile {
+    return isNativeFile(file) ? nativeSingleFile(file) : browserSingleFile(file)
+}
+
+/** Files opened on their own, as a folder that holds nothing else. */
+export function singleFilesTreeFor(files: readonly FileHandle[]): SingleFilesAdapter {
+    return createSingleFilesAdapter(files.map(singleFileOf))
 }
 
 /** Remove a file or a directory directly inside the folder, with everything in it. */

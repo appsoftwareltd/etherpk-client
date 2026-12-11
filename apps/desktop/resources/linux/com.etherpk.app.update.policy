@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- What pkexec says when the EtherPK app installs an update it downloaded (install-update, ADR 0233).
+     An administrator's password is asked every time, and is never kept for a later run. -->
+<policyconfig>
+  <vendor>App Software Ltd</vendor>
+  <vendor_url>https://etherpk.com</vendor_url>
+  <action id="com.etherpk.app.update">
+    <description>Install an update of EtherPK</description>
+    <message>EtherPK needs an administrator's password to install its update.</message>
+    <icon_name>etherpk</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/etherpk/install-update</annotate>
+  </action>
+</policyconfig>

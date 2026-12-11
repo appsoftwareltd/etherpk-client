@@ -192,7 +192,7 @@ describe('installers', () => {
         await writeFile(target, 'old')
         const did: string[] = []
         const installer = await installerFor('linux-x64-appimage', { APPIMAGE: target }, { closeAll: async () => { did.push('close'); return true }, reopen: () => did.push('reopen'), quit: () => did.push('quit'), relaunch: (path) => did.push(path) })
-        expect(await installer.install(source)).toBe(true)
+        expect(await installer.install(source, release)).toBe(true)
         expect(await readFile(target, 'utf8')).toBe('new')
         if (process.platform !== 'win32') expect((await stat(target)).mode & 0o111).toBe(0o111)
         expect(await readdir(join(dir, 'Apps'))).toEqual(['EtherPK.AppImage'])
@@ -209,10 +209,10 @@ describe('installers', () => {
             }
             const installer = await installerFor('windows-x64', {}, life, spawner)
             if (outcome === 'spawn') {
-                expect(await installer.install('C:\\EtherPK.exe')).toBe(true)
+                expect(await installer.install('C:\\EtherPK.exe', release)).toBe(true)
                 expect(did).toEqual(['close', 'unref', 'quit'])
             } else {
-                await expect(installer.install('C:\\EtherPK.exe')).rejects.toBeInstanceOf(InstallerNotStarted)
+                await expect(installer.install('C:\\EtherPK.exe', release)).rejects.toBeInstanceOf(InstallerNotStarted)
                 expect(did).toEqual(['close', 'reopen'])
             }
         })

@@ -33,6 +33,8 @@
         renderer,
         markFor = () => null,
         favouriteFor = () => false,
+        unsavedFor = () => false,
+        onsave,
         sidebars,
     }: {
         controller: LayoutController
@@ -48,6 +50,10 @@
          * control wear a star ahead of the mark, as the desktop tab does.
          */
         favouriteFor?: (panelId: string) => boolean
+        /** Whether the file a panel shows has unsaved edits (ADR 0235): its row and the document control wear a dot. */
+        unsavedFor?: (panelId: string) => boolean
+        /** Save the file in front. With it, the top bar shows Save while that file has unsaved edits. */
+        onsave?: () => void
         /**
          * The workspace's two Sidebars (ADR 0198). With them, the Primary Sidebar's drawer has the
          * [[Activity Bar]] down its outer edge in place of a strip of tabs. Without (the layout
@@ -481,6 +487,9 @@
 {/snippet}
 
 {#snippet tabMark(panelId: string)}
+    {#if unsavedFor(panelId)}
+        <span class="tab-unsaved" data-testid="mobile-unsaved-dot" aria-hidden="true"></span>
+    {/if}
     {#if favouriteFor(panelId)}
         <span class="tab-favourite" title={FAVOURITE_MARK_TITLE} aria-hidden="true">
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
@@ -627,7 +636,7 @@
                 data-testid="mobile-current"
                 data-view-key="{v.view.kind}:{v.view.target}"
                 data-pinned={v.pinned ? 'true' : 'false'}
-                aria-label="{title}, open documents"
+                aria-label="{title}{unsavedFor(v.panelId) ? ', unsaved' : ''}, open documents"
                 aria-expanded={menuOpen}
                 aria-controls={menuOpen ? 'mobile-open-documents' : undefined}
                 bind:this={currentEl}
@@ -645,6 +654,14 @@
             </button>
         {:else}
             <div class="current current--empty" data-testid="mobile-current">{NO_PAGE_OPEN}</div>
+        {/if}
+        {#if onsave && activeMain && unsavedFor(activeMain.panelId)}
+            <button class="toggle" data-testid="mobile-save" aria-label="Save" onclick={onsave} {...helpFor('Save', 'plain.save')}>
+                <span class="bar-icon" aria-hidden="true">
+                    <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
+                    {@html iconSvg('save', { strokeWidth: 1.2 })}
+                </span>
+            </button>
         {/if}
         {#if canOpenToday}
             <button
@@ -787,6 +804,16 @@
         margin-inline: 0.15rem;
         color: var(--gk-text-muted);
         line-height: 0;
+    }
+
+    /* The dot of a file with unsaved edits (ADR 0235), as the desktop tab's close button shows it. */
+    .tab-unsaved {
+        flex: none;
+        width: 0.5rem;
+        height: 0.5rem;
+        margin-inline: 0.15rem;
+        border-radius: 9999px;
+        background-color: var(--gk-text-default);
     }
 
     /* Unlocked is the state worth noticing — readable content you might leave open. */

@@ -17,7 +17,7 @@ import { portableFileStem } from '#lib/document/wikilink/index.js'
 import { MARKDOWN_LINK } from '#lib/document/markdown-link-target.js'
 
 import { type AssetPlan, normaliseRef, planAssets, tryDecode } from './assets'
-import { buildFrontmatter, createFenceTracker, dedupeConcept, outsideInlineCode, scopedConceptName } from './convert-shared'
+import { buildFrontmatter, createFenceTracker, dedupeConcept, outsideInlineCode, outsideInlineMaths, scopedConceptName } from './convert-shared'
 import { type LogseqConfig, logseqDateToIso, parseLogseqConfig } from './logseq-dates'
 import { convertDynamicVariables, extractTemplateBlocks, keptVariablesDetail } from './logseq-templates'
 import { parseLogseqTask, orgTimestampDate } from './logseq-tasks'
@@ -144,10 +144,15 @@ interface InlineContext {
 const LOGSEQ_IMAGE_ATTRS = new RegExp(`${MARKDOWN_LINK}\\{(?<attrs>:[^}]*)\\}`, 'g')
 
 /**
- * The inline transform chain, applied outside fences and inline code. `firstLine` is a bullet's own
- * line, where Logseq's card tag becomes a [[Flashcard]]'s marker.
+ * The inline transform chain, applied outside fences, inline maths and inline code. `firstLine` is a
+ * bullet's own line, where Logseq's card tag becomes a [[Flashcard]]'s marker.
  */
 function transformInline(text: string, ctx: InlineContext, firstLine = false): string {
+    return outsideInlineMaths(text, (prose) => transformProse(prose, ctx, firstLine))
+}
+
+/** {@link transformInline} over text holding no maths. */
+function transformProse(text: string, ctx: InlineContext, firstLine: boolean): string {
     return outsideInlineCode(text, (segment) => {
         let out = segment
 

@@ -41,6 +41,8 @@ export const COPY = {
         return `EtherPK will be able to read and change ${what}:\n\n${paths.join('\n')}`
     },
     dropMore: (count: number) => `and ${count} more`,
+    fileFolderTitle: (kind: 'folder' | 'graph' | 'mirror', name: string) => (kind === 'graph' ? `Open the graph “${name}” in EtherPK?` : `Open the folder “${name}” in EtherPK?`),
+    fileFolderDetail: (path: string) => `EtherPK will be able to read and change every file in this folder and the folders inside it:\n\n${path}`,
     open: 'Open',
     cancel: 'Cancel',
 
@@ -60,7 +62,7 @@ export const COPY = {
         `EtherPK could not open ${file}. ${instead} Check the file's permissions, or delete the file.`,
 
     menuEntryTitle: 'Add EtherPK to your applications menu?',
-    menuEntryDetail: 'EtherPK will also be listed under “Open with” for Markdown files, and will open etherpk: links. To remove the entry later, run the AppImage with --remove-menu-entry.',
+    menuEntryDetail: 'EtherPK will also be listed under “Open with” for Markdown files, will open etherpk: links, and can be started with the etherpk command in a terminal. To remove the entry later, run the AppImage with --remove-menu-entry.',
     menuEntryAdd: 'Add to menu',
     notNow: 'Not now',
 

@@ -556,3 +556,16 @@ describe('taskStatus', () => {
         expect(status('- [x] #T #W Plant')).toBe('done')
     })
 })
+
+// Maths is opaque (EtherPK Format version 4): a `#word` inside inline maths is part of the formula.
+describe('a Free Tag inside inline maths', () => {
+    it('is not a Free Tag, and stays in the text', () => {
+        expect(freeTagsIn('weigh $x #tidy + 1$ then #bug')).toEqual(['bug'])
+        expect(withoutFreeTags('weigh $x #tidy + 1$ then #bug')).toBe('weigh $x #tidy + 1$ then')
+    })
+
+    it('is a Free Tag between two prices, which open no maths', () => {
+        expect(freeTagsIn('costs $5 #garden and $10')).toEqual(['garden'])
+    })
+})
+

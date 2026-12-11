@@ -19,6 +19,9 @@ export interface NodePort {
     grants: Grants
     folderAnswers: (string | null)[]
     saveAnswers: (string | null)[]
+    /** The person's answers to the questions about a file's folder, and the folders they were asked about. */
+    fileFolderAnswers: boolean[]
+    askedFolders: string[]
     opened: string[]
     launches: Launch[]
     logged: string[]
@@ -46,6 +49,8 @@ export async function createNodePort(): Promise<NodePort> {
     const listeners = new Set<(event: NativeEventName, detail: unknown) => void>()
     const folderAnswers: (string | null)[] = []
     const saveAnswers: (string | null)[] = []
+    const fileFolderAnswers: boolean[] = []
+    const askedFolders: string[] = []
     const opened: string[] = []
     const logged: string[] = []
     const launches: Launch[] = []
@@ -62,6 +67,12 @@ export async function createNodePort(): Promise<NodePort> {
             closeAnswer: () => {},
             readClipboard: () => '',
             takeLaunches: () => launches.splice(0),
+            confirmFolder: async (_caller, folder) => {
+                askedFolders.push(folder.path)
+                return fileFolderAnswers.shift() ?? false
+            },
+            defaultApp: async () => 'unknown',
+            makeDefault: async () => 'settings',
             emit: (_caller, event, detail) => { for (const listener of listeners) listener(event, structuredClone(detail)) },
             log: (message) => logged.push(message),
         },
@@ -71,11 +82,11 @@ export async function createNodePort(): Promise<NodePort> {
     })
     const platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
     return {
-        shell, disk, data, grants, folderAnswers, saveAnswers, opened, logged, launches,
+        shell, disk, data, grants, folderAnswers, saveAnswers, fileFolderAnswers, askedFolders, opened, logged, launches,
         port: {
             info: {
                 bridgeVersion: NATIVE_BRIDGE_VERSION, platform, appVersion: '0.0.0',
-                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false },
+                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: true },
             },
             // Through a structured clone both ways, as Electron's messages go.
             call: async (method, args) => structuredClone(await shell.call(CALLER, method, structuredClone(args))),

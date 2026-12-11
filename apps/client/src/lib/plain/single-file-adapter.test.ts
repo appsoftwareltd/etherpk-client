@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { isNotFound } from './folder-tree-adapter'
 import { createPlainFolderStore } from './plain-folder-store'
-import { NeedsFolderError, browserSingleFile, createSingleFileAdapter } from './single-file-adapter'
+import fc from 'fast-check'
+
+import { NeedsFolderError, browserSingleFile, createSingleFileAdapter, createSingleFilesAdapter, freeName } from './single-file-adapter'
 
 /** A file handle as the browser hands one over: its own bytes, and nothing about where it is. */
 function fileHandle(name: string, text: string) {
@@ -77,5 +79,77 @@ describe('one file opened on its own', () => {
         document.applyChange({ from: 0, to: 4, insert: 'Rows' })
         await store.flushDocument('watering.md')
         expect(file.text()).toBe('Rows.\r\nFence.\r\n')
+    })
+})
+
+describe('files opened together, each on its own', () => {
+    it('are each listed, read and written, and a second file of one name gets a number', async () => {
+        const first = fileHandle('notes.md', 'one')
+        const second = fileHandle('notes.md', 'two')
+        const tree = createSingleFilesAdapter([browserSingleFile(first.handle)])
+        expect(tree.add(browserSingleFile(second.handle))).toBe('notes (2).md')
+        expect(tree.add(browserSingleFile(fileHandle('plan.pdf', '%PDF').handle))).toBe('plan.pdf')
+        expect((await tree.list('')).map((entry) => entry.name)).toEqual(['notes.md', 'notes (2).md', 'plan.pdf'])
+        expect(new TextDecoder().decode((await tree.read('notes (2).md')).bytes)).toBe('two')
+        await tree.write('notes (2).md', new TextEncoder().encode('two, changed'))
+        expect([first.text(), second.text()]).toEqual(['one', 'two, changed'])
+        await expect(tree.write('another.md', new TextEncoder().encode('x'))).rejects.toBeInstanceOf(NeedsFolderError)
+    })
+
+    it('property: a name given is never one already taken, and keeps its extension', () => {
+        const name = fc.stringMatching(/^[a-z]{1,6}(\.[a-z]{1,4})?$/)
+        fc.assert(fc.property(fc.array(name, { maxLength: 12 }), (names) => {
+            const taken = new Set<string>()
+            for (const one of names) {
+                const free = freeName(one, (candidate) => taken.has(candidate))
+                expect(taken.has(free)).toBe(false)
+                const dot = one.lastIndexOf('.')
+                if (dot > 0) expect(free.endsWith(one.slice(dot))).toBe(true)
+                taken.add(free)
+            }
+        }), { seed: 20261211, numRuns: 300 })
+    })
+})
+
+describe('a file whose folder the desktop app reached', () => {
+    async function reached(readOnly = false) {
+        const { createMemoryTreeAdapter } = await import('./memory-tree-adapter')
+        const folder = createMemoryTreeAdapter({ now: () => 1000, seed: { 'watering.md': '![Beds](beds.svg)\n', 'beds.svg': '<svg/>', 'notes/peas.md': 'sow' } })
+        const tree = createSingleFilesAdapter([browserSingleFile(fileHandle('shopping.md', '- soap\n').handle)])
+        const name = tree.addReach('Garden', folder, readOnly)
+        return { tree, folder, name }
+    }
+
+    it('is a folder at the top of the tree, beside the files with none, and lists, reads and spells inside it', async () => {
+        const { tree, name } = await reached()
+        expect(name).toBe('Garden')
+        expect(await tree.list('')).toEqual([{ name: 'shopping.md', kind: 'file' }, { name: 'Garden', kind: 'directory' }])
+        expect((await tree.list('Garden')).map((entry) => entry.name).sort()).toEqual(['beds.svg', 'notes', 'watering.md'])
+        expect(new TextDecoder().decode((await tree.read('Garden/beds.svg')).bytes)).toBe('<svg/>')
+        expect(await tree.stat('Garden')).toEqual({ kind: 'directory' })
+        expect(await tree.canonicalPath('Garden/notes/peas.md')).toBe('Garden/notes/peas.md')
+        expect(await tree.canonicalPath('Garden/gone.md')).toBeNull()
+    })
+
+    it('writes the files there, and refuses a new one, a move and a removal with the way to get them', async () => {
+        const { tree, folder } = await reached()
+        await tree.write('Garden/notes/peas.md', new TextEncoder().encode('sow early'))
+        expect(new TextDecoder().decode((await folder.read('notes/peas.md')).bytes)).toBe('sow early')
+        await expect(tree.write('Garden/new.md', new TextEncoder().encode('x'))).rejects.toBeInstanceOf(NeedsFolderError)
+        await expect(tree.createDirectory('Garden/beds')).rejects.toBeInstanceOf(NeedsFolderError)
+        await expect(tree.createDirectory('Garden/notes')).resolves.toBeUndefined()
+        await expect(tree.move('Garden/beds.svg', 'Garden/b.svg')).rejects.toBeInstanceOf(NeedsFolderError)
+        await expect(tree.remove('Garden/beds.svg')).rejects.toBeInstanceOf(NeedsFolderError)
+    })
+
+    it('writes nothing in a Local Mirror', async () => {
+        const { tree } = await reached(true)
+        await expect(tree.write('Garden/watering.md', new TextEncoder().encode('x'))).rejects.toMatchObject({ name: 'NoModificationAllowedError' })
+    })
+
+    it('gives a second reach of the same name a number', async () => {
+        const { tree } = await reached()
+        const { createMemoryTreeAdapter } = await import('./memory-tree-adapter')
+        expect(tree.addReach('Garden', createMemoryTreeAdapter({ now: () => 1, seed: {} }), false)).toBe('Garden (2)')
     })
 })

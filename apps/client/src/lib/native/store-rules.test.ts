@@ -6,7 +6,7 @@ const info = (store?: string | null): ShellInfo => ({
     bridgeVersion: 1,
     platform: 'android',
     appVersion: '0.0.0',
-    features: { watch: false, showInFileManager: false, print: true, signIn: true, updates: false, rememberPasscode: true, passkeys: false },
+    features: { watch: false, showInFileManager: false, print: true, signIn: true, updates: false, rememberPasscode: true, passkeys: false, defaultApp: false },
     ...(store === undefined ? {} : { store: store as ShellInfo['store'] }),
 })
 

@@ -263,7 +263,8 @@ function isFreeTagToken(token: string): boolean {
 
 /**
  * What holds hash text that is not prose: code spans, wikilinks, markdown links and images, and
- * autolinks. They are blanked out before looking for Free Tags, keeping every offset.
+ * autolinks. They are blanked out before looking for Free Tags, keeping every offset, as inline
+ * maths is ({@link withoutMaths}).
  */
 const NOT_PROSE = /(`+)[\s\S]*?\1|\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|<[^>\s]+>/g
 
@@ -273,9 +274,21 @@ const NOT_PROSE = /(`+)[\s\S]*?\1|\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|<[^>\s]+>
  */
 const FREE_TAG = /(?<=^|\s)#([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)(?=$|[\s.,;:!?'")\]}])/g
 
+/**
+ * `text` with its inline maths blanked to spaces, line by line, every offset kept: a `#word` inside
+ * a formula is part of it (EtherPK Format version 4).
+ */
+function withoutMaths(text: string): string {
+    if (!text.includes('$')) return text
+    return text
+        .split('\n')
+        .map((line) => scanInlineMath(line).reduce((out, span) => blanked(out, span), line))
+        .join('\n')
+}
+
 /** Each Free Tag in `text` with where it is, in the order written. */
 function freeTagMatches(text: string): { word: string; from: number; to: number }[] {
-    const prose = text.replace(NOT_PROSE, (span) => ' '.repeat(span.length))
+    const prose = withoutMaths(text).replace(NOT_PROSE, (span) => ' '.repeat(span.length))
     const out: { word: string; from: number; to: number }[] = []
     for (const match of prose.matchAll(FREE_TAG)) {
         if (isFreeTagWord(match[1])) out.push({ word: match[1], from: match.index, to: match.index + match[0].length })

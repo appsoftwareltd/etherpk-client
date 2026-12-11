@@ -17,6 +17,7 @@ Without Nix: a JDK 21, and an Android SDK with platform 37 and build-tools 37.0.
 | --- | --- |
 | `:app:testDirectDebugUnitTest` | The unit tests, the port's contract over this computer's disk among them |
 | `:app:lintDirectDebug` | Android lint. A warning fails it |
+| `:app:testPlayDebugUnitTest`, `:app:lintPlayDebug` | The same for the `play` build, which has its own update code |
 | `:app:connectedDirectDebugAndroidTest` | The tests on a device or an emulator, which installs `testapp` too |
 | `:app:assembleDirectRelease` | The release APK, unsigned without a key |
 | `packageRelease` | The signed `build/release/EtherPK-android.apk` ([SIGNING.md](SIGNING.md)) |
@@ -27,7 +28,7 @@ Without Nix: a JDK 21, and an Android SDK with platform 37 and build-tools 37.0.
 | Build-time setting | What it does |
 | --- | --- |
 | `INSTALLED_ACCOUNT_ISSUER` | The account site to sign in to. Set it when you make the Installed Build: Gradle reads it from the build's `installed-settings.json`. Unset, the app has no sign-in |
-| `INSTALLED_UPDATE_FEED_URL` | The signed list of releases. Unset, or with no key in `apps/desktop/update-keys.json`, the app does not check |
+| `INSTALLED_UPDATE_FEED_URL` | The signed list of releases. Unset, or with no key in `apps/desktop/update-keys.json`, the downloaded app does not check. The app from Google Play never reads it |
 | `ETHERPK_ANDROID_*` | The signing key ([SIGNING.md](SIGNING.md)) |
 
 A published APK opens with Managed Sync. The Android app has no run-time setting for another Sync
@@ -60,9 +61,13 @@ In `app/src/main/kotlin/com/etherpk/app`:
 | `folders/` | Chosen folders: by path (`DirectFolder`), through a provider (`SafFolder`), the watch |
 | `files/` | Shared and opened files, the save dialog, what the system handed over |
 | `auth/` | Signing in: the requests, the rules for the refresh token, where it is kept |
-| `update/` | The signed list of releases |
+| `update/` | Updates (ADR 0233). `AppUpdates` is what the page sees; `Updates` reads the signed list of releases, fetches the APK (`ReleaseDownload`) and hands it to an `ApkInstaller`; `PlayUpdates` asks Google Play; `UpdateSchedule` looks each time the app comes to the front, once six hours have passed |
 | `web/` | Answering the app's own host, and the WebView's settings |
 | `MainActivity`, `Shell` | The one screen, and everything that outlasts it |
+
+Each build makes its updates in its own source set, as `appUpdates`. `app/src/direct` installs through
+Android's `PackageInstaller` (`DirectUpdates.kt`) and asks for `REQUEST_INSTALL_PACKAGES`. `app/src/play`
+asks Google Play through its In-App Updates library (`PlayCoreStore.kt`), which only that build carries.
 
 `app/src/sharedTest` is the port's contract (`packages/native-bridge/src/contract.ts`) in Kotlin. It runs
 on the JVM over a directory, and on a device over shared storage by path and through its provider, and

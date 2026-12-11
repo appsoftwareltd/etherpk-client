@@ -94,7 +94,7 @@ describe('the EtherPK Format example folder', () => {
         }
 
         const expected = JSON.parse(readFileSync(join(FORMAT!, 'expected.json'), 'utf8')) as { format: number; documents: Record<string, ExpectedDocument> }
-        expect(expected.format).toBe(3)
+        expect(expected.format).toBe(4)
         expect(documents).toEqual(expected.documents)
     })
 

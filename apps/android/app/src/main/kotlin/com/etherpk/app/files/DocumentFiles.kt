@@ -32,6 +32,7 @@ fun displayName(resolver: ContentResolver, uri: Uri): String? = try {
 /** One file another app opened in EtherPK, read and written where it is for as long as the system lets it. */
 class OpenedDocument(private val resolver: ContentResolver, private val uri: Uri, override val type: String, private val writable: Boolean) : FileSource {
     override val name: String = SharedFiles.safeName(displayName(resolver, uri), 1)
+    override val location: String = uri.toString()
 
     private fun <T> asking(body: () -> T): T = try {
         body()

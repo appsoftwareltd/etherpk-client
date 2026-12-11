@@ -67,6 +67,11 @@ export class OpenedFiles {
         return writeLocked(this.locks, path, bytes, ifStamp)
     }
 
+    /** Where the file is on disk, its links followed. */
+    async realPath(file: FileId): Promise<string> {
+        return realpath(this.grants.path('file', file))
+    }
+
     async release(file: FileId): Promise<void> {
         await this.grants.forget('file', file)
     }

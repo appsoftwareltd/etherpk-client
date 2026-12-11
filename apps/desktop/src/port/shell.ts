@@ -6,11 +6,13 @@
 import type { PasscodeStore } from '../auth/passcode-store.ts'
 import { randomBytes } from 'node:crypto'
 import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import type {
-    AccessTokenGrant, FolderId, FolderInfo, Launch, NativeArgs, NativeEventName, NativeEvents, NativeMethod, NativeReply, NativeResult, UpdateStatus,
+    AccessTokenGrant, DefaultAppState, FileId, FolderId, FolderInfo, Launch, NativeArgs, NativeEventName, NativeEvents, NativeMethod, NativeReply, NativeResult, UpdateStatus,
 } from '@appsoftwareltd/etherpk-native-bridge'
 import { failureOf, isFault, NativeFailure } from '../failure.ts'
+import { folderOfFile, mayReach, type OfferedFolder, pathBelow } from '../files/file-folder.ts'
 import { OpenedFiles } from '../files/opened-files.ts'
 import { offeredName, Saves } from '../files/saves.ts'
 import { FolderFiles } from '../fs/folder-files.ts'
@@ -33,7 +35,17 @@ export interface Host {
     setTheme(scheme: 'light' | 'dark'): void
     closeAnswer(caller: number, allow: boolean): void
     readClipboard(caller: number): string | Promise<string>
-    takeLaunches(): Launch[]
+    /** The launches waiting for this window. */
+    takeLaunches(caller: number): Launch[]
+    /**
+     * Ask the person, in a dialog of the main process's own, whether to open the folder a file they
+     * opened is in. True for yes.
+     */
+    confirmFolder(caller: number, folder: OfferedFolder, file: string): Promise<boolean>
+    /** Whether markdown files open in this app, as the system says. */
+    defaultApp(): Promise<DefaultAppState>
+    /** Make this app the one markdown files open in, or open the system's settings for it. */
+    makeDefault(): Promise<'done' | 'settings'>
     emit<E extends NativeEventName>(caller: number, event: E, detail: NativeEvents[E]): void
     log(message: string, error: unknown): void
 }
@@ -51,7 +63,22 @@ export interface Updates {
     install(): Promise<void>
 }
 
-export interface ShellParts { grants: Grants; host: Host; signIn: SignIn; updates: Updates; passcode: PasscodeStore; platform?: NodeJS.Platform }
+export interface ShellParts {
+    grants: Grants
+    host: Host
+    signIn: SignIn
+    updates: Updates
+    passcode: PasscodeStore
+    platform?: NodeJS.Platform
+    /** The person's home folder, which a file's folder is never reached without asking when it holds (`mayReach`). */
+    home?: string
+}
+
+/**
+ * A folder reached for a file opened on its own (`files.reach`, ADR 0234), kept for the window that
+ * asked and never written to the grants file: a window that goes takes it with it.
+ */
+interface Reached { path: string; readOnly: boolean; caller: number }
 
 type Handlers = { [M in NativeMethod]: (args: NativeArgs<M>, caller: number) => NativeResult<M> | Promise<NativeResult<M>> }
 interface Watched { caller: number; folder: FolderId; root: string }
@@ -64,6 +91,7 @@ export class NativeShell {
     readonly openedFiles: OpenedFiles
     private readonly saves = new Saves()
     private readonly watches = new Map<string, SharedWatch>()
+    private readonly reached = new Map<FolderId, Reached>()
 
     constructor(private readonly parts: ShellParts) {
         this.platform = parts.platform ?? process.platform
@@ -90,6 +118,7 @@ export class NativeShell {
             for (const [id, watched] of [...shared.users]) if (watched.caller === caller) this.unwatch(id)
         }
         await this.saves.release(caller)
+        for (const [id, reach] of [...this.reached]) if (reach.caller === caller) this.reached.delete(id)
     }
 
     /** Give the app a folder the person chose. */
@@ -104,11 +133,35 @@ export class NativeShell {
     }
 
     private folder(id: FolderId): string {
-        return this.parts.grants.path('folder', id)
+        return this.reached.get(id)?.path ?? this.parts.grants.path('folder', id)
+    }
+
+    /**
+     * Refuse a change a reached folder may not make: nothing is made, moved or removed there, and a
+     * mirror's files are not written. A folder the person chose may make every change.
+     */
+    private async mayChange(id: FolderId, path: string, how: 'write' | 'make'): Promise<void> {
+        const reach = this.reached.get(id)
+        if (!reach) return
+        if (!reach.readOnly && how === 'write' && (await this.folderFiles.stat(reach.path, path))?.kind === 'file') return
+        throw new NativeFailure('NoModificationAllowedError', 'The folder of a file opened on its own cannot be changed until the person opens it.')
+    }
+
+    /** Reach the folder of a file the person opened, for this window, or null when it is too wide to reach unasked. */
+    private async reach(caller: number, file: FileId): Promise<{ folder: FolderInfo; path: string[]; readOnly: boolean } | null> {
+        const real = await this.openedFiles.realPath(file)
+        const offered = await folderOfFile(real)
+        if (!mayReach(offered.path, this.parts.home ?? homedir(), this.platform)) return null
+        const path = pathBelow(offered.path, real, this.platform)
+        if (path === null) return null
+        const id = `reach-${randomBytes(16).toString('hex')}`
+        const readOnly = offered.kind === 'mirror'
+        this.reached.set(id, { path: await realRoot(offered.path), readOnly, caller })
+        return { folder: this.folderInfo(id), path, readOnly }
     }
 
     private async folderIfThere(id: FolderId): Promise<FolderInfo | null> {
-        const path = this.parts.grants.find('folder', id)
+        const path = this.reached.get(id)?.path ?? this.parts.grants.find('folder', id)
         if (path === null) return null
         const stats = await stat(path).catch(() => null)
         return stats?.isDirectory() ? this.folderInfo(id) : null
@@ -125,6 +178,13 @@ export class NativeShell {
         const place = await placeOf(await realRoot(this.folder(folder)), segmentsOf(path, this.platform))
         const dir = await followed(place)
         if (!(await stat(dir)).isDirectory()) throw new NativeFailure('TypeMismatchError', 'It is a file.')
+        // A folder inside a reached one is reached as it is, never granted.
+        const reach = this.reached.get(folder)
+        if (reach) {
+            const id = `reach-${randomBytes(16).toString('hex')}`
+            this.reached.set(id, { ...reach, path: dir })
+            return this.folderInfo(id)
+        }
         return this.addFolder(dir)
     }
 
@@ -132,6 +192,25 @@ export class NativeShell {
         const path = await this.parts.host.pickFolder(caller, title)
         if (path === null) throw new NativeFailure('AbortError', 'The person cancelled.')
         return this.addFolder(path)
+    }
+
+    /** The folder to offer for a file the person opened. A shared file has no place on the disk to tell of. */
+    private async fileFolder(file: FileId): Promise<OfferedFolder> {
+        return folderOfFile(await this.openedFiles.realPath(file))
+    }
+
+    /** Ask whether to open the folder of a file, and give the app the folder on yes. */
+    private async openFileFolder(caller: number, file: FileId): Promise<{ folder: FolderInfo; path: string[] | null }> {
+        const real = await this.openedFiles.realPath(file)
+        const offered = await folderOfFile(real)
+        if (!(await this.parts.host.confirmFolder(caller, offered, real))) throw new NativeFailure('AbortError', 'The person said no.')
+        return { folder: await this.addFolder(offered.path), path: pathBelow(offered.path, real, this.platform) }
+    }
+
+    /** Where a file the person opened is inside a folder they granted, or null. */
+    private async fileRelation(file: FileId, folder: FolderId): Promise<{ path: string[] | null }> {
+        const real = await this.openedFiles.realPath(file)
+        return { path: pathBelow(await realRoot(this.folder(folder)), real, this.platform) }
     }
 
     private async openSave(caller: number, name: string): Promise<{ save: string; name: string }> {
@@ -206,11 +285,13 @@ export class NativeShell {
         'shell.print': (_args, caller) => this.parts.host.print(caller),
         'shell.setTheme': ({ scheme }) => this.parts.host.setTheme(scheme),
         'shell.closeAnswer': ({ allow }, caller) => this.parts.host.closeAnswer(caller, allow),
+        'shell.defaultApp': async () => ({ state: await this.parts.host.defaultApp() }),
+        'shell.makeDefault': async () => ({ outcome: await this.parts.host.makeDefault() }),
         'clipboard.readText': (_args, caller) => this.parts.host.readClipboard(caller),
 
         'folders.pick': ({ title }, caller) => this.pick(caller, title),
         'folders.get': ({ folder }) => this.folderIfThere(folder),
-        'folders.forget': ({ folder }) => this.parts.grants.forget('folder', folder),
+        'folders.forget': ({ folder }) => (this.reached.delete(folder) ? undefined : this.parts.grants.forget('folder', folder)),
         'folders.relation': ({ a, b }) => this.relation(a, b),
         'folders.child': ({ folder, path }) => this.child(folder, path),
 
@@ -219,25 +300,45 @@ export class NativeShell {
         'fs.canonicalPath': ({ folder, path }) => this.folderFiles.canonicalPath(this.folder(folder), path),
         'fs.read': ({ folder, path }) => this.folderFiles.read(this.folder(folder), path),
         'fs.readMany': ({ folder, paths }) => this.folderFiles.readMany(this.folder(folder), paths),
-        'fs.write': ({ folder, path, bytes, ...options }) => this.folderFiles.write(this.folder(folder), path, bytes, options),
-        'fs.createDirectory': ({ folder, path }) => this.folderFiles.createDirectory(this.folder(folder), path),
-        'fs.remove': ({ folder, path }) => this.folderFiles.remove(this.folder(folder), path),
-        'fs.move': ({ folder, from, to }) => this.folderFiles.move(this.folder(folder), from, to),
+        'fs.write': async ({ folder, path, bytes, ...options }) => {
+            await this.mayChange(folder, path, 'write')
+            return this.folderFiles.write(this.folder(folder), path, bytes, options)
+        },
+        'fs.createDirectory': async ({ folder, path }) => {
+            await this.mayChange(folder, path, 'make')
+            return this.folderFiles.createDirectory(this.folder(folder), path)
+        },
+        'fs.remove': async ({ folder, path }) => {
+            await this.mayChange(folder, path, 'make')
+            return this.folderFiles.remove(this.folder(folder), path)
+        },
+        'fs.move': async ({ folder, from, to }) => {
+            await this.mayChange(folder, from, 'make')
+            return this.folderFiles.move(this.folder(folder), from, to)
+        },
         'fs.walk': ({ folder, path, skip, limit }) => this.folderFiles.walk(this.folder(folder), path, skip, limit),
         'fs.watch': ({ folder }, caller) => this.watch(caller, folder),
         'fs.unwatch': ({ watch }) => this.unwatch(watch),
 
         'files.read': ({ file }) => this.openedFiles.read(file),
+        'files.stat': ({ file }) => this.openedFiles.info(file),
         'files.readPart': ({ file, offset, length }) => this.openedFiles.readPart(file, offset, length),
         'files.write': ({ file, bytes, ifStamp }) => this.openedFiles.write(file, bytes, ifStamp),
         'files.release': ({ file }) => this.openedFiles.release(file),
+        'files.folder': async ({ file }) => {
+            const { name, displayPath, kind, graphName } = await this.fileFolder(file)
+            return { name, displayPath, kind, graphName }
+        },
+        'files.openFolder': ({ file }, caller) => this.openFileFolder(caller, file),
+        'files.relation': ({ file, folder }) => this.fileRelation(file, folder),
+        'files.reach': ({ file }, caller) => this.reach(caller, file),
 
         'save.open': ({ name }, caller) => this.openSave(caller, name),
         'save.write': ({ save, bytes }, caller) => this.saves.write(caller, save, bytes),
         'save.commit': ({ save }, caller) => this.saves.commit(caller, save),
         'save.abort': ({ save }, caller) => this.saves.abort(caller, save),
 
-        'launches.take': () => this.parts.host.takeLaunches(),
+        'launches.take': (_args, caller) => this.parts.host.takeLaunches(caller),
         'auth.signIn': () => this.parts.signIn.signIn(),
         'auth.accessToken': ({ forceRefresh }) => this.parts.signIn.accessToken(forceRefresh ?? false),
         'auth.signedIn': () => this.parts.signIn.signedIn(),

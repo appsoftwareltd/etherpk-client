@@ -100,7 +100,7 @@ describe('planning and applying a rewrite across the folder', () => {
         expect(outcome.written).toEqual(['guide/watering.md', 'notes/clay.md'])
     })
 
-    it('changes a file open in a tab through its buffer, and leaves one with unsaved typing', async () => {
+    it('changes a file open in a tab through its buffer, and one with unsaved edits stays unsaved', async () => {
         const { tree, store, files, move, text } = await moved()
         const watering = store.open('guide/watering.md')
         const readme = store.open('README.md')
@@ -110,15 +110,18 @@ describe('planning and applying a rewrite across the folder', () => {
         readme.applyChange({ from: 0, to: 0, insert: 'Typing. ' })
 
         const outcome = await applyRewrites(tree, store, plans)
-        expect(outcome.skipped).toEqual(['README.md'])
+        expect(outcome.skipped).toEqual([])
         expect(watering.getText()).toBe('See [soil](../notes/clay.md).\n')
         expect(await text('guide/watering.md')).toBe('See [soil](../notes/clay.md).\n')
-        expect(readme.getText()).toContain('Typing. Start with [soil](guide/soil.md)')
+        // The person's typing and the new link, in the buffer, and nothing written under their edit.
+        expect(readme.getText()).toContain('Typing. Start with [soil](notes/clay.md)')
+        expect(await text('README.md')).toContain('Start with [soil](guide/soil.md)')
+        expect(store.unsavedPaths()).toEqual(['README.md'])
     })
 })
 
 describe('what the person is told about a rewrite', () => {
-    const plan = (path: string, changed: number) => ({ path, before: '', after: '', changed })
+    const plan = (path: string, changed: number) => ({ path, from: path, move: { from: 'a', to: 'b' }, before: '', after: '', changed })
 
     it('asks with the number of links and files, in the singular for one', () => {
         expect(rewriteQuestion([plan('README.md', 1)])).toBe('1 link in 1 file no longer leads where it did. Update it to follow the move?')

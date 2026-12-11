@@ -10,6 +10,8 @@ import { EditorView } from '@codemirror/view'
 
 import type { ViewPosition } from '#lib/navigation/index.js'
 
+import { caretPlaced } from './augmentations/reveal-policy'
+
 export function clampSelection(
     position: ViewPosition,
     docLength: number,
@@ -132,7 +134,8 @@ export function revealEditorPosition(view: EditorView, head: number, align: Reve
             // result", and a result flush against the bottom edge reads as an accident.
             effects: EditorView.scrollIntoView(target, { y: align }),
         })
-    view.dispatch(placeSelection(clamp(anchor), clamped))
+    // A caret placed to show the person what they asked for reveals its line (reveal-policy.ts).
+    view.dispatch({ ...placeSelection(clamp(anchor), clamped), annotations: [Transaction.addToHistory.of(false), caretPlaced.of(true)] })
     scroll()
 
     // Re-asserted, for the same reason {@link applyEditorPosition} re-asserts its scrollTop: a

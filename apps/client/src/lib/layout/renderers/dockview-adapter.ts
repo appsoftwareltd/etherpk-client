@@ -133,6 +133,8 @@ export interface DockviewRendererOptions {
     pinnedFor?: (panelId: string) => boolean
     /** Whether what `panelId` shows is one of the person's Favourites: its tab wears a star. */
     favouriteFor?: (panelId: string) => boolean
+    /** Whether the file `panelId` shows has unsaved edits: its tab wears a dot (ADR 0235). */
+    unsavedFor?: (panelId: string) => boolean
     /** Resolves a View `kind` to its Svelte component, title, and natural region. */
     registry: ViewRegistry
     /**
@@ -237,6 +239,7 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
                 markFor: (panelId) => options.markFor?.(panelId) ?? null,
                 pinnedFor: (panelId) => options.pinnedFor?.(panelId) ?? false,
                 favouriteFor: (panelId) => options.favouriteFor?.(panelId) ?? false,
+                unsavedFor: (panelId) => options.unsavedFor?.(panelId) ?? false,
                 // A forceNew copy's id (`key::n`) still parses to its kind, which is all the icon needs.
                 iconFor: (panelId) => registry.icon(parseViewKey(panelId)),
                 titleCharsFor: (panelId) => registry.tabTitleChars(parseViewKey(panelId)),

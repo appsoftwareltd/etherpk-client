@@ -23,6 +23,7 @@ async function harness(): Promise<ContractHarness> {
         answerFolder: (path) => { native.folderAnswers.push(path === null ? null : at(path)) },
         answerSave: (path) => { native.saveAnswers.push(path === null ? null : at(path)) },
         openFile: (path) => native.shell.openedFiles.add(at(path)),
+        answerFileFolder: (yes) => { native.fileFolderAnswers.push(yes) },
         ignoresCase: process.platform !== 'linux',
         keepsNameForm: process.platform !== 'darwin',
         dispose: native.dispose,

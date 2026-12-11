@@ -40,11 +40,16 @@
  * Escape (which blurs the editor in a tab) then draws the picture again, as Logseq renders a block
  * once it leaves editing, rather than leaving its markdown over the picture's empty box.
  *
+ * A document tab's editor reveals nothing at the caret it opens with ({@link revealPlacedCaretOnly}):
+ * that caret is at the top or where the person left it, placed by nobody, so the first line opens
+ * drawn, and a read-only file's table at its top stays its grid. A click, a key, typing or the app
+ * showing a result places a caret, and the rules above apply from then on.
+ *
  * Everything here is pure over `EditorState`, so the rules are unit-tested in Node
  * (`reveal-policy.test.ts`) and every consumer inherits the same behaviour.
  */
 
-import { type EditorState, type Extension, Facet, MapMode, StateEffect, StateField, type Transaction } from '@codemirror/state'
+import { Annotation, type EditorState, type Extension, Facet, MapMode, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { EditorView, ViewPlugin } from '@codemirror/view'
 
 import { waitingForText } from '../waiting-for-text'
@@ -163,12 +168,59 @@ export function cellHasKeyboard(state: EditorState): boolean {
     return state.field(cellFocusField, false) ?? false
 }
 
+// ── The caret a document opens with ──────────────────────────────────────────────────────────
+
 /**
- * Whether the selection reveals anything at all now: always in an ordinary editor, and in one that
- * reveals only while focused, only while it or a cell of a table in it has the keyboard.
+ * Marks a caret the app places to show the person something they asked for (a Search result, a
+ * backlink, a task reference: `revealEditorPosition`, view-position.ts). It is kept out of the undo
+ * history like a restored Reading Position, yet it reveals its line, as the person's own caret does.
+ */
+export const caretPlaced = Annotation.define<boolean>()
+
+/**
+ * Whether a caret has been placed in this editor since it opened, kept in an editor that reveals
+ * only a placed caret ({@link revealPlacedCaretOnly}). A document opens with its caret somewhere,
+ * at its top or where it was left, though nobody put it there, and that caret revealed the first
+ * line's markdown (a read-only file's table at its top turned from its grid into its text).
+ *
+ * Placed is the person's own doing: a transaction with a user event (a click, a key, typing, a
+ * paste), or a command's caret move that changes no text, or a cell of a table taking the keyboard,
+ * or the app's {@link caretPlaced}. A selection kept out of the history (a restored Reading Position,
+ * a journal shown from its top, text arriving from the store) places nothing, and neither does a
+ * change with no user event, which is another member's or the undo manager's in a synced editor.
+ */
+const caretPlacedField = StateField.define<boolean>({
+    create: () => false,
+    update(placed, tr) {
+        if (placed) return true
+        if (tr.annotation(caretPlaced) || tr.effects.some((e) => e.is(revealCellFocus) && e.value)) return true
+        if (tr.annotation(Transaction.addToHistory) === false) return false
+        if (tr.annotation(Transaction.userEvent) !== undefined) return tr.docChanged || tr.selection !== undefined
+        return tr.selection !== undefined && !tr.docChanged
+    },
+})
+
+/**
+ * Reveal only a caret that has been placed ({@link caretPlacedField}): every document tab's editor
+ * (editor-extensions.ts). An editor without it reveals its caret's line from the start, as the
+ * editor of a table's cell does, whose caret the press on the cell placed.
+ */
+export function revealPlacedCaretOnly(): Extension {
+    return caretPlacedField
+}
+
+/** Whether this editor's caret reveals: placed, or in an editor that does not ask. */
+function caretRevealsNow(state: EditorState): boolean {
+    return state.field(caretPlacedField, false) ?? true
+}
+
+/**
+ * Whether the selection reveals anything at all now: in an ordinary editor once a caret has been
+ * placed ({@link caretPlacedField}), and in one that reveals only while focused, only while it or a
+ * cell of a table in it has the keyboard.
  */
 export function selectionReveals(state: EditorState): boolean {
-    return !revealsOnlyWhileFocused(state) || keyboardHere(state)
+    return revealsOnlyWhileFocused(state) ? keyboardHere(state) : caretRevealsNow(state)
 }
 
 /** Whether two sets of line numbers hold the same lines. */
@@ -344,6 +396,7 @@ export function revealInputsChanged(tr: Transaction): boolean {
         tr.docChanged ||
         tr.selection !== undefined ||
         tr.startState.readOnly !== tr.state.readOnly ||
+        caretRevealsNow(tr.startState) !== caretRevealsNow(tr.state) ||
         waitingForText(tr.startState) !== waitingForText(tr.state) ||
         tr.effects.some((e) => e.is(requestReveal) || e.is(revealFocus) || e.is(revealCellFocus)) ||
         tr.startState.facet(lineKeptDrawn) !== tr.state.facet(lineKeptDrawn) ||

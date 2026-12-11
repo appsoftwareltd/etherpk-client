@@ -12,6 +12,7 @@
 
     import type { AssetPlacement } from '../plain-assets'
     import DefaultFileEditorSetting from './DefaultFileEditorSetting.svelte'
+    import SaveAsYouTypeSetting from './SaveAsYouTypeSetting.svelte'
 
     let {
         folderName,
@@ -59,6 +60,7 @@
             <section class="space-y-4" aria-labelledby="plain-settings-general" data-testid="plain-settings-general">
                 <h3 class="text-base font-semibold text-(--gk-text-strong)" id="plain-settings-general">General</h3>
                 <DefaultFileEditorSetting />
+                <SaveAsYouTypeSetting />
                 <PrimarySidebarSetting />
                 <TabLimitSetting />
                 <ResetWorkspaceSetting onreset={onresetworkspace} />

@@ -71,19 +71,19 @@ android {
 
     flavorDimensions += "channel"
     productFlavors {
-        // Downloaded from the release page. It can ask for All files access.
+        // Downloaded from the release page. It can ask for All files access, and installs its own updates
+        // from the signed feed (src/direct).
         create("direct") {
             dimension = "channel"
             buildConfigField("boolean", "ALL_FILES_ACCESS", "true")
-            buildConfigField("boolean", "UPDATE_CHECK", "true")
             buildConfigField("String", "STORE", quoted(""))
         }
-        // For Google Play, which updates the app itself, does not allow All files access, and forbids
+        // For Google Play, which updates the app itself (the app only asks it whether there is an update,
+        // src/play), does not allow All files access, and forbids
         // leading anyone to pay anywhere but Play: the page sells no Sync+ (ShellInfo.store).
         create("play") {
             dimension = "channel"
             buildConfigField("boolean", "ALL_FILES_ACCESS", "false")
-            buildConfigField("boolean", "UPDATE_CHECK", "false")
             buildConfigField("String", "STORE", quoted("google-play"))
         }
     }
@@ -168,6 +168,8 @@ dependencies {
     implementation(libs.activity)
     implementation(libs.core)
     implementation(libs.bouncycastle)
+    // Google Play's In-App Updates, in the build for Google Play only (src/play).
+    "playImplementation"(libs.play.app.update)
     testImplementation(libs.junit)
     // The platform's own org.json is a stub on the JVM.
     testImplementation(libs.json)

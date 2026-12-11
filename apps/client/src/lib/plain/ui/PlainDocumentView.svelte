@@ -11,7 +11,7 @@
      */
     import { untrack } from 'svelte'
 
-    import { prefersMobileLayout } from '#lib/layout/index.js'
+    import { prefersMobileLayout, viewKey } from '#lib/layout/index.js'
     import DocumentView from '#lib/document/view/DocumentView.svelte'
     import type { ViewProps } from '#lib/layout/index.js'
 
@@ -19,6 +19,7 @@
     import { plainSession } from '../plain-session.svelte'
     import { baseName, directoryHolding } from '../plain-path'
     import FileBar from './FileBar.svelte'
+    import { workspaceService } from '#lib/workspace/workspace-services.js'
 
     let { view, panelId, visibility }: ViewProps = $props()
 
@@ -51,6 +52,25 @@
             offState()
             offRename()
         }
+    })
+
+    // A tab whose file has unsaved edits asks before it closes (ADR 0235): the question is the
+    // workspace's, so tabs closed together are asked about once.
+    $effect(() => {
+        const unsaved = session?.unsaved
+        const layout = workspaceService('layout')
+        if (!unsaved || !layout || !unsaved.has(path)) return
+        // Closed again by its own panel id once answered: the tab the person closed, whatever instance it is.
+        const panel = panelId ?? viewKey(view)
+        // Another tab still shows the file (a second pane, or the tab a move opened under the new
+        // name): closing this one loses nothing, so it asks nothing, as in VS Code.
+        const shownElsewhere = () => {
+            const regions = layout.serialize().model.regions
+            return Object.values(regions).some((region) =>
+                region.panes.some((pane) => pane.views.some((other) => other.panelId !== panel && other.view.kind === 'document' && other.view.target === path)),
+            )
+        }
+        return layout.guardClose(view, () => shownElsewhere() || unsaved.guardTab(path, () => layout.closePanel(panel)))
     })
 
     /** What the editor is mounted for: it reads whether it is read-only once, as it mounts. */

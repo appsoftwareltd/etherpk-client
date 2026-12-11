@@ -63,6 +63,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="text/markdown" />
                 <data android:scheme="content" android:mimeType="text/x-markdown" />
+                <!-- Many file managers hand a .md file over as plain text. The page reads the file's
+                     name, and lets go of one it cannot show (ADR 0234). -->
+                <data android:scheme="content" android:mimeType="text/plain" />
+                <!-- The other files EtherPK shows on their own. -->
+                <data android:scheme="content" android:mimeType="text/csv" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="content" android:mimeType="application/epub+zip" />
+                <data android:scheme="content" android:mimeType="image/*" />
             </intent-filter>
             <!-- The address a login returns to when the browser has no Auth Tab to hand it back. -->
             <intent-filter tools:ignore="AppLinkUrlError">

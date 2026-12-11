@@ -13,9 +13,8 @@ export function nativeSingleFile(file: NativeFileRef, bridge: () => NativeBridge
     const read = () => bridge().call('files.read', { file: file.nativeId })
     return {
         name: file.name,
-        // The shell has no call for a file's stamps alone, and a file opened on its own is small.
         async stat() {
-            const { lastModified, size } = await read()
+            const { lastModified, size } = await bridge().call('files.stat', { file: file.nativeId })
             return { lastModified, size }
         },
         async read() {

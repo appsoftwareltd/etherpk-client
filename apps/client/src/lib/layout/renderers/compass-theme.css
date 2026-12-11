@@ -440,6 +440,33 @@
     display: none;
 }
 
+/*
+ * A tab whose file has [[Unsaved Edits]] (ADR 0235) shows a dot where its close button is, on every
+ * tab, as VS Code does, and the cross again under the pointer so it can still be closed.
+ */
+.dockview-theme-compass .gk-tab-unsaved-dot {
+    display: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: currentcolor;
+}
+.dockview-theme-compass .dv-tab.dv-inactive-tab .dv-default-tab[data-unsaved='true'] .dv-default-tab-action {
+    visibility: visible;
+}
+.dockview-theme-compass .dv-default-tab[data-unsaved='true'] .gk-tab-unsaved-dot {
+    display: block;
+}
+.dockview-theme-compass .dv-default-tab[data-unsaved='true'] .dv-default-tab-action .dv-svg {
+    display: none;
+}
+.dockview-theme-compass .dv-default-tab[data-unsaved='true']:hover .gk-tab-unsaved-dot {
+    display: none;
+}
+.dockview-theme-compass .dv-default-tab[data-unsaved='true']:hover .dv-default-tab-action .dv-svg {
+    display: block;
+}
+
 /* Unlocked is the state worth noticing at a glance — readable content is what you might leave
    open — so it gets the accent as well as the open shackle; locked stays muted. */
 .dockview-theme-compass .gk-tab-mark[data-state='unlocked'] {

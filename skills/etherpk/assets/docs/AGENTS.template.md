@@ -8,7 +8,7 @@ anywhere else, so an edit made here is the edit, and a corrupted file is corrupt
 The user documentation is at <https://docs.etherpk.com> - the pages that matter for editing
 these files are linked at the end of this section.
 
-The files are in the **EtherPK Format**, version 3. This section describes it in full for an
+The files are in the **EtherPK Format**, version 4. This section describes it in full for an
 agent working here, and its specification, with an example folder to check a program against, is
 at <https://docs.etherpk.com/etherpk-format>.
 
@@ -63,6 +63,10 @@ AGENTS.md                                     this file
   comment header saying as much) - edit it through EtherPK's Theme editor rather than here. `protection.json` holds the user's **wrapped
   protection key**: never edit, move or delete it, or every protected document in the graph
   becomes unreadable with no way back.
+- A folder whose `etherpk/` holds `mirror.json` is not a graph to edit. It is a **Local Mirror**: a
+  one-way copy of a synced graph that EtherPK rewrites each time the mirror runs, so a change made
+  here is lost. Treat it as read only, and change the synced graph through its EtherPK MCP server
+  instead.
 - Do not add files elsewhere in the folder. EtherPK ignores them, but a stray `.md` at the root
   or in `assets/` will be imported as a page if the folder is ever imported into another graph.
 
@@ -167,7 +171,8 @@ Everything is valid GFM. EtherPK adds nothing proprietary - it derives structure
 **Wikilinks.** `[[Concept Name]]` links to the page (or journal day, `[[2026-06-02]]`) of that
 concept and creates the concept if no page exists yet. Whitespace inside the brackets is part
 of the name. There is **no** `[[target|label]]` and **no** `[[target#anchor]]` - the link text is
-the concept. Nested links make scoped concepts (above). Wikilinks inside code are plain text.
+the concept. Nested links make scoped concepts (above). Wikilinks inside code or inline maths are
+plain text.
 
 **Outliner blocks.** A block is a line that starts with `- ` (hyphen, space). Nesting is indentation, **two spaces per
 level**, and a child sits exactly one level under its parent: a block indented more than one
@@ -227,7 +232,7 @@ state, a dated letter is a date. `#W`, `#D` and `#T` go on an unticked task
 and `#C` and `#A` on a ticked one; a state the checkbox contradicts means nothing. An archived task
 (`- [x] #A`) is finished and kept off Kanban boards. A **free tag** is the user's own label, such as
 `#bug` or `#needs-review`: letters, digits and single hyphens with at least one letter, anywhere
-in a task's text but not in code or links. EtherPK shows free tags as labels and groups a Kanban
+in a task's text but not in code, links or inline maths. EtherPK shows free tags as labels and groups a Kanban
 board's cards by the first one; they carry no state. Write task tags first: a free tag in the run
 does not end it. A task tag written later in the task's line, as a word of its own, counts too, and
 EtherPK moves it into the run when the task is next edited, so put a `#P1` that is part of the
@@ -285,8 +290,8 @@ and `tex` are not), and ` ```etherpk-cipher ` is a protected document (below). T
 inside a block, open it with four. Inline maths is `$...$` on one line - there is no `$$`
 block form. The opening `$` has a character other than a space after it, and the closing `$` has
 one before it and no digit after it, so `costs $5 and $10` is two prices, not maths. A `$`
-touching another `$`, an escaped `\$` and a `$` in inline code are text. A task tag inside inline
-maths is part of the formula.
+touching another `$`, an escaped `\$` and a `$` in inline code are text. Inline maths is opaque, as
+code is: a task tag, a free tag or a wikilink inside it is part of the formula, not a tag or a link.
 
 **Apps.** A ` ```app ` block holds an HTML document that EtherPK runs as a small app, where the
 block is, while the cursor is outside it: markup, `<style>` and `<script>`, as a browser reads

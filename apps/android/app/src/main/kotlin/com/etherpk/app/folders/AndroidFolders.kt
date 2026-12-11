@@ -20,7 +20,7 @@ fun hasAllFilesAccess(): Boolean = BuildConfig.ALL_FILES_ACCESS && Environment.i
 /** Folders on Android: chosen in the system's dialog, reached by path where the person has allowed it. */
 class AndroidFolders(
     private val context: Context,
-    private val ask: () -> CompletableFuture<Uri?>,
+    private val ask: (initial: Uri?) -> CompletableFuture<Uri?>,
     /** Where the dialog's answer is taken up: keeping the permission and reading the name ask the provider. */
     private val background: java.util.concurrent.Executor,
     private val byPath: () -> Boolean = ::hasAllFilesAccess,
@@ -28,7 +28,7 @@ class AndroidFolders(
     private val trees = ConcurrentHashMap<String, SafTree>()
     private val watchThread = Executors.newSingleThreadScheduledExecutor { Thread(it, "folder-watch") }
 
-    override fun pick(): CompletableFuture<PickedTree> = ask().thenApplyAsync({ uri ->
+    override fun pick(initial: String?): CompletableFuture<PickedTree> = ask(initial?.toUri()).thenApplyAsync({ uri ->
         if (uri == null) throw BridgeFailure(Failure.ABORT, "The person cancelled.")
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         try {

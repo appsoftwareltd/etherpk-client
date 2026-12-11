@@ -4,7 +4,8 @@
  * hooks as the editor's Date Picker; what differs is who has the keyboard. The editor's calendar
  * never takes focus, because the caret must stay in the document. This one has no document behind
  * it, so it takes focus as it opens, its cells carry a roving tab stop, and it gives focus back to
- * the anchor as it closes (the date picker dialog of the WAI-ARIA Authoring Practices).
+ * the anchor as it closes (the date picker dialog of the WAI-ARIA Authoring Practices), and it is a
+ * modal dialog (`aria-modal`), the top one over any dialog its anchor is in.
  *
  * Mounted on the page's body at `--z-menu`, which `layers.css` keeps above every dialog level, so it
  * is drawn over the dialog its anchor is in. It handles Escape itself and marks the key handled,
@@ -44,6 +45,10 @@ function openPopover(options: DatePickerPopoverOptions, resolve: (value: string 
     const root = document.createElement('div')
     root.className = 'fixed top-0 left-0 z-(--z-menu)'
     root.setAttribute('role', 'dialog')
+    // A modal dialog of its own, as the WAI-ARIA date picker dialog is. It takes the keyboard over a
+    // dialog its anchor may be in (the Task Editor's, which is aria-modal itself), so it has to be the
+    // top modal: otherwise assistive technology reads it as part of the page behind that dialog.
+    root.setAttribute('aria-modal', 'true')
     root.setAttribute('aria-label', options.label ?? 'Choose a date')
     const grid = createDatePicker({
         focusable: true,

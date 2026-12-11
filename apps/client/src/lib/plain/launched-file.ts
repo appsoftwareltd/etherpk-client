@@ -13,10 +13,9 @@ export interface FileLaunch {
     files?: readonly FileSystemHandle[]
 }
 
-/** The first file of a launch, or null for a launch that carries none. */
-export function fileOfLaunch(launch: FileLaunch): FileSystemFileHandle | null {
-    const file = launch.files?.find((handle) => handle.kind === 'file')
-    return (file as FileSystemFileHandle | undefined) ?? null
+/** The files of a launch, in the order the system gave them: several when the person opened several together. */
+export function filesOfLaunch(launch: FileLaunch): FileSystemFileHandle[] {
+    return (launch.files ?? []).filter((handle): handle is FileSystemFileHandle => handle.kind === 'file')
 }
 
 /** Where `file` is inside `folder`, as a path, or null when the folder does not hold it. */

@@ -2,9 +2,9 @@
  * Sends a release's Android App Bundle to a Google Play track, through the Google Play Developer API:
  *
  *   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON=<key> node scripts/native-apps/play-upload.mjs \
- *       --bundle EtherPK-android.aab --version 1.2.3 --track qa --status draft
+ *       --bundle EtherPK-android.aab --version 1.2.3 --track internal --status draft
  *
- * The API names the internal testing track `qa` (developers.google.com/android-publisher/tracks).
+ * Internal testing is the track `internal`.
  *
  * One edit: open it, upload the bundle unless Play has its version code already (a re-run of the job),
  * put the version on the track, and commit. The key is a Google Cloud service account's JSON key that

@@ -11,7 +11,7 @@
  */
 import {
     type AccessTokenGrant, type AppStore, checkedRelativePath, type FileId, type FileInfo, type FileStamp, type FolderId, type FolderInfo,
-    type Launch, NATIVE_BRIDGE_VERSION, NATIVE_METHODS, type NativeArgs, type NativeErrorName, type NativeEventName, type NativeEvents,
+    type Launch, folderToOffer, mirroredGraphName, MIRROR_MARKER_NAME, NATIVE_BRIDGE_VERSION, NATIVE_METHODS, type NativeArgs, type NativeErrorName, type NativeEventName, type NativeEvents,
     type NativeMethod, type NativePort, type NativeReply, type NativeResult, type ShellFeatures, type ShellInfo, type ShellPlatform,
     type UpdateStatus, type WriteOptions,
 } from './index.ts'
@@ -31,6 +31,8 @@ export interface MemoryNativeOptions extends MemoryDiskOptions {
     store?: AppStore | null
     /** Use this disk, which another port may share. */
     disk?: MemoryDisk
+    /** Whether `files.reach` grants a file's folder, as the desktop does. True unless said, as on Android. */
+    reach?: boolean
 }
 
 /** What a failure rule or a hook is told: the call about to run. */
@@ -53,6 +55,10 @@ export interface MemoryNative {
 
     /** What the next folder dialog answers: a path on the disk, or null for a cancel. With none left, a dialog is a cancel. */
     answerFolder(path: string | null): void
+    /** What the next question about a file's folder (`files.openFolder`) answers. With none left, it is a no. */
+    answerFileFolder(yes: boolean): void
+    /** What `shell.defaultApp` answers, and what `shell.makeDefault` does to it. */
+    defaultApp: { state: 'default' | 'other' | 'unknown'; outcome: 'done' | 'settings' }
     /** What the next save dialog answers: where to put the file, or null for a cancel. */
     answerSave(path: string | null): void
     /** Grant a folder without a dialog, as a drop or a file manager does. */
@@ -90,7 +96,7 @@ export interface MemoryNative {
 type FileGrant = { path: string } | { name: string; bytes: Uint8Array<ArrayBuffer>; lastModified: number; type: string }
 type Handlers = { [M in NativeMethod]: (args: NativeArgs<M>) => NativeResult<M> }
 
-const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false }
+const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: true }
 const OPENABLE = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 const composed = (name: string) => name.normalize('NFC')
 const lastName = (path: string) => composed(path.split('/').at(-1) ?? '')
@@ -107,7 +113,8 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         ...(options.passkeyDomain !== undefined ? { passkeyDomain: options.passkeyDomain } : {}),
         ...(options.store !== undefined ? { store: options.store } : {}),
     }
-    const folders = new Map<FolderId, { path: string; withdrawn: boolean }>()
+    /** `access`: `full` for a folder the person chose, `reach` and `read` for one `files.reach` granted. */
+    const folders = new Map<FolderId, { path: string; withdrawn: boolean; access: 'full' | 'reach' | 'read' }>()
     const files = new Map<FileId, FileGrant>()
     const saves = new Map<string, { path: string; chunks: Uint8Array[] }>()
     const watches = new Map<string, FolderId>()
@@ -115,6 +122,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
     const launches: Launch[] = []
     const folderAnswers: (string | null)[] = []
     const saveAnswers: (string | null)[] = []
+    const fileFolderAnswers: boolean[] = []
     const failures: { method: NativeMethod; name: NativeErrorName; left: number; when: (args: never) => boolean }[] = []
     const hooks = new Set<NativeHook>()
 
@@ -143,11 +151,19 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         }
     })
 
-    function grantFolder(path: string): FolderInfo {
+    function grantFolder(path: string, access: 'full' | 'reach' | 'read' = 'full'): FolderInfo {
         if (disk.at(path)?.kind !== 'directory') disk.makeDirectory(path)
         const id = `folder-${crypto.randomUUID()}`
-        folders.set(id, { path: disk.spelling(path) ?? path, withdrawn: false })
+        folders.set(id, { path: disk.spelling(path) ?? path, withdrawn: false, access })
         return folderInfo(id)!
+    }
+
+    /** A folder only reached refuses to change what is in it: it may write the files already there, or none. */
+    function mayChange(folder: FolderId, path: string, how: 'write' | 'make'): void {
+        const access = folders.get(folder)?.access ?? 'full'
+        if (access === 'full') return
+        if (access === 'reach' && how === 'write' && disk.at(inFolder(folder, path))?.kind === 'file') return
+        throw new ShellError('NoModificationAllowedError', 'The folder of a file opened on its own cannot be changed until the person opens it.')
     }
 
     function folderInfo(id: FolderId): FolderInfo | null {
@@ -224,6 +240,24 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         return { id, name, size: bytes.length, lastModified, type, displayPath: path === null ? null : `/${path}` }
     }
 
+    /** The folder to offer for a granted file on the disk, or null for one that is on no disk. */
+    function fileFolder(file: FileId): { dir: string; kind: 'folder' | 'graph' | 'mirror' } | null {
+        const grant = grantOf(file)
+        if (!('path' in grant)) return null
+        const parts = grant.path.split('/').slice(0, -1)
+        const dirs = parts.map((_, at) => parts.slice(0, parts.length - at).join('/')).concat([''])
+        return folderToOffer(dirs, (dir) => {
+            const etherpk = disk.at(joined(dir, 'etherpk'))
+            return etherpk?.kind === 'directory' ? etherpk.entries.map((entry) => entry.name) : null
+        })
+    }
+
+    /** `path` from inside `dir`, as segments, or null when it is not inside it. */
+    function below(dir: string, path: string): string[] | null {
+        const prefix = dir === '' ? '' : `${dir}/`
+        return path.startsWith(prefix) && path !== dir ? path.slice(prefix.length).split('/') : null
+    }
+
     function saveOf(id: string): { path: string; chunks: Uint8Array[] } {
         const save = saves.get(id)
         if (!save) throw new ShellError('NotFoundError', 'The save is over.')
@@ -236,6 +270,8 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         calls: [],
         answerFolder: (path) => { folderAnswers.push(path) },
         answerSave: (path) => { saveAnswers.push(path) },
+        answerFileFolder: (yes) => { fileFolderAnswers.push(yes) },
+        defaultApp: { state: 'other', outcome: 'done' },
         grantFolder,
         grantFile(path) {
             disk.fileAt(path)
@@ -288,6 +324,15 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         'shell.print': () => { native.asked.printed++ },
         'shell.setTheme': ({ scheme }) => { native.asked.schemes.push(scheme) },
         'shell.closeAnswer': ({ allow }) => { native.asked.closeAnswers.push(allow) },
+        'shell.defaultApp': () => {
+            if (!info.features.defaultApp) throw new ShellError('NotSupportedError', 'This system has no default app to set.')
+            return { state: native.defaultApp.state }
+        },
+        'shell.makeDefault': () => {
+            if (!info.features.defaultApp) throw new ShellError('NotSupportedError', 'This system has no default app to set.')
+            if (native.defaultApp.outcome === 'done') native.defaultApp.state = 'default'
+            return { outcome: native.defaultApp.outcome }
+        },
         'clipboard.readText': () => native.clipboard,
 
         'folders.pick': () => {
@@ -306,7 +351,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         'folders.child': ({ folder, path }) => {
             const at = inFolder(folder, path)
             disk.directoryAt(at)
-            return grantFolder(at)
+            return grantFolder(at, folders.get(folder)?.access)
         },
 
         'fs.list': ({ folder, path, stamps }) => disk.directoryAt(inFolder(folder, path)).entries.map((entry) => ({
@@ -336,10 +381,22 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
                 return entry?.kind === 'file' ? { bytes: entry.bytes, ...stampOf(entry) } : null
             })
         },
-        'fs.write': ({ folder, path, bytes, ...write }) => writeFile(belowFolder(folder, path), bytes, write),
-        'fs.createDirectory': ({ folder, path }) => { disk.makeDirectory(inFolder(folder, path)) },
-        'fs.remove': ({ folder, path }) => { disk.remove(belowFolder(folder, path)) },
-        'fs.move': ({ folder, from, to }) => { disk.move(belowFolder(folder, from), belowFolder(folder, to)) },
+        'fs.write': ({ folder, path, bytes, ...write }) => {
+            mayChange(folder, path, 'write')
+            return writeFile(belowFolder(folder, path), bytes, write)
+        },
+        'fs.createDirectory': ({ folder, path }) => {
+            mayChange(folder, path, 'make')
+            disk.makeDirectory(inFolder(folder, path))
+        },
+        'fs.remove': ({ folder, path }) => {
+            mayChange(folder, path, 'make')
+            disk.remove(belowFolder(folder, path))
+        },
+        'fs.move': ({ folder, from, to }) => {
+            mayChange(folder, from, 'make')
+            disk.move(belowFolder(folder, from), belowFolder(folder, to))
+        },
         'fs.walk': ({ folder, path, skip, limit }) => {
             const found: string[] = []
             const truncated = walk(disk.directoryAt(inFolder(folder, path)), path === '' ? '' : `${path}/`, new Set(skip), limit, found)
@@ -355,6 +412,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         'fs.unwatch': ({ watch }) => { watches.delete(watch) },
 
         'files.read': ({ file }) => ({ bytes: contentOf(file).bytes, ...fileInfo(file) }),
+        'files.stat': ({ file }) => fileInfo(file),
         'files.readPart': ({ file, offset, length }) => {
             // As every shell checks the arguments it is sent: a part is whole numbers from the start.
             if (![offset, length].every((value) => Number.isSafeInteger(value) && value >= 0)) throw new ShellError('OperationError', 'files.readPart was sent a wrong part.')
@@ -366,6 +424,34 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
             return writeFile(grant.path, bytes, ifStamp ? { ifStamp } : {})
         },
         'files.release': ({ file }) => { files.delete(file) },
+        'files.folder': ({ file }) => {
+            const offered = fileFolder(file)
+            if (offered === null) return null
+            const { dir, kind } = offered
+            const marker = kind === 'mirror' ? disk.text(joined(dir, `etherpk/${MIRROR_MARKER_NAME}`)) : null
+            return { name: dir === '' ? '/' : lastName(dir), displayPath: `/${dir}`, kind, graphName: mirroredGraphName(marker) }
+        },
+        'files.openFolder': ({ file }) => {
+            const offered = fileFolder(file)
+            if (offered === null) throw new ShellError('NotSupportedError', 'Where the file is cannot be told.')
+            if (!(fileFolderAnswers.shift() ?? false)) throw new ShellError('AbortError', 'The person said no.')
+            const path = (grantOf(file) as { path: string }).path
+            return { folder: grantFolder(offered.dir), path: below(offered.dir, path) }
+        },
+        'files.reach': ({ file }) => {
+            if (options.reach === false) return null
+            const offered = fileFolder(file)
+            // The top of the disk stands for a home folder or a drive: too much to reach unasked.
+            if (offered === null || offered.dir === '') return null
+            const path = below(offered.dir, (grantOf(file) as { path: string }).path)
+            if (path === null) return null
+            return { folder: grantFolder(offered.dir, offered.kind === 'mirror' ? 'read' : 'reach'), path, readOnly: offered.kind === 'mirror' }
+        },
+        'files.relation': ({ file, folder }) => {
+            const grant = grantOf(file)
+            const root = rootOf(folder)
+            return { path: 'path' in grant ? below(root, grant.path) : null }
+        },
         'save.open': () => {
             const path = saveAnswers.shift() ?? null
             if (path === null) throw new ShellError('AbortError', 'The person cancelled.')

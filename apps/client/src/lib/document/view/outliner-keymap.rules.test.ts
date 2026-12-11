@@ -16,7 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cursorGroupLeft, cursorGroupRight, cursorSyntaxLeft, cursorSyntaxRight, defaultKeymap, selectSyntaxLeft, selectSyntaxRight, toggleComment, undoDepth } from '@codemirror/commands'
-import { EditorSelection, EditorState, type Extension, type StateCommand, type Transaction, type TransactionSpec } from '@codemirror/state'
+import { EditorSelection, EditorState, type Extension, type StateCommand, Transaction, type TransactionSpec } from '@codemirror/state'
 import { EditorView, type KeyBinding, keymap, showTooltip, type WidgetType } from '@codemirror/view'
 
 import { createCommandRegistry, createContributionRegistry, editorLineOf, registerCommandMenuItem, setActiveCommandRegistry, setActiveContributionRegistry } from '#lib/surface/index.js'
@@ -72,7 +72,7 @@ import { type ShownRangeEdge } from './edit-refused'
 import { shownRange, shownRangeIn, showsPart } from './shown-range'
 import { readOnlyFile } from './read-only-file'
 import { editorWaits, endTextWait, textArriving } from './text-arriving'
-import { followKeyboard, requestReveal, revealCellFocus, revealFocus, revealOnlyWhileFocused } from './augmentations/reveal-policy'
+import { caretPlaced, followKeyboard, requestReveal, revealCellFocus, revealedLines, revealFocus, revealOnlyWhileFocused, revealPlacedCaretOnly } from './augmentations/reveal-policy'
 import { findHighlight, selectMatch, showFindMatches } from './augmentations/find-highlight'
 import { deleteTableAtCaret } from './table-edit'
 import { activeCell, cellBlock, editTableAsText, fromCell } from './table-cell'
@@ -6368,3 +6368,141 @@ describe('what is inline maths', () => {
         })
     }
 })
+
+// ── Editor Content Rules → Rendered fences and Inline Math → What is inline maths ──────────────
+// Inline maths is opaque, as code is (EtherPK Format version 4): a wikilink inside a formula is part
+// of it, so the editor draws no link there, whether the formula shows or its source does, and the
+// same line read once whole and once as it is typed gives the same links.
+describe('inline maths is opaque', () => {
+    const links = (editor: HeadlessEditor): string[] => analysisFor(editor.state).wikilinks.map((segment) => segment.wikilink.concept)
+    it('a wikilink inside inline maths is no link (EtherPK)', () => {
+        expect(links(editorFixture('- the sum $[[Garden]] + 2$ and [[Kitchen]]|'))).toEqual(['Kitchen'])
+    })
+    it('a wikilink typed into inline maths is no link once the maths closes (EtherPK)', () => {
+        const editor = editorFixture('- the sum $[[Garden]] + 2|')
+        expect(links(editor)).toEqual(['Garden'])
+        editor.type('$')
+        expect(links(editor)).toEqual([])
+    })
+    it('a wikilink between two prices is a link (Pandoc)', () => {
+        expect(links(editorFixture('- costs $5 at [[Garden]] and $10|'))).toEqual(['Garden'])
+    })
+})
+
+// ── Editor Content Rules → Tables → Text in a cell ────────────────────────────────────────────────
+// A table Add row below wrote is padded to its widest cells (`buildTable`). Text typed into one of
+// its cells takes the cell's own padding first, so the row's pipes stay under the others', and a
+// cell left wider or narrower than its lined-up column lines the column up again as the caret
+// leaves it. A table written without padding keeps its own spacing.
+describe('a padded table stays lined up as its cells are typed in', () => {
+    const PADDED = ['| Crop    | Sow   | Rows |', '| ------- | ----- | ---- |', '| Beans   | April | 2    |', '|         | ¦      |      |', '| Carrots | March | 4    |', '', 'after'].join('\n')
+    const grid = (doc: string) => editorFixture(doc, { caret: '¦', extensions: [markdownTableAugmentation()] })
+    const lines = (editor: HeadlessEditor) => editor.text().split('\n')
+
+    it("text typed into a cell takes the cell's padding first (EtherPK)", () => {
+        const editor = grid(PADDED)
+        editor.type('Kale')
+        expect(lines(editor)[3]).toBe('|         | Kale  |      |')
+    })
+
+    it('a cell left wider than its lined-up column lines the column up again (EtherPK)', () => {
+        const editor = grid(PADDED)
+        for (const char of 'Kale sprouts') editor.type(char)
+        expect(lines(editor)[3]).toBe('|         | Kale sprouts |      |')
+        editor.select(editor.text().indexOf('after'))
+        expect(lines(editor).slice(0, 5)).toEqual([
+            '| Crop    | Sow          | Rows |',
+            '| ------- | ------------ | ---- |',
+            '| Beans   | April        | 2    |',
+            '|         | Kale sprouts |      |',
+            '| Carrots | March        | 4    |',
+        ])
+    })
+
+    it('a cell left narrower than its lined-up column is padded again as the caret leaves it (EtherPK)', () => {
+        const editor = grid(PADDED.replace('| Beans   | April |', '| Beans   | April¦ |').replace('|         | ¦      |', '|         |       |'))
+        editor.key('Backspace')
+        editor.key('Backspace')
+        expect(lines(editor)[2]).toBe('| Beans   | Apr | 2    |')
+        editor.select(editor.text().indexOf('after'))
+        expect(lines(editor)[2]).toBe('| Beans   | Apr   | 2    |')
+    })
+
+    it('a table written without padding keeps its spacing (EtherPK)', () => {
+        const editor = grid(['| Crop | Sow |', '| --- | --- |', '| Beans | April¦ |', '', 'after'].join('\n'))
+        editor.type('s')
+        editor.select(editor.text().indexOf('after'))
+        expect(editor.text()).toBe(['| Crop | Sow |', '| --- | --- |', '| Beans | Aprils |', '', 'after'].join('\n'))
+    })
+})
+
+// ── Editor Content Rules → The caret a document opens with ────────────────────────────────────────
+// A document opens with its caret somewhere, at its top or where it was left, though nobody placed it
+// there. That caret reveals nothing until a caret is placed: by a click, a key or typing, or by the
+// app showing something the person asked for (a Search result). So the first line of a page opens
+// drawn, and a read-only file's table at the top stays its grid.
+describe('a caret nobody placed reveals nothing (EtherPK)', () => {
+    const PAGE = '¦- **Beans** go in the [[Garden]]\n- the second line'
+    const opened = (doc: string, extensions: Extension[] = []) => editorFixture(doc, { caret: '¦', extensions: [revealPlacedCaretOnly(), ...extensions] })
+    const shown = (editor: HeadlessEditor) => [...revealedLines(editor.state)]
+    const tables = (state: EditorState): (boolean | 'text')[] =>
+        analysisFor(state).tables.map((table) => {
+            const from = state.doc.line(table.startLine + 1).from + table.headerStart
+            let grid: boolean | 'text' = 'text'
+            for (const source of state.facet(EditorView.decorations)) {
+                if (typeof source === 'function') continue
+                source.between(from, from, (_from, _to, deco) => {
+                    const widget = (deco.spec as { widget?: { editable?: unknown; table?: unknown } }).widget
+                    if (widget && typeof widget.editable === 'boolean' && widget.table) grid = widget.editable
+                })
+            }
+            return grid
+        })
+
+    it('the caret a document opens with reveals no line', () => {
+        expect(shown(opened(PAGE))).toEqual([])
+    })
+
+    it('a caret placed by a click or a key reveals its line', () => {
+        const editor = opened(PAGE)
+        editor.select(2)
+        expect(shown(editor)).toEqual([1])
+    })
+
+    it('typing at the caret a document opens with reveals its line', () => {
+        const editor = opened('- **Beans** go in the [[Garden]]¦')
+        expect(shown(editor)).toEqual([])
+        editor.type('s')
+        expect(shown(editor)).toEqual([1])
+    })
+
+    it('a caret the app restores, or text arriving from the store, places no caret', () => {
+        const editor = opened(PAGE)
+        editor.dispatch(editor.state.update({ selection: { anchor: 40 }, annotations: Transaction.addToHistory.of(false) }))
+        editor.dispatch(editor.state.update({ changes: { from: editor.state.doc.length, insert: '\n- a third' }, annotations: [EXTERNAL.of(true), Transaction.addToHistory.of(false)] }))
+        expect(shown(editor)).toEqual([])
+    })
+
+    it('a caret the app places to show a result reveals its line', () => {
+        const editor = opened(PAGE)
+        editor.dispatch(editor.state.update({ selection: { anchor: 40 }, annotations: [Transaction.addToHistory.of(false), caretPlaced.of(true)] }))
+        expect(shown(editor)).toEqual([2])
+    })
+
+    it("a read-only file's table at its top stays a grid as the file opens, and shows its text once a caret is placed on it", () => {
+        const TABLE = '| Crop | Sow |\n| --- | --- |\n| Beans | April |\n\n- water the beans'
+        const editor = opened(`¦${TABLE}`, [markdownTableAugmentation(), readOnlyFile()])
+        expect(tables(editor.state)).toEqual([false])
+        editor.select(3)
+        expect(tables(editor.state)).toEqual(['text'])
+    })
+
+    it("a read-only file's table at its top stays a grid as its text arrives", () => {
+        const editor = opened('¦', [markdownTableAugmentation(), readOnlyFile(), textArriving(true)])
+        editor.dispatch(editor.state.update({ changes: { from: 0, insert: '| Crop | Sow |\n| --- | --- |\n| Beans | April |' }, annotations: EXTERNAL.of(true) }))
+        expect(tables(editor.state)).toEqual([false])
+        editor.dispatch(editor.state.update(endTextWait()))
+        expect(tables(editor.state)).toEqual([false])
+    })
+})
+

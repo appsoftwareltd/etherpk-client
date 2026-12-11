@@ -80,11 +80,12 @@
     import type { MirrorMarker } from "#lib/storage/synced/mirror-marker.js";
     import PlainFoldersSection from "#lib/plain/ui/PlainFoldersSection.svelte";
     import { forgetFileEditors } from "#lib/plain/file-editors.js";
+    import { idbUnsavedCopyBackend } from "#lib/plain/unsaved-copies.js";
     import { forgetRemoteImageTrust } from "#lib/plain/remote-images.js";
     import { LOCAL_LAYOUT_KEY_PREFIX } from "#lib/layout/store.js";
     import { readKnownGraphFolders } from "#lib/storage/folder-ownership.js";
     import { carriesFiles, dropRefusal, droppedHandle } from "#lib/plain/dropped-entry.js";
-    import { launchedFile } from "#lib/plain/launched-file.svelte.js";
+    import { launchedFiles } from "#lib/plain/launched-file.svelte.js";
     import {
     } from "#lib/storage/synced/mirror-takeover.js";
     import { deleteAssetCopies } from "#lib/storage/synced/asset-copies.js";
@@ -220,6 +221,7 @@
     import { clearManagedAccessToken, freshManagedBearerToken } from "#lib/auth/managed-token.js";
     import { showNotice } from "#lib/activity/notices.js";
     import AppUpdateStatus from "#lib/native/AppUpdateStatus.svelte";
+    import DefaultAppSetting from "#lib/native/DefaultAppSetting.svelte";
     import { isNativeApp } from "#lib/native/bridge.js";
     import { storeRules } from "#lib/native/store-rules.js";
     import { leaveFor, linkOpening } from "#lib/native/links.js";
@@ -2486,6 +2488,7 @@
             localStorage.removeItem(`${LOCAL_LAYOUT_KEY_PREFIX}plain-folder:${folder.id}`);
             forgetRemoteImageTrust(folder.id, localStorage);
             forgetFileEditors(folder.id, localStorage);
+            await idbUnsavedCopyBackend().removeFolder(folder.id);
             await listPlainFolders();
         } catch (err) {
             plainFolderMessage = { id: folder.id, text: `Could not forget this folder: ${err instanceof Error ? err.message : String(err)}`, tone: "error" };
@@ -2556,7 +2559,7 @@
             if (refusal) setStatus(refusal, "error");
             else if (dropped!.kind === "directory") await openFolderHandle(dropped as FolderHandle);
             else {
-                launchedFile.set(dropped as FileHandle);
+                launchedFiles.set([{ handle: dropped as FileHandle, folder: null }]);
                 await goto("/open-file");
             }
         } catch (err) {
@@ -5869,6 +5872,7 @@
                     </h2>
                     {#if isNativeApp()}
                         <AppUpdateStatus />
+                        <DefaultAppSetting />
                     {:else if deviceStorage?.persisted === true}
                         <p
                             class="text-sm text-neutral-500 dark:text-neutral-400"

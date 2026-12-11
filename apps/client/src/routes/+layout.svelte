@@ -17,8 +17,8 @@
     import TooltipHost from "#lib/surface/ui/TooltipHost.svelte";
     import { welcomeInstalledApp } from "#lib/install/install-notices.js";
     import { launchTarget } from "#lib/install/launch-target.js";
-    import { type FileLaunch, fileOfLaunch } from "#lib/plain/launched-file.js";
-    import { launchedFile } from "#lib/plain/launched-file.svelte.js";
+    import { type FileLaunch, filesOfLaunch } from "#lib/plain/launched-file.js";
+    import { launchedFiles } from "#lib/plain/launched-file.svelte.js";
     import { watchOverlayHistory } from "#lib/navigation/overlay-history.svelte.js";
     import { showNotice } from "#lib/activity/notices.js";
     import { markUpdateReload, takeUpdateReload, UPDATE_RELOAD_NOTICE, updateReloadText } from "#lib/update/update-reload.js";
@@ -109,8 +109,8 @@
         queue?.setConsumer((params) => {
             // A launch from a file in the device's file manager carries the file (the manifest's
             // `file_handlers`): kept for `/open-file`, the launch's address, to show.
-            const file = fileOfLaunch(params);
-            if (file) launchedFile.set(file);
+            const files = filesOfLaunch(params);
+            if (files.length > 0) launchedFiles.set(files.map((handle) => ({ handle, folder: null })));
             const target = launchTarget(params.targetURL, location.origin, openedHref);
             if (target) void goto(target);
         });

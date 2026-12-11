@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { wikilinkSegmentsInSource } from './source'
+import { wikilinkOccurrencesInSource, wikilinkSegmentsInSource } from './source'
 
 describe('wikilinkSegmentsInSource', () => {
     it('parses links across lines with absolute offsets, suppressing code', () => {
@@ -39,3 +39,29 @@ describe('wikilinkSegmentsInSource', () => {
         expect(wikilinkSegmentsInSource('# Title\n\nplain text')).toEqual([])
     })
 })
+
+// Maths is opaque, as code is (EtherPK Format version 4): a wikilink written inside inline maths is
+// part of the formula, not a link. A link the maths only cuts into, which the scan can read when a
+// `$` sits inside a link's name, is still a link.
+describe('a wikilink inside inline maths', () => {
+    it('is not a link, in the segments or the occurrences', () => {
+        const src = ['the sum $[[Garden]] + 2$ and [[Kitchen]]', '- $x = [[[[Garden]] Tools]]$'].join('\n')
+        expect(wikilinkSegmentsInSource(src).map((s) => s.wikilink.concept)).toEqual(['Kitchen'])
+        expect(wikilinkOccurrencesInSource(src).map((o) => o.concept)).toEqual(['Kitchen'])
+    })
+
+    it('is a link where the dollars are prices or touch each other, which open no maths', () => {
+        const src = 'costs $5 at [[Garden]] and $10, or $$[[Kitchen]]$$'
+        expect(wikilinkOccurrencesInSource(src).map((o) => o.concept)).toEqual(['Garden', 'Kitchen'])
+    })
+
+    it('is a link when the maths only cuts into it', () => {
+        const src = 'see [[Price$a]] and [[Cost$b]] here'
+        expect(wikilinkOccurrencesInSource(src).map((o) => o.concept)).toEqual(['Price$a', 'Cost$b'])
+    })
+
+    it('stays a link inside inline code, where a dollar opens nothing', () => {
+        expect(wikilinkOccurrencesInSource('`$` then [[Garden]] then `$`').map((o) => o.concept)).toEqual(['Garden'])
+    })
+})
+
