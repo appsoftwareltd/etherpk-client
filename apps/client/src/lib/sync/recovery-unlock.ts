@@ -34,7 +34,7 @@ export async function openVaultWithRecoveryCode(api: Pick<SyncApi, 'getVault'>, 
         return (await openVault(fromBase64Url(stored.vault), wrapKey)).vaultKey
     } catch (error) {
         // The derived key does not open the vault: a mistyped, retired or other account's code.
-        if (error instanceof EnvelopeError) throw new RecoveryCodeError('That Recovery Code does not open this account’s Encryption Keys. Check it character by character - only the most recently issued code works.')
+        if (error instanceof EnvelopeError) throw new RecoveryCodeError('That Recovery Code does not open this account’s Encryption Keys. Check it character by character - only the most recently issued Recovery Code works.')
         throw error
     }
 }

@@ -24,7 +24,7 @@ export type RecoveryCodeStorage = 'saved' | 'stored'
 export const STORED_RECOVERY_CODE_URL = `${PUBLIC_DOCS_URL}/stored-recovery-code`
 
 /** The text of that link, wherever it is shown. */
-export const STORED_RECOVERY_CODE_LINK = 'How storing the code works'
+export const STORED_RECOVERY_CODE_LINK = 'How storing the Recovery Code works'
 
 /**
  * Who stores the code, as the interface names them: EtherPK on Managed Sync, and the server's

@@ -194,7 +194,7 @@
     // team, not by EtherPK, so that copy names the server rather than "we". Which browsers run
     // which graphs is in "Ways to run EtherPK".
     const usageNotes = $derived([
-        `End-to-end encryption protects your data and privacy. An unlocked device or your Recovery Code is needed to decrypt your synced notes. ${managed ? "We cannot" : "Your Sync Server cannot"} decrypt or recover your notes for you. Keep a copy of your code safe and backed up. ${managed ? "If you choose to have EtherPK store your Recovery Code, we hold what opens your keys." : "If you choose to have your Sync Server store your Recovery Code, the server holds what opens your keys."}`,
+        `End-to-end encryption protects your data and privacy. An unlocked device or your Recovery Code is needed to decrypt your synced notes. ${managed ? "We cannot" : "Your Sync Server cannot"} decrypt or recover your notes for you. Keep a copy of your Recovery Code safe and backed up. ${managed ? "If you choose to have EtherPK store your Recovery Code, we hold what opens your keys." : "If you choose to have your Sync Server store your Recovery Code, the server holds what opens your keys."}`,
     ]);
 
     /** A cell of the two tables: its words, and whether they read as a yes, a no or a condition. */

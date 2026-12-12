@@ -8,7 +8,7 @@
      * nothing yet (ADR 0029 rung 1), so abandoning it loses nothing and the user simply
      * retries. A REGENERATE has not touched the vault either (ADR 0029, amended 2026-09-17):
      * the current code keeps working until confirm retires it, which is why only that arrival
-     * offers a way out - "Keep current code" - and why its confirm names the destructive half.
+     * offers a way out - "Keep current Recovery Code" - and why its confirm names the destructive half.
      * Neither arrival needs a tab-close guard: closing the tab on either changes nothing.
      *
      * Every code belongs to one Sync Server's account (ADR 0111), and a device connected to two
@@ -84,12 +84,12 @@
     // replace, the current keys) stop working, and a plain "Continue" would hide that.
     const confirmLabel = $derived(
         arrival === "replace"
-            ? "Replace Encryption Keys and use this code"
+            ? "Replace Encryption Keys and use this Recovery Code"
             : arrival === "regenerate"
-              ? "Retire old code and use this one"
+              ? "Retire old Recovery Code and use this one"
               : "Continue",
     );
-    const cancelLabel = $derived(arrival === "replace" ? "Keep current Encryption Keys" : "Keep current code");
+    const cancelLabel = $derived(arrival === "replace" ? "Keep current Encryption Keys" : "Keep current Recovery Code");
 
     async function copy() {
         saveError = null;
@@ -101,7 +101,7 @@
             copied = true;
         } catch {
             saveError =
-                "Your browser blocked the clipboard. Select the code above and copy it by hand, or use Download.";
+                "Your browser blocked the clipboard. Select the Recovery Code above and copy it by hand, or use Download.";
         }
     }
 
@@ -113,7 +113,7 @@
             if ((await saveBlob(blob, recoveryCodeFileName(serverOrigin))) !== "cancelled") copied = true;
         } catch (error) {
             console.error("[recovery code] could not be saved", error);
-            saveError = "The file was not saved. Copy the code above by hand instead.";
+            saveError = "The file was not saved. Copy the Recovery Code above by hand instead.";
         }
     }
 
@@ -133,7 +133,7 @@
         {#if otherServerHeld}
             <p data-testid="recovery-server" class="text-sm text-neutral-700 dark:text-neutral-200">
                 For your account on <span class="font-semibold text-neutral-950 dark:text-white">{host}</span
-                >{#if account}&nbsp;({account}){/if}. It unlocks your Encryption Keys on this Sync Server only. A code you
+                >{#if account}&nbsp;({account}){/if}. It unlocks your Encryption Keys on this Sync Server only. A Recovery Code you
                 saved for another Sync Server stays valid and is not replaced by this one: keep each one.
             </p>
         {/if}

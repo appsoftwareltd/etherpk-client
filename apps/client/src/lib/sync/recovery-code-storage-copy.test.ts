@@ -5,20 +5,20 @@ describe('the words for where a Recovery Code is kept', () => {
     it('names EtherPK and its administrators on Managed Sync', () => {
         const copy = storageChoiceCopy('EtherPK')
 
-        expect(copy.stored.label).toBe('EtherPK stores the code')
+        expect(copy.stored.label).toBe('EtherPK stores the Recovery Code')
         expect(copy.stored.text).toBe(
-            'Every new device opens your synced graphs on sign in. EtherPK keeps the code, so EtherPK administrators could read synced graph data if required to do so.',
+            'Every new device opens your synced graphs on sign in. EtherPK keeps the Recovery Code, so EtherPK administrators could read synced graph data if required to do so.',
         )
         expect(copy.saved.text).toBe(
-            'You save the code, and EtherPK does NOT keep a copy. IMPORTANT: If you lose the code and every unlocked device, nobody can open your synced graphs for you.',
+            'You save the Recovery Code, and EtherPK does NOT keep a copy. IMPORTANT: If you lose the Recovery Code and every unlocked device, nobody can open your synced graphs for you.',
         )
     })
 
     it('names the server and its administrators on a self-hosted server, and never EtherPK', () => {
         const copy = storageChoiceCopy('sync.example.com')
 
-        expect(copy.stored.label).toBe('sync.example.com stores the code')
-        expect(copy.stored.text).toContain('sync.example.com keeps the code, so its administrators could read synced graph data if required to do so.')
+        expect(copy.stored.label).toBe('sync.example.com stores the Recovery Code')
+        expect(copy.stored.text).toContain('sync.example.com keeps the Recovery Code, so its administrators could read synced graph data if required to do so.')
         expect(copy.saved.text).toContain('and sync.example.com does NOT keep a copy.')
         expect(JSON.stringify(copy)).not.toContain('EtherPK')
     })
@@ -38,8 +38,8 @@ describe('the words for where a Recovery Code is kept', () => {
     })
 
     it('says when the stored code was last read, or that it never was', () => {
-        expect(storedCodeReadCopy(null)).toBe('The stored code has not been read yet.')
-        expect(storedCodeReadCopy('2026-11-18T10:36:00.000Z', 'en-GB')).toMatch(/^The stored code was last read on 18 Nov 2026, \d{2}:\d{2}\.$/)
+        expect(storedCodeReadCopy(null)).toBe('The stored Recovery Code has not been read yet.')
+        expect(storedCodeReadCopy('2026-11-18T10:36:00.000Z', 'en-GB')).toMatch(/^The stored Recovery Code was last read on 18 Nov 2026, \d{2}:\d{2}\.$/)
     })
 
     it('says why a stored code did not unlock the device, and what to do', () => {

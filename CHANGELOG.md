@@ -5,6 +5,13 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+- **Fixes.**
+  - The dialogs, buttons and messages about a Recovery Code say "Recovery Code" in full, such as
+    **Keep current Recovery Code** and **Retire old Recovery Code and use this one**. They said
+    "code", which could also be the code Device Approval shows.
+
 ## 1.17.0 - 2026-12-12
 
 - **Have the Sync Server store your Recovery Code.** On a Sync Server that offers it, EtherPK asks

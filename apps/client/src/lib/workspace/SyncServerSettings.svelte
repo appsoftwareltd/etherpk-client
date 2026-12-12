@@ -560,7 +560,7 @@
                     <!-- With the Recovery Code stored there, "cannot read them" would be untrue. -->
                     Your account on {server.host} has its own Encryption Keys. The server
                     stores them sealed, and stores the Recovery Code that unlocks them. A
-                    device you sign in on unlocks them with that code.
+                    device you sign in on unlocks them with that Recovery Code.
                 {:else}
                     Your account on {server.host} has its own Encryption Keys. The server
                     stores them sealed and cannot read them. They can be unlocked by
@@ -572,18 +572,18 @@
                 <p class="text-sm mt-1 text-neutral-500 dark:text-neutral-400">
                     Your Recovery Code unlocks your Encryption Keys on a device
                     when no other device of yours is unlocked to approve it. One
-                    code covers every synced graph on {server.host}, including
+                    Recovery Code covers every synced graph on {server.host}, including
                     graphs you join later.
                 </p>
                 {#if codeStored}
                     <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                         Other Sync Servers have Recovery Codes of their own, and
-                        the code for one Sync Server does not unlock Encryption
+                        the Recovery Code for one Sync Server does not unlock Encryption
                         Keys on another.
                     </p>
                     <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Regenerate the Recovery Code to replace the stored code
-                        with a new one, or to keep the code yourself. If someone
+                        Regenerate the Recovery Code to replace the stored one,
+                        or to keep the Recovery Code yourself. If someone
                         else may have seen it, replace your Encryption Keys
                         below instead. Unlocked devices stay unlocked.
                     </p>
@@ -594,13 +594,13 @@
                             >If you lose it and every unlocked device, nobody can
                             recover your notes. You must keep the Recovery Code safe</strong
                         >. Other Sync Servers have Recovery Codes of their own, and
-                        a code saved for one Sync Server does not unlock Encryption
+                        a Recovery Code saved for one Sync Server does not unlock Encryption
                         Keys on another.
                     </p>
                     <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                         Regenerate the Recovery Code if you did not save it or have
                         lost it. If someone else may have seen it, replace your
-                        Encryption Keys below instead. The current code keeps
+                        Encryption Keys below instead. The current Recovery Code keeps
                         working until you confirm you have saved the new one, and
                         then stops working. Unlocked devices stay unlocked.
                     </p>
@@ -667,7 +667,7 @@
                             Replace your Encryption Keys on {server.host}? Your
                             other devices must be unlocked again, with the new
                             Recovery Code or by approval, and anyone who copied
-                            your old code or Encryption Keys is cut off. Invites
+                            your old Recovery Code or Encryption Keys is cut off. Invites
                             to you and from you are cancelled, and each graph
                             you own gets a new Graph Key. The new Recovery Code
                             is shown next, and nothing changes until you confirm

@@ -2,7 +2,7 @@
  * Holds the words a person reads to the parts of the style guide's Copy rules that a scan can
  * check. A rendered page is not read: this is the source, and the Markdown of docs and posts.
  *
- * Four rules fail a test ({@link findCopyViolations}):
+ * Five rules fail a test ({@link findCopyViolations}):
  *
  *   - `computer`: the place EtherPK runs is a device, and a phone is one. Where a phone is ruled
  *     out the word is desktop.
@@ -11,6 +11,9 @@
  *   - `retired-term`: a name the interface no longer uses, with the name that replaced it.
  *   - `bullet`: a line of the outline is a Block. Code uses the word for names (`isBullet`, a
  *     `'bullet'` kind, a `bullet` variable), so in code the rule reads it only inside a sentence.
+ *   - `recovery-code`: the interface writes "Recovery Code" in full. "The code" could be the
+ *     Recovery Code, the code Device Approval shows or an Agent Setup Code. Held in source that
+ *     names a Recovery Code, and not in Markdown, where a page about it may call it the code.
  *
  * One more only warns ({@link findUnclearReferences}): a pronoun that could point at more than one
  * thing ("one of them", "after it", "This is kept …"). It is a guess from the words alone, so it
@@ -24,7 +27,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 
-export type CopyRule = 'computer' | 'make' | 'retired-term' | 'bullet'
+export type CopyRule = 'computer' | 'make' | 'retired-term' | 'bullet' | 'recovery-code'
 
 export interface CopyViolation {
     file: string
@@ -105,7 +108,33 @@ const BULLET_IN_CODE = new RegExp(
     'g',
 )
 
-const RULES: readonly { rule: CopyRule; pattern: RegExp; codePattern?: RegExp; fix: string }[] = [
+/** A word that puts "code" in a sentence: "the code", "your current code", "One code covers". */
+const BEFORE_CODE = ['the', 'a', 'this', 'that', 'your', 'my', 'its', 'one', 'each', 'no', 'any', 'only', 'old', 'new', 'current', 'earlier', 'stored', 'saved', 'issued', 'another']
+    .map((word) => `[${word[0].toUpperCase()}${word[0]}]${word.slice(1)}`)
+    .join('|')
+
+/** "code" after one of those words, in lower case: a name is written "Recovery Code". */
+const BARE_CODE = new RegExp(`(?<=\\b(?:${BEFORE_CODE})\\s+)codes?\\b`, "g")
+
+/** The code Device Approval shows on two devices, which has no longer name. */
+const APPROVAL_CODES: readonly RegExp[] = [/\bshow(?:s|n|ing)? (?:the|a|its) code\b/gi, /\bthe code it shows\b/gi, /\bthe codes (?:match|differ|did not match)\b/gi, /\bwith this new code\b/gi]
+
+/** Never matches: a rule with this as its `pattern` is not held in Markdown. */
+const NOT_IN_MARKDOWN = /(?!)/g
+
+interface Rule {
+    rule: CopyRule
+    /** What the rule refuses in Markdown, and in code when there is no `codePattern`. */
+    pattern: RegExp
+    codePattern?: RegExp
+    /** The rule is held only in a file whose copy matches this. */
+    where?: RegExp
+    /** Text the rule does not read: every match is skipped. */
+    allow?: readonly RegExp[]
+    fix: string
+}
+
+const RULES: readonly Rule[] = [
     {
         rule: 'computer',
         pattern: /\bcomputers?\b/gi,
@@ -125,6 +154,15 @@ const RULES: readonly { rule: CopyRule; pattern: RegExp; codePattern?: RegExp; f
         pattern: /\bbullet(?:s|ed)?\b/gi,
         codePattern: BULLET_IN_CODE,
         fix: 'say "Block": a line of the outline is a Block (CONTEXT.md, Block)',
+    },
+    {
+        rule: 'recovery-code',
+        pattern: NOT_IN_MARKDOWN,
+        codePattern: BARE_CODE,
+        // The words, or a name built from them: a dialog may take its title from another file.
+        where: /recovery[ -]?code/i,
+        allow: APPROVAL_CODES,
+        fix: 'say "Recovery Code" in full, or "Agent Setup Code": "code" alone could be either, or the code Device Approval shows',
     },
 ]
 
@@ -180,9 +218,11 @@ export function findCopyViolations(source: string, file: string, options: CopySc
     const text = readable(source, file, options.ignore ?? [])
     const rules = RULES.filter(({ rule }) => !options.rules || options.rules.includes(rule))
     return rules
-        .flatMap(({ rule, pattern, codePattern, fix }) =>
-            [...text.matchAll(isMarkdown(file) ? pattern : (codePattern ?? pattern))].map((match) => ({ file, line: lineAt(text, match.index), rule, excerpt: match[0], fix })),
-        )
+        .filter(({ where }) => !where || where.test(text))
+        .flatMap(({ rule, pattern, codePattern, allow = [], fix }) => {
+            const read = allow.reduce((kept, allowed) => kept.replace(allowed, blank), text)
+            return [...read.matchAll(isMarkdown(file) ? pattern : (codePattern ?? pattern))].map((match) => ({ file, line: lineAt(read, match.index), rule, excerpt: match[0], fix }))
+        })
         .filter(({ line }) => !exempt(line))
         .sort((a, b) => a.line - b.line)
 }

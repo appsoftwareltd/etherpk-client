@@ -198,7 +198,7 @@
         // The code is checked against this account's vault before anything is cached, so the
         // device must be able to reach its Sync Server to fetch it.
         if (!api) {
-            error = `This device is not connected to ${host}, so the code cannot be checked. Connect to it in Sync settings, then try again.`;
+            error = `This device is not connected to ${host}, so the Recovery Code cannot be checked. Connect to it in Sync settings, then try again.`;
             return;
         }
         busy = true;
@@ -274,7 +274,7 @@
         {:else}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
                 Enter the Recovery Code you saved for <span class="font-medium text-neutral-950 dark:text-neutral-100">{host}</span>
-                to unlock your Encryption Keys on this device. A code for another Sync Server does not
+                to unlock your Encryption Keys on this device. A Recovery Code for another Sync Server does not
                 open them. It never leaves this device and the sync server never sees it.
             </p>
             <div>
@@ -313,7 +313,7 @@
                 <div class="mt-1.5 space-y-1.5">
                     <p>
                         If another of your devices still has its Encryption Keys unlocked, approve this one from
-                        that device, then create a new code there with <strong>Regenerate Recovery Code</strong>.
+                        that device, then create a new Recovery Code there with <strong>Regenerate Recovery Code</strong>.
                         Nothing is lost.
                     </p>
                     <p>
@@ -326,7 +326,7 @@
                         target="_blank"
                         rel="noopener"
                         class="gk-link inline-block"
-                    >What to do without your code</a>
+                    >What to do without your Recovery Code</a>
                 </div>
             </details>
         {/if}

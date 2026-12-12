@@ -104,6 +104,25 @@ describe('findCopyViolations', () => {
         for (const text of code) expect(rules(text, 'code.svelte'), text).toEqual([])
     })
 
+    it('refuses code alone where the copy names a Recovery Code', () => {
+        const page = (text: string) => rules(`<p>Enter your Recovery Code.</p>\n<p>${text}</p>`)
+        expect(page('Keep the code myself.')).toEqual(['recovery-code:2'])
+        expect(page('Your current code still works, and a code for another Sync Server does not.')).toEqual(['recovery-code:2', 'recovery-code:2'])
+        expect(page('One code covers every synced graph.')).toEqual(['recovery-code:2'])
+        expect(rules("const cancel = 'Keep current code'\nconst title = 'Save your Recovery Code'", 'labels.ts')).toEqual(['recovery-code:1'])
+        expect(page('Keep the Recovery Code yourself, or create an Agent Setup Code.')).toEqual([])
+    })
+
+    it('lets code stand for the Device Approval code, in a name of code, and where no Recovery Code is named', () => {
+        const page = (text: string) => rules(`<p>Enter your Recovery Code.</p>\n<p>${text}</p>`)
+        const approval = ['Select Show the code on any of them, and this device will show a code.', 'Check that it shows this exact code, then select The codes match.', 'Press n if the codes differ.', 'Confirm the code it shows.', 'The new device has not shown its code yet.']
+        for (const text of approval) expect(page(text), text).toEqual([])
+        expect(rules("const title = 'Your Recovery Code'\nconst blob = text({ code, host })\nif (result.state === 'code') return code", 'file.ts')).toEqual([])
+        expect(rules('<p>Indent the code with Tab.</p>')).toEqual([])
+        // The user docs are prose, where a page about the Recovery Code calls it the code.
+        expect(rules('Your Recovery Code is shown once. Save the code.', 'Page.md')).toEqual([])
+    })
+
     it('reads no comment', () => {
         expect(rules('// runs on this computer\nconst a = 1 // make a token\n/* a computer\n   too */', 'a.ts')).toEqual([])
         expect(rules('<!-- make a key on this computer -->\n<p>Fine.</p>')).toEqual([])

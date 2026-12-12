@@ -252,7 +252,7 @@ export function describeSyncFailure(error: unknown, action: string): string {
     }
     if (error instanceof RecoveryCodeError) {
         // Never echo the offending character: it is one keystroke away from the real code.
-        return `${opening} That Recovery Code was not accepted. Check it character by character - only the most recently issued code is valid.`
+        return `${opening} That Recovery Code was not accepted. Check it character by character - only the most recently issued Recovery Code is valid.`
     }
 
     const storage = describeStorageFault(error)

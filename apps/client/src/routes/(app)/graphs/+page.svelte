@@ -1756,7 +1756,7 @@
         );
         await mintAccountKeysWithRitual(
             server,
-            "Nothing is uploaded to the sync server until you have saved this code.",
+            "Nothing is uploaded to the sync server until you have saved this Recovery Code.",
         );
     }
 
@@ -2817,7 +2817,7 @@
                     then: (err) => {
                         if (err)
                             return setStatus(
-                                `Saved your code. ${describeSyncFailure(err, "finish setup")}`,
+                                `Saved your Recovery Code. ${describeSyncFailure(err, "finish setup")}`,
                                 "error",
                             );
                         void queueHistoryWrite(() => goto(graphUrl({ where: "sync", name: graph.id })));
@@ -2891,7 +2891,7 @@
                 then: (err) => {
                     if (err)
                         setStatus(
-                            `Saved your code. ${describeSyncFailure(err, "finish setup")}`,
+                            `Saved your Recovery Code. ${describeSyncFailure(err, "finish setup")}`,
                             "error",
                         );
                 },
@@ -4098,7 +4098,7 @@
                 code: prepared.code,
                 arrival: "regenerate",
                 ...recoveryCodeServer(origin),
-                reason: `Your current code for ${server.host} still works. When you continue, it stops working for good and only this new code can unlock your Encryption Keys there. Save this one first.`,
+                reason: `Your current Recovery Code for ${server.host} still works. When you continue, it stops working for good and only this new Recovery Code can unlock your Encryption Keys there. Save this one first.`,
                 storage: storageOffer(
                     server,
                     true,
@@ -4119,7 +4119,7 @@
                     void server.refreshRecoveryCodeStorage();
                     setStatus(
                         stored
-                            ? `${recoveryCodeKeeper(server.account!, server.host)} now stores a new Recovery Code for ${server.host}. The earlier code no longer works.`
+                            ? `${recoveryCodeKeeper(server.account!, server.host)} now stores a new Recovery Code for ${server.host}. The earlier Recovery Code no longer works.`
                             : REGENERATE_ACTIVE,
                     );
                 },
@@ -4146,7 +4146,7 @@
             active = await prepared.activeVaultKey();
         } catch {
             setStatus(
-                "Could not confirm the change. Keep the new code you saved, and keep the old one too until you are back online and can regenerate again.",
+                "Could not confirm the change. Keep the new Recovery Code you saved, and keep the old one too until you are back online and can regenerate again.",
                 "error",
             );
             return;
@@ -4182,7 +4182,7 @@
                 code: prepared.code,
                 arrival: "replace",
                 ...recoveryCodeServer(origin),
-                reason: `Your current Encryption Keys and Recovery Code for ${server.host} keep working until you continue. Then only this code unlocks your Encryption Keys there, and your other devices must be unlocked again. Save it first.`,
+                reason: `Your current Encryption Keys and Recovery Code for ${server.host} keep working until you continue. Then only this Recovery Code unlocks your Encryption Keys there, and your other devices must be unlocked again. Save it first.`,
                 storage: storageOffer(
                     server,
                     true,
@@ -4775,7 +4775,7 @@
         {/if}
         A token lets this device sync, but can never
         decrypt your notes. The server gives you
-        its own Recovery Code: a code you saved for
+        its own Recovery Code: a Recovery Code you saved for
         another server does not cover it.
     </p>
     <div class="flex justify-end gap-2">

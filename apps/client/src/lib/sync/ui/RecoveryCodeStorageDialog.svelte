@@ -52,10 +52,10 @@
         choice !== "stored" || arrival === "first"
             ? "Continue"
             : arrival === "replace"
-              ? "Replace Encryption Keys and store the new code"
-              : "Retire old code and store a new one",
+              ? "Replace Encryption Keys and store the new Recovery Code"
+              : "Retire old Recovery Code and store a new one",
     );
-    const cancelLabel = $derived(arrival === "replace" ? "Keep current Encryption Keys" : "Keep current code");
+    const cancelLabel = $derived(arrival === "replace" ? "Keep current Encryption Keys" : "Keep current Recovery Code");
 
     function proceed() {
         if (!choice) {

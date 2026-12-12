@@ -34,7 +34,7 @@
     type Shown =
         | { state: "reading" }
         | { state: "shown"; code: string }
-        /** The server stores no code any more: another device changed where the code is kept. */
+        /** The server stores no code any more: another device changed where the Recovery Code is kept. */
         | { state: "none" }
         | { state: "failed"; message: string };
 
@@ -56,7 +56,7 @@
             shown = stored ? { state: "shown", code: stored.code } : { state: "none" };
         } catch (error) {
             if (mine !== attempt) return;
-            console.error("[recovery code] the stored code could not be read", error);
+            console.error("[recovery code] the stored Recovery Code could not be read", error);
             shown = { state: "failed", message: describeSyncFailure(error, "show your Recovery Code") };
         }
     }
@@ -69,7 +69,7 @@
             await navigator.clipboard.writeText(code);
             copied = true;
         } catch {
-            saveError = "Your browser blocked the clipboard. Select the code above and copy it by hand, or use Download.";
+            saveError = "Your browser blocked the clipboard. Select the Recovery Code above and copy it by hand, or use Download.";
         }
     }
 
@@ -80,7 +80,7 @@
             if ((await saveBlob(blob, recoveryCodeFileName(serverOrigin))) !== "cancelled") copied = true;
         } catch (error) {
             console.error("[recovery code] could not be saved", error);
-            saveError = "The file was not saved. Copy the code above by hand instead.";
+            saveError = "The file was not saved. Copy the Recovery Code above by hand instead.";
         }
     }
 
@@ -99,7 +99,7 @@
         {:else if shown.state === "shown"}
             {@const code = shown.code}
             <p class="text-sm text-neutral-600 dark:text-neutral-300">
-                {keeper} stores this Recovery Code. Anyone who has the code and your sign-in can open your synced graphs on {host}.
+                {keeper} stores this Recovery Code. Anyone who has this Recovery Code and your sign-in can open your synced graphs on {host}.
             </p>
             <code
                 data-testid="stored-code-value"
@@ -118,7 +118,7 @@
             {/if}
         {:else if shown.state === "none"}
             <p data-testid="stored-code-none" class="text-sm text-neutral-700 dark:text-neutral-200">
-                {keeper} no longer stores a Recovery Code for this account. Another of your devices changed where the code is kept.
+                {keeper} no longer stores a Recovery Code for this account. Another of your devices changed where the Recovery Code is kept.
             </p>
         {:else}
             <p role="alert" data-testid="stored-code-error" class="text-sm text-red-600 dark:text-red-400">{shown.message}</p>

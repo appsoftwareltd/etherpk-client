@@ -22,14 +22,14 @@ function administratorsOf(keeper: string): string {
 export function storageChoiceCopy(keeper: string): Record<RecoveryCodeStorage, { label: string; text: string }> {
     return {
         saved: {
-            label: 'Keep the code myself',
+            label: 'Keep the Recovery Code myself',
             // copy-exempt: the owner's wording, capitals included (2026-12-12).
-            text: `You save the code, and ${keeper} does NOT keep a copy. IMPORTANT: If you lose the code and every unlocked device, nobody can open your synced graphs for you.`,
+            text: `You save the Recovery Code, and ${keeper} does NOT keep a copy. IMPORTANT: If you lose the Recovery Code and every unlocked device, nobody can open your synced graphs for you.`,
         },
         stored: {
-            label: `${keeper} stores the code`,
+            label: `${keeper} stores the Recovery Code`,
             // copy-exempt: the owner's wording (2026-12-12), "if required to do so" included.
-            text: `Every new device opens your synced graphs on sign in. ${keeper} keeps the code, so ${administratorsOf(keeper)} could read synced graph data if required to do so.`,
+            text: `Every new device opens your synced graphs on sign in. ${keeper} keeps the Recovery Code, so ${administratorsOf(keeper)} could read synced graph data if required to do so.`,
         },
     }
 }
@@ -41,9 +41,9 @@ export function storageStateCopy(storage: RecoveryCodeStorage, keeper: string): 
 
 /** When the stored code was last read, as Sync settings says it. `lastReadAt` is an ISO 8601 timestamp. */
 export function storedCodeReadCopy(lastReadAt: string | null, locale?: string): string {
-    if (!lastReadAt) return 'The stored code has not been read yet.'
+    if (!lastReadAt) return 'The stored Recovery Code has not been read yet.'
     const when = new Date(lastReadAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
-    return `The stored code was last read on ${when}.`
+    return `The stored Recovery Code was last read on ${when}.`
 }
 
 /** Why the stored code did not unlock this device, for the unlock dialog that opens instead. */
