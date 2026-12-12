@@ -25,7 +25,7 @@ import { clearSyncAccount, setSyncAccount } from '#lib/sync/account-scope.js'
 import { DevicePasscodeLockedError } from '#lib/sync/device-passcode.js'
 import { syncApiFor, type ResolvedSyncConnection } from '#lib/sync/sync-connection.js'
 import { serverHost } from '#lib/sync/sync-connections.js'
-import { getVaultWrapKey, lockVault, setVaultWrapKey } from '#lib/sync/vault-session.js'
+import { getVaultWrapKey, lockVault, setVaultWrapKey, unlockWithStoredRecoveryCode, type StoredUnlockOutcome } from '#lib/sync/vault-session.js'
 import { storeRules } from '#lib/native/store-rules.js'
 import { serverPlanGate, type ServerAuthState, type SyncedGraphView } from './graph-picker-helpers'
 
@@ -185,6 +185,42 @@ export class SyncServerView {
     /** Read `vaultUnlocked` again: another tab or dialog may have cached or dropped the key. */
     syncUnlocked(): void {
         this.vaultUnlocked = getVaultWrapKey(this.origin) !== null
+    }
+
+    /** Whether this Sync Server knows of stored Recovery Codes at all (ADR 0237): an older one does not. */
+    get knowsStoredRecoveryCodes(): boolean {
+        return this.account?.recoveryCodeStorage !== undefined
+    }
+
+    /**
+     * Unlock this device with the Recovery Code the server stores for the account (ADR 0237). The
+     * key is cached only once that code has opened the vault. Anything but `unlocked` leaves the
+     * device as it was, to be unlocked from another device or with a code the person types.
+     */
+    async unlockWithStoredCode(): Promise<StoredUnlockOutcome> {
+        const { outcome } = await unlockWithStoredRecoveryCode(this.api, this.origin)
+        if (outcome === 'unlocked') {
+            this.syncUnlocked()
+            // The read is on record now: show its time where the storage is described.
+            void this.refreshRecoveryCodeStorage()
+        }
+        return outcome
+    }
+
+    /**
+     * Read the account again for where its Recovery Code is kept and when a stored code was last
+     * read, after a change or a read made here. A failed read keeps the last answer.
+     */
+    async refreshRecoveryCodeStorage(): Promise<void> {
+        if (this.authState !== 'authenticated' || !this.account) return
+        const principalId = this.account.principal.id
+        try {
+            const account = await this.api.me()
+            if (this.#disposed || this.authState !== 'authenticated' || account.principal.id !== principalId) return
+            this.account = account
+        } catch {
+            // The storage line keeps what it said. The next check of the account corrects it.
+        }
     }
 
     /**

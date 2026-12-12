@@ -17,7 +17,10 @@ import {
     keyHandoutTranscript,
     keyReplaceTranscript,
     keyWriteTranscript,
+    RECOVERY_CODE_STORAGE_UNAVAILABLE_CODE,
     settingsVaultWriteTranscript,
+    STORED_RECOVERY_CODE_REFUSED_CODE,
+    vaultKeyWrappingChanged,
 } from '@appsoftwareltd/etherpk-shared'
 import {
     type KeyVault,
@@ -36,6 +39,7 @@ import {
     utf8,
     verifySignature,
 } from '#lib/crypto/index.js'
+import { signedStoredRecoveryCode } from '../stored-recovery-code'
 import { writeSignedVault } from '../vault-update'
 import {
     SyncApiError,
@@ -65,6 +69,8 @@ export interface FakeAccount {
     settingsVault: { bytes: Uint8Array; version: number } | null
     /** Oldest first; the last is the one the directory publishes. */
     identities: FakeIdentity[]
+    /** The Recovery Code the server stores for the account (ADR 0237), and when it was last read. */
+    storedRecoveryCode: { code: string; lastReadAt: string | null } | null
 }
 
 export interface FakeInvite {
@@ -106,7 +112,20 @@ const encode = (identity: FakeIdentity): PublishedIdentityJson => ({
     signingPublicKey: identity.signingPublicKey ? toBase64Url(identity.signingPublicKey) : null,
 })
 
-export function createFakeSyncServer() {
+export interface FakeSyncServerOptions {
+    /**
+     * Whether this server can store a Recovery Code (ADR 0237): its storage key is set. On by
+     * default. `setRecoveryCodeStorage` changes it later.
+     */
+    recoveryCodeStorage?: boolean
+}
+
+export function createFakeSyncServer(options: FakeSyncServerOptions = {}) {
+    let recoveryCodeStorage = options.recoveryCodeStorage ?? true
+    /** False once the storage key is lost: the server holds stored codes it cannot open. */
+    let storedCodesReadable = true
+    /** Who may read a stored code: not an agent token, and no access token on Managed Sync. */
+    const refusedStoredCode = new Set<string>()
     const accounts = new Map<string, FakeAccount>()
     const invites = new Map<string, FakeInvite>()
     /** graphId -> principalId -> membership */
@@ -252,7 +271,7 @@ export function createFakeSyncServer() {
     function account(id: string, email = `${id}@example.com`): FakeAccount {
         let found = accounts.get(id)
         if (!found) {
-            found = { id, email, vault: null, settingsVault: null, identities: [] }
+            found = { id, email, vault: null, settingsVault: null, identities: [], storedRecoveryCode: null }
             accounts.set(id, found)
         }
         return found
@@ -270,6 +289,27 @@ export function createFakeSyncServer() {
         return null
     }
 
+    /** A write that stores a code is refused by a server with no storage key, before it writes anything. */
+    function refuseStoreWithoutKey(request: string | null | undefined): void {
+        if (typeof request === 'string' && !recoveryCodeStorage) {
+            throw new SyncApiError('This Sync Server does not store Recovery Codes.', 400, RECOVERY_CODE_STORAGE_UNAVAILABLE_CODE)
+        }
+    }
+
+    /**
+     * What a key write does to the stored code, by the rule `stored-recovery-code-store.ts` applies
+     * on the Sync Server: store the code it carries, delete on request, and delete as well when the
+     * write says nothing and changes the wrapping of the vault key.
+     */
+    function applyStoredRecoveryCode(acct: FakeAccount, request: string | null | undefined, vault: Uint8Array): void {
+        if (typeof request === 'string') {
+            acct.storedRecoveryCode = { code: request, lastReadAt: null }
+            return
+        }
+        const outOfDate = acct.storedRecoveryCode !== null && acct.vault !== null && vaultKeyWrappingChanged(acct.vault.bytes, vault)
+        if (request === null || outOfDate) acct.storedRecoveryCode = null
+    }
+
     async function putKeys(principalId: string, write: KeyWriteRequest): Promise<number> {
         const acct = account(principalId)
         const onRecord = latest(principalId)
@@ -284,10 +324,12 @@ export function createFakeSyncServer() {
             expectedVersion: write.expectedVersion,
             vaultHash: await sha256(vault),
             identityHash: identity ? await identityHash(identity) : null,
+            storedRecoveryCode: await signedStoredRecoveryCode(write.storedRecoveryCode),
         })
         if (!verifySignature(fromBase64Url(write.signature), transcript, signingKey)) {
             throw new SyncApiError('not signed by the key on record', 403, 'key_signature_refused')
         }
+        refuseStoreWithoutKey(write.storedRecoveryCode)
         if (onRecord && !onRecord.signingPublicKey) {
             const proof = write.identityProof ? fromBase64Url(write.identityProof) : null
             if (!proof || !(await proofHolds(principalId, onRecord.publicKey, transcript, proof))) {
@@ -296,6 +338,7 @@ export function createFakeSyncServer() {
         }
         const conflict = write.expectedVersion === 0 ? acct.vault !== null : acct.vault?.version !== write.expectedVersion
         if (conflict) throw new SyncApiError('Version conflict', 409, 'version_conflict')
+        applyStoredRecoveryCode(acct, write.storedRecoveryCode, vault)
         acct.vault = { bytes: vault, version: (acct.vault?.version ?? 0) + 1 }
         const unchanged = onRecord?.signingPublicKey && identity && samePublicIdentity({ ...onRecord, signingPublicKey: onRecord.signingPublicKey }, identity)
         if (identity && !unchanged) acct.identities.push(identity)
@@ -336,6 +379,7 @@ export function createFakeSyncServer() {
             expectedVersion: request.expectedVersion,
             vaultHash: await sha256(vault),
             identityHash: await identityHash(identity),
+            storedRecoveryCode: await signedStoredRecoveryCode(request.storedRecoveryCode),
         })
         if (!verifySignature(fromBase64Url(request.signature), transcript, onRecord.signingPublicKey)) {
             throw new SyncApiError('not signed by the key on record', 403, 'key_signature_refused')
@@ -343,7 +387,10 @@ export function createFakeSyncServer() {
         if (!verifySignature(fromBase64Url(request.newSignature), transcript, identity.signingPublicKey)) {
             throw new SyncApiError('not signed by the new key', 400, 'new_identity_signature_refused')
         }
+        refuseStoreWithoutKey(request.storedRecoveryCode)
         if (acct.vault?.version !== request.expectedVersion) throw new SyncApiError('Version conflict', 409, 'version_conflict')
+        // A replacement always changes the code: the new one is stored, or the stored one goes.
+        acct.storedRecoveryCode = typeof request.storedRecoveryCode === 'string' ? { code: request.storedRecoveryCode, lastReadAt: null } : null
         acct.vault = { bytes: vault, version: acct.vault.version + 1 }
         acct.identities.push(identity)
         // Sealed under the vault key this replaces.
@@ -456,7 +503,23 @@ export function createFakeSyncServer() {
                 ({
                     principal: { id: principalId, email: acct.email, name: null, image: null },
                     authentication: { mode: 'standalone' },
+                    recoveryCodeStorage: {
+                        available: recoveryCodeStorage,
+                        stored: acct.storedRecoveryCode !== null,
+                        lastReadAt: acct.storedRecoveryCode?.lastReadAt ?? null,
+                    },
                 }) as unknown as Awaited<ReturnType<SyncApi['me']>>,
+            getStoredRecoveryCode: async () => {
+                if (refusedStoredCode.has(principalId)) throw new SyncApiError('This sign-in cannot read a stored Recovery Code.', 403, STORED_RECOVERY_CODE_REFUSED_CODE)
+                const stored = acct.storedRecoveryCode
+                if (!stored) return null
+                if (!storedCodesReadable) {
+                    throw new SyncApiError('This Sync Server cannot open the Recovery Code it stored.', 503, RECOVERY_CODE_STORAGE_UNAVAILABLE_CODE)
+                }
+                const answer = { code: stored.code, lastReadAt: stored.lastReadAt }
+                stored.lastReadAt = new Date().toISOString()
+                return answer
+            },
             getVault: async () => {
                 if (!acct.vault) return null
                 const identityProofKey = offeredProofKey(principalId)
@@ -540,6 +603,26 @@ export function createFakeSyncServer() {
             account(principalId).identities.push(identity)
         },
         /** Store a vault without any check: what an account from before ADR 0126 left behind. */
+        /** Turn Recovery Code storage on or off, as setting or unsetting the storage key does. */
+        setRecoveryCodeStorage(available: boolean) {
+            recoveryCodeStorage = available
+        },
+        /** Lose the storage key: the server keeps its stored codes and can open none of them. */
+        loseStorageKey() {
+            storedCodesReadable = false
+        },
+        /** Refuse the stored code to this account's sign-in, as the server does to an agent token. */
+        refuseStoredRecoveryCode(principalId: string) {
+            refusedStoredCode.add(principalId)
+        },
+        /** The code the server stores for the account, or null. Reading it here records no read. */
+        storedRecoveryCode(principalId: string): string | null {
+            return accounts.get(principalId)?.storedRecoveryCode?.code ?? null
+        },
+        /** Put a stored code on record without a key write, as nothing on a real server can. */
+        storeRecoveryCodeUnchecked(principalId: string, code: string) {
+            account(principalId).storedRecoveryCode = { code, lastReadAt: null }
+        },
         storeVaultUnchecked(principalId: string, bytes: Uint8Array) {
             const acct = account(principalId)
             acct.vault = { bytes, version: (acct.vault?.version ?? 0) + 1 }

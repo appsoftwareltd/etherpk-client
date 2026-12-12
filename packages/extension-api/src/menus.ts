@@ -105,7 +105,11 @@ export interface ContextMenuItem {
     separatorBefore?: boolean | ((target: MenuTarget) => boolean)
     /** The row deletes or removes something for good, so it is drawn in the danger colour, as the Client's own Delete rows are. */
     danger?: boolean
-    /** Whether the row applies to a target. Absent means every target. */
+    /**
+     * Whether the row applies to a target. Absent means every target. A row is never offered on a
+     * menu raised in the text of a Protected Document (a line, a link, a word, a file link, a table),
+     * and none of its functions is called with one.
+     */
     when?: (target: MenuTarget) => boolean
 }
 
@@ -132,7 +136,8 @@ export interface CommandMenuContext {
      * The concepts a View about one concept can be opened for from the caret, nearest first: the
      * caret line's links, the links above it in the outline, the document's own concept, then the
      * scopes in its name. Names are as written, an alias as the alias. Worked out only when a row
-     * reads it. Absent reads as none.
+     * reads it. Absent reads as none. None in a Protected Document, whose links are never told to
+     * an extension.
      */
     readonly conceptsAtCaret?: readonly string[]
     /**

@@ -29,6 +29,7 @@ import {
 } from '#lib/crypto/index.js'
 import { collectKeyHandouts } from './key-handouts'
 import { NoVaultError } from './recovery-unlock'
+import { signedStoredRecoveryCode, type RecoveryCodeStorage } from './stored-recovery-code'
 import type { KeyReplaceResponse, SyncApi } from './sync-api'
 import { isVersionConflict, updateVault } from './vault-update'
 
@@ -44,8 +45,12 @@ export interface KeyReplacementResult extends Omit<KeyReplaceResponse, 'version'
 export interface PreparedKeyReplacement {
     /** Show this once. Nothing changes until `commit`: the current code and keys work until then. */
     code: string
-    /** Replace the keys. Runs only once the user has confirmed they saved `code`. */
-    commit(): Promise<KeyReplacementResult>
+    /**
+     * Replace the keys. Runs only once the user has confirmed they saved `code`, or chose to have
+     * the Sync Server store it (`storage: 'stored'`, ADR 0237), which sends the code in the
+     * replacement. Without that the server deletes any code it stored: it opened the old keys.
+     */
+    commit(storage?: RecoveryCodeStorage): Promise<KeyReplacementResult>
     /**
      * After `commit` threw: did the replacement land anyway? A request can time out after the
      * server committed it. Resolves to the new vault key when the vault on the server now opens
@@ -73,7 +78,8 @@ export async function prepareKeyReplacement(api: ReplacementApi, heldKey: Uint8A
 
     return {
         code,
-        async commit() {
+        async commit(storage) {
+            const storedRecoveryCode = storage === 'stored' ? code : undefined
             // Copies of graph keys waiting for this account are sealed to the identity being
             // replaced: take them in while this device can still open them.
             await collectKeyHandouts(api, heldKey).catch(() => undefined)
@@ -100,6 +106,7 @@ export async function prepareKeyReplacement(api: ReplacementApi, heldKey: Uint8A
                     expectedVersion: stored.version,
                     vaultHash: await sha256(envelope),
                     identityHash: await identityHash(publicIdentity),
+                    storedRecoveryCode: await signedStoredRecoveryCode(storedRecoveryCode),
                 })
                 try {
                     const { version: _version, ...replaced } = await api.replaceKeys({
@@ -112,6 +119,7 @@ export async function prepareKeyReplacement(api: ReplacementApi, heldKey: Uint8A
                         // The key on record signs it, and the new key proves it is held.
                         signature: toBase64Url(signMessage(transcript, opened.vault.signingPrivateKey!)),
                         newSignature: toBase64Url(signMessage(transcript, signing.privateKey)),
+                        ...(storedRecoveryCode ? { storedRecoveryCode } : {}),
                     })
                     return { ...replaced, vaultKey, fingerprint: await fingerprint(publicIdentity) }
                 } catch (error) {

@@ -59,12 +59,18 @@
          * no Pane is beside another and a link opens as it would without this.
          */
         opensBeside = false,
+        /**
+         * The document the line is quoted from, which a link's menu names (`WikilinkContextMenuTarget.document`),
+         * so an extension's rows are never offered on a link quoted from a [[Protected Document]].
+         */
+        sourceConcept,
     }: {
         text: string;
         matches?: (concept: string) => boolean;
         wikilinkTestId?: string;
         sourcePanelId?: string;
         opensBeside?: boolean;
+        sourceConcept?: string;
     } = $props();
 
     const parts = $derived(inlineParts(text));
@@ -114,7 +120,8 @@
         return (node: HTMLElement) =>
             attachContextMenu(node, () => {
                 const panelId = panelToOpenBeside(sourcePanelId);
-                return panelId === undefined ? { kind: "wikilink", concept } : { kind: "wikilink", concept, panelId };
+                const from = sourceConcept === undefined ? {} : { document: sourceConcept };
+                return panelId === undefined ? { kind: "wikilink", concept, ...from } : { kind: "wikilink", concept, panelId, ...from };
             });
     }
 

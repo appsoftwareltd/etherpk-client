@@ -427,6 +427,68 @@ describe("an extension's editor, dialogs and frames", () => {
         expect(drawn.destroy).toHaveBeenCalledTimes(1)
     })
 
+    it('draws no embedded editor on a task of a Protected Document, and answers no text from a document protected since', () => {
+        const { context, services } = setUp()
+        const protectedNow = new Set(['Shed'])
+        services.isProtected = (concept) => protectedNow.has(concept)
+        const part = (document: string) => ({ source: { kind: 'task' as const, document, line: 2, part: 'description' as const }, label: 'Description', heightKey: 'description' })
+
+        expect(() => context.embeddedEditors.mount({} as HTMLElement, part('Shed'))).toThrow('An embedded editor cannot show a task of a Protected Document.')
+        expect(services.embeddedEditors.mount).not.toHaveBeenCalled()
+
+        const editor = context.embeddedEditors.mount({} as HTMLElement, part('Kitchen'))
+        const drawn = vi.mocked(services.embeddedEditors.mount).mock.results[0].value as { text: ReturnType<typeof vi.fn>; shownLine: ReturnType<typeof vi.fn> }
+        drawn.text.mockReturnValue('- water the beans')
+        drawn.shownLine.mockReturnValue({ line: 2, text: 'water the beans' })
+        expect(editor.text()).toBe('- water the beans')
+        expect(editor.shownLine()).toEqual({ line: 2, text: 'water the beans' })
+
+        // The person protects the document while the editor is drawn.
+        protectedNow.add('Kitchen')
+        expect(editor.text()).toBe('')
+        expect(editor.shownLine()).toBeNull()
+    })
+
+    it('draws an embedded editor on a draft whatever is protected: a draft is the extension’s own text', () => {
+        const { context, services } = setUp()
+        services.isProtected = () => true
+        const options = { source: { kind: 'draft' as const, text: '- water the beans' }, label: 'Notes', heightKey: 'notes' }
+        context.embeddedEditors.mount({} as HTMLElement, options)
+        expect(services.embeddedEditors.mount).toHaveBeenCalledTimes(1)
+    })
+
+    it('offers its Context Menu rows on a link in a document, and not on one in a Protected Document', () => {
+        const { context, services, contributions } = setUp()
+        services.isProtected = (concept) => concept === 'Shed'
+        const seen: unknown[] = []
+        context.contextMenu.register({
+            id: 'graph-view.showConcept',
+            command: 'graph-view.showConcept',
+            label: (target) => (seen.push(target), 'Show in Graph View'),
+            when: (target) => (seen.push(target), target.kind === 'wikilink'),
+        })
+        const link = (document: string) => ({ kind: 'wikilink' as const, concept: 'Garden', panelId: 'p1', line: { concept: document, panelId: 'p1', line: 3, text: '- see [[Garden]]' } })
+
+        expect(listContextMenuItems(contributions, link('Kitchen')).map((row) => row.label)).toEqual(['Show in Graph View'])
+        expect(seen).toEqual([link('Kitchen'), link('Kitchen')])
+
+        seen.length = 0
+        expect(listContextMenuItems(contributions, link('Shed'))).toEqual([])
+        expect(seen).toEqual([])
+    })
+
+    it('tells its Command Menu rows no concept at the caret in a Protected Document', () => {
+        const { context, services, contributions } = setUp()
+        services.isProtected = (concept) => concept === 'Shed'
+        const seen: (readonly string[] | undefined)[] = []
+        context.commandMenu.register({ id: 'graph-view.insert', title: 'Graph', command: 'graph-view.openWhole', when: (menu) => (seen.push(menu.conceptsAtCaret), true) })
+        const menu = { inTable: false, tableInsertable: true, bodyWritable: true, conceptsAtCaret: ['Garden'] }
+
+        expect(commandMenuItemsInOrder(contributions)[0].when?.(menu)).toBe(true)
+        expect(commandMenuItemsInOrder(contributions)[0].when?.({ ...menu, protectedDocument: true })).toBe(true)
+        expect(seen).toEqual([['Garden'], []])
+    })
+
     it('asks for a date in the calendar the Client draws beside the element it names', async () => {
         const { context, client } = setUp()
         const anchor = {} as HTMLElement

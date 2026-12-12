@@ -7,6 +7,20 @@ import { clampAppHeight } from './app-block'
 /** The mark every message carries, so other messages on the page are passed over. */
 export const APP_MESSAGE_MARK = 1
 
+/**
+ * The origin a message from an App Frame arrives with. A document with no origin is written "null",
+ * and the page an App Frame opens has none, because its own response sandboxes it.
+ */
+export const APP_FRAME_ORIGIN = 'null'
+
+/**
+ * Whether a message that arrived with `origin` is an App Frame's. A page in the frame that speaks
+ * from any origin came without its sandbox, and must never be handed an app.
+ */
+export function fromAppFrame(origin: string): boolean {
+    return origin === APP_FRAME_ORIGIN
+}
+
 /** The longest error text kept from an app. */
 export const APP_ERROR_MAX = 300
 

@@ -33,6 +33,7 @@
         otherServerHeld = false,
         onconfirm,
         oncancel,
+        onback,
     }: {
         code: string;
         /** The Sync Server whose account this code unlocks. */
@@ -56,8 +57,13 @@
          */
         reason?: string;
         onconfirm: () => void;
-        /** Regenerate only: dismiss without retiring the current code. */
+        /** Regenerate and replace only: dismiss without retiring the current code. */
         oncancel?: () => void;
+        /**
+         * Set when the person chose to save the code on the choice screen before this (ADR 0237):
+         * go back to that choice. Nothing has been written, so going back loses nothing.
+         */
+        onback?: () => void;
     } = $props();
 
     let open = $state(true);
@@ -114,6 +120,11 @@
     function cancel() {
         open = false;
         oncancel?.();
+    }
+
+    function back() {
+        open = false;
+        onback?.();
     }
 </script>
 
@@ -189,6 +200,12 @@
         <!-- Both labels say what they do to the keys, so together they are wider than the dialog:
              the buttons stack, and on a narrow phone the confirm's label takes a second line. -->
         <div class="flex min-w-0 flex-wrap justify-end gap-2">
+            {#if onback}
+                <!-- At the far side from the confirm, so it is not taken for the way forward. -->
+                <button type="button" onclick={back} data-testid="recovery-back" class="gk-button mr-auto max-w-full whitespace-normal">
+                    Back
+                </button>
+            {/if}
             {#if oncancel}
                 <button
                     type="button"

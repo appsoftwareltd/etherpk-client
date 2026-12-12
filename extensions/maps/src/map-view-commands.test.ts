@@ -63,7 +63,7 @@ describe("a wikilink's Open Map View row", () => {
         const maps = setup({ desktop: false })
         // An alias, resolved to its page, as following the link would.
         maps.concepts.canonicalName = (name) => (name === 'camping' ? 'Campsites' : name)
-        const link = { kind: 'wikilink', concept: 'camping', panelId: 'document:Trips' } as const
+        const link = { kind: 'wikilink', concept: 'camping', panelId: 'document:Trips', document: 'Trips' } as const
         const row = listContextMenuItems(maps.contributions, link).find((r) => r.label === 'Open Map View')
         expect(row?.icon).toBe('maps.map')
         await maps.commands.execute(row!.command, link)

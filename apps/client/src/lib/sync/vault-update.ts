@@ -26,6 +26,7 @@ import {
     toBase64Url,
 } from '#lib/crypto/index.js'
 import { NoVaultError } from './recovery-unlock'
+import { signedStoredRecoveryCode, type StoredRecoveryCodeRequest } from './stored-recovery-code'
 import { SyncApiError, type SyncApi } from './sync-api'
 
 /** How many times a change is applied to a newer vault after other devices' writes before giving up. */
@@ -65,6 +66,11 @@ export async function writeSignedVault(
          * that identity has no signing key. A write that publishes the identity then carries the proof.
          */
         identityProofKey?: Uint8Array
+        /**
+         * The Recovery Code for the server to store with this write (ADR 0237), or null to delete
+         * the one the server stores. Left out, the write says nothing about the stored code.
+         */
+        storedRecoveryCode?: StoredRecoveryCodeRequest
     },
 ): Promise<{ vault: KeyVault; vaultKey: Uint8Array; version: number }> {
     const signed = withSigningKey(vault)
@@ -75,6 +81,7 @@ export async function writeSignedVault(
         expectedVersion: options.expectedVersion,
         vaultHash: await sha256(envelope),
         identityHash: identity ? await identityHash(identity) : null,
+        storedRecoveryCode: await signedStoredRecoveryCode(options.storedRecoveryCode),
     })
     // An identity published before signing keys gets its first one only with proof that this
     // device holds the identity's X25519 private key, which nothing else on record can show.
@@ -90,6 +97,7 @@ export async function writeSignedVault(
             : {}),
         signature: toBase64Url(signMessage(transcript, signed.vault.signingPrivateKey!)),
         ...(identityProof ? { identityProof: toBase64Url(identityProof) } : {}),
+        ...(options.storedRecoveryCode !== undefined ? { storedRecoveryCode: options.storedRecoveryCode } : {}),
     })
     return { vault: signed.vault, vaultKey, version }
 }
@@ -105,6 +113,8 @@ export interface VaultChange {
     seal?(vault: KeyVault, read: { envelope: Uint8Array; opened: OpenedVault }): Promise<EncryptedVault>
     /** Publish the vault's identity with this write, as the own-key check does to repair the directory. */
     publishIdentity?: boolean
+    /** What the write says about the Recovery Code the server stores (`writeSignedVault`). */
+    storedRecoveryCode?: StoredRecoveryCodeRequest
 }
 
 /** The vault as the server holds it now, opened with the key this device holds. */
@@ -171,6 +181,7 @@ export async function updateVault(
                 seal: (vault) => (change.seal ? change.seal(vault, { envelope, opened }) : reencryptVault(vault, envelope, opened)),
                 publishIdentity: change.publishIdentity,
                 identityProofKey,
+                storedRecoveryCode: change.storedRecoveryCode,
             })
             return { vault: written.vault, vaultKey: written.vaultKey, principalId, written: true }
         } catch (error) {

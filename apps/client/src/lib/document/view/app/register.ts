@@ -3,6 +3,7 @@
  * it needs from the open graph. A core block, registered by the Client and never by an extension:
  * `app` is one of the words no extension may take (`CLIENT_FENCE_WORDS`).
  */
+import { isNativeApp } from '#lib/native/bridge.js'
 import type { ContributionRegistry } from '#lib/surface/index.js'
 import { currentWorkspaceServices, workspaceService } from '#lib/workspace/workspace-services.js'
 
@@ -33,5 +34,5 @@ export function registerAppBlock(registry: ContributionRegistry, overrides: Part
         graphId: () => currentWorkspaceServices()?.graphId,
         api: () => workspaceService('syncServer')?.()?.api ?? null,
     })
-    return registerInteractiveFence(registry, APP_FENCE_INFO, createAppFence({ assets: () => tryGetActiveAssetStore(), shared, memory, ...overrides }))
+    return registerInteractiveFence(registry, APP_FENCE_INFO, createAppFence({ assets: () => tryGetActiveAssetStore(), shared, memory, nativeApp: isNativeApp, ...overrides }))
 }

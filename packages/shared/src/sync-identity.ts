@@ -62,16 +62,43 @@ function lengthPrefixed(...parts: Uint8Array[]): Uint8Array {
 }
 
 /**
+ * What a key write does to the account's Stored Recovery Code (ADR 0237), as its signature covers
+ * it: store the code with this SHA-256 (of the code's UTF-8 bytes as sent), or delete the one on
+ * record. A write that says nothing about the stored code has no such field.
+ */
+export type StoredRecoveryCodeSigned = { codeHash: Uint8Array } | 'delete'
+
+/** Starts the fields a key write's transcript ends with when the write stores a Recovery Code. */
+export const STORED_RECOVERY_CODE_STORE_LABEL = 'etherpk/stored-recovery-code/store'
+
+/** The field a key write's transcript ends with when the write deletes the stored Recovery Code. */
+export const STORED_RECOVERY_CODE_DELETE_LABEL = 'etherpk/stored-recovery-code/delete'
+
+/**
+ * The fields a transcript ends with for a write that changes the Stored Recovery Code. A write
+ * that leaves it alone adds none, so its transcript is the one every Client has always signed.
+ * The added fields each carry their length, so a transcript with them never equals one without.
+ */
+function storedRecoveryCodeFields(change: StoredRecoveryCodeSigned | null | undefined): Uint8Array[] {
+    if (!change) return []
+    if (change === 'delete') return [utf8(STORED_RECOVERY_CODE_DELETE_LABEL)]
+    return [utf8(STORED_RECOVERY_CODE_STORE_LABEL), change.codeHash]
+}
+
+/**
  * What a key write is signed over: the account, the vault version the write replaces, the
  * SHA-256 of the new vault envelope, and the identity hash of the identity published with it
  * (empty when the write publishes none). The version makes each signature good for one write
- * only: once it lands the version moves on, so a captured request cannot be sent again.
+ * only: once it lands the version moves on, so a captured request cannot be sent again. A write
+ * that stores or deletes the account's Recovery Code (ADR 0237) says so in the fields after
+ * those, so nobody can add a code to a signed write or take one out of it.
  */
 export function keyWriteTranscript(fields: {
     principalId: string
     expectedVersion: number
     vaultHash: Uint8Array
     identityHash: Uint8Array | null
+    storedRecoveryCode?: StoredRecoveryCodeSigned | null
 }): Uint8Array {
     if (!Number.isSafeInteger(fields.expectedVersion) || fields.expectedVersion < 0) {
         throw new RangeError(`expectedVersion must be a whole number, not ${fields.expectedVersion}`)
@@ -82,6 +109,7 @@ export function keyWriteTranscript(fields: {
         utf8(String(fields.expectedVersion)),
         fields.vaultHash,
         fields.identityHash ?? new Uint8Array(0),
+        ...storedRecoveryCodeFields(fields.storedRecoveryCode),
     )
 }
 
@@ -108,13 +136,15 @@ export function settingsVaultWriteTranscript(fields: { principalId: string; expe
  * the SHA-256 of the vault under its new vault key, and the identity hash of the new identity. The
  * signing key on record signs it, which only a device holding the current keys can do, and the
  * new signing key signs it too, which proves the account holds the key it registers. Its own label
- * keeps a replacement and an ordinary key write from passing as each other.
+ * keeps a replacement and an ordinary key write from passing as each other. A replacement that
+ * stores the new Recovery Code (ADR 0237) says so in the fields after those, as a key write does.
  */
 export function keyReplaceTranscript(fields: {
     principalId: string
     expectedVersion: number
     vaultHash: Uint8Array
     identityHash: Uint8Array
+    storedRecoveryCode?: StoredRecoveryCodeSigned | null
 }): Uint8Array {
     if (!Number.isSafeInteger(fields.expectedVersion) || fields.expectedVersion < 1) {
         throw new RangeError(`expectedVersion must be a positive whole number, not ${fields.expectedVersion}`)
@@ -125,6 +155,7 @@ export function keyReplaceTranscript(fields: {
         utf8(String(fields.expectedVersion)),
         fields.vaultHash,
         fields.identityHash,
+        ...storedRecoveryCodeFields(fields.storedRecoveryCode),
     )
 }
 

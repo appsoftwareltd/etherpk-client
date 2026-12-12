@@ -5,6 +5,24 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+- **Have the Sync Server store your Recovery Code.** On a Sync Server that offers it, EtherPK asks
+  where to keep a Recovery Code each time one is issued: keep the code yourself, as before, or have
+  the server store it. With a stored code, a device you sign in on unlocks your Encryption Keys with
+  no code to type, and **Show Recovery Code** on the Sync tab shows the code again. The server then
+  holds what opens your synced graphs, so whoever runs the server could read them. **Change where
+  the Recovery Code is kept** changes your choice, and the owner of a shared graph sees which
+  members have a stored code. The Headless Client's `login` says where to see a stored code, which
+  an agent is never given. The user docs page Stored Recovery Code has the full account.
+- **Fixes.**
+  - In a Protected Document, the menu on a link, a line or a misspelt word no longer lists the rows
+    extensions add, such as **Open Kanban Board** and **Show in Graph View**, and an extension's row
+    in the `/` menu names no linked concept. Extensions are told nothing of a Protected Document's
+    text. The menu on the document's tab is as it was.
+  - An app in a document starts when the browser has no network. Its frame stayed empty until the
+    connection was back.
+
 ## 1.16.1 - 2026-12-11
 
 - **Fixes.**

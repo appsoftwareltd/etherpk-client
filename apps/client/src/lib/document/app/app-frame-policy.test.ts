@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { APP_FRAME_ALLOW, APP_FRAME_PAGE, APP_FRAME_PATH, APP_FRAME_SANDBOX, appDocumentPolicy, appFrameHeaders, appFramePolicy } from './app-frame-policy'
+import { APP_FRAME_ALLOW, APP_FRAME_PAGE, APP_FRAME_PATH, APP_FRAME_SANDBOX, appDocumentPolicy, appFrameHeaders, appFramePolicy, appFrameSandboxAttribute } from './app-frame-policy'
 
 const directives = (policy: string) => new Map(policy.split('; ').map((directive) => [directive.split(' ')[0], directive.split(' ').slice(1)]))
 
@@ -28,6 +28,13 @@ describe('the policy of an App Frame', () => {
     it('runs script from the block and from the blob addresses of kept imports, and never evaluates text', () => {
         expect(directives(appFramePolicy()).get('script-src')).toEqual(["'unsafe-inline'", 'blob:'])
         expect(appFramePolicy()).not.toContain('unsafe-eval')
+    })
+
+    it('leaves the frame no attribute in a browser, where the page’s own answer sandboxes it, and keeps the attribute in a Native App', () => {
+        // A browser asks no service worker for the page of a frame whose attribute leaves it no origin.
+        expect(appFrameSandboxAttribute({ nativeApp: false })).toBeNull()
+        expect(appFrameSandboxAttribute({ nativeApp: true })).toBe(APP_FRAME_SANDBOX)
+        expect(directives(appFramePolicy()).get('sandbox')).toEqual(['allow-scripts'])
     })
 
     it('lets only the Client frame the page', () => {

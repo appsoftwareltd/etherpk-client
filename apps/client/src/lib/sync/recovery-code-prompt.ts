@@ -9,9 +9,15 @@
  * route - so the prompt has to be answerable from any route too, exactly like the
  * device-approval prompt it sits beside in the app shell.
  *
+ * On a Sync Server that stores Recovery Codes the prompt opens with a choice (ADR 0237): save
+ * the code, or have the server store it. `commit` is told the choice, and makes it part of the
+ * write that makes the code the working one. A person who has the server store the code is never
+ * shown it here.
+ *
  * A plain observable rather than a `$state` rune, matching `asset-picker.ts`: the callers
  * are module code outside any component.
  */
+import type { RecoveryCodeStorage, RecoveryCodeStorageOffer } from './stored-recovery-code'
 
 export interface PendingRecoveryCode {
     /** The code to display. */
@@ -32,10 +38,22 @@ export interface PendingRecoveryCode {
     /** That account's address, when it has one to name. */
     account?: string | null
     /**
-     * Makes the code real: writes the vault (first), re-wraps it under this code (regenerate),
-     * or replaces the keys (replace).
+     * The choice of where to keep the code, on a Sync Server that stores codes (ADR 0237). With
+     * it the prompt opens on the choice. Without it the person saves the code, as before.
      */
-    commit: () => Promise<void>
+    storage?: RecoveryCodeStorageOffer & {
+        /**
+         * What continuing does to the code and keys in use, shown once the person picks storage:
+         * a regenerate and a replace say it above the code on the other path (`reason`), and this
+         * path shows no code.
+         */
+        storedNote?: string
+    }
+    /**
+     * Makes the code real: writes the vault (first), re-wraps it under this code (regenerate),
+     * or replaces the keys (replace). `storage` is the person's choice, when one was offered.
+     */
+    commit: (storage?: RecoveryCodeStorage) => Promise<void>
     /** Runs after a successful commit; receives the commit's error instead if it threw. */
     then?: (error?: Error) => void
     /** Regenerate and replace only: dismiss without committing. Nothing changes. */
@@ -70,15 +88,16 @@ export function promptRecoveryCode(prompt: PendingRecoveryCode): void {
 
 /**
  * The dialog's confirm: run the deferred commit, then hand control back. Clears the prompt
- * first so a slow `putVault` cannot leave the code on screen looking unanswered.
+ * first so a slow `putVault` cannot leave the code on screen looking unanswered. `storage` is
+ * where the person chose to keep the code, when the prompt offered a choice.
  */
-export async function confirmRecoveryCode(): Promise<void> {
+export async function confirmRecoveryCode(storage?: RecoveryCodeStorage): Promise<void> {
     if (state.code === null) return
     const { commit, then } = state
     state = { code: null }
     emit()
     try {
-        await commit()
+        await commit(storage)
     } catch (err) {
         then?.(err as Error)
         return

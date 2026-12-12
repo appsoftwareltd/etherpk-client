@@ -18,8 +18,8 @@ import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 
 import { APP_HEIGHT_DEFAULT, APP_IMPORT_MAX_BYTES, type AppImport, type AppSource, readAppSource } from '../../app/app-block'
 import { APP_COLOURS_DARK, APP_COLOURS_LIGHT, type AppColours, buildAppDocument } from '../../app/app-document'
-import { APP_FRAME_ALLOW, APP_FRAME_PATH, APP_FRAME_SANDBOX } from '../../app/app-frame-policy'
-import { appDocumentMessage, readAppFrameMessage } from '../../app/app-frame-protocol'
+import { APP_FRAME_ALLOW, APP_FRAME_PATH, appFrameSandboxAttribute } from '../../app/app-frame-policy'
+import { appDocumentMessage, fromAppFrame, readAppFrameMessage } from '../../app/app-frame-protocol'
 import { AppImportError, checkImportFile, importFileName, importTooLarge, readAppModules } from '../../app/app-imports'
 import type { InteractiveFence, InteractiveFenceContext, InteractiveFenceInfo, InteractiveFenceView } from '../augmentations/interactive-fence-contract'
 import { APP_SETTLE_MS, type AppRunMemory, appFingerprint } from './app-run-memory'
@@ -34,6 +34,8 @@ export interface AppFenceDeps {
     shared: GraphSharing
     /** What this device remembers of the graph's apps (app-run-memory.ts). */
     memory(): AppRunMemory
+    /** Whether this is a Native App, whose shell answers for the frame's page. In a browser the service worker does. */
+    nativeApp?(): boolean
     /** Fetch a library to keep. The browser's `fetch`, unless a test hands in another. */
     fetchImport?(address: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>
 }
@@ -46,6 +48,9 @@ const APP_BLOCK_BORDER = 2
 const RESTART_MS = 400
 /** How long the frame's page may take to say it is ready. */
 const FRAME_READY_MS = 15_000
+/** Said in place of an app whose frame's page came without its sandbox. */
+const FRAME_NOT_SANDBOXED =
+    'This app was not started. The frame an app runs in loaded without the limits that keep the app away from your notes. Reload the page. If the app still does not start, tell the person who runs this EtherPK.'
 /** The least time between two changes of a frame's height, and how many changes a frame may make in a while before it stops following. */
 const HEIGHT_EVERY_MS = 150
 const HEIGHT_CHANGES_MAX = 8
@@ -333,7 +338,10 @@ class AppBlockView implements InteractiveFenceView {
         this.handover = buildAppDocument(source, { modules, theme: this.context.dark ? 'dark' : 'light', colours: coloursAround(this.root, this.context.dark) })
         if (this.fingerprint !== null) this.deps.memory().starting(this.fingerprint)
         const frame = element('iframe', 'gk-app-frame')
-        frame.setAttribute('sandbox', APP_FRAME_SANDBOX)
+        // No attribute in a browser, so the service worker answers for the page and the app starts
+        // with no network. The page's own response sandboxes it, and `onMessage` checks that it did.
+        const sandbox = appFrameSandboxAttribute({ nativeApp: this.deps.nativeApp?.() ?? false })
+        if (sandbox !== null) frame.setAttribute('sandbox', sandbox)
         frame.setAttribute('allow', APP_FRAME_ALLOW)
         frame.setAttribute('referrerpolicy', 'no-referrer')
         frame.setAttribute('data-testid', 'app-frame')
@@ -348,6 +356,12 @@ class AppBlockView implements InteractiveFenceView {
 
     private readonly onMessage = (event: MessageEvent): void => {
         if (!this.frame || !event.source || event.source !== this.frame.contentWindow) return
+        if (!fromAppFrame(event.origin)) {
+            // Before the hand-over this is the frame's own page, come without its sandbox. Afterwards
+            // it is wherever the app sent its frame, which is told nothing and heard no further.
+            if (this.handover !== null) this.refuseFrame(event.origin)
+            return
+        }
         const message = readAppFrameMessage(event.data)
         if (!message) return
         if (message.type === 'ready') this.handOver(this.frame)
@@ -363,6 +377,17 @@ class AppBlockView implements InteractiveFenceView {
         // The frame has no origin, which no target origin can name. It is this page's own frame.
         frame.contentWindow?.postMessage(appDocumentMessage(this.handover), '*')
         this.handover = null
+    }
+
+    /**
+     * The page in the frame has an origin, so its response did not sandbox it: a server between the
+     * Client and the person changed its headers. An app handed to it would run as the Client does, so
+     * the frame goes and nothing is handed over.
+     */
+    private refuseFrame(origin: string): void {
+        console.error(`[app] The page at ${APP_FRAME_PATH} loaded with the origin ${origin}, so without the sandbox of its Content-Security-Policy. No app was handed to that page.`)
+        // The frame did not stop the page, so its mark goes with it.
+        this.showProblem(FRAME_NOT_SANDBOXED, true)
     }
 
     private appStarted(): void {

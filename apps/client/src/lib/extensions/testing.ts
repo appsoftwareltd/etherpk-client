@@ -56,6 +56,7 @@ export function fakeGraphServices(graphId = 'g1') {
         },
         notify: vi.fn(),
         menuTask: () => null,
+        isProtected: () => false,
         documents: {
             list: vi.fn(async () => ({ documents: [], total: 0, hasMore: false })),
             read: vi.fn(async () => null),

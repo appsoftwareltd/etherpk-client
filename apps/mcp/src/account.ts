@@ -20,11 +20,16 @@ export interface HeadlessAccount {
     readonly principal: { id: string; email: string | null; name: string | null }
     /** The EtherPK Client for this deployment, when the Server declares one (older ones do not). */
     readonly clientUrl: string | null
+    /**
+     * True when the Sync Server stores the account's Recovery Code (ADR 0237). An agent token is
+     * never given the code: the person shows it in EtherPK and types it at `login`.
+     */
+    readonly recoveryCodeStored: boolean
     /** A token source for one graph, re-minted on every reconnect (a session outlives a token). */
     tokenFor(graphId: string): SyncTokenSource
 }
 
-export function createHeadlessAccount(config: Pick<ServerCredentials, 'syncServer' | 'pat'>): Omit<HeadlessAccount, 'principal' | 'clientUrl'> {
+export function createHeadlessAccount(config: Pick<ServerCredentials, 'syncServer' | 'pat'>): Omit<HeadlessAccount, 'principal' | 'clientUrl' | 'recoveryCodeStored'> {
     const api = createSyncApi({ baseUrl: config.syncServer, token: config.pat })
     return {
         api,
@@ -49,6 +54,7 @@ export async function connectAccount(config: Pick<ServerCredentials, 'syncServer
         ...account,
         principal: { id: me.principal.id, email: me.principal.email, name: me.principal.name },
         clientUrl: me.clientUrl ?? null,
+        recoveryCodeStored: me.recoveryCodeStorage?.stored === true,
     }
 }
 

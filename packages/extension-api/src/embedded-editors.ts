@@ -35,7 +35,7 @@ export type EmbeddedEditorSource =
       }
     | {
           kind: 'task'
-          /** The task's document, by its concept. */
+          /** The task's document, by its concept. Never a Protected Document: `mount` throws for one. */
           document: string
           /** The task's line in the document's body, from 0, frontmatter left out: as the index counts lines. */
           line: number
@@ -97,11 +97,15 @@ export interface MountedEmbeddedEditor {
      * changed, when it shows nothing yet: a part whose lines have not arrived, or have gone.
      */
     focus(): boolean
-    /** The draft's text, or the lines a task's part shows now. Empty once destroyed. */
+    /**
+     * The draft's text, or the lines a task's part shows now. Empty once destroyed, and for a task
+     * whose document has been protected since the editor was drawn.
+     */
     text(): string
     /**
      * Where the task is now, for a task's part: its line in the document's body, from 0, and its line's
-     * words. Null for a draft, or when the line no longer holds the task.
+     * words. Null for a draft, when the line no longer holds the task, or when its document has been
+     * protected since.
      */
     shownLine(): { line: number; text: string } | null
     /**
@@ -126,7 +130,7 @@ export interface ExtensionEmbeddedEditors {
      * Draw an embedded editor into `element`, which is empty and the extension's alone. The editor is
      * styled by the Client's own stylesheet, so it draws in the page: in a compiled-in extension, in a
      * loaded one with page isolation, or in a dialog frame. The Client takes it away when the
-     * extension stops. Throws for options it cannot draw.
+     * extension stops. Throws for options it cannot draw, and for a task of a Protected Document.
      */
     mount(element: HTMLElement, options: EmbeddedEditorOptions): MountedEmbeddedEditor
 }

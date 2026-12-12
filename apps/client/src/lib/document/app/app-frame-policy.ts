@@ -4,9 +4,11 @@
  * An App Block is anyone's script. A member of a shared graph, an import or an agent can write one, so
  * the frame is built for a hostile app:
  *
- * - **No origin.** The frame is sandboxed without `allow-same-origin`, in its `sandbox` attribute and
- *   again in the page's own response. Its document has an opaque origin: no storage, no cookies, and no
- *   way to read the page around it.
+ * - **No origin.** The page's own response sandboxes it without `allow-same-origin`, so its document
+ *   has an opaque origin: no storage, no cookies, and no way to read the page around it. The Client
+ *   hands a document only to a frame that speaks with no origin (`fromAppFrame`, app-frame-protocol.ts).
+ *   In a Native App and on a published page the frame's `sandbox` attribute says the same again
+ *   ({@link appFrameSandboxAttribute}).
  * - **No network.** `default-src 'none'` and `connect-src 'none'`. Script runs from the block itself
  *   (`'unsafe-inline'`) and from `blob:` addresses the frame makes of the app's kept imports, and from
  *   nowhere else.
@@ -16,7 +18,8 @@
  *   cannot hand them back. DNS prefetching is another, and the page and the document turn it off.
  * - **No way out.** No popups, forms, downloads, dialogs or navigation of the page around it. In the
  *   Client the app cannot navigate its own frame away either: the Client's `frame-src` decides where a
- *   frame may go, and it names the Client's own origin and two video players.
+ *   frame may go, and it names the Client's own origin and two video players. Every page of the
+ *   Client but this one and the page an EBook reads in refuses to be framed (`frame-ancestors 'none'`).
  *
  * A published page has no response headers of its own, so there the same directives go in a `meta` tag
  * inside the app's document and the `sandbox` attribute does the rest.
@@ -25,8 +28,20 @@
 /** The page an App Frame opens, on the Client's own origin. It takes one document from the Client and becomes it. */
 export const APP_FRAME_PATH = '/__etherpk-app/frame.html'
 
-/** The frame's `sandbox` attribute, in the Client and on a published page. Scripts, and nothing else. */
+/** What an App Frame is sandboxed to, in the page's response and in a `sandbox` attribute. Scripts, and nothing else. */
 export const APP_FRAME_SANDBOX = 'allow-scripts'
+
+/**
+ * The `sandbox` attribute of the frame in the Client, or null where the frame carries none.
+ *
+ * A browser asks no service worker for the page of a frame whose attribute leaves it no origin, so
+ * with the attribute an app would not start with no network. In a browser the frame carries none:
+ * the page's response sandboxes it ({@link appFramePolicy}), and the worker answers for the page. The
+ * shell of a Native App answers for the page whatever the frame carries, so there the attribute stays.
+ */
+export function appFrameSandboxAttribute(place: { nativeApp: boolean }): string | null {
+    return place.nativeApp ? APP_FRAME_SANDBOX : null
+}
 
 /** The frame's `allow` attribute: no camera, microphone, location or any other permission. */
 export const APP_FRAME_ALLOW = ''
@@ -50,7 +65,7 @@ const APP_DIRECTIVES = [
 /** The policy of the page at {@link APP_FRAME_PATH}, in its response. */
 export function appFramePolicy(): string {
     return [
-        // The response sandboxes itself too, so the page has no origin even if it is opened without the attribute.
+        // The response sandboxes itself: in a browser the frame has no `sandbox` attribute to do it.
         `sandbox ${APP_FRAME_SANDBOX}`,
         ...APP_DIRECTIVES,
         // Only the Client can frame it, so only the Client can hand it an app.

@@ -23,6 +23,7 @@
  */
 import type {
     CommandBarButton,
+    CommandMenuContext,
     CommandMenuItem,
     ContextMenuItem,
     ExtensionContext,
@@ -32,6 +33,7 @@ import type {
     GraphSidebarButton,
     IconMarkup,
     InlinePanel,
+    MenuTarget,
     ViewContribution,
 } from '@appsoftwareltd/etherpk-extension-api'
 import { CLIENT_COMMANDS } from '@appsoftwareltd/etherpk-extension-api'
@@ -54,6 +56,7 @@ import type { EventName } from '#lib/surface/index.js'
 import { type CatalogueEntry, comesWithEtherpk } from './catalogue'
 import { toInteractiveFence } from './fence-widgets'
 import { buildFrame } from './frames'
+import { commandMenuContextForExtension, targetFromProtectedDocument } from './protected-reach'
 import { type ContextLifecycle, extensionPersonStorage, extensionSettings } from './person-scoped'
 import type { ClientServices, GraphServices } from './services'
 
@@ -224,7 +227,17 @@ export function createScopedContext(
                 own('Context Menu row', item.id)
                 runs(`Context Menu row "${item.id}"`, item.command)
                 if (disposed) return noop
-                const row = { ...item, icon: icon(item.icon) } as unknown as ClientContextMenuItem
+                // Never a target raised in a Protected Document's text: the row is not offered on one,
+                // and none of its functions is called with it (`protected-reach.ts`).
+                const kept = (target: unknown) => targetFromProtectedDocument(target, (concept) => graph.isProtected(concept))
+                const { when, label, separatorBefore } = item
+                const row = {
+                    ...item,
+                    icon: icon(item.icon),
+                    when: (target: MenuTarget) => !kept(target) && (when?.(target) ?? true),
+                    label: typeof label === 'function' ? (target: MenuTarget) => (kept(target) ? '' : label(target)) : label,
+                    separatorBefore: typeof separatorBefore === 'function' ? (target: MenuTarget) => !kept(target) && separatorBefore(target) : separatorBefore,
+                } as unknown as ClientContextMenuItem
                 return keep(registerContextMenuItem(graph.contributions, row))
             },
             taskOf: (target) => graph.menuTask(target),
@@ -234,7 +247,15 @@ export function createScopedContext(
                 own('Command Menu row', item.id)
                 runs(`Command Menu row "${item.id}"`, item.command)
                 if (disposed) return noop
-                const row = { ...item, icon: icon(item.icon) } as ClientCommandMenuItem
+                // In a Protected Document the row is told no concept at the caret, which the menu reads
+                // from the document's text (`protected-reach.ts`).
+                const { when, detail } = item
+                const row = {
+                    ...item,
+                    icon: icon(item.icon),
+                    ...(when ? { when: (menu: CommandMenuContext) => when(commandMenuContextForExtension(menu)) } : {}),
+                    ...(typeof detail === 'function' ? { detail: (menu: CommandMenuContext) => detail(commandMenuContextForExtension(menu)) } : {}),
+                } as ClientCommandMenuItem
                 return keep(registerCommandMenuItem(graph.contributions, row))
             },
         },
@@ -349,13 +370,21 @@ export function createScopedContext(
         // stops, so an editor it forgot holds no document open.
         embeddedEditors: {
             mount(element, options) {
+                // A task's part is the document's own lines, so never a Protected Document's: the
+                // editor would draw them in the extension's element and `text()` would answer them.
+                // A draft is the extension's own text.
+                const source = options?.source
+                const document = source?.kind === 'task' && typeof source.document === 'string' ? source.document : null
+                const isProtected = () => document !== null && graph.isProtected(document)
+                if (isProtected()) throw new Error('An embedded editor cannot show a task of a Protected Document.')
                 const mounted = graph.embeddedEditors.mount(element, options)
                 const destroy = keep(() => mounted.destroy())
                 return {
                     set: (changes) => mounted.set(changes),
                     focus: () => mounted.focus(),
-                    text: () => mounted.text(),
-                    shownLine: () => mounted.shownLine(),
+                    // Asked again at each read: the person may protect the document while the editor is drawn.
+                    text: () => (isProtected() ? '' : mounted.text()),
+                    shownLine: () => (isProtected() ? null : mounted.shownLine()),
                     addFile: () => mounted.addFile(),
                     destroy,
                 }

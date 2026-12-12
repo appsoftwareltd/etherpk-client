@@ -429,6 +429,8 @@
             notify: (text) => console.debug(text),
             // The harness raises no menus on tasks.
             menuTask: () => null,
+            // The harness holds no Protected Document.
+            isProtected: () => false,
             // The harness's documents are its index fixtures (ADR 0147).
             documents: createDocumentsReader({
                 source: {

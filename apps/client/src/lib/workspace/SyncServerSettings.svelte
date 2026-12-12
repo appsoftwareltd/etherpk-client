@@ -13,6 +13,8 @@
         /** Key Replacement (ADR 0128), once the user has confirmed it here. */
         replaceKeys(): void;
         unlock(): void;
+        /** Show the Recovery Code the Sync Server stores for the account (ADR 0237). */
+        showRecoveryCode(): void;
         showFingerprint(): void;
         reset(): void;
         /** Ask for this device's passcode, which protects the server's access token (ADR 0129). */
@@ -46,6 +48,9 @@
     import {
         SYNC_ICON,
     } from "./graphs-page-icons";
+    import { storageStateCopy, storedCodeReadCopy } from "#lib/sync/recovery-code-storage-copy.js";
+    import { recoveryCodeKeeper } from "#lib/sync/stored-recovery-code.js";
+    import StoredRecoveryCodeLink from "#lib/sync/ui/StoredRecoveryCodeLink.svelte";
     import SyncServerForget from "./SyncServerForget.svelte";
     import type { SyncServerView } from "./sync-server-view.svelte";
 
@@ -76,6 +81,17 @@
         server.authState === "authenticated" ? server.account : null,
     );
     const notice = $derived(server.shownPlanNotice);
+    /**
+     * Recovery Code storage for the account (ADR 0237): shown when this Sync Server stores codes,
+     * or holds one for the account from before its administrator turned storage off.
+     */
+    const codeStorage = $derived(
+        account?.recoveryCodeStorage && (account.recoveryCodeStorage.available || account.recoveryCodeStorage.stored)
+            ? account.recoveryCodeStorage
+            : null,
+    );
+    const codeStored = $derived(codeStorage?.stored === true);
+    const codeKeeper = $derived(account ? recoveryCodeKeeper(account, server.host) : server.host);
     /**
      * In an app from a store that forbids sending people to pay elsewhere, the account site named in
      * place of an offer or a Billing link (`store-rules.ts`). Managed Sync only: a person's own Sync
@@ -540,9 +556,16 @@
                 data-testid="keys-where"
                 class="text-sm text-neutral-500 dark:text-neutral-400"
             >
-                Your account on {server.host} has its own Encryption Keys. The server
-                stores them sealed and cannot read them. They can be unlocked by
-                approval on another unlocked device, or with a Recovery Code.
+                {#if codeStored}
+                    <!-- With the Recovery Code stored there, "cannot read them" would be untrue. -->
+                    Your account on {server.host} has its own Encryption Keys. The server
+                    stores them sealed, and stores the Recovery Code that unlocks them. A
+                    device you sign in on unlocks them with that code.
+                {:else}
+                    Your account on {server.host} has its own Encryption Keys. The server
+                    stores them sealed and cannot read them. They can be unlocked by
+                    approval on another unlocked device, or with a Recovery Code.
+                {/if}
             </p>
             <div class={SUBSECTION}>
                 <h5 class={SUBHEADING}>Recovery Code</h5>
@@ -552,22 +575,70 @@
                     code covers every synced graph on {server.host}, including
                     graphs you join later.
                 </p>
-                <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                    The server never sees the Recovery Code. <strong
-                        class="font-semibold text-neutral-700 dark:text-neutral-200"
-                        >If you lose it and every unlocked device, nobody can
-                        recover your notes. You must keep the Recovery Code safe</strong
-                    >. Other Sync Servers have Recovery Codes of their own, and
-                    a code saved for one of them does not unlock Encryption Keys
-                    for another.
-                </p>
-                <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                    Regenerate the Recovery Code if you did not save it or have
-                    lost it. If someone else may have seen it, replace your
-                    Encryption Keys below instead. The current code keeps
-                    working until you confirm you have saved the new one, and
-                    then stops working. Unlocked devices stay unlocked.
-                </p>
+                {#if codeStored}
+                    <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Other Sync Servers have Recovery Codes of their own, and
+                        the code for one Sync Server does not unlock Encryption
+                        Keys on another.
+                    </p>
+                    <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Regenerate the Recovery Code to replace the stored code
+                        with a new one, or to keep the code yourself. If someone
+                        else may have seen it, replace your Encryption Keys
+                        below instead. Unlocked devices stay unlocked.
+                    </p>
+                {:else}
+                    <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        The server never sees the Recovery Code. <strong
+                            class="font-semibold text-neutral-700 dark:text-neutral-200"
+                            >If you lose it and every unlocked device, nobody can
+                            recover your notes. You must keep the Recovery Code safe</strong
+                        >. Other Sync Servers have Recovery Codes of their own, and
+                        a code saved for one Sync Server does not unlock Encryption
+                        Keys on another.
+                    </p>
+                    <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Regenerate the Recovery Code if you did not save it or have
+                        lost it. If someone else may have seen it, replace your
+                        Encryption Keys below instead. The current code keeps
+                        working until you confirm you have saved the new one, and
+                        then stops working. Unlocked devices stay unlocked.
+                    </p>
+                {/if}
+                {#if codeStorage}
+                    <!-- Where the code is kept (ADR 0237): one line, the two things a person can
+                         do about it, and the link to the page that says the rest. -->
+                    <div data-testid="recovery-storage" data-storage={codeStored ? "stored" : "saved"} class="mt-3">
+                        <p class="text-sm text-neutral-700 dark:text-neutral-200">
+                            <span data-testid="recovery-storage-state">{storageStateCopy(codeStored ? "stored" : "saved", codeKeeper)}</span>
+                            {#if codeStored}
+                                <span data-testid="recovery-storage-read" class="text-neutral-500 dark:text-neutral-400"
+                                    >{storedCodeReadCopy(codeStorage.lastReadAt)}</span
+                                >
+                            {/if}
+                            <StoredRecoveryCodeLink testId="recovery-storage-docs" />
+                        </p>
+                        <div class="mt-2 flex flex-wrap gap-2">
+                            {#if codeStored}
+                                <button
+                                    type="button"
+                                    data-testid="show-recovery-code"
+                                    onclick={actions.showRecoveryCode}
+                                    class="max-w-full whitespace-normal {SECONDARY_BUTTON}">Show Recovery Code</button
+                                >
+                            {/if}
+                            {#if codeStorage.available}
+                                <!-- The same flow as Regenerate: a change of keeper is a new code. -->
+                                <button
+                                    type="button"
+                                    data-testid="change-recovery-storage"
+                                    onclick={actions.regenerate}
+                                    class="max-w-full whitespace-normal {SECONDARY_BUTTON}">Change where the Recovery Code is kept</button
+                                >
+                            {/if}
+                        </div>
+                    </div>
+                {/if}
                 <button
                     type="button"
                     data-testid="regenerate-code"

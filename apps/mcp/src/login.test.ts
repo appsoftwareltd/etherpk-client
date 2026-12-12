@@ -165,6 +165,25 @@ describe('unlockByDeviceApproval', () => {
         expect(said.join('\n')).not.toContain('*')
     })
 
+    it('says where a Recovery Code the Sync Server stores can be seen, under the offer of r, and only then', async () => {
+        const api = {
+            createDeviceApproval: async () => ({ id: 'appr-7' }),
+            pollDeviceApproval: async () => ({ status: 'rejected' }),
+        } as unknown as SyncApi
+        const hint = 'Your Sync Server stores your Recovery Code. To see it, open EtherPK, go to the Sync tab of the Graphs page and select Show Recovery Code.'
+        const saidWith = async (io: { offersRecoveryCode: boolean; recoveryCodeStored: boolean }) => {
+            const said: string[] = []
+            await expect(unlockByDeviceApproval(api, { say: (l: string) => said.push(l), sleep: async () => {}, codesMatch: () => false, ...io })).rejects.toThrow('rejected')
+            return said
+        }
+
+        const stored = await saidWith({ offersRecoveryCode: true, recoveryCodeStored: true })
+        expect(stored[stored.indexOf('Press r to type your Recovery Code instead.') + 1]).toBe(hint)
+        expect(await saidWith({ offersRecoveryCode: true, recoveryCodeStored: false })).not.toContain(hint)
+        // With no r to press there is nowhere to type the code, so the hint would lead nowhere.
+        expect(await saidWith({ offersRecoveryCode: false, recoveryCodeStored: true })).not.toContain(hint)
+    })
+
     it('does not offer r when nothing reads the key', async () => {
         const said: string[] = []
         const api = {

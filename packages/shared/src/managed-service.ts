@@ -161,6 +161,18 @@ export const syncAccountSummarySchema = z.strictObject({
      * the user must open. Optional: an older Server does not send it.
      */
     clientUrl: httpsUrl.optional(),
+    /**
+     * Recovery Code storage for this account (ADR 0237): whether the server offers it, whether it
+     * holds a code for the account, and when that code was last read. Optional: an older Server
+     * does not send it, and a Client then offers no storage.
+     */
+    recoveryCodeStorage: z
+        .strictObject({
+            available: z.boolean(),
+            stored: z.boolean(),
+            lastReadAt: z.iso.datetime().nullable(),
+        })
+        .optional(),
     entitlement: z.strictObject({
         plan: z.string().min(1).max(64),
         status: serviceEntitlementSchema.shape.status,

@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { APP_HEIGHT_MAX, APP_HEIGHT_MIN } from './app-block'
-import { APP_ERROR_MAX, readAppFrameMessage } from './app-frame-protocol'
+import { APP_ERROR_MAX, fromAppFrame, readAppFrameMessage } from './app-frame-protocol'
 
 const runs = Number(process.env.APP_FUZZ_RUNS ?? 500)
 
@@ -29,6 +29,18 @@ describe('anything an App Frame says', () => {
                 }
             }),
             { seed: 20261203, numRuns: runs },
+        )
+    })
+
+    it('is taken as an App Frame’s only from the one origin a document without an origin has', () => {
+        // Whatever origin a message names, only the exact word a browser writes for no origin passes:
+        // not another case of it, not a host called null, not the word with anything around it.
+        const near = fc.constantFrom('NULL', 'Null', ' null', 'null ', 'null/', 'https://null', 'http://null', 'null:443', 'about:blank', 'undefined', '')
+        fc.assert(
+            fc.property(fc.oneof(fc.string(), fc.webUrl(), near), (origin) => {
+                expect(fromAppFrame(origin)).toBe(origin === 'null')
+            }),
+            { seed: 20261212, numRuns: runs },
         )
     })
 })

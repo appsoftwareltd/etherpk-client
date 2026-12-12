@@ -14,8 +14,11 @@ import {
     lockVault,
     readVaultCopy,
     requireVaultWrapKey,
+    requireVaultWrapKeyOrStored,
     setVaultWrapKey,
+    storedRecoveryCodeProblem,
     unlockWithRecoveryCode,
+    unlockWithStoredRecoveryCode,
 } from './vault-session'
 
 /** An account whose vault is wrapped by a fresh Recovery Code, behind a fake Sync API. */
@@ -308,5 +311,96 @@ describe('the vault copy kept for opening graphs offline', () => {
 
         expect(readVaultCopy(MANAGED)).toEqual(copyA)
         expect(getVaultWrapKey(MANAGED)).toBeNull()
+    }, 30_000)
+})
+
+describe('unlocking with the Recovery Code the Sync Server stores (ADR 0237)', () => {
+    /** The account above, on a server that stores `storedCode` for it. */
+    async function storingAccount(stored?: (code: string) => string | null) {
+        const base = await account()
+        const storedCode = stored ? stored(base.code) : base.code
+        const api = {
+            ...base.api,
+            getStoredRecoveryCode: async () => (storedCode ? { code: storedCode, lastReadAt: null } : null),
+        } as unknown as Pick<SyncApi, 'getVault' | 'getStoredRecoveryCode'>
+        return { ...base, api }
+    }
+
+    it('caches the vault key once the stored code has opened the vault', async () => {
+        setSyncAccount(accountA)
+        const { api, vaultKey } = await storingAccount()
+
+        const unlock = await unlockWithStoredRecoveryCode(api, MANAGED)
+
+        expect(unlock.outcome).toBe('unlocked')
+        expect(getVaultWrapKey(MANAGED)).toEqual(vaultKey)
+        expect(storedRecoveryCodeProblem(MANAGED)).toBeNull()
+    })
+
+    it('caches nothing for a stored code that does not open the vault, and remembers why for the unlock dialog', async () => {
+        setSyncAccount(accountA)
+        const { api } = await storingAccount(() => generateRecoveryCode())
+
+        expect((await unlockWithStoredRecoveryCode(api, MANAGED)).outcome).toBe('out-of-date')
+
+        expect(isVaultUnlocked(MANAGED)).toBe(false)
+        expect(storedRecoveryCodeProblem(MANAGED)).toBe('out-of-date')
+    })
+
+    it('forgets the reason once a later attempt finds no stored code', async () => {
+        setSyncAccount(accountA)
+        await unlockWithStoredRecoveryCode((await storingAccount(() => generateRecoveryCode())).api, MANAGED)
+
+        expect((await unlockWithStoredRecoveryCode((await storingAccount(() => null)).api, MANAGED)).outcome).toBe('none')
+
+        expect(storedRecoveryCodeProblem(MANAGED)).toBeNull()
+    })
+
+    it('says the server was unreachable without throwing, so the person can unlock another way', async () => {
+        setSyncAccount(accountA)
+        const { api } = await storingAccount()
+        const offline = { ...api, getStoredRecoveryCode: async () => Promise.reject(new TypeError('Failed to fetch')) }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+        expect((await unlockWithStoredRecoveryCode(offline, MANAGED)).outcome).toBe('unreachable')
+
+        expect(isVaultUnlocked(MANAGED)).toBe(false)
+        warn.mockRestore()
+    })
+
+    it('gives a device that holds a key that key, without reading the stored code', async () => {
+        setSyncAccount(accountA)
+        const { api, vaultKey } = await storingAccount()
+        setVaultWrapKey(MANAGED, vaultKey)
+        const read = vi.fn(api.getStoredRecoveryCode)
+
+        expect(await requireVaultWrapKeyOrStored({ ...api, getStoredRecoveryCode: read }, MANAGED)).toEqual(vaultKey)
+        expect(read).not.toHaveBeenCalled()
+    })
+
+    it('unlocks a device that holds no key with the stored code', async () => {
+        setSyncAccount(accountA)
+        const { api, vaultKey } = await storingAccount()
+
+        expect(await requireVaultWrapKeyOrStored(api, MANAGED)).toEqual(vaultKey)
+    })
+
+    it('stays locked when the server stores no code', async () => {
+        setSyncAccount(accountA)
+        const { api } = await storingAccount(() => null)
+
+        await expect(requireVaultWrapKeyOrStored(api, MANAGED)).rejects.toBeInstanceOf(VaultLockedError)
+    })
+
+    it('never works around a Device Passcode: a key held sealed asks for the passcode, and the stored code is not read', async () => {
+        setSyncAccount(accountA)
+        const { api, vaultKey } = await storingAccount()
+        setVaultWrapKey(MANAGED, vaultKey)
+        await devicePasscode.set('1234')
+        devicePasscode.lock()
+        const read = vi.fn(api.getStoredRecoveryCode)
+
+        await expect(requireVaultWrapKeyOrStored({ ...api, getStoredRecoveryCode: read }, MANAGED)).rejects.toBeInstanceOf(DevicePasscodeLockedError)
+        expect(read).not.toHaveBeenCalled()
     }, 30_000)
 })

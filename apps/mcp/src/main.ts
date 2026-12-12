@@ -459,6 +459,7 @@ async function approveOrFallBack(
         clientUrl: account.clientUrl,
         // The hint is for a person at the keys; piped input comes from a script.
         offersRecoveryCode: interactive,
+        recoveryCodeStored: account.recoveryCodeStored,
     }
     const onKey = (chunk: Buffer) => controls.onKey(chunk.toString('utf8'))
     const onInputEnd = () => controls.onInputClosed()

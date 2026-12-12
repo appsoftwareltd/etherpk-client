@@ -168,7 +168,7 @@
      downloads or opens in its own tab, and a line holding nothing but an image shows the picture.
      Delete is absent by design - taking a reference out of a line is the editor's job. The
      reference itself is emphasised only while highlighting. -->
-{#snippet line(text: string)}<InlineMarkdown {text} matches={emphasis} {sourcePanelId} />{/snippet}
+{#snippet line(text: string, sourceConcept: string)}<InlineMarkdown {text} matches={emphasis} {sourcePanelId} {sourceConcept} />{/snippet}
 <!-- A whole block (a reference's body), drawn as the editor draws it: QuotedText. -->
 {#snippet quote(text: string, sourceConcept: string)}<QuotedText {text} {sourceConcept} matches={emphasis} {sourcePanelId} />{/snippet}
 
@@ -210,7 +210,7 @@
                                     {#each ref.breadcrumb as label, j (j)}
                                         <!-- The mustache is not useless: Svelte trims a plain text node, so " › " would lose its spaces and the chain would read "A›B". -->
                                         <!-- eslint-disable-next-line svelte/no-useless-mustaches -->
-                                        {#if j > 0}<span class="sep">{" › "}</span>{/if}{@render line(lineText(label))}
+                                        {#if j > 0}<span class="sep">{" › "}</span>{/if}{@render line(lineText(label), ref.sourceConcept)}
                                     {/each}
                                 </strong>
                             </div>

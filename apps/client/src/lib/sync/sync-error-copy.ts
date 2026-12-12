@@ -94,6 +94,10 @@ const REFUSAL_COPY: Record<string, string> = {
     // Agent tokens and Account Reset (ADR 0132, ADR 0133).
     agent_token_refused: 'This device is using an agent token, which only the Headless Client can use. Add an access token from the Sync Server portal in Sync settings instead.',
     reset_needs_recent_sign_in: 'An access token cannot reset Encryption Keys. Reset them from the Sync Server portal, where you sign in again first.',
+    // Stored Recovery Codes (ADR 0237).
+    recovery_code_storage_unavailable:
+        'This Sync Server cannot store or open a Recovery Code at the moment. Nothing changed. Keep the Recovery Code yourself, or ask whoever runs the server.',
+    stored_recovery_code_refused: 'This sign-in cannot read the Recovery Code the Sync Server stores. Sign in to EtherPK again, then try again.',
 }
 
 function isQuotaCode(code: string | undefined): code is QuotaErrorCode {

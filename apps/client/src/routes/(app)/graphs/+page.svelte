@@ -166,7 +166,13 @@
         type PublicIdentity,
     } from "#lib/crypto/index.js";
     import { inviteeNeedsOf, vaultKeyForInvite } from "#lib/sync/share-access.js";
-    import { promptRecoveryCode } from "#lib/sync/recovery-code-prompt.js";
+    import { promptRecoveryCode, type PendingRecoveryCode } from "#lib/sync/recovery-code-prompt.js";
+    import {
+        recoveryCodeKeeper,
+        recoveryCodeStorageOffer,
+        type RecoveryCodeStorage,
+    } from "#lib/sync/stored-recovery-code.js";
+    import StoredRecoveryCodeDialog from "#lib/sync/ui/StoredRecoveryCodeDialog.svelte";
     import { describeSyncFailure } from "#lib/sync/sync-error-copy.js";
     import { describeConnectionCheckFailure } from "#lib/sync/connection-check.js";
     import InviteDialog from "#lib/sync/ui/InviteDialog.svelte";
@@ -517,6 +523,8 @@
     let unlockCancelled: null | (() => void) = null;
     /** The server whose Reset encryption keys dialog is open. */
     let resetServer = $state<SyncServerView | null>(null);
+    /** The server whose stored Recovery Code is being shown (ADR 0237), or null. */
+    let storedCodeServer = $state<SyncServerView | null>(null);
 
     /**
      * Imports a closed or reloaded tab cut off partway (import-marker.ts), with what each left:
@@ -1242,6 +1250,17 @@
             refreshSynced(server),
             server.refreshVault(),
         ]);
+        // A person who has the Sync Server store their Recovery Code is unlocked as they arrive,
+        // with nothing to type (ADR 0237). One who saved their code is asked when they need the keys.
+        // Not while an unlock dialog for this server is open: that dialog is the person's to answer.
+        if (
+            server.vaultExists &&
+            !server.heldKey() &&
+            server.account?.recoveryCodeStorage?.stored &&
+            !(unlockThen && unlockOrigin === server.origin)
+        ) {
+            await unlockedWithStoredCode(server);
+        }
     }
 
     /** Try a server again: its account, then everything that hangs off it. */
@@ -1597,10 +1616,34 @@
             );
             return;
         }
+        if (await unlockedWithStoredCode(server)) {
+            await action();
+            return;
+        }
         supersedePendingUnlock();
         unlockWith = unlockRoute();
         unlockOrigin = server.origin;
         unlockThen = action;
+    }
+
+    /**
+     * Unlock `server`'s keys on this device with the Recovery Code the server stores for the
+     * account (ADR 0237), so that no dialog opens for a person who chose storage. False when the
+     * device is still locked: the server stores no code, or one that does not open the vault, and
+     * the unlock dialog that opens next says which.
+     *
+     * Never while a Device Passcode waits to be entered: the keys the passcode seals may be all
+     * that is needed, and this page does not use the stored code as a way around the passcode. A
+     * person who forgot the passcode removes it first, and is then unlocked with the stored code.
+     */
+    async function unlockedWithStoredCode(server: SyncServerView): Promise<boolean> {
+        if (!server.knowsStoredRecoveryCodes) return false;
+        if (unlockRoute() === "passcode") return false;
+        const outcome = await server.unlockWithStoredCode();
+        if (outcome !== "unlocked") return false;
+        // The keys now open the name envelopes: label the graphs this device never added.
+        if (server.authState === "authenticated") void refreshSynced(server);
+        return true;
     }
 
     /**
@@ -1662,7 +1705,22 @@
                 server.syncUnlocked();
             };
         }
-        unlockWith = "account";
+        // A person whose Sync Server stores their Recovery Code is unlocked again with nothing to
+        // type (ADR 0237). No dialog shows while the stored code is tried, and the unlock dialog
+        // opens only when the stored code did not unlock the device.
+        const resume = unlockThen;
+        const cancelled = unlockCancelled;
+        unlockThen = null;
+        void (async () => {
+            const unlocked = await unlockedWithStoredCode(server);
+            // Something else asked to unlock meanwhile: that request has the dialog now.
+            if (unlockThen) return;
+            unlockWith = "account";
+            unlockOrigin = server.origin;
+            unlockThen = resume;
+            unlockCancelled = cancelled;
+            if (unlocked) await runUnlockThen();
+        })();
     }
 
     /** Fail whoever was awaiting the dialog before handing it to a new caller. */
@@ -1729,12 +1787,29 @@
                 arrival: "first",
                 reason,
                 ...recoveryCodeServer(server.origin),
+                storage: storageOffer(server, false),
                 commit: created.commit,
                 then: (err) => (err ? reject(err) : resolve()),
             });
         });
         server.cacheKey(created.deviceKey);
         server.vaultExists = true;
+        void server.refreshRecoveryCodeStorage();
+    }
+
+    /**
+     * The choice of where to keep a Recovery Code issued for `server`'s account (ADR 0237), or
+     * undefined when that server stores no codes. `hasCode` is false for an account's first code,
+     * which opens the choice with neither option selected. `storedNote` says what continuing does
+     * to the code and keys in use, for the person who picks storage and is shown no code.
+     */
+    function storageOffer(
+        server: SyncServerView,
+        hasCode: boolean,
+        storedNote?: string,
+    ): PendingRecoveryCode["storage"] {
+        const offer = recoveryCodeStorageOffer(server.account, server.host, hasCode);
+        return offer ? { ...offer, ...(storedNote ? { storedNote } : {}) } : undefined;
     }
 
     /**
@@ -1756,9 +1831,14 @@
      * import asking for the key, a pre-flight before creating anything server-side - hold this
      * promise until the dialog succeeds, and are rejected if the user cancels.
      */
-    function unlockVaultInteractively(origin: string): Promise<Uint8Array> {
+    async function unlockVaultInteractively(origin: string): Promise<Uint8Array> {
         const cached = heldKey(origin);
-        if (cached) return Promise.resolve(cached);
+        if (cached) return cached;
+        const server = serverFor(origin);
+        if (server && (await unlockedWithStoredCode(server))) {
+            const stored = heldKey(origin);
+            if (stored) return stored;
+        }
         return new Promise<Uint8Array>((resolve, reject) => {
             // Typed, so a flow can tell the person stopping from a failure, and the message names the
             // keys still being locked rather than a connection problem.
@@ -2732,6 +2812,7 @@
                     code: recoveryCodeJustGenerated,
                     arrival: "first",
                     ...recoveryCodeServer(server.origin),
+                    storage: storageOffer(server, false),
                     commit,
                     then: (err) => {
                         if (err)
@@ -2783,7 +2864,7 @@
         result: {
             graphId: string;
             recoveryCode?: string;
-            commit?: () => Promise<void>;
+            commit?: (storage?: RecoveryCodeStorage) => Promise<void>;
             deviceKey?: Uint8Array;
         },
         origin: string | null,
@@ -2797,10 +2878,12 @@
         // reload - the local registry is read on mount, and the synced panel with it.
         void refresh();
         if (result.recoveryCode && origin) {
+            const importedTo = serverFor(origin);
             promptRecoveryCode({
                 code: result.recoveryCode,
                 arrival: "first",
                 ...recoveryCodeServer(origin),
+                storage: importedTo ? storageOffer(importedTo, false) : undefined,
                 // A code always arrives with the write that makes it real; an import that
                 // somehow reports one without it has nothing left to persist.
                 commit: result.commit ?? (async () => {}),
@@ -4010,13 +4093,20 @@
             // have saved this one, and only then does commit re-wrap the vault (ADR 0029,
             // amended 2026-09-17). A crash or a closed tab before that changes nothing.
             let deviceKey: Uint8Array | null = null;
+            let stored = false;
             promptRecoveryCode({
                 code: prepared.code,
                 arrival: "regenerate",
                 ...recoveryCodeServer(origin),
                 reason: `Your current code for ${server.host} still works. When you continue, it stops working for good and only this new code can unlock your Encryption Keys there. Save this one first.`,
-                commit: async () => {
-                    deviceKey = await prepared.commit();
+                storage: storageOffer(
+                    server,
+                    true,
+                    `Your current Recovery Code for ${server.host} stops working when you continue.`,
+                ),
+                commit: async (storage) => {
+                    stored = storage === "stored";
+                    deviceKey = await prepared.commit(storage);
                 },
                 cancel: () => setStatus("Your Recovery Code is unchanged."),
                 then: (err) => {
@@ -4026,7 +4116,12 @@
                     }
                     // Cached only now: for a legacy vault the upgrade minted this key at commit.
                     server.cacheKey(deviceKey!);
-                    setStatus(REGENERATE_ACTIVE);
+                    void server.refreshRecoveryCodeStorage();
+                    setStatus(
+                        stored
+                            ? `${recoveryCodeKeeper(server.account!, server.host)} now stores a new Recovery Code for ${server.host}. The earlier code no longer works.`
+                            : REGENERATE_ACTIVE,
+                    );
                 },
             });
         });
@@ -4088,9 +4183,14 @@
                 arrival: "replace",
                 ...recoveryCodeServer(origin),
                 reason: `Your current Encryption Keys and Recovery Code for ${server.host} keep working until you continue. Then only this code unlocks your Encryption Keys there, and your other devices must be unlocked again. Save it first.`,
-                commit: async () => {
+                storage: storageOffer(
+                    server,
+                    true,
+                    `Your current Encryption Keys and Recovery Code for ${server.host} stop working when you continue, and your other devices must be unlocked again.`,
+                ),
+                commit: async (storage) => {
                     setStatus(`Replacing your Encryption Keys on ${server.host}…`);
-                    replaced = await prepared.commit();
+                    replaced = await prepared.commit(storage);
                 },
                 cancel: () => setStatus("Your Encryption Keys are unchanged."),
                 then: (err) => {
@@ -4272,17 +4372,25 @@
 
     /** Unlock on its own, so the keys can be restored without regenerating the Recovery Code. */
     function unlockKeys(server: SyncServerView) {
-        // Straight to the dialog, even with a key held here: that key may be one a reset on
-        // another device left out of date, and a successful unlock replaces it.
-        supersedePendingUnlock();
-        // The Recovery Code or an approval, as the button says, even while a Device Passcode waits:
-        // a key unlocked so is stored under the passcode once it is entered.
-        unlockWith = "account";
-        unlockOrigin = server.origin;
-        unlockThen = async () => {
-            server.syncUnlocked();
-            setStatus(`Encryption Keys for ${server.host} unlocked on this device.`);
-        };
+        void (async () => {
+            // A code the Sync Server stores unlocks with no dialog (ADR 0237), and replaces a key
+            // held here that a reset or a replacement on another device left out of date.
+            if (await unlockedWithStoredCode(server)) {
+                setStatus(`Encryption Keys for ${server.host} unlocked on this device.`);
+                return;
+            }
+            // Straight to the dialog, even with a key held here: that key may be one a reset on
+            // another device left out of date, and a successful unlock replaces it.
+            supersedePendingUnlock();
+            // The Recovery Code or an approval, as the button says, even while a Device Passcode waits:
+            // a key unlocked so is stored under the passcode once it is entered.
+            unlockWith = "account";
+            unlockOrigin = server.origin;
+            unlockThen = async () => {
+                server.syncUnlocked();
+                setStatus(`Encryption Keys for ${server.host} unlocked on this device.`);
+            };
+        })();
     }
 
     async function onResetComplete() {
@@ -4405,6 +4513,7 @@
             regenerate: () => regenerateKit(server),
             replaceKeys: () => replaceKeys(server),
             unlock: () => unlockKeys(server),
+            showRecoveryCode: () => (storedCodeServer = server),
             showFingerprint: () => showOwnFingerprint(server),
             reset: () => (resetServer = server),
             enterPasscode,
@@ -6053,6 +6162,20 @@
             const { server } = pending;
             verifyingMember = null;
             if (verified) void refreshSynced(server);
+        }}
+    />
+{/if}
+
+{#if storedCodeServer?.account}
+    <StoredRecoveryCodeDialog
+        serverOrigin={storedCodeServer.origin}
+        keeper={recoveryCodeKeeper(storedCodeServer.account, storedCodeServer.host)}
+        account={storedCodeServer.account.principal.email}
+        read={storedCodeServer.api.getStoredRecoveryCode}
+        onclose={() => {
+            // The read is on record: the line under the storage choice shows its time.
+            void storedCodeServer?.refreshRecoveryCodeStorage();
+            storedCodeServer = null;
         }}
     />
 {/if}

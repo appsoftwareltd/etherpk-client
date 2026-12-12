@@ -95,7 +95,8 @@ menu lists its rows under three headings, in this order: `Insert`, `Go to` and `
 first. A row with no `group`, or with any other text in it, is listed under `Insert` when it sets
 `actsOnText` and under `Go to` otherwise. Its
 `when(menu)` says whether it is offered at the caret, from what `menu` reports: `bodyWritable`,
-`inTable` and `protectedDocument`. A row that only acts on the text at the caret, inserting or
+`inTable` and `protectedDocument`. `menu.conceptsAtCaret` names the concepts linked at the caret,
+nearest first, and none in a Protected Document. A row that only acts on the text at the caret, inserting or
 formatting it, sets `actsOnText: true`; only such rows are offered in an editor that shows part of a
 document, such as a Kanban task's description in its dialog.
 
@@ -325,6 +326,11 @@ Command is given the target, and its `when(target)` says whether it applies. Mor
 be added, and when the Client stops raising a menu on one, the rows for it are no longer shown, so a
 `when` answers false for any kind it does not check. A row that deletes or removes something for good
 sets `danger: true`, and is drawn in the danger colour.
+
+A row is not offered on a menu raised in the text of a Protected Document: on a line, a link, a
+word, a file link or a table. The row's functions are not called for such a menu, so an extension
+is never given text from one. A Protected Document's tab is a target like any other document's: it
+names the document and holds none of its text.
 
 A menu is also raised on a task: a row of the Tasks View, and a task's line in an editor (a
 right-click on its checkbox or its words). `context.contextMenu.taskOf(target)` answers the task a

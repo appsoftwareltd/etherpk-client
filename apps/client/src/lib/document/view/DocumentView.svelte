@@ -1612,7 +1612,7 @@
                 // [[Bookmark]] rows (ADR 0159), and the buttons an extension draws after the link,
                 // which the keyboard reaches no other way (link-action-commands.ts).
                 wikilinkContextMenu: (concept, x, y, actions) =>
-                    openContextMenu({ kind: 'wikilink', concept, panelId, line: editorLineAt(x, y), ...(actions.length > 0 ? { actions } : {}) }, x, y),
+                    openContextMenu({ kind: 'wikilink', concept, panelId, document: view.target, line: editorLineAt(x, y), ...(actions.length > 0 ? { actions } : {}) }, x, y),
                 // A handle on a Table Grid's border raises the menu of its row or its column (ADR 0205).
                 tableMenu: (kind, about, x, y) =>
                     openContextMenu({ kind: kind === 'row' ? 'table-row' : 'table-column', concept: view.target, panelId, ...about }, x, y),

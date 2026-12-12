@@ -20,9 +20,11 @@
         pollDeviceApproval,
         rejectDeviceApproval,
         setVaultWrapKey,
+        storedRecoveryCodeProblem,
         unlockWithRecoveryCode,
         type DeviceApprovalRequest,
     } from "#lib/sync/index.js";
+    import { storedCodeProblemCopy } from "#lib/sync/recovery-code-storage-copy.js";
     import { describeSyncFailure } from "#lib/sync/sync-error-copy.js";
     import { PUBLIC_DOCS_URL } from "@appsoftwareltd/etherpk-shared";
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";
@@ -55,6 +57,10 @@
     const origin = serverOrigin;
     const host = serverHost(origin);
     const api = createSyncApiFor(origin);
+    // This dialog opens once the Recovery Code the server stores has been tried, where there is
+    // one (ADR 0237). When it failed to unlock the device, one line says so, since the person
+    // expected no dialog at all.
+    const storedCodeProblem = storedRecoveryCodeProblem(origin);
     let approval = $state<DeviceApprovalRequest | null>(null);
     let approvalError = $state<string | null>(null);
     let startingApproval = $state(false);
@@ -215,6 +221,11 @@
 
 <Modal {open} title={`Unlock your Encryption Keys on ${host}`} busy={busy} busyReason="Unlocking…" onclose={close} onsubmit={submit}>
     {#snippet body()}
+        {#if storedCodeProblem}
+            <p data-testid="unlock-stored-code-problem" class="text-sm text-neutral-700 dark:text-neutral-200">
+                {storedCodeProblemCopy(storedCodeProblem, host)}
+            </p>
+        {/if}
         {#if approval || startingApproval}
             {#if !approvalCode}
                 <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="approval-instruction">

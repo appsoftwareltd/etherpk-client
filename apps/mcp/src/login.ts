@@ -34,6 +34,11 @@ export interface LoginIo {
     clientUrl?: string | null
     /** The wait answers to r (a terminal reads keys): say so under the waiting line. */
     offersRecoveryCode?: boolean
+    /**
+     * The Sync Server stores the account's Recovery Code (ADR 0237), which this device is never
+     * given: say where the person can see it, under the offer of r.
+     */
+    recoveryCodeStored?: boolean
 }
 
 /** The user left the approval wait on purpose (the signal fired); nothing went wrong. */
@@ -141,6 +146,9 @@ export async function unlockByDeviceApproval(api: SyncApi, io: LoginIo): Promise
     if (io.offersRecoveryCode) {
         io.say('')
         io.say('Press r to type your Recovery Code instead.')
+        if (io.recoveryCodeStored) {
+            io.say('Your Sync Server stores your Recovery Code. To see it, open EtherPK, go to the Sync tab of the Graphs page and select Show Recovery Code.')
+        }
     }
     const abandon = async () => {
         // Bounded, so quitting cannot hang on a server that has stopped answering.

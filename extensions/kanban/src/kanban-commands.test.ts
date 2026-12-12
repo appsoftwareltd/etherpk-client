@@ -211,7 +211,7 @@ describe('the Open Kanban Board row', () => {
         const kanban = setup()
         // An alias, resolved to its page, as following the link would.
         kanban.concepts.canonicalName = (name) => (name === 'the rebuild' ? 'Acme Rebuild' : name)
-        const link = { kind: 'wikilink', concept: 'the rebuild', panelId: 'document:Notes' } as const
+        const link = { kind: 'wikilink', concept: 'the rebuild', panelId: 'document:Notes', document: 'Notes' } as const
         const row = listContextMenuItems(kanban.contributions, link).find((r) => r.label === 'Open Kanban Board')
         expect(row?.icon).toBe('kanban.kanban')
         await kanban.commands.execute(row!.command, link)
@@ -220,7 +220,7 @@ describe('the Open Kanban Board row', () => {
 
     it('is offered on a wikilink under the phone layout too, and opens the board', async () => {
         const kanban = setup(false)
-        const link = { kind: 'wikilink', concept: 'Acme', panelId: 'document:Notes' } as const
+        const link = { kind: 'wikilink', concept: 'Acme', panelId: 'document:Notes', document: 'Notes' } as const
         expect(listContextMenuItems(kanban.contributions, link).map((r) => r.label)).toContain('Open Kanban Board')
         await kanban.commands.execute(KANBAN_OPEN_BOARD, link)
         expect(kanban.boardsOpened()).toEqual([['Acme', 'document:Notes']])

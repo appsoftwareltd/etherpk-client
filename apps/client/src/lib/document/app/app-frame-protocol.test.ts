@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { APP_HEIGHT_MAX, APP_HEIGHT_MIN } from './app-block'
-import { APP_ERROR_MAX, appDocumentMessage, readAppFrameMessage } from './app-frame-protocol'
+import { APP_ERROR_MAX, APP_FRAME_ORIGIN, appDocumentMessage, fromAppFrame, readAppFrameMessage } from './app-frame-protocol'
 
 describe('a message from an App Frame', () => {
     it.each([
@@ -39,6 +39,14 @@ describe('a message from an App Frame', () => {
         const text = read?.type === 'error' ? read.message : ''
         expect(text.startsWith('one two x')).toBe(true)
         expect(text).toHaveLength(APP_ERROR_MAX)
+    })
+
+    it('comes from an App Frame only when it arrives with no origin', () => {
+        expect(APP_FRAME_ORIGIN).toBe('null')
+        expect(fromAppFrame('null')).toBe(true)
+        // The page in the frame came without its sandbox: it speaks from the Client's own origin.
+        expect(fromAppFrame('https://notes.example.com')).toBe(false)
+        expect(fromAppFrame('')).toBe(false)
     })
 
     it('hands a frame its document under the same mark', () => {

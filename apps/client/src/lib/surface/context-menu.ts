@@ -214,6 +214,13 @@ export interface WikilinkContextMenuTarget {
     /** The line the link is on, for the rows that act on a line. */
     line?: EditorLine
     /**
+     * The document the link is written in: an editor's, or the one a quoted line is from (a
+     * Backlink's reference). What keeps a [[Protected Document]]'s links from an extension's rows
+     * (`extensions/protected-reach.ts`), which are not offered on a link that names neither this
+     * nor its line.
+     */
+    document?: string
+    /**
      * The buttons extensions draw after the link in the editor (`editor.registerLinkActions`), as
      * the menu's rows: the way to them from the keyboard. Read when the menu opened; absent where
      * the link has none.

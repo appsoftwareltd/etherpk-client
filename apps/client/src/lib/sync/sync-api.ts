@@ -148,6 +148,8 @@ export interface GraphMember {
     inviteId?: string
     /** Their identity as the directory publishes it now, to compare with the owner's pins (ADR 0126). */
     identity?: PublishedIdentityJson | null
+    /** True when the Sync Server stores this member's Recovery Code (ADR 0237). Left out otherwise. */
+    storedRecoveryCode?: boolean
 }
 
 /** A signed write of the vault, and of the identity with it when one is given (ADR 0126). */
@@ -161,6 +163,11 @@ export interface KeyWriteRequest {
      * which the server asks for while that identity has no signing key.
      */
     identityProof?: string
+    /**
+     * The Recovery Code for the server to store (ADR 0237), or null to delete the one the server
+     * stores. Left out, the write says nothing about the stored code. The signature covers it.
+     */
+    storedRecoveryCode?: string | null
 }
 
 /** A Settings Vault write as the Client sends it (ADR 0148), signed by the account's signing key. */
@@ -179,6 +186,8 @@ export interface KeyReplaceRequest {
     identity: { publicKey: string; signingPublicKey: string }
     signature: string
     newSignature: string
+    /** The new Recovery Code for the server to store (ADR 0237). Left out, the server stores none. */
+    storedRecoveryCode?: string | null
 }
 
 /** What a Key Replacement did besides writing the keys (ADR 0128). */
@@ -306,6 +315,16 @@ export function createSyncApi(deps: SyncApiDeps) {
                 method: 'PUT',
                 body: JSON.stringify(write),
             }).then((r) => r.version),
+        /**
+         * The Recovery Code the server stores for the account (ADR 0237), or null when the server
+         * stores none. `lastReadAt` is when the code was read before this read. The server keeps
+         * the code from an agent token, and on Managed Sync from every access token.
+         */
+        getStoredRecoveryCode: () =>
+            call<{ code: string; lastReadAt: string | null }>('/api/v1/sync/recovery-code').catch((e: unknown) => {
+                if (e instanceof SyncApiError && e.status === 404) return null
+                throw e
+            }),
         /**
          * The person's Settings Vault (ADR 0148), or null while the account has none. An agent
          * token is refused it: only the account's own devices read it.

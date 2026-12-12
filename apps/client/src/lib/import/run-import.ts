@@ -13,6 +13,7 @@ import { createServerAssetStore } from '#lib/storage/synced/server-asset-store.j
 import { createGraphNamePublisher } from '#lib/sync/graph-name-envelope.js'
 import { browserTransport, createGraphSync, type TransportSocket } from '#lib/sync/graph-sync.js'
 import { ensureGraphKeys, vaultProtectionAccess } from '#lib/sync/keys.js'
+import type { RecoveryCodeStorage } from '#lib/sync/stored-recovery-code.js'
 import { vaultProtectionStore, type ProtectionRecordStore } from '#lib/document/protection/protection-store.js'
 import type { ProtectionRecord } from '#lib/crypto/index.js'
 import { openGraphCache } from '#lib/sync/local-cache.js'
@@ -118,9 +119,11 @@ export interface ServerImportResult {
      */
     retryAssets?: () => Promise<RetryOutcome>
     /** Set when a brand-new account vault was created - the caller MUST run the Recovery
-     *  Code ritual and call `commit()` only after the code is acknowledged (ADR 0029). */
+     *  Code ritual and call `commit()` only after the code is acknowledged (ADR 0029).
+     *  `storage` is where the person chose to keep the code, when they were offered a choice
+     *  (ADR 0237). */
     recoveryCode?: string
-    commit?: () => Promise<void>
+    commit?: (storage?: RecoveryCodeStorage) => Promise<void>
     /** The vault key to cache on this device (vault-session). */
     deviceKey: Uint8Array
     /** False when the ack wait gave up: the graph IS registered and its content is safe in
@@ -162,8 +165,8 @@ export async function runServerImport(
                   },
               }
             : vaultProtectionStore(graph.id, vaultAccess)
-        const commitWithProtection = async () => {
-            await keys.commit()
+        const commitWithProtection = async (storage?: RecoveryCodeStorage) => {
+            await keys.commit(storage)
             if (deferredRecord) await vaultProtectionStore(graph.id, vaultAccess).write(deferredRecord)
         }
         // A refreshing source, not one token: a large graph takes far longer to upload than

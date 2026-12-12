@@ -669,7 +669,7 @@
         "writing",
         "assets",
     ];
-    import RecoveryCodeDialog from "#lib/sync/ui/RecoveryCodeDialog.svelte";
+    import { runFirstRecoveryCodeRitual } from "#lib/sync/recovery-code-ritual.js";
     import UnlockDialog from "#lib/sync/ui/UnlockDialog.svelte";
     import GraphSettingsDialog from "#lib/sync/ui/GraphSettingsDialog.svelte";
     import InviteDialog from "#lib/sync/ui/InviteDialog.svelte";
@@ -756,6 +756,7 @@
         syncConnectionFor,
         getVaultWrapKey,
         requireVaultWrapKey,
+        requireVaultWrapKeyOrStored,
         vaultProtectionAccess,
         setVaultWrapKey,
         VaultLockedError,
@@ -1372,8 +1373,6 @@
             retract(text);
         }
     }
-    // Recovery Code shown once when a fresh account's vault is created; mirror takeover confirm.
-    let pendingRecoveryCode = $state<string | null>(null);
     /**
      * The answer to a folder chosen for the mirror that needs the user first: what mirroring
      * there would delete and replace, or why it is refused. `handle` is carried for a
@@ -1518,7 +1517,7 @@
                 registryConfirmed: duplicateRegistryConfirmed,
                 names: duplicateNamesAtOpen,
                 dismissed: duplicateNames.noticeDismissed,
-                otherDialogOpen: passcodeOffer !== null || pendingRecoveryCode !== null,
+                otherDialogOpen: passcodeOffer !== null,
             }),
     );
     /** Enumerates the graph's assets for the [[Local Mirror]]; server graphs with storage only. */
@@ -4446,8 +4445,10 @@
         // The keyring out of the server's vault, or out of this device's copy of it when the
         // server cannot be reached, so the graph opens from its Local Cache offline too.
         const result = await attempt.wait(
+            // A device with no keys unlocks with the Recovery Code the server stores, where the
+            // person chose that (ADR 0237), and is asked for a code or an approval otherwise.
             openGraphKeys(api, graphId, serverOrigin, async () =>
-                requireVaultWrapKey(serverOrigin),
+                requireVaultWrapKeyOrStored(api, serverOrigin),
             ),
         );
         // Cache the wrap key for the session (fresh account, or a first successful unlock).
@@ -4462,11 +4463,17 @@
                 serverOrigin,
                 readSyncAccount(serverOrigin)?.principalId,
             );
-        // Opening a registry graph on a vault-less account is an edge case; commit immediately
-        // (the primary prevention path is the create-graph flow on /graphs).
-        await attempt.wait(result.commit());
-        if (result.recoveryCodeJustGenerated)
-            pendingRecoveryCode = result.recoveryCodeJustGenerated;
+        // Opening a registry graph on an account with no keys creates them here (the usual place
+        // is the create-graph flow on /graphs). The person is given the code, or the choice to
+        // have the Sync Server store it, before anything is written (ADR 0029, ADR 0237), through
+        // the prompt the app shell hosts. The graph opens once the keys are written.
+        if (result.recoveryCodeJustGenerated) {
+            await attempt.wait(
+                runFirstRecoveryCodeRitual(api, serverOrigin, result.recoveryCodeJustGenerated, result.commit),
+            );
+        } else {
+            await attempt.wait(result.commit());
+        }
         // The keyring this session seals and opens with (ADR 0127). It moves on when the graph
         // moves to a new epoch and this account's copy of the new key has been collected.
         const openedGraphId = graphId;
@@ -5832,6 +5839,8 @@
             notify: (text, options) => notify(text, options?.action),
             // The task a menu was raised on, for an extension's row offered on every task.
             menuTask: (target) => (target && typeof target === "object" && "kind" in target ? menuTargetTask(target as ContextMenuTarget) : null),
+            // A Protected Document, locked or not: its text reaches no extension's menu rows or embedded editors.
+            isProtected: (concept) => protectionKindOf(concept) !== "none",
             // What an Agent Chat reads for a language model (ADR 0147): the store's own copy, never
             // the protected projection the editors are given, so an unlocked Protected Document's
             // plaintext cannot reach an extension, and every protected name left out.
@@ -9570,15 +9579,6 @@
         onclose={() => {
             if (duplicateNames) duplicateNames.noticeDismissed = true;
         }}
-    />
-{/if}
-
-{#if pendingRecoveryCode && graphServerOrigin}
-    <RecoveryCodeDialog
-        code={pendingRecoveryCode}
-        arrival="first"
-        serverOrigin={graphServerOrigin}
-        onconfirm={() => (pendingRecoveryCode = null)}
     />
 {/if}
 

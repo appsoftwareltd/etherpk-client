@@ -23,6 +23,7 @@ import {
 } from '#lib/crypto/index.js'
 import type { VaultProtectionAccess } from '#lib/document/protection/protection-store.js'
 
+import { storedRecoveryCodeRequest, type RecoveryCodeStorage } from './stored-recovery-code'
 import type { SyncApi } from './sync-api'
 import { updateVault, writeSignedVault } from './vault-update'
 
@@ -39,8 +40,12 @@ export interface KeyBootstrapResult {
      * account these writes are DEFERRED until the caller confirms the Recovery Code was saved,
      * so an abandoned ritual leaves no locked-out server state. A no-op for existing accounts
      * (already persisted). Idempotent; safe to call once after the code is acknowledged.
+     *
+     * `storage` is where the person chose to keep a code generated here (ADR 0237): `stored` has
+     * the Sync Server keep it, written with the vault. Leave it out for a Sync Server that offers
+     * no choice.
      */
-    commit(): Promise<void>
+    commit(storage?: RecoveryCodeStorage): Promise<void>
 }
 
 /**
@@ -55,8 +60,11 @@ export interface AccountKeyBootstrap {
     recoveryCode: string
     /** The VAULT key to cache on this device once the code is acknowledged. */
     deviceKey: Uint8Array
-    /** Writes the vault + identity. Deferred until the code is saved, exactly as ADR 0029 requires. */
-    commit(): Promise<void>
+    /**
+     * Writes the vault + identity. Deferred until the code is saved, exactly as ADR 0029 requires,
+     * or until the person chose to have the Sync Server store it (`storage`, ADR 0237).
+     */
+    commit(storage?: RecoveryCodeStorage): Promise<void>
 }
 
 type KeysApi = Pick<SyncApi, 'getVault' | 'putKeys' | 'me'>
@@ -87,7 +95,7 @@ export async function createAccountKeys(api: KeysApi): Promise<AccountKeyBootstr
 async function mintAccountVault(
     api: KeysApi,
     keyrings: GraphKeyring[],
-): Promise<{ vault: KeyVault; recoveryCode: string; deviceKey: Uint8Array; commit(): Promise<void> }> {
+): Promise<{ vault: KeyVault; recoveryCode: string; deviceKey: Uint8Array; commit(storage?: RecoveryCodeStorage): Promise<void> }> {
     const identity = generateIdentityKeyPair()
     const signing = generateSigningKeyPair()
     const recoveryCode = generateRecoveryCode()
@@ -105,7 +113,7 @@ async function mintAccountVault(
         vault,
         recoveryCode,
         deviceKey: vaultKey,
-        commit: async () => {
+        commit: async (storage) => {
             // The signature names the account, and with no vault yet there is none to read it from.
             const { principal } = await api.me()
             await writeSignedVault(api, vault, {
@@ -113,6 +121,9 @@ async function mintAccountVault(
                 expectedVersion: 0,
                 seal: (content) => encryptVault(content, wrapKey, vaultKey),
                 publishIdentity: true,
+                // A stored code goes to the server in this write, so the account never has a
+                // vault whose only code is one nobody holds.
+                storedRecoveryCode: storedRecoveryCodeRequest(recoveryCode, storage),
             })
         },
     }
@@ -183,8 +194,13 @@ export interface RecoveryCodeRegeneration {
      * Runs only once the user has confirmed they saved the code. The vault key is preserved,
      * so every other unlocked device stays unlocked. Resolves to the vault key this device
      * should cache - fresh only when a legacy blob was upgraded here.
+     *
+     * `storage` is where the person chose to keep this code (ADR 0237). `stored` has the Sync
+     * Server keep it and `saved` has it delete the one it keeps, each in the write that re-wraps
+     * the vault, so the code the server keeps is never one that has stopped working. Leave it out
+     * for a Sync Server that offers no choice.
      */
-    commit(): Promise<Uint8Array>
+    commit(storage?: RecoveryCodeStorage): Promise<Uint8Array>
     /**
      * After `commit` threw: did the write land anyway? A request can time out after the server
      * applied it, and telling the user "your old code still works" when it does not is the
@@ -213,7 +229,7 @@ export async function regenerateRecoveryCode(api: KeysApi, heldKey: Uint8Array):
 
     return {
         code,
-        async commit() {
+        async commit(storage) {
             // The dialog stays open for human time, so another device may well write the vault
             // before this commit (a keyring add, protection enabled). updateVault re-wraps the
             // latest under the SAME code: the code on the user's screen must be the code that
@@ -225,6 +241,7 @@ export async function regenerateRecoveryCode(api: KeysApi, heldKey: Uint8Array):
                 apply: (vault) => vault,
                 // A legacy blob has no vault key yet; encryptVault mints one when none is passed.
                 seal: (vault, { opened }) => encryptVault(vault, wrapKey, opened.legacy ? undefined : opened.vaultKey),
+                storedRecoveryCode: storedRecoveryCodeRequest(code, storage),
             })
             return update.vaultKey
         },

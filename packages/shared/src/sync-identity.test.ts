@@ -5,6 +5,8 @@ import {
     KEY_REPLACE_SIGNATURE_LABEL,
     KEY_WRITE_SIGNATURE_LABEL,
     SETTINGS_VAULT_WRITE_SIGNATURE_LABEL,
+    STORED_RECOVERY_CODE_DELETE_LABEL,
+    STORED_RECOVERY_CODE_STORE_LABEL,
     inviteTranscript,
     keyHandoutTranscript,
     keyReplaceTranscript,
@@ -169,5 +171,41 @@ describe('invite transcript', () => {
         expect(inviteTranscript({ ...base, graphId: 'ab', inviterId: 'c', inviteeId: 'd' })).not.toEqual(
             inviteTranscript({ ...base, graphId: 'a', inviterId: 'bc', inviteeId: 'd' }),
         )
+    })
+})
+
+describe('a key write that changes the Stored Recovery Code', () => {
+    const write = (storedRecoveryCode?: { codeHash: Uint8Array } | 'delete' | null) =>
+        keyWriteTranscript({ principalId: 'account-1', expectedVersion: 7, vaultHash: hash(1), identityHash: hash(2), storedRecoveryCode })
+    const replacement = (storedRecoveryCode?: { codeHash: Uint8Array } | 'delete' | null) =>
+        keyReplaceTranscript({ principalId: 'account-1', expectedVersion: 7, vaultHash: hash(1), identityHash: hash(2), storedRecoveryCode })
+
+    it('signs what every Client has always signed when the write leaves the stored code alone', () => {
+        expect(fields(write())).toHaveLength(5)
+        expect(write(null)).toEqual(write())
+        expect(replacement(null)).toEqual(replacement())
+    })
+
+    it('ends with the store label and the code hash when the write stores a code', () => {
+        for (const transcript of [write({ codeHash: hash(3) }), replacement({ codeHash: hash(3) })]) {
+            const parts = fields(transcript)
+            expect(parts).toHaveLength(7)
+            expect(text(parts[5])).toBe(STORED_RECOVERY_CODE_STORE_LABEL)
+            expect(parts[6]).toEqual(hash(3))
+        }
+    })
+
+    it('ends with the delete label when the write deletes the stored code', () => {
+        for (const transcript of [write('delete'), replacement('delete')]) {
+            const parts = fields(transcript)
+            expect(parts).toHaveLength(6)
+            expect(text(parts[5])).toBe(STORED_RECOVERY_CODE_DELETE_LABEL)
+        }
+    })
+
+    it('differs between storing, deleting, leaving alone and another code, so one signature cannot pass for another', () => {
+        const all = [write(), write('delete'), write({ codeHash: hash(3) }), write({ codeHash: hash(4) })].map((t) => Buffer.from(t).toString('hex'))
+
+        expect(new Set(all).size).toBe(all.length)
     })
 })

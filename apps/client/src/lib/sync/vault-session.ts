@@ -18,6 +18,7 @@ import { fromBase64Url, toBase64Url } from '#lib/crypto/index.js'
 import { readSyncAccount } from './account-scope'
 import { DevicePasscodeLockedError, devicePasscode } from './device-passcode'
 import { openVaultWithRecoveryCode } from './recovery-unlock'
+import { openVaultWithStoredRecoveryCode, type StoredRecoveryCodeUnlock } from './stored-recovery-code'
 import type { SyncApi } from './sync-api'
 import { UnlockCancelledError, VaultLockedError } from './vault-locked'
 
@@ -143,6 +144,67 @@ export async function unlockWithRecoveryCode(
     const vaultKey = await openVaultWithRecoveryCode(api, code)
     setVaultWrapKey(serverOrigin, vaultKey)
     return vaultKey
+}
+
+/** What became of an attempt to unlock with the Recovery Code the Sync Server stores (ADR 0237). */
+export type StoredUnlockOutcome = StoredRecoveryCodeUnlock['outcome'] | 'unreachable'
+
+/**
+ * Why the last attempt to unlock with the stored code failed, by server origin, for the unlock
+ * dialog that opens next to say so in a line. Kept in this tab's memory only.
+ */
+const storedCodeProblems = new Map<string, 'out-of-date' | 'unavailable'>()
+
+/** The reason the stored Recovery Code on `serverOrigin` did not unlock this device, if it was tried and failed. */
+export function storedRecoveryCodeProblem(serverOrigin: string): 'out-of-date' | 'unavailable' | null {
+    return storedCodeProblems.get(serverOrigin) ?? null
+}
+
+/**
+ * Unlock with the Recovery Code the Sync Server stores for the account on `serverOrigin`
+ * (ADR 0237), caching the vault key only once that code has opened the vault. It never throws: a
+ * server that cannot be reached is `unreachable`, and the person then unlocks from another device
+ * or with a code they type, as on a server that stores none.
+ */
+export async function unlockWithStoredRecoveryCode(
+    api: Pick<SyncApi, 'getVault' | 'getStoredRecoveryCode'>,
+    serverOrigin: string,
+): Promise<{ outcome: StoredUnlockOutcome; vaultKey?: Uint8Array }> {
+    let unlock: StoredRecoveryCodeUnlock
+    try {
+        unlock = await openVaultWithStoredRecoveryCode(api)
+    } catch (error) {
+        console.warn('[keys] could not read the stored Recovery Code', error)
+        return { outcome: 'unreachable' }
+    }
+    if (unlock.outcome === 'unlocked') {
+        storedCodeProblems.delete(serverOrigin)
+        setVaultWrapKey(serverOrigin, unlock.vaultKey)
+        return { outcome: 'unlocked', vaultKey: unlock.vaultKey }
+    }
+    if (unlock.outcome === 'none') storedCodeProblems.delete(serverOrigin)
+    else storedCodeProblems.set(serverOrigin, unlock.outcome)
+    return { outcome: unlock.outcome }
+}
+
+/**
+ * The vault wrap key of the account on `serverOrigin`, unlocking with the stored Recovery Code
+ * first when this device holds no key. A key sealed by a Device Passcode is never worked around:
+ * that throws {@link DevicePasscodeLockedError} as `requireVaultWrapKey` does, and the passcode is
+ * asked for. With no stored code that opens the vault it throws {@link VaultLockedError}.
+ */
+export async function requireVaultWrapKeyOrStored(
+    api: Pick<SyncApi, 'getVault' | 'getStoredRecoveryCode'>,
+    serverOrigin: string,
+): Promise<Uint8Array> {
+    try {
+        return requireVaultWrapKey(serverOrigin)
+    } catch (locked) {
+        if (!(locked instanceof VaultLockedError) || locked instanceof DevicePasscodeLockedError) throw locked
+        const unlock = await unlockWithStoredRecoveryCode(api, serverOrigin)
+        if (unlock.vaultKey) return unlock.vaultKey
+        throw locked
+    }
 }
 
 /**

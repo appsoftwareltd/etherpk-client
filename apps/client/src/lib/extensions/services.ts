@@ -51,6 +51,11 @@ export interface GraphServices {
      * null: what `context.contextMenu.taskOf` answers.
      */
     menuTask(target: unknown): MenuTask | null
+    /**
+     * Whether a concept names a [[Protected Document]], locked or not: what keeps a Protected
+     * Document's text from an extension's menu rows and embedded editors (`protected-reach.ts`).
+     */
+    isProtected(concept: string): boolean
     /** The graph's documents as a language model may read them, protected ones left out (`agent-read`). */
     documents: ExtensionDocuments
     /** One extension's records for this graph on this device (`graph-records.ts`). */

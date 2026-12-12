@@ -22,6 +22,7 @@
     import { tick } from 'svelte'
     import { BADGE_ON_COLOUR, CARD_ICONS, CARD_WORDS, GRAPH_CARD, GRAPH_CARD_UNCLIPPED, ICON_ON_COLOUR, OPEN_ON_COLOUR } from './graph-card'
     import type { SyncedMember } from './graph-picker-helpers'
+    import StoredRecoveryCodeLink from '#lib/sync/ui/StoredRecoveryCodeLink.svelte'
     import { OPEN_ICON } from './graphs-page-icons'
 
     let {
@@ -451,6 +452,12 @@
                                 class="rounded-full bg-amber-50 px-2 py-0.5 text-sm text-amber-800 dark:bg-amber-400/10 dark:text-amber-200"
                                 >Signing key missing</span
                             >
+                        {/if}
+                        {#if m.storedRecoveryCode}
+                            <!-- The Sync Server stores this member's Recovery Code (ADR 0237), so it
+                                 holds what opens their keys, and with them this graph. One muted
+                                 label, and the docs page says what it means. -->
+                            <StoredRecoveryCodeLink label="Stored Recovery Code" testId="member-stored-code" class="text-sm" />
                         {/if}
                         <span class="ml-auto flex shrink-0 gap-1">
                             {#if m.trust === 'unverified' || m.trust === 'changed'}
