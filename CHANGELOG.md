@@ -5,7 +5,7 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
-## Unreleased
+## 1.17.0 - 2026-12-12
 
 - **Have the Sync Server store your Recovery Code.** On a Sync Server that offers it, EtherPK asks
   where to keep a Recovery Code each time one is issued: keep the code yourself, as before, or have
