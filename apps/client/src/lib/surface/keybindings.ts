@@ -190,6 +190,34 @@ export function chordWorks(spec: string, apple: boolean): boolean {
 }
 
 /**
+ * Chords an extension's frame passed on (`frame-element.ts`), which the person pressed with the
+ * keyboard in that frame. The frame chose to pass each one, so it runs only a Command that opens or
+ * shows something (`FRAME_CHORD_COMMANDS`), never one that publishes, prints or changes a setting.
+ */
+export const chordsFromFrames = new WeakSet<Event>()
+
+/** The Commands a chord passed on from an extension's frame may run. */
+export const FRAME_CHORD_COMMANDS: ReadonlySet<string> = new Set([
+    'navigation.back',
+    'search.open',
+    'graph.open',
+    'backlinks.open',
+    'tasks.open',
+    'today.open',
+    'document.openTodayJournal',
+    'quickNotes.open',
+    'chats.show',
+    'help.openShortcuts',
+    'layout.toggleSidebar',
+    'layout.toggleBacklinks',
+    'editor.zoomIn',
+    'editor.zoomOut',
+    'graph-view.reveal',
+    'kanban.openWhole',
+    'maps.openWhole',
+])
+
+/**
  * Attach the bindings to `window`, dispatching matches through the registry. Returns
  * a teardown fn. A binding whose command is missing is skipped (no throw).
  */
@@ -199,13 +227,15 @@ export function attachKeybindings(
     target: Window = window,
     apple: boolean = isApplePlatform(),
 ): () => void {
+    /** Whether the key pressed is the binding's chord, here, from where it may come. */
+    const pressedFor = (binding: Keybinding, event: KeyboardEvent) =>
+        boundOnPlatform(binding, apple) && eventMatches(binding.key, event) && (!chordsFromFrames.has(event) || FRAME_CHORD_COMMANDS.has(binding.command))
+    /** Whether the binding's Command may run now. */
+    const runsNow = (binding: Keybinding, event: KeyboardEvent) =>
+        registry.has(binding.command) && (!binding.when || binding.when()) && !(binding.yields && event.defaultPrevented)
     const onKeydown = (event: KeyboardEvent) => {
         for (const binding of bindings) {
-            if (!boundOnPlatform(binding, apple)) continue
-            if (!eventMatches(binding.key, event)) continue
-            if (!registry.has(binding.command)) continue
-            if (binding.when && !binding.when()) continue
-            if (binding.yields && event.defaultPrevented) continue
+            if (!pressedFor(binding, event) || !runsNow(binding, event)) continue
             event.preventDefault()
             void registry.execute(binding.command, binding.arg)
             return

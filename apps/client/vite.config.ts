@@ -10,8 +10,8 @@ import { defineConfig } from 'vite'
 import { readPackageVersion, resolveBuildInfo } from '../../packages/shared/src/build-stamp/resolve-build-info.ts'
 import { devServerHttps } from '../../packages/shared/src/dev-server/dev-server-https.ts'
 import { cspDirectives } from '../../packages/shared/src/security/csp.ts'
-import { PLAYER_FRAME_HOSTS } from '../../packages/shared/src/security/frame-hosts.ts'
 import { ebookFramePlugin } from './ebook-frame-plugin.ts'
+import { extensionFramePlugin } from './extension-frame-plugin.ts'
 import { demoGraphPlugin } from './demo-graph-plugin.ts'
 import { devDictionariesPlugin } from './dev-dictionaries-plugin.ts'
 import { devPostcodesPlugin } from './dev-postcodes-plugin.ts'
@@ -70,8 +70,10 @@ export default defineConfig({
                     // every one of them rendered as the broken-image affordance.
                     allowRemoteImages: true,
 
-                    // Video players from YouTube and Vimeo, in frames the Client builds (ADR 0137).
-                    frameHosts: PLAYER_FRAME_HOSTS,
+                    // No `frameHosts`: the Client frames its own origin and no other site. A video
+                    // player is framed inside a page of the Client's own, whose policy names the
+                    // players (`/__etherpk-player/frame.html`, ADR 0236), so a frame that holds
+                    // somebody's code cannot be sent to another site.
                     dev: process.env.NODE_ENV !== 'production',
                     // A build served over plain HTTP, such as a local test stack on *.localhost
                     // names, needs plaintext origins allowed. The policy is baked here at build time,
@@ -104,6 +106,8 @@ export default defineConfig({
 
         // The page an EBook reads in, with foliate-js as its one script (ADR 0181).
         ebookFramePlugin(),
+        // The Frame Runtime, the one script of the page an extension's frames open (ADR 0236).
+        extensionFramePlugin(),
         // The Demo Graph bundle list (ADR 0069); the files are static assets.
         demoGraphPlugin(),
         // The locally built spelling dictionaries, in development only (ADR 0095).

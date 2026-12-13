@@ -7,6 +7,16 @@ starts at 0.9.3.
 
 ## Unreleased
 
+- **Extensions that run in frames.** An extension can say `"isolation": "frames"` in its manifest.
+  Its code then runs in frames of its own and reaches EtherPK only through the Extension API, and
+  its manifest names the hosts it connects to and what it asks to do. The Graph View runs this way,
+  and so must an extension newly installed from the Extension Directory. The Extension API's README
+  says how to write one. Its main module is one file: one that imports another file of its package
+  does not start, and Settings names the file it imports.
+- **Install says what an extension asks for.** Before you install an extension that runs in
+  frames, EtherPK lists the sites it connects to and what it may do, such as read your documents
+  or ask you to sign in to another service. A newer release that asks for more is not installed
+  until you agree: its row in **Settings > Extensions** says what it adds.
 - **Fixes.**
   - The dialogs, buttons and messages about a Recovery Code say "Recovery Code" in full, such as
     **Keep current Recovery Code** and **Retire old Recovery Code and use this one**. They said

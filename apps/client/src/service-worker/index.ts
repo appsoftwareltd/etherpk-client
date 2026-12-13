@@ -45,6 +45,8 @@ import {
 } from '#lib/offline/app-shell.js'
 import { APP_FRAME_PATH } from '#lib/document/app/app-frame-policy.js'
 import { EBOOK_FRAME_PATH } from '#lib/document/ebook/ebook-frame-policy.js'
+import { EXTENSION_FRAME_PREFIX } from '#lib/extensions/frame/frame-policy.js'
+import { PLAYER_FRAME_PATH } from '#lib/extensions/player-frame.js'
 import { SHARE_FILES_DROPPED, shareAddress, sharedFilesOf } from '#lib/share/share-post.js'
 import { withinShareLimits } from '#lib/share/share-limits.js'
 import { keepSharedFiles } from '#lib/share/shared-files.js'
@@ -101,7 +103,8 @@ sw.addEventListener('activate', (event) => {
  */
 async function cacheAppFiles(): Promise<void> {
     const cache = await caches.open(APP_CACHE)
-    await cacheFiles(cache, [...INSTALL_FILES, ...(await builtInExtensionFiles())])
+    const builtIn = await builtInExtensionFiles()
+    await cacheFiles(cache, [...INSTALL_FILES, ...builtIn.files])
     await keepHeldFiles(cache, ON_DEMAND_FILES)
     // The files web workers load are not on the build's list, but each worker's script names them.
     const workerFiles = new Set<string>()
@@ -115,6 +118,11 @@ async function cacheAppFiles(): Promise<void> {
     // Nor is the page an EBook reads in: it is kept when first opened instead.
     await refreshFramePage(EBOOK_FRAME_PATH).catch(() => {})
     await refreshFramePage(APP_FRAME_PATH).catch(() => {})
+    await refreshFramePage(PLAYER_FRAME_PATH).catch(() => {})
+    // The page the frames of each Built-in Extension that runs in frames open (ADR 0236): kept with
+    // this version, so the extension starts with no network. Read afresh, since the page holds this
+    // version's Frame Runtime under an address an earlier version may have used.
+    for (const page of builtIn.framePages) await refreshFramePage(page).catch(() => {})
 }
 
 /**
@@ -173,12 +181,16 @@ async function keepHeldFiles(cache: Cache, files: string[]): Promise<void> {
     }
 }
 
-/** The files this version ships for its loaded Built-in Extensions, from the list its build wrote. */
-async function builtInExtensionFiles(): Promise<string[]> {
+/**
+ * What this version ships for its loaded Built-in Extensions, from the list its build wrote: their
+ * files, and the page the frames of each one that runs in frames open.
+ */
+async function builtInExtensionFiles(): Promise<{ files: string[]; framePages: string[] }> {
     const response = await fetch(BUILT_IN_EXTENSION_FILES)
     if (!response.ok) throw new Error(`could not read ${BUILT_IN_EXTENSION_FILES}: HTTP ${response.status}`)
     const list: unknown = await response.json()
-    return Array.isArray(list) ? list.filter((file): file is string => typeof file === 'string' && file.startsWith('/extensions/')) : []
+    const listed = Array.isArray(list) ? list.filter((file): file is string => typeof file === 'string') : []
+    return { files: listed.filter((file) => file.startsWith('/extensions/')), framePages: listed.filter((file) => file.startsWith(EXTENSION_FRAME_PREFIX)) }
 }
 
 /** Fetch the shell, and keep it when it starts this version. Its layout data follows the person's cookies. */
@@ -256,9 +268,9 @@ async function appFile(request: Request): Promise<Response> {
 }
 
 /**
- * A Built-in Extension's file from this version's cache. Any other extension file (a release
- * installed from the directory) from the network, kept for offline use; the kept copy when the
- * network fails.
+ * A Built-in Extension's file, or the page its frames open, from this version's cache. Any other
+ * extension file or frame page (a release installed from the directory) from the network, kept for
+ * offline use; the kept copy when the network fails.
  */
 async function extensionFile(request: Request): Promise<Response> {
     const builtIn = await caches.match(request, { cacheName: APP_CACHE })
@@ -341,7 +353,12 @@ sw.addEventListener('fetch', (event) => {
 /** The answer to a request for one of the app's own files or pages, or null to leave it to the browser. */
 function appAnswer(event: FetchEvent, url: URL): Promise<Response> | null {
     const { request } = event
-    if (url.pathname === EBOOK_FRAME_PATH || url.pathname === APP_FRAME_PATH) return framePage(request, url.pathname)
+    if (url.pathname === EBOOK_FRAME_PATH || url.pathname === APP_FRAME_PATH || url.pathname === PLAYER_FRAME_PATH) return framePage(request, url.pathname)
+    // The page an extension's frames open (ADR 0236), kept as the extension's files are: a Built-in
+    // Extension's with this version's files, a directory release's when it is first fetched. Kept
+    // with the headers it was served with, which carry its policy. Before the app's pages, since a
+    // frame's page is asked for as a page is.
+    if (url.pathname.startsWith(EXTENSION_FRAME_PREFIX)) return extensionFile(request)
     if (APP_FILES.has(url.pathname) || isImmutableAppFile(url.pathname)) return appFile(request)
     if (request.mode === 'navigate' && isAppPagePath(url.pathname)) return appPage(event)
     return url.pathname.startsWith('/extensions/') ? extensionFile(request) : null

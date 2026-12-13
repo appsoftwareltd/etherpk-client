@@ -103,7 +103,35 @@ export interface SettingDeclaration {
  *
  * @public
  */
-export type ExtensionIsolation = 'shadow' | 'page'
+export type ExtensionIsolation = 'frames' | 'shadow' | 'page'
+
+/**
+ * Something an extension in frames asks to do, named in its manifest's `permissions`.
+ *
+ * - `documents.read`: read the graph's documents, their names and links, and hear which document is
+ *   in front and which are renamed or deleted. Never a Protected Document.
+ * - `documents.write`: add and change text in the graph's documents.
+ * - `clipboard.write`: put text on the clipboard.
+ * - `location`: ask where the device is.
+ * - `sign-in`: open a sign-in window at an address the extension names.
+ *
+ * @public
+ */
+export type ExtensionPermission = 'documents.read' | 'documents.write' | 'clipboard.write' | 'location' | 'sign-in'
+
+/**
+ * Every permission a manifest may name, in the order they are shown.
+ *
+ * @public
+ */
+export const EXTENSION_PERMISSIONS: readonly ExtensionPermission[] = ['documents.read', 'documents.write', 'clipboard.write', 'location', 'sign-in']
+
+/**
+ * The most hosts a manifest may name.
+ *
+ * @public
+ */
+export const EXTENSION_HOSTS_LIMIT = 20
 
 /**
  * The `etherpk` field of an extension's package.json.
@@ -130,8 +158,24 @@ export interface ExtensionManifest {
      * has them: a compiled-in one shares the Client's.
      */
     styles?: string[]
-    /** Where a loaded extension's Views and fence widgets mount. `shadow` when left out. */
+    /**
+     * Where a loaded extension runs. `frames`: in frames that have no origin, reaching the Client only
+     * through this API, which is how every extension from the Extension Directory runs. `shadow`
+     * (when left out) and `page`: in the Client's page, its Views and fence widgets in a shadow root
+     * or in the page itself.
+     */
     isolation?: ExtensionIsolation
+    /**
+     * The hosts an extension in frames may reach, each an https origin with no path, such as
+     * `https://api.example.com` or `https://*.example.com`. Its frames reach these and no others. A
+     * person is shown the list before they install the extension.
+     */
+    hosts?: string[]
+    /**
+     * What an extension in frames asks to do. A member of the API that needs a permission the
+     * manifest does not name throws. A person is shown the list before they install the extension.
+     */
+    permissions?: ExtensionPermission[]
     /** Icons by name: the inner markup of a 16 by 16 SVG drawn with `currentColor` strokes. */
     icons?: Record<string, string>
     /** The View kinds the extension adds. */
@@ -206,9 +250,11 @@ export function readExtensionPackage(packageJson: unknown): ReadExtensionPackage
     if (field.styles !== undefined && (!Array.isArray(field.styles) || !field.styles.every((path) => typeof path === 'string' && relativePath(path)))) {
         errors.push('"etherpk.styles" must be a list of paths inside the package.')
     }
-    if (field.isolation !== undefined && field.isolation !== 'shadow' && field.isolation !== 'page') {
-        errors.push('"etherpk.isolation" must be "shadow" or "page".')
+    if (field.isolation !== undefined && field.isolation !== 'frames' && field.isolation !== 'shadow' && field.isolation !== 'page') {
+        errors.push('"etherpk.isolation" must be "frames", "shadow" or "page".')
     }
+    checkHosts(field.hosts, errors)
+    checkPermissions(field.permissions, errors)
     if (field.icons !== undefined) {
         if (!isRecord(field.icons)) errors.push('"etherpk.icons" must map names to SVG markup.')
         else
@@ -242,6 +288,52 @@ export function readExtensionPackage(packageJson: unknown): ReadExtensionPackage
             ...(typeof json.license === 'string' ? { license: json.license } : {}),
             manifest: field as unknown as ExtensionManifest,
         },
+    }
+}
+
+/**
+ * A host a manifest may name: `https://`, an optional `*.` for every name under a domain, a host name
+ * of at least two lowercase labels, and an optional port. Nothing after it: no path, query or slash.
+ */
+const HOST = /^https:\/\/(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?$/
+
+/**
+ * Whether `value` is a host a manifest may name. A lone top-level domain under `*.` is refused.
+ *
+ * @public
+ */
+export function isDeclaredHost(value: unknown): value is string {
+    if (typeof value !== 'string' || !HOST.test(value)) return false
+    const name = value.slice('https://'.length).replace(/:\d+$/, '')
+    return !name.startsWith('*.') || name.slice(2).includes('.')
+}
+
+function checkHosts(hosts: unknown, errors: string[]): void {
+    if (hosts === undefined) return
+    if (!Array.isArray(hosts)) {
+        errors.push('"etherpk.hosts" must be a list of https origins, such as "https://api.example.com".')
+        return
+    }
+    if (hosts.length > EXTENSION_HOSTS_LIMIT) errors.push(`"etherpk.hosts" names more than ${EXTENSION_HOSTS_LIMIT} hosts.`)
+    const seen = new Set<unknown>()
+    for (const host of hosts) {
+        if (!isDeclaredHost(host)) errors.push(`"etherpk.hosts" names "${String(host)}", which is not an https origin such as "https://api.example.com" or "https://*.example.com".`)
+        else if (seen.has(host)) errors.push(`"etherpk.hosts" names "${host}" twice.`)
+        seen.add(host)
+    }
+}
+
+function checkPermissions(permissions: unknown, errors: string[]): void {
+    if (permissions === undefined) return
+    if (!Array.isArray(permissions)) {
+        errors.push('"etherpk.permissions" must be a list.')
+        return
+    }
+    const seen = new Set<unknown>()
+    for (const permission of permissions) {
+        if (!EXTENSION_PERMISSIONS.includes(permission as ExtensionPermission)) errors.push(`"etherpk.permissions" names "${String(permission)}", which is not one of ${EXTENSION_PERMISSIONS.join(', ')}.`)
+        else if (seen.has(permission)) errors.push(`"etherpk.permissions" names "${permission}" twice.`)
+        seen.add(permission)
     }
 }
 

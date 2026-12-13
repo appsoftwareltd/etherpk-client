@@ -37,10 +37,10 @@ const graphView: ExtensionPackage = {
  * An extension's context. `installed` makes it a release from the Extension Directory, and
  * `sideLoaded` a dev folder holding no built-in, rather than a built-in.
  */
-function setUp({ installed = false, sideLoaded = false } = {}) {
+function setUp({ installed = false, sideLoaded = false, frames = false } = {}) {
     const entry: CatalogueEntry = {
         id: 'graph-view',
-        package: graphView,
+        package: frames ? { ...graphView, manifest: { ...graphView.manifest, isolation: 'frames' } } : graphView,
         source: 'loaded',
         base: '/extensions/graph-view/0.8.54/',
         installed: installed ? { version: '0.8.54', integrity: `sha512-${'A'.repeat(86)}==` } : undefined,
@@ -202,6 +202,16 @@ describe('an extension context', () => {
         expect(context.storage.get('broken')).toBeUndefined()
         context.storage.remove('whole')
         expect(context.storage.get('whole')).toBeUndefined()
+    })
+
+    it('keeps the values of a release from the Extension Directory under a name the Client never uses, whatever its id', () => {
+        const { context, storage } = setUp({ installed: true })
+        // A key of the Client's own of the shape `etherpk-<word>:`, as the Client's recent documents are kept.
+        storage.setItem('etherpk-graph-view:whole', '"the Client\'s"')
+        expect(context.storage.get('whole')).toBeUndefined()
+        context.storage.set('whole', { depth: 2 })
+        expect(storage.getItem('etherpk-extension-data:graph-view:whole')).toBe('{"depth":2}')
+        expect(storage.getItem('etherpk-graph-view:whole')).toBe('"the Client\'s"')
     })
 
     it("reads the person's answers to its own settings only, and hears them change until disposed", () => {
@@ -499,7 +509,7 @@ describe("an extension's editor, dialogs and frames", () => {
     it('names the hosts a frame may show, and refuses any other', () => {
         const { context } = setUp()
         expect(context.embeds.frameHosts).toEqual(['https://www.youtube-nocookie.com', 'https://player.vimeo.com'])
-        expect(() => context.embeds.frame({ src: 'https://example.com/', title: 'Garden' })).toThrow(/only from/)
+        expect(() => context.embeds.frame({ src: 'https://example.com/', title: 'Garden' })).toThrow(/only of a video at/)
     })
 })
 
@@ -627,6 +637,21 @@ describe('an extension from the Extension Directory', () => {
         expect(await context.commands.execute('agents.settings')).toBe('listed')
         await expect(context.commands.execute('layout.toggleSidebar')).rejects.toThrow('runs "layout.toggleSidebar", a Command of the Client that extensions may not run.')
         expect([context.commands.has('agents.settings'), context.commands.has('layout.toggleSidebar')]).toEqual([true, false])
+    })
+
+    it("runs no other extension's Command when it runs in frames: only its own and those CLIENT_COMMANDS names", async () => {
+        const { context, commands, contributions } = setUp({ installed: true, frames: true })
+        commands.register('graph-view.reveal', () => 'own')
+        commands.register('kanban.open', () => 'another extension')
+        commands.register('agents.settings', () => 'listed')
+        expect(await context.commands.execute('graph-view.reveal')).toBe('own')
+        expect(await context.commands.execute('agents.settings')).toBe('listed')
+        await expect(context.commands.execute('kanban.open')).rejects.toThrow('An extension in frames runs only its own Commands and those CLIENT_COMMANDS names.')
+        expect(context.commands.has('kanban.open')).toBe(false)
+        expect(() => context.commandMenu.register({ id: 'graph-view.open', title: 'Open', command: 'kanban.open' })).toThrow('which is not one of its own Commands')
+        expect(commandMenuItemsInOrder(contributions)).toEqual([])
+        // One that comes with EtherPK runs any, in frames or not.
+        await expect(setUp({ frames: true }).context.commands.execute('kanban.open')).rejects.not.toThrow('in frames')
     })
 
     it('adds no menu row or button for a Command of the Client that extensions may not run', () => {
@@ -901,5 +926,22 @@ describe("an extension's buttons after links", () => {
         expect(() => listLinkActions(contributions)[0].subscribe(() => {})()).not.toThrow()
         expect(error.mock.calls[0][0]).toContain('Graph View')
         error.mockRestore()
+    })
+})
+
+describe('what an extension’s parts share, in the page', () => {
+    it('is the extension’s own while it runs: set, read, heard, and gone when it stops', () => {
+        const { scoped } = setUp()
+        const heard = vi.fn()
+        scoped.context.shared.subscribe(heard)
+        scoped.context.shared.set('focus', { concept: 'Garden' })
+        expect(scoped.context.shared.get('focus')).toEqual({ concept: 'Garden' })
+        scoped.context.shared.set('focus', null)
+        expect(scoped.context.shared.get('focus')).toBeUndefined()
+        expect(heard).toHaveBeenCalledTimes(2)
+        scoped.dispose()
+        scoped.context.shared.set('focus', 1)
+        expect(scoped.context.shared.get('focus')).toBeUndefined()
+        expect(heard).toHaveBeenCalledTimes(2)
     })
 })

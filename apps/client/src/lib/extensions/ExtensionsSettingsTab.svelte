@@ -33,6 +33,7 @@
     import { type DirectoryExtension, type DirectoryRelease, isHttpsAddress, newestRelease } from "./directory-format";
     import ExtensionSettingField from "./ExtensionSettingField.svelte";
     import ExtensionSettingsSections from "./ExtensionSettingsSections.svelte";
+    import { consentLines } from "./consent";
     import InstallConsent from "./InstallConsent.svelte";
     import type { ExtensionHost, ExtensionStatus } from "./host";
     import { installedIds, type InstalledReport, type InstalledSync } from "./installed-sync";
@@ -194,6 +195,13 @@
 
     /** The listed extension whose install is being confirmed. */
     let confirming = $state<string | null>(null);
+    /** True once that confirmation shows what the release asks for: Install waits for that. */
+    let consentReady = $state(false);
+
+    function confirm(id: string) {
+        consentReady = false;
+        confirming = id;
+    }
     /** The ids being installed, so a second press waits for the first. */
     let busy = $state<Record<string, true>>({});
     /** Why the last install of each id failed. */
@@ -212,7 +220,7 @@
     }
 
     async function install(extension: DirectoryExtension, release: DirectoryRelease) {
-        if (!directory || busy[extension.id]) return;
+        if (!directory || busy[extension.id] || !consentReady) return;
         busy = { ...busy, [extension.id]: true };
         failures = without(failures, extension.id);
         try {
@@ -220,6 +228,27 @@
             confirming = null;
             announcement = `${extension.displayName} is installed.`;
             // The row it moved to takes the keyboard, since the button that was pressed is gone.
+            await tick();
+            rowList?.querySelector<HTMLElement>(`[data-extension="${CSS.escape(extension.id)}"]`)?.focus();
+        } catch (error) {
+            failures = { ...failures, [extension.id]: error instanceof Error ? error.message : String(error) };
+        } finally {
+            busy = without(busy, extension.id);
+        }
+    }
+
+    /**
+     * The person agrees to a release that asks for more than they agreed to before: it is installed
+     * now, and what keeping in step says of it is read again.
+     */
+    async function agree(extension: DirectoryExtension, release: DirectoryRelease) {
+        if (!directory || busy[extension.id]) return;
+        busy = { ...busy, [extension.id]: true };
+        failures = without(failures, extension.id);
+        try {
+            await directory.install(extension, release);
+            await installedSync?.run();
+            announcement = `${extension.displayName} was updated to ${release.version}.`;
             await tick();
             rowList?.querySelector<HTMLElement>(`[data-extension="${CSS.escape(extension.id)}"]`)?.focus();
         } catch (error) {
@@ -328,6 +357,38 @@
     const link = "gk-link text-sm";
 </script>
 
+<!--
+    A release that was not brought in because it asks for more than the person agreed to: what it
+    adds, and the button that agrees to it. `stopped` is a release here that left the Extension
+    Directory, so nothing of the extension runs until the person agrees.
+-->
+{#snippet asksMore(id: string, name: string, asks: NonNullable<InstalledReport["asks"]>, stopped: boolean)}
+    {@const listed = listing?.extensions.find((extension) => extension.id === id) ?? null}
+    {@const release = listed?.releases.find((candidate) => candidate.version === asks.version) ?? null}
+    <div class="mt-2 space-y-2 border-l-2 border-neutral-300 pl-3 dark:border-neutral-700" role="group" aria-labelledby="{uid}-asks-{id}" data-testid="extension-asks">
+        <div id="{uid}-asks-{id}" class="space-y-1 text-sm text-neutral-950 dark:text-neutral-100">
+            <p>
+                {#if stopped}The release on this device was taken out of the Extension Directory, so {name} stopped.{/if}
+                Version {asks.version} asks for more than you agreed to, so EtherPK has not installed it.
+                {asks.added.framed ? "It would also:" : "It would run in EtherPK's own page, and could:"}
+            </p>
+            <ul class="list-disc space-y-0.5 pl-5" data-testid="extension-asks-lines">
+                {#each consentLines(asks.added, { own: false }) as line (line)}
+                    <li>{line}</li>
+                {/each}
+            </ul>
+        </div>
+        {#if listed && release}
+            <button type="button" class={primaryButton} aria-disabled={busy[id] !== undefined} aria-busy={busy[id] !== undefined} onclick={() => agree(listed, release)} data-testid="extension-asks-agree">
+                {busy[id] ? "Updating…" : `Update ${name} to ${asks.version}`}
+            </button>
+        {/if}
+        {#if failures[id]}
+            <p class="text-sm text-(--gk-text-warning)" role="alert" data-testid="extension-asks-failure">{name} wasn't updated: {failures[id]}</p>
+        {/if}
+    </div>
+{/snippet}
+
 <div class="space-y-5" data-testid="extensions-tab">
     <p class="text-sm text-neutral-600 dark:text-neutral-400">
         Extensions add views, commands and menu rows to EtherPK. Some come with EtherPK{#if directory}, and you can install others from the Extension Directory below{/if}. Switching one off applies to every graph on
@@ -379,6 +440,9 @@
                     {/if}
                     {#if row.report.failure}
                         <p class="mt-1 text-sm text-(--gk-text-warning)" role="alert" data-testid="extension-failure">Its newer release couldn't be fetched: {row.report.failure}</p>
+                    {/if}
+                    {#if row.report.asks}
+                        {@render asksMore(row.id, row.name, row.report.asks, false)}
                     {/if}
                     <div class="mt-2 flex flex-wrap items-center gap-2">
                         <button type="button" class={secondaryButton} aria-disabled={busy[row.id] !== undefined} onclick={() => remove(row.id, row.name)} data-testid="extension-remove">Remove</button>
@@ -435,9 +499,13 @@
                         {@const note = pendingNote(item.report)}
                         <li class="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800" data-testid="pending-row" data-extension={item.id}>
                             <p class="text-sm text-neutral-950 dark:text-neutral-100"><span class="font-medium">{item.name}</span>, installed from your account</p>
-                            <p class="mt-1 text-sm {item.report.failure ? 'text-(--gk-text-warning)' : 'text-neutral-500 dark:text-neutral-400'}" role={item.report.failure ? "alert" : undefined} data-testid="pending-note">
-                                {note ?? "Installing on this device…"}
-                            </p>
+                            {#if item.report.asks}
+                                {@render asksMore(item.id, item.name, item.report.asks, item.report.withdrawn === true)}
+                            {:else}
+                                <p class="mt-1 text-sm {item.report.failure ? 'text-(--gk-text-warning)' : 'text-neutral-500 dark:text-neutral-400'}" role={item.report.failure ? "alert" : undefined} data-testid="pending-note">
+                                    {note ?? "Installing on this device…"}
+                                </p>
+                            {/if}
                             <div class="mt-2 flex flex-wrap items-center gap-2">
                                 {#if item.report.failure}
                                     <button type="button" class={secondaryButton} aria-disabled={retrying} aria-busy={retrying} onclick={retry} data-testid="pending-retry">{retrying ? "Trying again…" : "Try again"}</button>
@@ -487,12 +555,14 @@
                                 <p class="mt-2 text-sm text-neutral-500 dark:text-neutral-400" data-testid="directory-needs">Needs EtherPK {lowestNeeded(extension)} or later.</p>
                             {:else if confirming === extension.id}
                                 <div class="mt-3 space-y-2 border-l-2 border-neutral-300 pl-3 dark:border-neutral-700" role="group" aria-labelledby="{uid}-confirm-{extension.id}" data-testid="directory-confirm">
-                                    <InstallConsent name={extension.displayName} id="{uid}-confirm-{extension.id}" />
+                                    {#key release.integrity}
+                                        <InstallConsent name={extension.displayName} id="{uid}-confirm-{extension.id}" {directory} {extension} {release} bind:ready={consentReady} />
+                                    {/key}
                                     <div class="flex flex-wrap gap-2">
                                         <button
                                             type="button"
                                             class={primaryButton}
-                                            aria-disabled={busy[extension.id] !== undefined}
+                                            aria-disabled={busy[extension.id] !== undefined || !consentReady}
                                             aria-busy={busy[extension.id] !== undefined}
                                             onclick={() => install(extension, release)}
                                             onkeydown={(event) => cancelOnEscape(event, extension.id)}
@@ -515,7 +585,7 @@
                                     {/if}
                                 </div>
                             {:else}
-                                <button type="button" class="{secondaryButton} mt-2" onclick={() => (confirming = extension.id)} data-testid="directory-install">Install</button>
+                                <button type="button" class="{secondaryButton} mt-2" onclick={() => confirm(extension.id)} data-testid="directory-install">Install</button>
                             {/if}
                         </li>
                     {/each}

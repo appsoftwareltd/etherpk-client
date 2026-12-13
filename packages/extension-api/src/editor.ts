@@ -74,6 +74,8 @@ export interface FenceContext extends FenceInfo {
      * Change the body, as one undoable change: one edit, or several applied together. False when it
      * was refused (the document cannot be written, the fence is gone, or a line no longer says what an
      * edit expects), and then nothing changed. The widget hears the current body in an `update`.
+     * In frames this and the other members here that answer true or false answer a promise of it
+     * ({@link FramedFenceContext}).
      */
     edit(change: FenceEdit | readonly FenceEdit[]): boolean
     /** Show the fence's text in the editor, with the caret on its first body line. */
@@ -580,7 +582,8 @@ export interface ExtensionEditor {
      * added under it when it took an empty line or outline block, still in that outline block, and at the end of
      * the line it went beneath otherwise. With `focus` its widget is told to `takeFocus`. False where nothing was put in: no editor, a body
      * that cannot be written, a caret in the frontmatter, a fence or a table, or a block that would
-     * rearrange the outline around it.
+     * rearrange the outline around it. In frames it answers a promise of that
+     * ({@link FramedExtensionContext}).
      */
     insertBlock(text: string, options?: { focus?: boolean }): boolean
     /**

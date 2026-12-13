@@ -14,7 +14,7 @@
  * open holds nothing.
  */
 import type { LinkGraph } from '@appsoftwareltd/etherpk-extension-api'
-import type { ExtensionContext, ExtensionIndex } from '@appsoftwareltd/etherpk-extension-api'
+import type { FramedExtensionContext, ExtensionIndex } from '@appsoftwareltd/etherpk-extension-api'
 
 import { createGraphModel, type GraphModel, sameLinkGraph } from './model/graph-model'
 
@@ -97,10 +97,10 @@ export class LinkGraphSource {
     }
 }
 
-const sources = new WeakMap<ExtensionContext, LinkGraphSource>()
+const sources = new WeakMap<FramedExtensionContext, LinkGraphSource>()
 
 /** The source every Graph View copy of the graph `context` belongs to reads from. */
-export function linkGraphSource(context: ExtensionContext): LinkGraphSource {
+export function linkGraphSource(context: FramedExtensionContext): LinkGraphSource {
     let source = sources.get(context)
     if (!source) {
         source = new LinkGraphSource(context.index)

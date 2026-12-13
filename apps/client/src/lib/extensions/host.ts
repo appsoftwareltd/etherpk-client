@@ -16,7 +16,8 @@ import type { ExtensionModule, ViewContribution, ViewDeclaration, ViewRef } from
 
 import { type AddressBook, createAddressBook } from './addresses'
 import type { Catalogue, CatalogueEntry } from './catalogue'
-import { createScopedContext, type ScopedContext } from './scoped-context'
+import { type FramedEntry, type FramedReport, isFramed } from './frame/framed-extension'
+import { createScopedContext, type ScopedContext, shadowStylesOf } from './scoped-context'
 import type { ClientServices, GraphServices } from './services'
 import type { ExtensionSwitches } from './switches'
 
@@ -124,6 +125,13 @@ export interface ExtensionHostOptions {
      * document (page-styles.ts), resolving to the way to take them out: but for tests.
      */
     pageStyles?: (urls: readonly string[], extensionId: string) => Promise<() => void>
+    /**
+     * The module run for an extension that runs in frames (ADR 0236): the Client's own, which starts
+     * the extension's frames and answers them from its scoped context (`frame/framed-extension.ts`).
+     * `report` is told when the frames cannot run the extension's code, and when what the module
+     * exports changes. The default puts real frames in the page: a test hands in its own.
+     */
+    framed?: (entry: FramedEntry, report: FramedReport) => ExtensionModule
 }
 
 interface Running {
@@ -145,12 +153,32 @@ function residentOf(extensionId: string, declaration: ViewDeclaration, resident:
     }
 }
 
+
 export function createExtensionHost(options: ExtensionHostOptions): ExtensionHost {
     const { client, switches } = options
     // The host's own copy, since `add` and `remove` change it and the built-in catalogue is shared.
-    const catalogue: Catalogue = { extensions: [...options.catalogue.extensions], broken: [...options.catalogue.broken] }
+    const catalogue: Catalogue = { extensions: [...options.catalogue.extensions], broken: [...options.catalogue.broken], leftOut: options.catalogue.leftOut ?? [] }
     const importModule = options.importModule ?? ((url: string) => import(/* @vite-ignore */ url))
     const pageStyles = options.pageStyles ?? ((urls: readonly string[], id: string) => import('./page-styles').then((module) => module.adoptPageStyleSheets(urls, id)))
+    /**
+     * What makes the Client's own module for an extension in frames. The default is imported when the
+     * first one starts, since it reaches the page, which a test in Node has none of. Until it has
+     * arrived, that extension's Views wait, so a restored tab shows them once they are supplied.
+     */
+    type FramedMaker = (entry: FramedEntry, report: FramedReport) => ExtensionModule
+    let framedMaker: FramedMaker | undefined = options.framed
+    let framedImport: Promise<FramedMaker> | undefined
+    const loadFramedMaker = (): Promise<FramedMaker> => {
+        framedImport ??= import('./frame/framed-in-page').then(
+            (module) => (framedMaker = (entry, report) => module.framedInPage(entry, client, report)),
+            (error: unknown) => {
+                // Not remembered, so a later start tries again.
+                framedImport = undefined
+                throw error
+            },
+        )
+        return framedImport
+    }
     /** The way to take out the page stylesheets of each started extension that mounts in the page. */
     const pageStylesAdopted = new Map<string, () => void>()
     const listeners = new Set<() => void>()
@@ -178,8 +206,9 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
             addedIcons[`${entry.id}.${name}`] = markup
         }
         // A loaded extension's Views mount in a shadow root, unless it mounts in the page, whose
-        // stylesheets the document adopts as it starts (ADR 0121, amended 2026-10-10).
-        const isolation = entry.source === 'loaded' && manifest.isolation !== 'page' ? { styles: (manifest.styles ?? []).map((path) => resolve(entry.base, path)) } : null
+        // stylesheets the document adopts as it starts (ADR 0121, amended 2026-10-10), or it runs in
+        // frames, where each View is a frame holding its own stylesheets (ADR 0236).
+        const isolation = shadowStylesOf(entry)
         const initial: SlotState = switches.isOn(entry.id) ? { status: 'waiting' } : { status: 'off' }
         for (const declaration of manifest.views ?? []) {
             const earlier = slots.get(declaration.kind)
@@ -241,8 +270,8 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
         return module as ExtensionModule
     }
 
-    /** Run `activate` with a fresh context, and judge what the extension supplied. */
-    function activate(entry: CatalogueEntry, module: ExtensionModule, services: GraphServices): void {
+    /** Run `activate` with a fresh context, judge what the extension supplied, and give it `status`. */
+    function activate(entry: CatalogueEntry, module: ExtensionModule, services: GraphServices, status: ExtensionStatus = { state: 'running' }): void {
         const scoped = createScopedContext(
             entry,
             services,
@@ -262,7 +291,7 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
         for (const slot of slotsOf(entry)) {
             if (slot.state().status === 'waiting') slot.set({ status: 'failed', message: `${name} did not supply this View.` })
         }
-        setStatus(entry.id, { state: 'running' })
+        setStatus(entry.id, status)
     }
 
     function fail(entry: CatalogueEntry, error: unknown): void {
@@ -272,12 +301,77 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
         setStatus(entry.id, { state: 'failed', message })
     }
 
+    /** An extension that had started and then could not go on: everything it added goes, and its Views say why. */
+    function failRunning(entry: CatalogueEntry, error: unknown): void {
+        const active = running.get(entry.id)
+        if (!active) return
+        running.delete(entry.id)
+        active.scoped.dispose()
+        try {
+            active.returned?.()
+        } catch (cleanUpError) {
+            console.error(`[extensions] ${entry.id}: its own clean-up failed`, cleanUpError)
+        }
+        fail(entry, error)
+    }
+
+    /**
+     * Start an extension that runs in frames. Its code runs in frames, never in the page, so nothing
+     * of it is imported here. Once the Client's own module for frames is loaded, it starts before this
+     * returns, as a compiled-in extension does, so a restored tab finds its Views supplied; before
+     * that, once the module arrives. It is running once its hidden frame says the code ran.
+     */
+    function startFramed(entry: CatalogueEntry, services: GraphServices): Promise<void> {
+        const ticket = generation.get(entry.id) ?? 0
+        const stale = () => graph !== services || (generation.get(entry.id) ?? 0) !== ticket
+        if (framedMaker) {
+            startFramedWith(framedMaker, entry, services, ticket)
+            return Promise.resolve()
+        }
+        setStatus(entry.id, { state: 'starting' })
+        return loadFramedMaker().then(
+            (make) => {
+                if (!stale()) startFramedWith(make, entry, services, ticket)
+            },
+            (error: unknown) => {
+                if (!stale()) fail(entry, error)
+            },
+        )
+    }
+
+    function startFramedWith(make: FramedMaker, entry: CatalogueEntry, services: GraphServices, ticket: number): void {
+        try {
+            activate(
+                entry,
+                make(entry as FramedEntry, {
+                    failed(error) {
+                        if (graph !== services || (generation.get(entry.id) ?? 0) !== ticket) return
+                        failRunning(entry, error)
+                    },
+                    changed: notify,
+                    started() {
+                        if (graph !== services || (generation.get(entry.id) ?? 0) !== ticket || !running.has(entry.id)) return
+                        setStatus(entry.id, { state: 'running' })
+                    },
+                }),
+                services,
+                // Its Views are supplied, and its code has yet to run in its hidden frame: it is
+                // starting until that frame says the code ran, so nothing takes it for running
+                // before its Commands and menu rows are there.
+                { state: 'starting' },
+            )
+        } catch (error) {
+            fail(entry, error)
+        }
+    }
+
     /**
      * Start one extension. A compiled-in one starts before this returns, so the Layout a graph
      * restores finds its Views ready and its Commands registered. A loaded one starts once its
      * bundle has arrived, unless its graph closed or it was switched in the meantime.
      */
     function startOne(entry: CatalogueEntry, services: GraphServices): Promise<void> {
+        if (isFramed(entry)) return startFramed(entry, services)
         if (entry.source === 'compiled-in') {
             try {
                 activate(entry, entry.module, services)

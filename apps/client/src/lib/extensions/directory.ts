@@ -14,11 +14,15 @@
  */
 import { extensionDataKey, type PersonSettings } from '#lib/person-settings/person-settings.js'
 
-import { admitInstalled, type Catalogue } from './catalogue'
+import { type Catalogue, type CatalogueEntry, DIRECTORY_RELEASES_IN_THE_PAGE, admitInstalled } from './catalogue'
 import { type DirectoryExtension, type DirectoryListing, type DirectoryRelease, releaseBase } from './directory-format'
 import type { ExtensionHost } from './host'
+import { NeedsAgreement, type ReleaseAsk, addedBy, agreementOf, askOf, recordAgreement } from './consent'
 import type { InstalledExtensions, ReleaseRecord } from './installed'
 import { INSTALLED_SETTING_VALUE, installedSettingKey } from './installed-sync'
+import { installedStoragePrefix } from './scoped-context'
+
+export { NeedsAgreement }
 
 export type DirectoryState = { state: 'off' } | { state: 'ok'; listing: DirectoryListing } | { state: 'unavailable'; error: string }
 
@@ -26,16 +30,28 @@ export interface ExtensionDirectory {
     readonly clientVersion: string
     /** The list as the Client's server last read it, or, with `fresh`, as it reads it now (Refresh). */
     load(signal?: AbortSignal, options?: { fresh?: boolean }): Promise<DirectoryState>
-    /** The person installs a listed release: on this device, and in their settings. Throws, saying why, when it cannot. */
+    /** What a listed release asks for, read from its package before anything of it is installed. Throws, saying why, when it cannot be read. */
+    asks(extension: DirectoryExtension, release: DirectoryRelease): Promise<ReleaseAsk>
+    /**
+     * The person installs a listed release, or agrees to one that asks for more than they agreed
+     * to before: on this device, in their settings, and with what it asks for recorded as agreed.
+     * Throws, saying why, when it cannot.
+     */
     install(extension: DirectoryExtension, release: DirectoryRelease): Promise<void>
     /**
      * The person removes an extension: from this device with what it kept, from their settings, and
      * with the records it kept with them (ADR 0140), which every device of theirs then clears.
      */
     remove(id: string): void
-    /** Put a listed release on this device and start it, in place of any other release of it. */
+    /**
+     * Put a listed release on this device and start it, in place of any other release of it.
+     * Throws `NeedsAgreement`, changing nothing, when it asks for more than the person agreed to.
+     */
     installRelease(extension: DirectoryExtension, release: DirectoryRelease): Promise<void>
-    /** Fetch and check a newer release of an installed extension, to run from the Client's next start. */
+    /**
+     * Fetch and check a newer release of an installed extension, to run from the Client's next
+     * start. Throws `NeedsAgreement`, as `installRelease` does.
+     */
     stageRelease(extension: DirectoryExtension, release: DirectoryRelease): Promise<void>
     /**
      * Stop an extension and take it off this device, and with `clearStorage` what it kept here. A
@@ -48,7 +64,7 @@ export interface ExtensionDirectoryOptions {
     host: ExtensionHost
     installed: InstalledExtensions
     /** The person's settings, where the extensions they installed, and the records they keep, are kept. */
-    settings: Pick<PersonSettings, 'keys' | 'set'>
+    settings: Pick<PersonSettings, 'keys' | 'get' | 'set'>
     clientVersion: string
     fetch?: typeof fetch
     /** Where installed extensions keep their values (`etherpk-<id>:<key>`), cleared on removal. */
@@ -94,10 +110,34 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
         const current = host.catalogue.extensions.find((entry) => entry.id === extension.id)
         if (current && !current.installed) throw new Error(`An extension that comes with EtherPK has the id "${extension.id}".`)
         // An update is checked against the other extensions, as the release it replaces would be.
-        const others: Catalogue = { extensions: host.catalogue.extensions.filter((entry) => entry.id !== extension.id), broken: [] }
-        const admitted = admitInstalled(others, { ...record, base }, clientVersion)
+        const others: Catalogue = { extensions: host.catalogue.extensions.filter((entry) => entry.id !== extension.id), broken: [], leftOut: host.catalogue.leftOut ?? [] }
+        const admitted = admitInstalled(others, { ...record, base }, clientVersion, inThePageFor(extension.id, current))
         if (!admitted.ok) throw new Error(admitted.errors.join(' '))
-        return { record, entry: admitted.entry, current }
+        return { record, entry: admitted.entry, current, ask: askOf(admitted.entry.package.manifest) }
+    }
+
+    /**
+     * Whether a release that runs in the page may be brought in for `id`. Only while such releases are
+     * still admitted, for an extension the person already holds (on this device, or installed from
+     * their account on another), and never in place of a release that runs in frames. A first install
+     * is always held to frames.
+     */
+    function inThePageFor(id: string, current: CatalogueEntry | undefined): 'admitted' | 'refused' {
+        const held = current?.installed !== undefined || settings.get(installedSettingKey(id)) === INSTALLED_SETTING_VALUE
+        const framedNow = current !== undefined && current.package.manifest.isolation === 'frames'
+        return held && !framedNow ? DIRECTORY_RELEASES_IN_THE_PAGE : 'refused'
+    }
+
+    /**
+     * Hold a release the Client brings in by itself to what the person agreed to: throw when it
+     * asks for more. A person who agreed to everything, as install said of a release in the page,
+     * is taken to agree to a release in frames, and later releases are held to what that one asks for.
+     */
+    function withinAgreement(id: string, version: string, ask: ReleaseAsk): void {
+        const agreement = agreementOf(settings, id)
+        const added = addedBy(ask, agreement)
+        if (added) throw new NeedsAgreement(version, added)
+        if (agreement === 'everything' && ask.framed) recordAgreement(settings, id, ask)
     }
 
     function clearStorageOf(id: string) {
@@ -107,12 +147,20 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
             const keys: string[] = []
             for (let i = 0; i < storage.length; i++) {
                 const key = storage.key(i)
-                if (key?.startsWith(`etherpk-${id}:`)) keys.push(key)
+                if (key?.startsWith(installedStoragePrefix(id))) keys.push(key)
             }
             for (const key of keys) storage.removeItem(key)
         } catch {
             // A browser refusing storage has nothing of it to clear.
         }
+    }
+
+    /** Keep a fetched release on this device and start it, in place of any other release of the extension. */
+    async function put(id: string, { record, entry, current }: Awaited<ReturnType<typeof fetchRelease>>): Promise<void> {
+        const before = installed.list().find((kept) => kept.id === id)
+        if (current) host.remove(id)
+        installed.put({ ...record, ...(before && before.integrity !== record.integrity ? { updatedAt: now() } : {}) })
+        await host.add(entry)
     }
 
     const directory: ExtensionDirectory = {
@@ -124,27 +172,33 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
             if (!response.ok) return { state: 'unavailable', error: await refusal(response) }
             return (await response.json()) as DirectoryState
         },
+        async asks(extension, release) {
+            return (await fetchRelease(extension, release)).ask
+        },
         async install(extension, release) {
-            await directory.installRelease(extension, release)
-            // After it is on the device, so keeping in step finds nothing left to do.
+            const fetched = await fetchRelease(extension, release)
+            await put(extension.id, fetched)
+            // After it is on the device, so keeping in step finds nothing left to do. What the
+            // release asks for is what the person agreed to by pressing Install.
+            recordAgreement(settings, extension.id, fetched.ask)
             settings.set(installedSettingKey(extension.id), INSTALLED_SETTING_VALUE)
         },
         remove(id) {
             directory.removeFromDevice(id, { clearStorage: true })
             settings.set(installedSettingKey(id), null)
+            recordAgreement(settings, id, null)
             // What it kept with the person, such as a sign-in to another service: no use to anyone
             // once it is gone. The person's answers to its settings stay, for a reinstall.
             for (const key of settings.keys(extensionDataKey(id, ''))) settings.set(key, null)
         },
         async installRelease(extension, release) {
-            const { record, entry, current } = await fetchRelease(extension, release)
-            const before = installed.list().find((kept) => kept.id === extension.id)
-            if (current) host.remove(extension.id)
-            installed.put({ ...record, ...(before && before.integrity !== record.integrity ? { updatedAt: now() } : {}) })
-            await host.add(entry)
+            const fetched = await fetchRelease(extension, release)
+            withinAgreement(extension.id, release.version, fetched.ask)
+            await put(extension.id, fetched)
         },
         async stageRelease(extension, release) {
-            const { record } = await fetchRelease(extension, release)
+            const { record, ask } = await fetchRelease(extension, release)
+            withinAgreement(extension.id, release.version, ask)
             installed.stage(extension.id, { version: record.version, integrity: record.integrity, packageJson: record.packageJson })
         },
         removeFromDevice(id, { clearStorage }) {

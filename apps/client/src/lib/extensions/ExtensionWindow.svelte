@@ -15,12 +15,14 @@
         mount,
         size = "whole",
         closesOnOutsideClick,
+        beforeClose,
         onclose,
     }: {
         title: string;
         mount: (host: HTMLElement, window: { close(): void }) => { destroy(): void };
         size?: "whole" | "dialog";
         closesOnOutsideClick?: () => boolean;
+        beforeClose?: () => boolean;
         onclose: () => void;
     } = $props();
 
@@ -38,7 +40,7 @@
         };
 </script>
 
-<FullWindow {title} testId="extension-window" {onclose} closeOnEscape dialog={size === "dialog"} {closesOnOutsideClick} endsAboveKeyboard={size === "whole"}>
+<FullWindow {title} testId="extension-window" {onclose} closeOnEscape dialog={size === "dialog"} {closesOnOutsideClick} {beforeClose} endsAboveKeyboard={size === "whole"}>
     {#snippet children(close)}
         <div class="relative h-full" {@attach drawn(close)}></div>
     {/snippet}

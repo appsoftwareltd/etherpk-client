@@ -84,4 +84,11 @@ describe('builtInFileAddresses', () => {
             '/extensions/graph-view/1.2.3/dist/main.js',
         ])
     })
+    it('lists the page the frames of an extension that runs in frames open, kept with its files', () => {
+        const packageJson = graphView('1.2.3') as { etherpk: Record<string, unknown> }
+        packageJson.etherpk.isolation = 'frames'
+        const client = setUp(['@appsoftwareltd/etherpk-extension-graph-view'], { 'graph-view': packageJson })
+        expect(builtInFileAddresses(readLoadedExtensions(client))).toContain('/__etherpk-extension/graph-view/1.2.3/frame.html')
+    })
+
 })

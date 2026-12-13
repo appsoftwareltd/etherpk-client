@@ -70,7 +70,8 @@ describe('readExtensionPackage', () => {
     it('reads where a loaded extension mounts, and refuses any other place', () => {
         expect(errorsOf(graphView({ isolation: 'page' }))).toEqual([])
         expect(errorsOf(graphView({ isolation: 'shadow' }))).toEqual([])
-        expect(errorsOf(graphView({ isolation: 'iframe' }))).toContain('"etherpk.isolation" must be "shadow" or "page".')
+        expect(errorsOf(graphView({ isolation: 'frames' }))).toEqual([])
+        expect(errorsOf(graphView({ isolation: 'iframe' }))).toContain('"etherpk.isolation" must be "frames", "shadow" or "page".')
     })
 
     it('refuses a minClientVersion that is not x.y.z, and allows none', () => {
@@ -229,5 +230,23 @@ describe('readExtensionPackage', () => {
             '"etherpk.settings[2]".link must be { title, url }, the url an https address.',
         ])
         expect(errorsOf(graphView({ settings: {} }))).toEqual(['"etherpk.settings" must be a list.'])
+    })
+
+    it('reads the hosts a release may reach: https origins with no path, each named once', () => {
+        expect(errorsOf(graphView({ hosts: ['https://www.example.com', 'https://*.example.org', 'https://api.example.com:8443'] }))).toEqual([])
+        const bad = (hosts: unknown) => errorsOf(graphView({ hosts }))
+        expect(bad('https://www.example.com')).toContain('"etherpk.hosts" must be a list of https origins, such as "https://api.example.com".')
+        for (const host of ['http://www.example.com', 'https://www.example.com/path', 'https://www.example.com?x=1', 'https://user@www.example.com', '*', 'https://*', 'https://*.com', 'https://exa*mple.com', 'wss://www.example.com', 'https://www.example.com/', ' https://www.example.com', 'https://WWW.example.com']) {
+            expect(bad([host]), host).toContain(`"etherpk.hosts" names "${host}", which is not an https origin such as "https://api.example.com" or "https://*.example.com".`)
+        }
+        expect(bad(['https://www.example.com', 'https://www.example.com'])).toContain('"etherpk.hosts" names "https://www.example.com" twice.')
+        expect(bad(Array.from({ length: 21 }, (_, n) => `https://h${n}.example.com`))).toContain('"etherpk.hosts" names more than 20 hosts.')
+    })
+
+    it('reads the permissions a release asks for, each one the API names and named once', () => {
+        expect(errorsOf(graphView({ permissions: ['documents.read', 'documents.write', 'clipboard.write', 'location', 'sign-in'] }))).toEqual([])
+        expect(errorsOf(graphView({ permissions: 'documents.read' }))).toContain('"etherpk.permissions" must be a list.')
+        expect(errorsOf(graphView({ permissions: ['documents.read', 'camera'] }))).toContain('"etherpk.permissions" names "camera", which is not one of documents.read, documents.write, clipboard.write, location, sign-in.')
+        expect(errorsOf(graphView({ permissions: ['location', 'location'] }))).toContain('"etherpk.permissions" names "location" twice.')
     })
 })

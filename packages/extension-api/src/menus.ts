@@ -93,7 +93,11 @@ export interface MenuTask {
 export interface ContextMenuItem {
     /** Under the extension's id: `graph-view.showConcept`. */
     id: string
-    /** The row's text, which may read the target. */
+    /**
+     * The row's text. Text may hold a fact's name in braces, such as the target's `concept`, which
+     * is replaced by the fact when the menu opens ({@link ExtensionConditions}). A function reads
+     * the target itself, and only an extension that runs in the page may give one.
+     */
     label: string | ((target: MenuTarget) => string)
     /** Lower sorts earlier. Rows with equal values keep the order they were added in. */
     order?: number
@@ -101,16 +105,22 @@ export interface ContextMenuItem {
     command: string
     /** An icon drawn left of the label: the extension's own or one of the Client's. */
     icon?: string
-    /** A separator above the row. */
-    separatorBefore?: boolean | ((target: MenuTarget) => boolean)
+    /** A separator above the row: always, or where a declared condition holds. A function only from an extension in the page. */
+    separatorBefore?: boolean | string | ((target: MenuTarget) => boolean)
     /** The row deletes or removes something for good, so it is drawn in the danger colour, as the Client's own Delete rows are. */
     danger?: boolean
     /**
      * Whether the row applies to a target. Absent means every target. A row is never offered on a
      * menu raised in the text of a Protected Document (a line, a link, a word, a file link, a table),
      * and none of its functions is called with one.
+     *
+     * Text is a declared condition over the target's facts and the extension's own
+     * ({@link ExtensionConditions}): `kind == 'wikilink' && !garden.hidden`. The target's facts are
+     * `kind`, `concept`, `vertical`, `task`, true where the target stands on a task, and `desktop`,
+     * true on a desktop or a tablet. A function is
+     * asked each time, and only an extension that runs in the page may give one.
      */
-    when?: (target: MenuTarget) => boolean
+    when?: string | ((target: MenuTarget) => boolean)
 }
 
 /**
@@ -162,7 +172,8 @@ export interface CommandMenuItem {
     title: string
     /**
      * A line under the title, or a function that works it out from the editor the menu opened in,
-     * each time the menu opens. A function that throws shows no line.
+     * each time the menu opens. A function that throws shows no line. Text may hold a fact's name in
+     * braces, such as `conceptAtCaret`, and only an extension that runs in the page may give a function.
      */
     detail?: string | ((context: CommandMenuContext) => string | undefined)
     /** An icon drawn before the title: the extension's own or one of the Client's. */
@@ -181,8 +192,14 @@ export interface CommandMenuItem {
     order?: number
     /** More words the menu's filter matches. */
     keywords?: string[]
-    /** Whether the row is offered here. Absent means everywhere. */
-    when?: (context: CommandMenuContext) => boolean
+    /**
+     * Whether the row is offered here. Absent means everywhere. Text is a declared condition
+     * ({@link ExtensionConditions}) over `inTable`, `tableInsertable`, `bodyWritable`,
+     * `protectedDocument`, `blockAtCaret`, `conceptAtCaret` (the first link at the caret),
+     * `conceptsAtCaret` (how many), `desktop` and the extension's own facts. Only an extension that runs in the
+     * page may give a function.
+     */
+    when?: string | ((context: CommandMenuContext) => boolean)
     /**
      * The row acts on the text at the cursor and nothing else: it inserts or formats text, or copies
      * what the cursor's line holds. Only such rows are offered in an editor that shows part of a
@@ -257,11 +274,32 @@ export interface GraphSidebarButton {
     /**
      * Whether the button shows here, asked each time the Sidebar draws, which it does afresh when
      * the layout changes between desktop and phone. Absent means everywhere. A `when` that throws
-     * hides the button.
+     * hides the button. Text is a declared condition over the extension's own facts
+     * ({@link ExtensionConditions}), and only an extension that runs in the page may give a function.
      */
-    when?: () => boolean
+    when?: string | (() => boolean)
     /** The Command the button runs. */
     command: string
     /** What the Command is given. */
     args?: unknown
 }
+
+/**
+ * The facts an extension's declared conditions and words are answered from, beside what the Client
+ * knows of the thing a menu was raised on.
+ *
+ * A condition is text the Client reads once, as a row is added, so nothing of the extension runs
+ * when a menu opens: a name is a fact, `'text'`, a number, `true` and `false` are themselves, `==`
+ * and `!=` compare them, and `!`, `&&`, `||` and brackets join them. A fact nobody set is not true
+ * and equals nothing. Words hold a fact's name in braces, which is replaced by the fact.
+ *
+ * @public
+ */
+export interface ExtensionConditions {
+    /**
+     * Set a fact of the extension's own, named under its id (`garden.hasBeds`), to text, a number,
+     * true or false. `null` takes it away.
+     */
+    set(name: string, value: string | number | boolean | null): void
+}
+

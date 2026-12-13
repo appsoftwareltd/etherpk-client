@@ -149,6 +149,14 @@ export function reservedIds(catalogue: Catalogue): string[] {
     return [...catalogue.extensions.filter(comesWithEtherpk).map((entry) => entry.id), ...(catalogue.leftOut ?? [])]
 }
 
+/**
+ * Whether a release from the Extension Directory that runs in the page is still admitted. Every
+ * such extension must run in frames (ADR 0236). For the one release in which their publishers
+ * replace them, a release that runs in the page still starts. `MAINTENANCE.md` says when this
+ * becomes `refused`.
+ */
+export const DIRECTORY_RELEASES_IN_THE_PAGE: 'admitted' | 'refused' = 'admitted'
+
 /** A release installed from the Extension Directory, as the device keeps it (installed.ts). */
 export interface InstalledPackage {
     id: string
@@ -159,24 +167,47 @@ export interface InstalledPackage {
     base: string
 }
 
+/** Why a package is not the release that was installed, under an id it may have, or null when it is. */
+function notTheRelease(catalogue: Catalogue, installed: InstalledPackage, extension: ExtensionPackage): string | null {
+    const { manifest } = extension
+    if (manifest.id !== installed.id) return `Its package is the extension "${manifest.id}", not "${installed.id}".`
+    if (catalogue.leftOut?.includes(manifest.id)) return `This app leaves out the extension "${manifest.id}", and no other extension may use its id.`
+    if (CLIENT_FENCE_WORDS.includes(manifest.id)) return `Its id "${manifest.id}" names a block the Client draws itself.`
+    // Its name heads its dialogs and notices, which must never pass for EtherPK's own.
+    if (/etherpk|app\s*software/i.test(manifest.displayName)) return `Its name "${manifest.displayName}" names EtherPK or App Software, which only an extension that comes with EtherPK may.`
+    if (extension.version !== installed.version) return `Its package is version ${extension.version}, not the ${installed.version} that was installed.`
+    return null
+}
+
+/** Why a release from the Extension Directory cannot run in this Client, or null when it can. */
+function cannotRunHere(manifest: ExtensionPackage['manifest'], clientVersion: string, inThePage: 'admitted' | 'refused'): string | null {
+    const minimum = manifest.minClientVersion
+    if (minimum === undefined) return 'An extension from the Extension Directory must name its minClientVersion.'
+    if (compareVersions(minimum, clientVersion) > 0) return `It needs Client ${minimum} or later, and this Client is ${clientVersion}.`
+    if (inThePage === 'refused' && manifest.isolation !== 'frames') {
+        return 'It runs in the page, and an extension from the Extension Directory must run in frames. Its publisher needs to release a version that does.'
+    }
+    return null
+}
+
 /**
  * Admit a release installed from the Extension Directory beside the extensions `catalogue` already
  * holds, read and checked as a loaded built-in is, or say why it cannot run here: its package is
  * not the release that was installed, it needs a newer Client, or its id is taken. Its View
  * addresses are under `/x/<id>/` (ADR 0123, amended 2026-10-12), so no segment it declares can take
- * another's.
+ * another's. `inThePage` says whether a release that does not run in frames is still admitted.
  */
-export function admitInstalled(catalogue: Catalogue, installed: InstalledPackage, clientVersion: string): { ok: true; entry: CatalogueEntry } | { ok: false; errors: string[] } {
+export function admitInstalled(
+    catalogue: Catalogue,
+    installed: InstalledPackage,
+    clientVersion: string,
+    inThePage: 'admitted' | 'refused' = DIRECTORY_RELEASES_IN_THE_PAGE,
+): { ok: true; entry: CatalogueEntry } | { ok: false; errors: string[] } {
     const read = readExtensionPackage(installed.packageJson)
     if (!read.ok) return { ok: false, errors: read.errors }
     const { manifest } = read.extension
-    if (manifest.id !== installed.id) return { ok: false, errors: [`Its package is the extension "${manifest.id}", not "${installed.id}".`] }
-    if (catalogue.leftOut?.includes(manifest.id)) return { ok: false, errors: [`This app leaves out the extension "${manifest.id}", and no other extension may use its id.`] }
-    if (CLIENT_FENCE_WORDS.includes(manifest.id)) return { ok: false, errors: [`Its id "${manifest.id}" names a block the Client draws itself.`] }
-    if (read.extension.version !== installed.version) return { ok: false, errors: [`Its package is version ${read.extension.version}, not the ${installed.version} that was installed.`] }
-    const minimum = manifest.minClientVersion
-    if (minimum === undefined) return { ok: false, errors: ['An extension from the Extension Directory must name its minClientVersion.'] }
-    if (compareVersions(minimum, clientVersion) > 0) return { ok: false, errors: [`It needs Client ${minimum} or later, and this Client is ${clientVersion}.`] }
+    const problem = notTheRelease(catalogue, installed, read.extension) ?? cannotRunHere(manifest, clientVersion, inThePage)
+    if (problem) return { ok: false, errors: [problem] }
     const entry: CatalogueEntry = { id: manifest.id, package: read.extension, source: 'loaded', base: installed.base, installed: { version: installed.version, integrity: installed.integrity } }
     if (catalogue.extensions.some((existing) => existing.id === entry.id)) return { ok: false, errors: [`The id "${entry.id}" is taken by another extension.`] }
     return { ok: true, entry }

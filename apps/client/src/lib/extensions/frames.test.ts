@@ -25,6 +25,9 @@ describe('the frames an extension may show (ADR 0137)', () => {
 
     it('gives a frame the referrer YouTube needs, a sandbox, lazy loading and a title', () => {
         const attributes = frameAttributes({ src: 'https://www.youtube-nocookie.com/embed/abcdefghijk', title: 'Garden tour' })
+        // The frame opens the Client's own page, which holds the player: never the player's site itself.
+        expect(attributes.src.startsWith('/__etherpk-player/frame.html#')).toBe(true)
+        expect(JSON.parse(decodeURIComponent(attributes.src.slice(attributes.src.indexOf('#') + 1)))).toEqual({ src: 'https://www.youtube-nocookie.com/embed/abcdefghijk', title: 'Garden tour' })
         expect(attributes.referrerpolicy).toBe(FRAME_REFERRER_POLICY)
         expect(attributes.sandbox.split(' ')).toEqual(expect.arrayContaining(['allow-scripts', 'allow-same-origin']))
         expect(attributes.sandbox).not.toContain('allow-top-navigation')
@@ -33,7 +36,7 @@ describe('the frames an extension may show (ADR 0137)', () => {
     })
 
     it('throws for a host it does not allow, and for a frame with no title', () => {
-        expect(() => frameAttributes({ src: 'https://example.com/', title: 'Kitchen' })).toThrow(/only from/)
+        expect(() => frameAttributes({ src: 'https://example.com/', title: 'Kitchen' })).toThrow(/only of a video at/)
         expect(() => frameAttributes({ src: 'https://player.vimeo.com/video/1', title: '  ' })).toThrow(/title/)
     })
 })

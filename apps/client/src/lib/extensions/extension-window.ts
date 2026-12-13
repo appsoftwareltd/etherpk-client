@@ -15,6 +15,8 @@ export interface ExtensionWindowOptions {
     size?: 'whole' | 'dialog'
     /** For a `dialog`: asked on a click outside it, and it closes when this says yes. */
     closesOnOutsideClick?(): boolean
+    /** Asked when the person closes the window. False keeps it open. */
+    beforeClose?(): boolean
 }
 
 let open: { close(): void } | null = null
@@ -37,7 +39,7 @@ export function openExtensionWindow(options: ExtensionWindowOptions): { close():
     }
     const component = mount(ExtensionWindow, {
         target: document.body,
-        props: { title: options.title, mount: options.mount, size: options.size, closesOnOutsideClick: options.closesOnOutsideClick, onclose: () => handle.close() },
+        props: { title: options.title, mount: options.mount, size: options.size, closesOnOutsideClick: options.closesOnOutsideClick, beforeClose: options.beforeClose, onclose: () => handle.close() },
     })
     open = handle
     return handle

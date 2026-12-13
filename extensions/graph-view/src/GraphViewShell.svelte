@@ -11,14 +11,38 @@
      */
     import type { ViewMountProps } from "@appsoftwareltd/etherpk-extension-api";
     import type { Component } from "svelte";
-    import { createSubscriber, MediaQuery } from "svelte/reactivity";
+    import { createSubscriber } from "svelte/reactivity";
 
-    import { DESKTOP_MEDIA_QUERY, graphViewMode } from "./identity";
+    import { graphViewMode } from "./identity";
+    import { graphViewContext } from "./services";
     import type { GraphViewPanelProps } from "./panel-props";
 
     const { view, panelId, visibility }: ViewMountProps = $props();
 
-    const desktop = new MediaQuery(DESKTOP_MEDIA_QUERY);
+    /**
+     * Whether the window is wide enough, as the Client says (`layout.isDesktop`). Never a media
+     * query of this component's own: in a frame that measures the frame, which a Sidebar makes
+     * narrow on the widest screen (ADR 0236). Read again as the frame changes size, and once more a
+     * moment later, since in a frame the Client's answer arrives after the frame's own resize.
+     */
+    const context = graphViewContext();
+    const watchWidth = createSubscriber((update) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const changed = () => {
+            update();
+            clearTimeout(timer);
+            timer = setTimeout(update, 150);
+        };
+        window.addEventListener("resize", changed);
+        return () => {
+            window.removeEventListener("resize", changed);
+            clearTimeout(timer);
+        };
+    });
+    const desktop = $derived.by(() => {
+        watchWidth();
+        return context?.layout.isDesktop() ?? true;
+    });
     const mode = $derived(graphViewMode(view));
 
     // A presenter hands a View one visibility object for its whole life, so the subscription is
@@ -37,7 +61,7 @@
     /** The panel's module, requested the first time the View is on screen and kept from then on. */
     const loaded = $derived.by(() => {
         void attempt;
-        if (onScreen && desktop.current) panel ??= import("./GraphViewPanel.svelte");
+        if (onScreen && desktop) panel ??= import("./GraphViewPanel.svelte");
         return panel;
     });
 
@@ -48,7 +72,7 @@
 </script>
 
 <div class="h-full bg-(--gk-surface-0)" data-testid="graph-view" data-mode={mode} data-on-screen={onScreen}>
-    {#if !desktop.current}
+    {#if !desktop}
         <div class="flex h-full items-center justify-center p-6" data-testid="graph-view-needs-wider">
             <p class="m-0 max-w-sm text-center text-sm text-(--gk-text-muted)">
                 The Graph View needs a wider window. Widen this one, or open your graph on a larger screen.

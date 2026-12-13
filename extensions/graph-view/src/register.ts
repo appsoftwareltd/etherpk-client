@@ -18,10 +18,17 @@
  *
  * The Views arrive as arguments so this is tested in Node without compiling a component.
  */
-import type { ExtensionContext, MenuTarget, ViewContribution } from '@appsoftwareltd/etherpk-extension-api'
+import type { FramedExtensionContext, MenuTarget, ViewContribution } from '@appsoftwareltd/etherpk-extension-api'
 
 import { GRAPH_VIEW_LOCAL_KIND, GRAPH_VIEW_OPEN_WHOLE, GRAPH_VIEW_REVEAL, GRAPH_VIEW_SHOW_CONCEPT, GRAPH_VIEW_WHOLE, GRAPH_VIEW_WHOLE_KIND } from './identity'
 import { clearWholeGraphFocus, graphViewContext, requestWholeGraphFocus, setGraphViewContext } from './services'
+
+/**
+ * When the "Show in Graph View" row is offered, declared as text so the Client answers it without
+ * asking the extension (ADR 0236): on a document's tab or a wikilink that names a concept, on a
+ * desktop or a tablet.
+ */
+export const SHOW_CONCEPT_WHEN = "(kind == 'document-tab' || kind == 'wikilink') && concept && desktop"
 
 /**
  * A document's tab or a wikilink, the targets the Graph View's row applies to: the tab's concept, or
@@ -31,7 +38,7 @@ function conceptTarget(target: MenuTarget | undefined): target is MenuTarget & {
     return (target?.kind === 'document-tab' || target?.kind === 'wikilink') && typeof (target as { concept?: unknown }).concept === 'string'
 }
 
-export function registerGraphView(context: ExtensionContext, views: { local: ViewContribution; whole: ViewContribution }): () => void {
+export function registerGraphView(context: FramedExtensionContext, views: { local: ViewContribution; whole: ViewContribution }): () => void {
     setGraphViewContext(context)
     context.views.register(GRAPH_VIEW_LOCAL_KIND, views.local)
     context.views.register(GRAPH_VIEW_WHOLE_KIND, views.whole)
@@ -58,7 +65,7 @@ export function registerGraphView(context: ExtensionContext, views: { local: Vie
         // After Show Backlinks (5) and Open Kanban Board (6): the rows that show something
         // about the concept without changing anything.
         order: 7,
-        when: (target) => conceptTarget(target) && context.layout.isDesktop(),
+        when: SHOW_CONCEPT_WHEN,
     })
     // M for map, beside the Client's one letter per Sidebar resident.
     context.keybindings.register({ key: 'Alt+M', command: GRAPH_VIEW_REVEAL, label: 'Graph View (desktop)', group: 'Sidebars' })

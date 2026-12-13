@@ -33,8 +33,11 @@
     const uid = $props.id();
     const context = graphViewContext();
 
-    /** A concept's key in the model: the name it resolves to, an alias's page, by the index's rule. */
-    const keyOf = (name: string) => (context ? context.concepts.key(context.concepts.canonicalName(name)) : name.toLowerCase());
+    /**
+     * A concept's key in the model: the name it resolves to, an alias's page, by the index's rule. A
+     * promise, because in a frame the Client is asked for the name the concept resolves to (ADR 0236).
+     */
+    const keyOf = async (name: string) => (context ? context.concepts.key(await context.concepts.canonicalName(name)) : name.toLowerCase());
 
     // ── Reading the index ────────────────────────────────────────────────────────────────
     // Both copies read through one source, so with both on screen an edit costs one request to
@@ -87,12 +90,24 @@
 
     let activeDocument = $state<string | null>(context?.layout.activeDocument() ?? null);
     $effect(() => context?.events.on("document:active-changed", ({ documentId }) => (activeDocument = documentId)));
-    /** The active document's key in the model; an alias resolves to its page. */
-    const activeKey = $derived.by(() => {
-        if (!activeDocument || !model) return null;
-        const key = keyOf(activeDocument);
-        return model.concepts.has(key) ? key : null;
+    /** The key the active document resolves to, once the index has answered: an alias resolves to its page. */
+    let activeResolved = $state<string | null>(null);
+    $effect(() => {
+        const name = activeDocument;
+        if (!name) {
+            activeResolved = null;
+            return;
+        }
+        let stale = false;
+        void keyOf(name).then((key) => {
+            if (!stale) activeResolved = key;
+        });
+        return () => {
+            stale = true;
+        };
     });
+    /** The active document's key in the model. */
+    const activeKey = $derived(activeResolved !== null && model?.concepts.has(activeResolved) ? activeResolved : null);
     // The local copy follows the active document only while on screen: off screen it keeps the
     // last centre, so navigating with the Graph View hidden costs nothing at all.
     let lastCentre: string | null = null;
@@ -211,7 +226,7 @@
     let focusRequest = $state<string | null>(null);
     $effect(() => {
         if (mode !== "whole") return;
-        return onWholeGraphFocus((concept) => (focusRequest = keyOf(concept)));
+        return onWholeGraphFocus((concept) => void keyOf(concept).then((key) => (focusRequest = key)));
     });
     $effect(() => {
         const key = focusRequest;

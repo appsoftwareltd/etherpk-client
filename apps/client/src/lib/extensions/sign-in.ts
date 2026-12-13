@@ -14,8 +14,9 @@
  * popup: the extension offers a way to give up (`signal`), and a sign-in left alone gives up after
  * ten minutes.
  *
- * Every page of the origin hears the channel, which is no wider than the reach every extension
- * already has: extensions run unsandboxed in the Client's page.
+ * Every page of the Client's origin hears the channel. An extension in the page already reaches
+ * every such page. An extension in frames has no origin, so it hears nothing of the channel: it is
+ * handed its answer through the Extension API.
  */
 import { isNativeApp } from '#lib/native/bridge.js'
 import type { AuthorizeOptions, ExtensionAuth } from '@appsoftwareltd/etherpk-extension-api'

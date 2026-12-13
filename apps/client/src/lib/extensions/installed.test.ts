@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { admitInstalled, buildCatalogue, type InstalledPackage, withInstalled } from './catalogue'
+import { DIRECTORY_RELEASES_IN_THE_PAGE, admitInstalled, buildCatalogue, type InstalledPackage, withInstalled } from './catalogue'
 import { createInstalledExtensions, INSTALLED_EXTENSIONS_KEY } from './installed'
 
 /** A Storage over a plain map, as localStorage behaves. */
@@ -79,6 +79,20 @@ describe('an installed release in the catalogue', () => {
         expect(builtIns.extensions.map((entry) => entry.id)).toEqual(['kanban'])
     })
 
+    it('still admits a release that runs in the page, for the one release in which a release in frames replaces it', () => {
+        expect(DIRECTORY_RELEASES_IN_THE_PAGE).toBe('admitted')
+        expect(admitInstalled(builtIns, installed(), '0.9.6')).toMatchObject({ ok: true })
+    })
+
+    it('refuses a release that runs in the page once those are refused, and admits one that runs in frames', () => {
+        expect(admitInstalled(builtIns, installed(), '0.9.6', 'refused')).toEqual({
+            ok: false,
+            errors: ['It runs in the page, and an extension from the Extension Directory must run in frames. Its publisher needs to release a version that does.'],
+        })
+        expect(admitInstalled(builtIns, installed(orchard({ isolation: 'page' })), '0.9.6', 'refused')).toMatchObject({ ok: false })
+        expect(admitInstalled(builtIns, installed(orchard({ isolation: 'frames' })), '0.9.6', 'refused')).toMatchObject({ ok: true })
+    })
+
     it.each([
         ['a package for another extension', installed(orchard({ id: 'garden' })), /"garden", not "orchard"/],
         ['another version than the one installed', installed(orchard({}, '2.0.0')), /version 2.0.0, not the 1.0.0/],
@@ -88,6 +102,8 @@ describe('an installed release in the catalogue', () => {
         ['a fence word the Client draws itself', installed(orchard({ id: 'mermaid' }), { id: 'mermaid' }), /"mermaid" names a block the Client draws itself/],
         ["the Maps extension's fence word", installed(orchard({ id: 'map' }), { id: 'map' }), /"map" names a block the Client draws itself/],
         ['the App Block’s fence word', installed(orchard({ id: 'app' }), { id: 'app' }), /"app" names a block the Client draws itself/],
+        ['a name that passes for EtherPK’s own', installed(orchard({ displayName: 'EtherPK Sync Helper' })), /names EtherPK or App Software/],
+        ['a name that passes for its maker’s', installed(orchard({ displayName: 'Orchard by App Software' })), /names EtherPK or App Software/],
     ])('is refused for %s, and listed as broken with why', (_case, release, reason) => {
         expect(admitInstalled(builtIns, release, '0.9.6')).toMatchObject({ ok: false, errors: [expect.stringMatching(reason)] })
         const catalogue = withInstalled(builtIns, [release], '0.9.6')

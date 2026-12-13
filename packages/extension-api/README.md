@@ -73,7 +73,9 @@ To ask for one, open an issue on
 | `minClientVersion` | The oldest Client version the extension runs on, as `x.y.z`. An extension in the Extension Directory must give one. |
 | `main` | The main module, an ES module. |
 | `styles` | The extension's stylesheets (see *Styles* below). |
-| `isolation` | `"shadow"`, the default, or `"page"` (see *Styles* below). |
+| `isolation` | `"frames"` to run in frames (see *Running in frames* below), `"shadow"`, the default, or `"page"` (see *Styles* below). |
+| `hosts` | For an extension in frames: the hosts it connects to, each an https origin such as `"https://api.example.com"` or `"https://*.example.com"`. Its frames reach these and no others. |
+| `permissions` | For an extension in frames: what it asks to do. `"documents.read"` for `documents`, `index` and the names of documents, `"documents.write"` for `editor.insertBlock`, `"sign-in"` for `auth.authorize`, `"clipboard.write"` for `clipboard.writeText`. `"location"` may be named, for a member to come. |
 | `icons` | Icons by name, each the SVG elements of a 16 by 16 picture. A Command Menu row or a View refers to an icon by its name. |
 | `views` | The View kinds the extension supplies (see *Views* below). |
 | `settings` | What the person can set (see *Settings* below). |
@@ -105,7 +107,8 @@ is one. An extension may run three kinds of Command, by `execute` or as the Comm
 button it adds:
 
 - Its own.
-- Another running extension's, by its id (`kanban.open`).
+- Another running extension's, by its id (`kanban.open`), for an extension in the page. An
+  extension in frames runs no other extension's.
 - One of the Client's that `CLIENT_COMMANDS` names. Each keeps its id and argument in every release.
 
 The Client's other Commands may change, so `execute` rejects for them, and a row or button naming one
@@ -532,6 +535,197 @@ no shortcut it says where the View is listed. An older Client ignores `command`.
 A Client older than `sidebar` reads `"side"` in its place (`"left"` or `"right"`), and a Client that
 knows `sidebar` reads `side` only when `sidebar` is absent, `left` as primary and `right` as
 secondary. Give both to run on either.
+
+## Running in frames
+
+An extension whose manifest says `"isolation": "frames"` runs in frames of its own. Its code has
+no access to the page, and reaches EtherPK only through the `context` it is given, which works by
+message. The Graph View runs this way.
+
+```json
+"etherpk": {
+    "id": "meadow",
+    "main": "./dist/main.js",
+    "styles": ["./dist/main.css"],
+    "isolation": "frames",
+    "hosts": ["https://api.example.com"],
+    "permissions": ["documents.read"]
+}
+```
+
+- **One module file.** `main` is one ES module with everything it uses bundled in, and no chunk
+  loaded later. EtherPK hands the file's text to each frame.
+- **The same module runs in several frames.** A hidden frame runs `activate` for the extension's
+  Commands, menu rows and listeners. Each View, fence widget, Journal Panel and settings section is
+  drawn in a frame of its own, which runs `activate` too and then the one `mount` it is there for,
+  on that frame's `<body>`. What `activate` adds for the whole extension is added once.
+  `context.part` says which part the code runs as.
+- **The parts share no memory.** A variable a Command sets is not there for a View to read. Use
+  `context.shared` for values while the graph is open, or `context.storage` and `context.records`.
+- **Declare the hosts you connect to and what you ask to do.** A `fetch` to a host the manifest
+  does not name fails, and `auth.authorize` opens only an address at one. A member that needs a
+  permission the manifest does not name is refused, with words that name the permission. A host
+  that names EtherPK's own site is left out.
+- **Names of documents need `documents.read`.** Without it, `layout.activeDocument()` answers
+  `null`, `concepts.canonicalName` is refused, and so is a listener of `document:active-changed`,
+  `concept:renamed` or `document:deleted`.
+- **Only the extension's own Commands.** `commands.execute`, and a row or button's `command`, run
+  the extension's own Commands and those `CLIENT_COMMANDS` names, never another extension's.
+- **Some things wait for a press.** A question in EtherPK's dialog (`dialogs.prompt`,
+  `dialogs.choose`), a new video player, a window, a link and the clipboard happen only straight
+  after the person presses something.
+- **Calls carry data.** Text, numbers, true and false, lists, plain objects and bytes. A `Date`, a
+  `Map`, a `Set` or an object of a class is refused, with words that say so.
+
+Type the context as `FramedExtensionContext`. These differ from an extension in the page:
+
+| In the page | In frames |
+| --- | --- |
+| `editor.insertBlock`, a fence's `edit`, `remove` and `takeFocus` answer true or false | They answer a promise of it |
+| `concepts.canonicalName`, `index.allConcepts` and `documents.formatGuide` answer at once | They answer a promise |
+| A menu row's `when`, `label` and `detail` may be functions | They are text (below) |
+| A fence's `fromPaste` is a function | It names the links the fence takes (below) |
+| `embeds.frame` hands the extension a player's frame | A fence asks EtherPK to show the player (below) |
+| A prompt's `validate` is a function | It names the links a right answer is one of: `validate: { links, message }` |
+| A fence's `remove()` answers, and the widget carries on | The widget's frame goes with the fence, so `remove({ notice })` names what the person is then told |
+| A link opens where its `href` says | A link opens in a new tab, at a host the manifest names (below) |
+| `editor.openPanel` takes a `mount` | It names content registered with `inlinePanels.register` (below) |
+
+`settings.get`, `storage.get`, `personStorage.get`, `theme.isDark`, `layout.isDesktop`,
+`layout.activeDocument` and `concepts.key` answer at once in frames as they do in the page.
+
+Not available in frames: a fence's `identify`, and the Proposed parts.
+
+**A frame that EtherPK moves starts again.** A browser loads a frame's page again when the frame is
+moved in the page, as the editor moves an inline panel to another line. EtherPK then runs the extension's code in it again and calls the part's `mount`
+again, with the same props. What must outlast that goes in `context.shared`, `context.storage` or
+`context.records`, never in a variable.
+
+### Windows
+
+A frame is only as large as what it draws: a Journal Panel's is as tall as the panel. For a dialog
+or an editor, ask EtherPK for a window. Register its content in `activate`, by a name starting with
+the extension's id, and open it from any part:
+
+```js
+context.windows.register('meadow.bed', {
+    mount(host, props) {
+        // props.data is what the opener handed over. props.close(result) closes the window.
+        return { destroy() {} }
+    },
+})
+
+const shown = context.layout.openWindow({ title: 'Flower bed', size: 'dialog', window: 'meadow.bed', data: { flower: 'daisy' } })
+const result = await shown.closed
+```
+
+EtherPK draws the window's heading and close button, and the content runs in a frame of its own,
+so it shares no memory with the part that opened it: `data` and `result` are data. A window opens
+only straight after a press, and one at a time. Content that must ask before it is closed, as an
+editor with changes does, calls `props.onCloseRequest(handler)`: EtherPK's close button, Escape
+and Back then call the handler, which closes the window when it may go.
+
+### Inline panels
+
+A panel beneath a line of a document, which is not part of the document's text. Register its
+content in `activate`, by a name starting with the extension's id, and open it from a Command:
+
+```js
+context.inlinePanels.register('meadow.notes', {
+    mount(host, props) {
+        // props.data is what the opener handed over, and props.document the panel's document.
+        // props.insertBlock(text) and props.outline() answer a promise. props.resize(height), props.close().
+        return { destroy() {} }
+    },
+})
+
+const shown = context.editor.openPanel({ panel: 'meadow.notes', height: 240, at: 'caret-or-end', data: { topic: 'fruit' } })
+const reason = await shown.closed
+```
+
+`closed` resolves with `unavailable` where the document can hold no panel, such as a Protected
+Document, and with `closed` otherwise. `props.insertBlock` needs the permission `documents.write`,
+and `props.outline` needs `documents.read`. Putting a block in moves the panel under the block, so
+its frame starts again (above).
+
+### The clipboard
+
+`context.clipboard.writeText(text)` puts text on the clipboard, straight after a press, for an
+extension whose manifest names `"clipboard.write"`. A frame cannot write to the clipboard itself.
+
+### Links
+
+A frame cannot open a tab or go to another page. EtherPK opens a link for it: an ordinary
+`<a href="https://…">`, when pressed, opens in a new browser tab where its site is a host the
+manifest names. `context.layout.openLink(href)` does the same from a button's handler, and only
+straight after a press. A link to any other site is not opened. EtherPK tells the person so, with a
+button that copies the link.
+
+### A fence's pasted links and its video player
+
+A link pasted on a line of its own can become a fence holding it. EtherPK decides at the moment of
+the paste, so a fence in frames names the links it takes, and the extension is told of no paste:
+
+```js
+context.editor.registerFence('meadow', widget, {
+    fromPaste: { links: ['https://video.example.com/watch', 'https://clip.example/'] },
+})
+```
+
+Each entry is an https address read as a site and the start of a path. The first one above takes
+`https://video.example.com/watch?v=…` and leaves `https://video.example.com/about` as a link. A
+path may hold `{digits}` where a number goes: `"https://clip.example/{digits}"` takes
+`https://clip.example/9` and leaves `https://clip.example/about`. The pasted link is the fence's
+one body line.
+
+A frame cannot hold a video player. A fence's widget asks EtherPK to show one above it:
+
+```js
+await fence.showPlayer({ src: 'https://www.youtube-nocookie.com/embed/…', title: 'Garden video', height: 405, maxWidth: 720 })
+fence.resized() // the widget's `height` now counts the player
+await fence.hidePlayer()
+```
+
+EtherPK shows a player only for one video at a host `context.embeds.frameHosts` names, and
+`showPlayer` rejects for any other address. A new player shows only straight after a press; asking
+again for the player already showing sizes it, at any time. The widget keeps drawing what goes under
+the player.
+
+### Conditions and words as text
+
+A menu row's `when` is text that EtherPK reads once, when the row is added. Nothing of the
+extension runs when a menu opens.
+
+```js
+context.contextMenu.register({
+    id: 'meadow.show',
+    label: 'Show {concept} in the meadow',
+    command: 'meadow.show',
+    when: "(kind == 'document-tab' || kind == 'wikilink') && concept && meadow.open",
+})
+context.conditions.set('meadow.open', true)
+```
+
+- A name is a fact. `'text'`, a number, `true` and `false` are themselves. `==` and `!=` compare
+  them, and `!`, `&&`, `||` and brackets join them. A fact nobody set is not true.
+- A Context Menu target's facts are `kind`, `concept`, `vertical`, `task` and `desktop`. The `/`
+  menu's are `inTable`, `tableInsertable`, `bodyWritable`, `protectedDocument`, `blockAtCaret`,
+  `conceptAtCaret`, `conceptsAtCaret` and `desktop`.
+- `context.conditions.set` sets a fact of the extension's own, named under its id.
+- Words hold a fact's name in braces.
+
+`declaredCondition` and `declaredText` read a condition and words as EtherPK does, for an
+extension's own tests. An extension in the page may declare its rows the same way.
+
+### What a frame is like
+
+- **A stylesheet's `@media` width is the frame's own.** Ask `context.layout.isDesktop()` whether
+  the window is a desktop's.
+- **The `--gk-*` tokens, the theme and EtherPK's controls are there**, as in a shadow root.
+- **A fence's `height` is asked in the fence's own frame.** EtherPK keeps the last answer, so the
+  first time a fence is drawn it may change height once.
+- **A key chord the extension does not use reaches EtherPK**, so Alt+J works with the keyboard in a
+  View. Call `preventDefault` on a chord the extension uses itself.
 
 ## Styles
 

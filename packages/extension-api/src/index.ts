@@ -33,6 +33,7 @@ export type {
     ExtensionModule,
     ExtensionPersonStorage,
     ExtensionSettings,
+    ExtensionShared,
     ExtensionStorage,
     ExtensionTheme,
     ExtensionViews,
@@ -86,6 +87,7 @@ export type {
     QuoteFenceRequest,
 } from './editor'
 export type { ExtensionEmbeds, FrameOptions } from './embeds'
+export type { FramedCommandMenuItem, FramedContextMenuItem, FramedExtensionContext, FramedFenceContext, FramedFenceOptions, FramedFenceWidget, FramedGraphSidebarButton, FramedInlinePanel, FramedInlinePanelOptions, FramedInlinePanelProps, FramedPlayer, FramedWindow, FramedWindowOptions, FramedWindowProps } from './framed'
 export type { ExtensionEventName, ExtensionEventPayloads, ExtensionEvents } from './events'
 export type { ConceptCandidate, ConceptKind, ExtensionIndex, IndexUpdate, LinkGraph, LinkGraphConcept, LinkGraphLink } from './graph-index'
 export type { ExtensionJournal, ExtensionJournalPanels, JournalAdded, JournalAddOptions, JournalPanel, JournalPanelProps, MountedJournalPanel } from './journal'
@@ -94,19 +96,23 @@ export type {
     ExtensionIsolation,
     ExtensionManifest,
     ExtensionPackage,
+    ExtensionPermission,
     ReadExtensionPackageResult,
     SettingDeclaration,
     ViewDeclaration,
     ViewRegion,
 } from './manifest'
-export { readExtensionPackage } from './manifest'
+export { EXTENSION_HOSTS_LIMIT, EXTENSION_PERMISSIONS, isDeclaredHost, readExtensionPackage } from './manifest'
 export { CLIENT_COMMANDS } from './client-commands'
+export type { Fact, Facts } from './conditions'
+export { CONDITION_MAX, declaredCondition, declaredText } from './conditions'
 export type {
     CommandBarButton,
     CommandMenuContext,
     CommandMenuItem,
     ContextMenuItem,
     DocumentMenuTarget,
+    ExtensionConditions,
     ExtensionMenuTarget,
     GraphSidebarButton,
     MenuTarget,

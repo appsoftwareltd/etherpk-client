@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { createPersonSettings } from '#lib/person-settings/person-settings.js'
 
 import type { CatalogueEntry } from './catalogue'
-import { createExtensionDirectory } from './directory'
+import { agreementOf, recordAgreement } from './consent'
+import { NeedsAgreement, createExtensionDirectory } from './directory'
 import { type DirectoryExtension, type DirectoryRelease, releaseBase } from './directory-format'
 import { createExtensionHost } from './host'
 import { createInstalledExtensions } from './installed'
-import { installedIds } from './installed-sync'
+import { INSTALLED_SETTING_VALUE, installedIds, installedSettingKey } from './installed-sync'
 import { createExtensionSwitches } from './switches'
 import { fakeClientServices, fakeGraphServices, memoryStorage } from './testing'
 
@@ -28,14 +29,33 @@ const orchard: DirectoryExtension = {
     releases: [release('1.1.0', 'B'), release('1.0.0')],
 }
 
+/** A release's package.json. It runs in frames, as every first install from the Directory must. */
 function packageJson(version: string, id = 'orchard') {
-    return { name: '@example/etherpk-extension-orchard', version, etherpk: { id, displayName: 'Orchard', publisher: 'example', minClientVersion: '0.9.0', main: './dist/main.js' } }
+    return { name: '@example/etherpk-extension-orchard', version, etherpk: { id, displayName: 'Orchard', publisher: 'example', minClientVersion: '0.9.0', main: './dist/main.js', isolation: 'frames' } }
+}
+
+/** A release's package.json from before extensions ran in frames: it runs in the page. */
+function pagePackage(version: string) {
+    const { isolation: _frames, ...etherpk } = packageJson(version).etherpk
+    return { ...packageJson(version), etherpk }
 }
 
 function setUp(answers: Record<string, () => Response> = {}, builtIns: CatalogueEntry[] = []) {
     const storage = memoryStorage()
     const activate = vi.fn()
-    const host = createExtensionHost({ catalogue: { extensions: builtIns, broken: [] }, client: fakeClientServices(storage), switches: createExtensionSwitches(storage), importModule: async () => ({ activate }) })
+    const host = createExtensionHost({
+        catalogue: { extensions: builtIns, broken: [] },
+        client: fakeClientServices(storage),
+        switches: createExtensionSwitches(storage),
+        importModule: async () => ({ activate }),
+        // The Client's own module for frames, standing in: it runs `activate`, and the hidden frame then says the code ran.
+        framed: (_entry, report) => ({
+            activate(context) {
+                activate(context)
+                queueMicrotask(() => report.started())
+            },
+        }),
+    })
     const installed = createInstalledExtensions(storage)
     const requests: string[] = []
     const fakeFetch = (async (input: RequestInfo | URL) => {
@@ -136,13 +156,16 @@ describe('the Extension Directory in the browser', () => {
         const { host, installed, directory, storage, settings } = setUp()
         await host.start(fakeGraphServices().services)
         await directory.install(orchard, release('1.0.0'))
-        storage.setItem('etherpk-orchard:trees', '12')
-        storage.setItem('etherpk-garden:beds', '3')
+        storage.setItem('etherpk-extension-data:orchard:trees', '12')
+        storage.setItem('etherpk-extension-data:garden:beds', '3')
+        // A key of the Client's own of the same shape as an older extension key is never the extension's.
+        storage.setItem('etherpk-orchard:trees', '7')
         directory.remove('orchard')
         expect(installed.list()).toEqual([])
         expect(host.catalogue.extensions.map((entry) => entry.id)).not.toContain('orchard')
-        expect(storage.getItem('etherpk-orchard:trees')).toBeNull()
-        expect(storage.getItem('etherpk-garden:beds')).toBe('3')
+        expect(storage.getItem('etherpk-extension-data:orchard:trees')).toBeNull()
+        expect(storage.getItem('etherpk-extension-data:garden:beds')).toBe('3')
+        expect(storage.getItem('etherpk-orchard:trees')).toBe('7')
         expect(installedIds(settings)).toEqual([])
     })
 
@@ -186,5 +209,132 @@ describe('the Extension Directory in the browser', () => {
         expect(installed.list()).toEqual([])
         expect(host.catalogue.extensions).toEqual([builtIn])
         expect(storage.getItem('etherpk-orchard:trees')).toBe('12')
+    })
+})
+
+describe('what a person agrees to when they install', () => {
+    /** A package that runs in frames, naming `hosts` and `permissions`. */
+    const framed = (version: string, hosts: string[] = [], permissions: string[] = []) => {
+        const made = packageJson(version)
+        return { ...made, etherpk: { ...made.etherpk, isolation: 'frames', hosts, permissions } }
+    }
+    const first = `${releaseBase('orchard', integrity('A'))}package.json`
+    const second = `${releaseBase('orchard', integrity('B'))}package.json`
+
+    it('says what a listed release asks for, before anything of it is installed', async () => {
+        const { directory, installed, settings } = setUp({ [first]: () => Response.json(framed('1.0.0', ['https://a.example.com'], ['documents.read'])) })
+        expect(await directory.asks(orchard, release('1.0.0'))).toEqual({ framed: true, hosts: ['https://a.example.com'], permissions: ['documents.read'] })
+        expect(installed.list()).toEqual([])
+        expect(installedIds(settings)).toEqual([])
+        // A release that runs in the page cannot be a first install, and asks for everything of a person who holds the extension.
+        const inPage = setUp({ [first]: () => Response.json(pagePackage('1.0.0')) })
+        await expect(inPage.directory.asks(orchard, release('1.0.0'))).rejects.toThrow('must run in frames')
+        inPage.settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
+        expect(await inPage.directory.asks(orchard, release('1.0.0'))).toEqual({ framed: false, hosts: [], permissions: [] })
+    })
+
+    it('says why, when what a release asks for cannot be read', async () => {
+        const { directory } = setUp({ [first]: () => Response.json({ message: 'The package registry could not be reached.' }, { status: 502 }) })
+        await expect(directory.asks(orchard, release('1.0.0'))).rejects.toThrow('The package registry could not be reached.')
+    })
+
+    it('records what the installed release asks for as what the person agreed to', async () => {
+        const { directory, settings } = setUp({ [first]: () => Response.json(framed('1.0.0', ['https://a.example.com'], ['documents.read'])) })
+        await directory.install(orchard, release('1.0.0'))
+        expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
+    })
+
+    it('records nothing when the install fails', async () => {
+        const { directory, settings } = setUp({ [first]: () => new Response('down', { status: 500 }) })
+        await expect(directory.install(orchard, release('1.0.0'))).rejects.toThrow()
+        expect(settings.get('extensions.agreed.orchard')).toBeUndefined()
+    })
+
+    it('brings in a newer release that asks for the same or less, without asking', async () => {
+        const { directory, installed, settings } = setUp({
+            [first]: () => Response.json(framed('1.0.0', ['https://a.example.com', 'https://b.example.com'], ['documents.read'])),
+            [second]: () => Response.json(framed('1.1.0', ['https://a.example.com'], ['documents.read'])),
+        })
+        await directory.install(orchard, release('1.0.0'))
+        await directory.stageRelease(orchard, release('1.1.0', 'B'))
+        expect(installed.list()[0].next?.version).toBe('1.1.0')
+        // What was agreed stays as it was: a later release may ask for the second host again.
+        expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com', 'https://b.example.com'], permissions: ['documents.read'] })
+    })
+
+    it('neither stages nor installs a release that asks for more, and says what it adds', async () => {
+        const { host, directory, installed } = setUp({
+            [first]: () => Response.json(framed('1.0.0', ['https://a.example.com'], ['documents.read'])),
+            [second]: () => Response.json(framed('1.1.0', ['https://a.example.com', 'https://b.example.com'], ['documents.read', 'sign-in'])),
+        })
+        await host.start(fakeGraphServices().services)
+        await directory.install(orchard, release('1.0.0'))
+        for (const attempt of [() => directory.stageRelease(orchard, release('1.1.0', 'B')), () => directory.installRelease(orchard, release('1.1.0', 'B'))]) {
+            const refused = await attempt().then(
+                () => null,
+                (error: unknown) => error,
+            )
+            expect(refused).toBeInstanceOf(NeedsAgreement)
+            expect((refused as NeedsAgreement).version).toBe('1.1.0')
+            expect((refused as NeedsAgreement).added).toEqual({ framed: true, hosts: ['https://b.example.com'], permissions: ['sign-in'] })
+        }
+        expect(installed.list()).toMatchObject([{ version: '1.0.0' }])
+        expect(installed.list()[0].next).toBeUndefined()
+        expect(host.catalogue.extensions.find((entry) => entry.id === 'orchard')?.installed?.version).toBe('1.0.0')
+    })
+
+    it('installs the release that asks for more once the person agrees, and records it', async () => {
+        const { host, directory, installed, settings } = setUp({
+            [first]: () => Response.json(framed('1.0.0', ['https://a.example.com'])),
+            [second]: () => Response.json(framed('1.1.0', ['https://a.example.com', 'https://b.example.com'])),
+        })
+        await host.start(fakeGraphServices().services)
+        await directory.install(orchard, release('1.0.0'))
+        await directory.install(orchard, release('1.1.0', 'B'))
+        expect(installed.list()).toMatchObject([{ version: '1.1.0' }])
+        expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com', 'https://b.example.com'], permissions: [] })
+    })
+
+    it('takes a release in frames in place of one that ran in the page without asking, and holds later releases to what it asks for', async () => {
+        const { directory, settings } = setUp({ [first]: () => Response.json(pagePackage('1.0.0')), [second]: () => Response.json(framed('1.1.0', ['https://a.example.com'], ['documents.read'])) })
+        // Installed when every release ran in the page, on another device: the person agreed to everything.
+        settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
+        await directory.install(orchard, release('1.0.0'))
+        expect(agreementOf(settings, 'orchard')).toBe('everything')
+        await directory.installRelease(orchard, release('1.1.0', 'B'))
+        expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
+    })
+
+    it('never takes a release in the page in place of one in frames, even when the person agrees', async () => {
+        const { directory, settings, installed } = setUp({ [first]: () => Response.json(framed('1.0.0')), [second]: () => Response.json(pagePackage('1.1.0')) })
+        await directory.install(orchard, release('1.0.0'))
+        await expect(directory.installRelease(orchard, release('1.1.0', 'B'))).rejects.toThrow('must run in frames')
+        await expect(directory.install(orchard, release('1.1.0', 'B'))).rejects.toThrow('must run in frames')
+        expect(agreementOf(settings, 'orchard')).toEqual({ hosts: [], permissions: [] })
+        expect(installed.list().map((kept) => kept.version)).toEqual(['1.0.0'])
+    })
+
+    it('installs no release that runs in the page for a person who does not hold the extension', async () => {
+        const { directory, installed, settings } = setUp({ [first]: () => Response.json(pagePackage('1.0.0')) })
+        await expect(directory.install(orchard, release('1.0.0'))).rejects.toThrow('an extension from the Extension Directory must run in frames')
+        expect(installed.list()).toEqual([])
+        expect(installedIds(settings)).toEqual([])
+    })
+
+    it('brings in a release that runs in the page for a person who installed it on another device, while such releases still start', async () => {
+        const { directory, installed, settings } = setUp({ [first]: () => Response.json(pagePackage('1.0.0')) })
+        settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
+        await directory.installRelease(orchard, release('1.0.0'))
+        expect(installed.list().map((kept) => kept.version)).toEqual(['1.0.0'])
+    })
+
+    it('forgets what was agreed when the person removes the extension', async () => {
+        const { directory, settings } = setUp({ [first]: () => Response.json(framed('1.0.0', ['https://a.example.com'])) })
+        await directory.install(orchard, release('1.0.0'))
+        directory.remove('orchard')
+        expect(settings.get('extensions.agreed.orchard')).toBeUndefined()
+        // Installed again, it is asked for again: nothing agreed before counts.
+        recordAgreement(settings, 'orchard', null)
+        expect(agreementOf(settings, 'orchard')).toBe('everything')
     })
 })

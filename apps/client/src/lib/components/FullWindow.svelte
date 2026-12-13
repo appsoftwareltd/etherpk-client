@@ -27,6 +27,7 @@
         focusClose = false,
         dialog = false,
         closesOnOutsideClick,
+        beforeClose,
         endsAboveKeyboard = false,
         children,
     }: {
@@ -45,6 +46,11 @@
         dialog?: boolean;
         /** For a `dialog`: asked on a click outside it, and it closes when this says yes. */
         closesOnOutsideClick?: () => boolean;
+        /**
+         * Asked when the person closes the window: its close button, Escape, Back, a click outside.
+         * False keeps it open. The content's own `close` is not asked.
+         */
+        beforeClose?: () => boolean;
         /**
          * The window ends above a phone's soft keyboard, so what sits at the bottom of its content stays
          * in sight. Off for a widget whose canvas should not resize each time the keyboard opens.
@@ -84,10 +90,16 @@
         returnTo?.focus();
     }
 
+    /** The person asks to close the window: whoever opened it may say not yet. */
+    function requestClose() {
+        if (beforeClose && !beforeClose()) return;
+        close();
+    }
+
     // A Dismissable Overlay: the browser's Back closes it as its close button does, while it is on
     // top (overlay-history.ts). It is mounted only while open, so its place lasts as long as it does.
     $effect(() => {
-        const place = dialogStack.open({ dismiss: close });
+        const place = dialogStack.open({ dismiss: requestClose });
         return () => place.close();
     });
 
@@ -110,7 +122,7 @@
     function onkeydown(event: KeyboardEvent) {
         if (closeOnEscape && event.key === "Escape" && !event.defaultPrevented) {
             event.preventDefault();
-            close();
+            requestClose();
             return;
         }
         if (event.key !== "Tab") return;
@@ -138,7 +150,7 @@
     }
 
     function onOutsideClick(event: MouseEvent) {
-        if (event.target === event.currentTarget && closesOnOutsideClick?.()) close();
+        if (event.target === event.currentTarget && closesOnOutsideClick?.()) requestClose();
     }
 </script>
 
@@ -146,7 +158,7 @@
     <div class={["full-window", dialog && "full-window--dialog", keyboardInset > 0 && "full-window--above-keyboard"]} style:bottom={keyboardInset > 0 ? `${keyboardInset}px` : undefined} style:top={viewportTop > 0 && !dialog ? `${viewportTop}px` : undefined} role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" {onkeydown} data-testid={testId}>
         <header class="flex shrink-0 items-center justify-between gap-3 border-b border-(--gk-border-soft) px-4 py-2">
             <h2 id={titleId} class="m-0 truncate text-sm font-semibold text-(--gk-text-default)">{title}</h2>
-            <button type="button" class="gk-icon-button" onclick={close} aria-label="Close" data-tooltip="Close" data-testid="{testId}-return" {@attach focusOnOpen}><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" class="size-5"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg></button>
+            <button type="button" class="gk-icon-button" onclick={requestClose} aria-label="Close" data-tooltip="Close" data-testid="{testId}-return" {@attach focusOnOpen}><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" class="size-5"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg></button>
         </header>
         <div class="full-window__content relative min-h-0 flex-1">
             {@render children(close)}

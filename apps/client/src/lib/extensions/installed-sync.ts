@@ -22,6 +22,7 @@
 import type { PersonSettings } from '#lib/person-settings/person-settings.js'
 
 import { compareVersions } from './catalogue'
+import { NeedsAgreement, type ReleaseAsk } from './consent'
 import type { ExtensionDirectory } from './directory'
 import { type DirectoryExtension, type DirectoryListing, type DirectoryRelease, newestRelease } from './directory-format'
 import type { InstalledExtensions, InstalledRelease } from './installed'
@@ -158,6 +159,8 @@ export interface InstalledReport {
     withdrawn?: boolean
     /** Why installing or updating it failed. */
     failure?: string
+    /** A release that was not brought in because it asks for more than the person agreed to, and what it adds. */
+    asks?: { version: string; added: ReleaseAsk }
     /** The version of a newer release fetched and checked, which runs from the next start. */
     staged?: string
     /** When the release running here took the place of an earlier one, in ms since 1970. */
@@ -230,20 +233,38 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
         for (const id of plan.unlisted) report(id, { unlisted: true })
         for (const waiting of plan.waiting) report(waiting.id, { waiting: { version: waiting.version, needs: waiting.needs } })
 
+        /** Say why a release was not brought in: it waits for the person's agreement, or it failed. */
+        const notBroughtIn = (id: string, error: unknown): boolean => {
+            if (error instanceof NeedsAgreement) report(id, { asks: { version: error.version, added: error.added } })
+            else report(id, { failure: error instanceof Error ? error.message : String(error) })
+            return error instanceof NeedsAgreement
+        }
         const fromAccount: string[] = []
-        for (const { extension, release } of [...plan.install, ...plan.replace]) {
+        for (const { extension, release } of plan.install) {
             try {
                 await directory.installRelease(extension, release)
-                if (plan.install.some((item) => item.extension.id === extension.id)) fromAccount.push(extension.displayName)
+                fromAccount.push(extension.displayName)
             } catch (error) {
-                report(extension.id, { failure: error instanceof Error ? error.message : String(error) })
+                notBroughtIn(extension.id, error)
+            }
+        }
+        for (const { extension, release } of plan.replace) {
+            try {
+                await directory.installRelease(extension, release)
+            } catch (error) {
+                // The release here was taken out of the list, so it stops either way. One that
+                // waits for agreement keeps what it holds, for when the person agrees.
+                if (notBroughtIn(extension.id, error)) {
+                    directory.removeFromDevice(extension.id, { clearStorage: false })
+                    report(extension.id, { withdrawn: true })
+                }
             }
         }
         for (const { extension, release } of plan.stage) {
             try {
                 await directory.stageRelease(extension, release)
             } catch (error) {
-                report(extension.id, { failure: error instanceof Error ? error.message : String(error) })
+                notBroughtIn(extension.id, error)
             }
         }
         if (fromAccount.length > 0) options.notify(`Installed from your account: ${names(fromAccount)}.`)

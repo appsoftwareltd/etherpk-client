@@ -39,6 +39,8 @@
     let directoryState = $state<DirectoryState | null>(null);
     let loading = $state(false);
     let confirming = $state(false);
+    /** True once the confirmation shows what the release asks for: Install waits for that. */
+    let consentReady = $state(false);
     let installing = $state(false);
     let failure = $state("");
     let installButton = $state<HTMLButtonElement | null>(null);
@@ -84,7 +86,7 @@
     });
 
     async function install() {
-        if (!listed || !release || installing) return;
+        if (!listed || !release || installing || !consentReady) return;
         installing = true;
         failure = "";
         try {
@@ -94,6 +96,11 @@
         } finally {
             installing = false;
         }
+    }
+
+    function openConfirmation() {
+        consentReady = false;
+        confirming = true;
     }
 
     async function cancel() {
@@ -146,9 +153,13 @@
         {/if}
         {#if confirming}
             <div class="space-y-2 border-l-2 border-neutral-300 pl-3 dark:border-neutral-700" role="group" aria-labelledby="extension-address-confirm-text" data-testid="extension-address-confirm">
-                <InstallConsent {name} id="extension-address-confirm-text" />
+                {#if release}
+                    {#key release.integrity}
+                        <InstallConsent {name} id="extension-address-confirm-text" {directory} extension={listed} {release} bind:ready={consentReady} />
+                    {/key}
+                {/if}
                 <div class="flex flex-wrap gap-2">
-                    <button type="button" class={primaryButton} aria-disabled={installing} aria-busy={installing} onclick={install} onkeydown={cancelOnEscape} {@attach focusOnOpen} data-testid="extension-address-install-confirm">
+                    <button type="button" class={primaryButton} aria-disabled={installing || !consentReady} aria-busy={installing} onclick={install} onkeydown={cancelOnEscape} {@attach focusOnOpen} data-testid="extension-address-install-confirm">
                         {installing ? "Installing…" : `Install ${name}`}
                     </button>
                     <button type="button" class={secondaryButton} aria-disabled={installing} onclick={cancel} onkeydown={cancelOnEscape}>Cancel</button>
@@ -158,7 +169,7 @@
                 {/if}
             </div>
         {:else}
-            <button type="button" class={secondaryButton} bind:this={installButton} onclick={() => (confirming = true)} data-testid="extension-address-install">Install {name}</button>
+            <button type="button" class={secondaryButton} bind:this={installButton} onclick={openConfirmation} data-testid="extension-address-install">Install {name}</button>
         {/if}
     {/if}
 </div>

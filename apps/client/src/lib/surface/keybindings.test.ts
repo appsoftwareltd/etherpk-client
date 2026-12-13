@@ -5,6 +5,7 @@ import {
     ariaKeyShortcut,
     attachKeybindings,
     chordsFor,
+    chordsFromFrames,
     createKeybindingTable,
     eventMatches,
     formatChord,
@@ -117,6 +118,29 @@ describe('attachKeybindings', () => {
         target.fire(ev({ key: 'j', altKey: true }))
         await Promise.resolve()
         expect(opened).toBe(true)
+    })
+
+    it('runs only a Command that opens or shows something for a chord an extension’s frame passed on', async () => {
+        const reg = createCommandRegistry()
+        const ran: string[] = []
+        reg.register('publish.run', () => ran.push('publish.run'))
+        reg.register('search.open', () => ran.push('search.open'))
+        let handler: ((e: KeyboardEvent) => void) | undefined
+        const target = { addEventListener: (_: string, h: (e: KeyboardEvent) => void) => (handler = h), removeEventListener: () => {} }
+        attachKeybindings(reg, [{ key: 'Alt+Shift+P', command: 'publish.run' }, { key: 'Mod+K', command: 'search.open' }], target as unknown as Window, false)
+        const fromFrame = (event: KeyEventLike) => {
+            const made = { ...event, preventDefault() {} } as unknown as KeyboardEvent
+            chordsFromFrames.add(made)
+            return made
+        }
+        handler?.(fromFrame(ev({ key: 'P', altKey: true, shiftKey: true })))
+        handler?.(fromFrame(ev({ key: 'k', ctrlKey: true })))
+        await Promise.resolve()
+        expect(ran).toEqual(['search.open'])
+        // Pressed in the page itself, the same chord runs its Command.
+        handler?.({ ...ev({ key: 'P', altKey: true, shiftKey: true }), preventDefault() {} } as unknown as KeyboardEvent)
+        await Promise.resolve()
+        expect(ran).toEqual(['search.open', 'publish.run'])
     })
 
     /** Fire one key at a fresh target with the bindings, and say whether its default was prevented. */

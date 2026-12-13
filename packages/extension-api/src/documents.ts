@@ -139,7 +139,8 @@ export interface ExtensionDocuments {
      * How the graph's documents are written, as the Client describes it to agents: names and
      * wikilinks, the outline, tasks and the rest of the syntax, in markdown. The same words the
      * `AGENTS.md` of a graph folder carries, less what is about files on a disk, so a model reading
-     * the graph's text understands it and names documents as `[[Name]]`.
+     * the graph's text understands it and names documents as `[[Name]]`. In frames it answers a
+     * promise ({@link FramedExtensionContext}).
      */
     formatGuide(): string
     /** Tasks, open ones unless asked otherwise, of one concept or of the whole graph, a page at a time. */

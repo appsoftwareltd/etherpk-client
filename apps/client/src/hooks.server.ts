@@ -7,6 +7,8 @@ import { createHandleError, logRequest } from '@appsoftwareltd/etherpk-shared/se
 import * as env from '$app/env/private'
 import { APP_FRAME_PATH } from '#lib/document/app/app-frame-policy.js'
 import { EBOOK_FRAME_PATH } from '#lib/document/ebook/ebook-frame-policy.js'
+import { releaseOfFramePath } from '#lib/extensions/frame/frame-policy.js'
+import { PLAYER_FRAME_PATH } from '#lib/extensions/player-frame.js'
 import { initLoggerFromEnv, logger, shutdownLogger } from '#lib/server/logger.js'
 import { parseOptionalManagedClientAuthConfig } from '#lib/server/auth/config.js'
 import {
@@ -84,11 +86,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 }
 
 /**
- * The app frames the page an EBook reads in and the page an App Frame opens, and only the app: each
- * page's own policy says so too (ADR 0181, ADR 0219).
+ * The app frames the page an EBook reads in, the page an App Frame opens, the page a video player is
+ * held in and the pages an extension's frames open, and only the app: each page's own policy says so
+ * too (ADR 0181, ADR 0219, ADR 0236).
  */
 function letAppFrameItsOwnPages(pathname: string, response: Response): void {
-    if (pathname === EBOOK_FRAME_PATH || pathname === APP_FRAME_PATH) response.headers.set('X-Frame-Options', 'SAMEORIGIN')
+    if (pathname === EBOOK_FRAME_PATH || pathname === APP_FRAME_PATH || pathname === PLAYER_FRAME_PATH || releaseOfFramePath(pathname) !== null) response.headers.set('X-Frame-Options', 'SAMEORIGIN')
 }
 
 async function respond(event: RequestEvent, resolve: Parameters<Handle>[0]['resolve']): Promise<Response> {

@@ -50,6 +50,9 @@ async function serve(params: { id: string; key: string; path: string }, request:
         'cache-control': 'no-cache',
         etag,
         'x-content-type-options': 'nosniff',
+        // A file opened as a page of its own, such as an SVG, runs nothing and has no origin.
+        // Scripts, stylesheets and pictures the Client loads from here are not documents, which it does not touch.
+        'content-security-policy': 'sandbox',
     }
     if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers })
     if (!body) return new Response(null, { headers: { ...headers, 'content-length': String(found.size) } })

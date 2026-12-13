@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { createPersonSettings } from '#lib/person-settings/person-settings.js'
 
+import { NeedsAgreement } from './consent'
 import type { DirectoryState } from './directory'
 import type { DirectoryExtension, DirectoryListing, DirectoryRelease } from './directory-format'
 import type { InstalledRelease } from './installed'
@@ -124,11 +125,14 @@ describe('what a device cannot know or do', () => {
     })
 })
 
+/** What a newer release asks for beyond what the person agreed to. */
+const ADDED = { framed: true, hosts: ['https://b.example.com'], permissions: ['sign-in' as const] }
+
 describe('keeping a device in step', () => {
     const orchard = extension('orchard', [release('1.1.0', 'B'), release('1.0.0', 'A')])
     const pear = extension('pear', [release('2.0.0', 'P')])
 
-    function setUp(options: { state?: DirectoryState; device?: InstalledRelease[]; installs?: string[]; failing?: string; builtIns?: string[] } = {}) {
+    function setUp(options: { state?: DirectoryState; device?: InstalledRelease[]; installs?: string[]; failing?: string; asking?: string; builtIns?: string[] } = {}) {
         const storage = memoryStorage()
         const settings = createPersonSettings(() => storage)
         for (const id of options.installs ?? []) settings.set(installedSettingKey(id), 'installed')
@@ -138,11 +142,15 @@ describe('keeping a device in step', () => {
             load: vi.fn(async (): Promise<DirectoryState> => options.state ?? { state: 'ok', listing: listing(orchard, pear) }),
             installRelease: vi.fn(async (chosen: DirectoryExtension, version: DirectoryRelease) => {
                 if (chosen.id === options.failing) throw new Error('The Client’s server could not be reached.')
+                if (chosen.id === options.asking) throw new NeedsAgreement(version.version, ADDED)
                 calls.push(`install ${chosen.id}@${version.version}`)
                 const at = device.findIndex((kept) => kept.id === chosen.id)
                 device.splice(at === -1 ? device.length : at, at === -1 ? 0 : 1, { id: chosen.id, version: version.version, integrity: version.integrity, packageJson: {} })
             }),
-            stageRelease: vi.fn(async (chosen: DirectoryExtension, version: DirectoryRelease) => void calls.push(`stage ${chosen.id}@${version.version}`)),
+            stageRelease: vi.fn(async (chosen: DirectoryExtension, version: DirectoryRelease) => {
+                if (chosen.id === options.asking) throw new NeedsAgreement(version.version, ADDED)
+                calls.push(`stage ${chosen.id}@${version.version}`)
+            }),
             removeFromDevice: vi.fn((id: string, { clearStorage }: { clearStorage: boolean }) => void calls.push(`${clearStorage ? 'remove' : 'stop'} ${id}`)),
         }
         const notify = vi.fn()
@@ -197,6 +205,28 @@ describe('keeping a device in step', () => {
         const { sync } = setUp({ installs: ['orchard'], device: [staged] })
         await sync.run()
         expect(sync.reports()).toEqual({ orchard: { staged: '1.1.0', updatedAt: 7_000 } })
+    })
+
+    it('leaves a newer release that asks for more where it is, and says what it adds', async () => {
+        const { sync, calls } = setUp({ installs: ['orchard'], device: [onDevice('orchard', '1.0.0', 'A')], asking: 'orchard' })
+        await sync.run()
+        expect(calls).toEqual([])
+        expect(sync.reports()).toEqual({ orchard: { asks: { version: '1.1.0', added: ADDED } } })
+    })
+
+    it('stops a withdrawn release whose replacement asks for more, keeping what it holds', async () => {
+        const { sync, calls } = setUp({ installs: ['pear'], device: [onDevice('pear', '1.0.0', 'X')], asking: 'pear' })
+        await sync.run()
+        expect(calls).toEqual(['stop pear'])
+        expect(sync.reports()).toEqual({ pear: { withdrawn: true, asks: { version: '2.0.0', added: ADDED } } })
+    })
+
+    it('does not install on this device a release that asks for more than the person agreed to elsewhere', async () => {
+        const { sync, calls, notify } = setUp({ installs: ['pear'], asking: 'pear' })
+        await sync.run()
+        expect(calls).toEqual([])
+        expect(notify).not.toHaveBeenCalled()
+        expect(sync.reports()).toEqual({ pear: { asks: { version: '2.0.0', added: ADDED } } })
     })
 
     it('says why an install failed, and tries again on the next run', async () => {

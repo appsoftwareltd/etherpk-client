@@ -35,8 +35,12 @@ const serverBuild = join(work, 'server-build')
 /** Assembled here and moved into place once it passes its check, so a failed run leaves no half of one. */
 const staging = join(work, 'staging')
 
-/** The pages that answer with a policy of their own: the one an EBook reads in and the one an App Frame opens. */
-const OWN_POLICY_PAGES = ['__etherpk-ebook/reader.html', '__etherpk-app/frame.html']
+/**
+ * The pages that answer with a policy of their own: the one an EBook reads in, the one an App Frame
+ * opens and the one a video player is held in. The pages the frames of a Built-in Extension open
+ * are found in the build (`framePagesOf`).
+ */
+const OWN_POLICY_PAGES = ['__etherpk-ebook/reader.html', '__etherpk-app/frame.html', '__etherpk-player/frame.html']
 /** How long the built server may take to answer its first request. */
 const SERVER_START_MS = 60_000
 
@@ -109,7 +113,7 @@ async function captureServedPages() {
         const page = staticPage(await shell.text(), policyOf(shell))
         save('index.html', page.html)
         save('csp.txt', page.policy)
-        for (const path of OWN_POLICY_PAGES) {
+        for (const path of [...OWN_POLICY_PAGES, ...framePagesOf(client)]) {
             const page = await answered(`${origin}/${path}`, server)
             save(path, await page.text())
             save(`${path}.csp.txt`, policyOf(page))
@@ -120,6 +124,20 @@ async function captureServedPages() {
         server.kill()
         await stopped
     }
+}
+
+/**
+ * The page the frames of each Built-in Extension that runs in frames open (ADR 0236), as the build
+ * lists them with the extensions' files: each has a policy of its own, written from its manifest.
+ */
+function framePagesOf(clientBuild) {
+    let listed
+    try {
+        listed = JSON.parse(readFileSync(join(clientBuild, 'extensions', 'built-in-files.json'), 'utf8'))
+    } catch {
+        return []
+    }
+    return listed.filter((path) => typeof path === 'string' && path.startsWith('/__etherpk-extension/')).map((path) => path.slice(1))
 }
 
 function save(path, text) {

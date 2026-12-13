@@ -101,7 +101,7 @@ export interface IndexUpdate {
  * @public
  */
 export interface ExtensionIndex {
-    /** Every name the index knows, aliases and Pageless Concepts included. */
+    /** Every name the index knows, aliases and Pageless Concepts included. In frames it answers a promise ({@link FramedExtensionContext}). */
     allConcepts(): readonly ConceptCandidate[]
     /** Every concept, and every pair a wikilink joins. */
     linkGraph(): Promise<LinkGraph>

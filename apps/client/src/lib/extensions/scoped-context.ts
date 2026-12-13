@@ -36,7 +36,7 @@ import type {
     MenuTarget,
     ViewContribution,
 } from '@appsoftwareltd/etherpk-extension-api'
-import { CLIENT_COMMANDS } from '@appsoftwareltd/etherpk-extension-api'
+import { CLIENT_COMMANDS, type Fact, type Facts, declaredCondition, declaredText } from '@appsoftwareltd/etherpk-extension-api'
 
 import { PLAYER_FRAME_HOSTS } from '@appsoftwareltd/etherpk-shared/frame-hosts'
 
@@ -64,6 +64,18 @@ import type { ClientServices, GraphServices } from './services'
 const FENCE_NAME = /^[a-z][a-z0-9-]*$/
 
 export { RECORD_LIMIT } from './person-scoped'
+
+
+/**
+ * The stylesheets a loaded extension's Views, fence widgets and Journal Panels adopt in their shadow
+ * roots, or null where they have none: compiled in, in the page, or in frames.
+ */
+export function shadowStylesOf(entry: CatalogueEntry): { styles: string[] } | null {
+    if (entry.source !== 'loaded') return null
+    const { isolation, styles } = entry.package.manifest
+    if (isolation === 'page' || isolation === 'frames') return null
+    return { styles: (styles ?? []).map((path) => `${entry.base}${path.replace(/^\.\//, '')}`) }
+}
 
 /** The Events an extension may hear: the API's catalogue, and no other of the Client's. */
 export const EXTENSION_EVENTS: readonly ExtensionEventName[] = ['document:active-changed', 'concept:renamed', 'document:deleted', 'documents:changed', 'theme:changed']
@@ -97,17 +109,25 @@ export function createScopedContext(
      * compiled in, or a loaded one the Client names, or a dev folder standing in for one of those.
      */
     const builtIn = entry.source === 'compiled-in' || (entry.builtIn === true && !entry.installed)
+    /** An extension in frames that does not come with EtherPK: held to what its install showed. */
+    const inFrames = !builtIn && manifest.isolation === 'frames'
+    const storagePrefix = storagePrefixOf(entry)
     /**
      * Whether the extension may run a Command (ADR 0120, amended 2026-10-17): its own, another
      * extension's, or one of the Client's Stable Commands. One that comes with EtherPK may run any.
      */
     const mayRun = (command: string) => {
         if (builtIn || command.startsWith(`${id}.`) || CLIENT_COMMANDS.includes(command)) return true
+        // An extension in frames runs no other extension's Command, which would act with that
+        // extension's reach, beyond what install showed for this one (ADR 0236).
+        if (inFrames) return false
         const dot = command.indexOf('.')
         return dot > 0 && extensionIds().includes(command.slice(0, dot))
     }
     const runs = (what: string, command: string) => {
-        if (!mayRun(command)) throw new Error(`${what} runs "${command}", a Command of the Client that extensions may not run. Run one of the extension's own, another extension's, or one CLIENT_COMMANDS names.`)
+        if (mayRun(command)) return
+        if (inFrames) throw new Error(`${what} runs "${command}", which is not one of its own Commands. An extension in frames runs only its own Commands and those CLIENT_COMMANDS names.`)
+        throw new Error(`${what} runs "${command}", a Command of the Client that extensions may not run. Run one of the extension's own, another extension's, or one CLIENT_COMMANDS names.`)
     }
     const ownIcons = new Set(Object.keys(manifest.icons ?? {}))
     const disposers: (() => void)[] = []
@@ -134,9 +154,45 @@ export function createScopedContext(
         if (!name.startsWith(`${id}.`)) throw new Error(`${what} "${name}" must start with "${id}."`)
     }
     // A loaded extension's fence widgets and Journal Panels mount like its Views: in a shadow root
-    // holding its stylesheets, unless it mounts in the page (ADR 0121, amended 2026-10-10).
-    const fenceIsolation =
-        entry.source === 'loaded' && manifest.isolation !== 'page' ? { styles: (manifest.styles ?? []).map((path) => `${entry.base}${path.replace(/^\.\//, '')}`) } : null
+    // holding its stylesheets, unless it mounts in the page (ADR 0121, amended 2026-10-10) or runs
+    // in frames, where each is drawn in a frame of its own (ADR 0236).
+    const fenceIsolation = shadowStylesOf(entry)
+    /**
+     * The facts the extension set (`conditions.set`), which its declared conditions and words are
+     * answered from, beside what the Client knows of the thing a menu was raised on (ADR 0236).
+     */
+    const ownFacts: Record<string, Fact> = {}
+    /** A row's condition as the Client asks it: the extension's function, or its declared text read once. */
+    const conditionOf = <T>(when: string | ((given: T) => boolean) | undefined, factsOf: (given: T) => Facts): ((given: T) => boolean) | undefined => {
+        if (typeof when !== 'string') return when
+        const declared = declaredCondition(when)
+        return (given) => declared({ ...ownFacts, ...factsOf(given) })
+    }
+    /** A row's words: the extension's function, or text with facts in braces, read once. */
+    const wordsOf = <T, R extends string | undefined>(words: string | ((given: T) => R) | undefined, factsOf: (given: T) => Facts): string | ((given: T) => R | string) | undefined => {
+        if (typeof words !== 'string' || !words.includes('{')) return words
+        const declared = declaredText(words)
+        return (given) => declared({ ...ownFacts, ...factsOf(given) })
+    }
+    /** What the Client knows of a Context Menu's target, as facts. Never asked of a target in a Protected Document's text. */
+    const targetFacts = (target: MenuTarget): Facts => {
+        const fields = target as { kind: string; concept?: unknown; vertical?: unknown }
+        return { kind: fields.kind, concept: typeof fields.concept === 'string' ? fields.concept : undefined, vertical: fields.vertical === true, task: graph.menuTask(target) !== null, desktop: graph.layout.isDesktop() }
+    }
+    /** What the Client knows of the Command Menu's place, as facts, with no concept of a Protected Document's. */
+    const menuFacts = (menu: CommandMenuContext): Facts => ({
+        inTable: menu.inTable,
+        tableInsertable: menu.tableInsertable,
+        bodyWritable: menu.bodyWritable,
+        protectedDocument: menu.protectedDocument === true,
+        blockAtCaret: menu.blockAtCaret,
+        conceptAtCaret: menu.conceptsAtCaret?.[0],
+        conceptsAtCaret: menu.conceptsAtCaret?.length ?? 0,
+        desktop: graph.layout.isDesktop(),
+    })
+    /** What the extension's parts share while the graph is open (`context.shared`): in the page, one part's own. */
+    const sharedValues = new Map<string, unknown>()
+    const sharedListeners = new Set<() => void>()
     /** The extension's own icon by its registered name, or the Client's icon of that name. */
     const icon = (name: string | undefined) => (name !== undefined && ownIcons.has(name) ? `${id}.${name}` : name)
 
@@ -191,6 +247,8 @@ export function createScopedContext(
         graphId: graph.graphId,
         clientVersion: client.clientVersion,
         dev: client.dev,
+        // An extension in the page is one part. In frames the Frame Runtime answers this (ADR 0236).
+        part: 'extension',
         views: {
             register(kind, view) {
                 if (!declaredKinds.has(kind)) throw new Error(`View kind "${kind}" is not declared in the manifest.`)
@@ -230,7 +288,11 @@ export function createScopedContext(
                 // Never a target raised in a Protected Document's text: the row is not offered on one,
                 // and none of its functions is called with it (`protected-reach.ts`).
                 const kept = (target: unknown) => targetFromProtectedDocument(target, (concept) => graph.isProtected(concept))
-                const { when, label, separatorBefore } = item
+                // A condition or words declared as text are read here, once, and answered from facts
+                // when the menu opens (ADR 0236). Text that cannot be read throws now.
+                const when = conditionOf(item.when, targetFacts)
+                const label = wordsOf(item.label, targetFacts)
+                const separatorBefore = typeof item.separatorBefore === 'string' ? conditionOf(item.separatorBefore, targetFacts) : item.separatorBefore
                 const row = {
                     ...item,
                     icon: icon(item.icon),
@@ -249,7 +311,8 @@ export function createScopedContext(
                 if (disposed) return noop
                 // In a Protected Document the row is told no concept at the caret, which the menu reads
                 // from the document's text (`protected-reach.ts`).
-                const { when, detail } = item
+                const when = conditionOf(item.when, menuFacts)
+                const detail = wordsOf(item.detail, menuFacts)
                 const row = {
                     ...item,
                     icon: icon(item.icon),
@@ -284,7 +347,9 @@ export function createScopedContext(
                 own('Explorer button', button.id)
                 runs(`Explorer button "${button.id}"`, button.command)
                 if (disposed) return noop
-                return keep(registerGraphSidebarButton(graph.contributions, { ...button, icon: icon(button.icon), bundled }))
+                const { when: asked, ...rest } = button
+                const when = conditionOf<undefined>(asked, () => ({}))
+                return keep(registerGraphSidebarButton(graph.contributions, { ...rest, ...(when ? { when: () => when(undefined) } : {}), icon: icon(button.icon), bundled }))
             },
         },
         journalPanels: {
@@ -332,6 +397,32 @@ export function createScopedContext(
                         done: (annotation, lines) => (typeof action.done === 'function' ? action.done(annotation, lines) : action.done),
                     }),
                 )
+            },
+        },
+        // Values the extension's parts share (ADR 0236). In the page an extension is one part, so
+        // these are its own, heard by its own listeners, and gone when it stops.
+        shared: {
+            get: <T>(key: string) => sharedValues.get(key) as T | undefined,
+            set(key, value) {
+                if (disposed) return
+                if (value === null || value === undefined) sharedValues.delete(key)
+                else sharedValues.set(key, value)
+                for (const listener of [...sharedListeners]) listener()
+            },
+            subscribe(listener) {
+                if (disposed) return noop
+                sharedListeners.add(listener)
+                return keep(() => sharedListeners.delete(listener))
+            },
+        },
+        // Facts the extension's declared conditions and words read (ADR 0236), under its own id.
+        conditions: {
+            set(name, value) {
+                own('A fact', name)
+                if (disposed) return
+                if (value === null || value === undefined) delete ownFacts[name]
+                else if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') ownFacts[name] = value
+                else throw new Error(`The fact "${name}" must be text, a number, true or false.`)
             },
         },
         keybindings: {
@@ -417,7 +508,7 @@ export function createScopedContext(
         storage: {
             get<T>(key: string): T | undefined {
                 try {
-                    const raw = client.storage?.getItem(storageKey(id, key))
+                    const raw = client.storage?.getItem(storagePrefix + key)
                     return raw === null || raw === undefined ? undefined : (JSON.parse(raw) as T)
                 } catch {
                     return undefined
@@ -425,14 +516,14 @@ export function createScopedContext(
             },
             set(key, value) {
                 try {
-                    client.storage?.setItem(storageKey(id, key), JSON.stringify(value))
+                    client.storage?.setItem(storagePrefix + key, JSON.stringify(value))
                 } catch {
                     // A browser refusing storage keeps nothing, which the API allows.
                 }
             },
             remove(key) {
                 try {
-                    client.storage?.removeItem(storageKey(id, key))
+                    client.storage?.removeItem(storagePrefix + key)
                 } catch {
                     // As above.
                 }
@@ -647,7 +738,16 @@ function stableOnly(context: ExtensionContext): ExtensionContext {
 /** An extension's Command Bar buttons sort after the Client's own (the last, zoom in, is 110). */
 const EXTENSION_COMMAND_BAR_ORDER = 1000
 
-/** Where an extension's stored value lives: `etherpk-<id>:<key>`, the form older keys take. */
-export function storageKey(extensionId: string, key: string): string {
-    return `etherpk-${extensionId}:${key}`
+/**
+ * What an extension's stored values are kept under. A release from the Extension Directory keeps them
+ * under `etherpk-extension-data:<id>:`, which no part of the Client uses, so no id can name the
+ * Client's own keys. One that comes with EtherPK, or a dev folder, keeps the older form `etherpk-<id>:`.
+ */
+export function storagePrefixOf(entry: Pick<CatalogueEntry, 'id' | 'installed'>): string {
+    return entry.installed ? installedStoragePrefix(entry.id) : `etherpk-${entry.id}:`
+}
+
+/** What a release from the Extension Directory keeps its stored values under. */
+export function installedStoragePrefix(id: string): string {
+    return `etherpk-extension-data:${id}:`
 }

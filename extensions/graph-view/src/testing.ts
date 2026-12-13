@@ -3,7 +3,8 @@
  * Client would hold it. Only the Extension API's types are used, as an extension built outside
  * the Client can only use them. Imported by tests only.
  */
-import type { ContextMenuItem, ExtensionContext, IconMarkup, Keybinding, MenuTarget, ViewContribution, ViewRef } from '@appsoftwareltd/etherpk-extension-api'
+import type { ContextMenuItem, ExtensionContext, FramedExtensionContext, IconMarkup, Keybinding, MenuTarget, ViewContribution, ViewRef } from '@appsoftwareltd/etherpk-extension-api'
+import { declaredCondition } from '@appsoftwareltd/etherpk-extension-api'
 import { vi } from 'vitest'
 
 export function fakeContext(options: { desktop?: boolean } = {}) {
@@ -22,11 +23,30 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
         isDraft: () => false,
         openWindow: vi.fn(() => ({ close: () => {} })),
     }
-    const context: ExtensionContext = {
+    // What the extension's parts share: in these tests, one part.
+    const sharedValues = new Map<string, unknown>()
+    const sharedListeners = new Set<() => void>()
+    const shared: ExtensionContext['shared'] = {
+        get: <T>(key: string) => sharedValues.get(key) as T | undefined,
+        set(key, value) {
+            if (value === null || value === undefined) sharedValues.delete(key)
+            else sharedValues.set(key, value)
+            for (const listener of [...sharedListeners]) listener()
+        },
+        subscribe(listener) {
+            sharedListeners.add(listener)
+            return () => sharedListeners.delete(listener)
+        },
+    }
+    // The context a page would give. A frame's differs in the few members that answer a promise there (below).
+    const whole: ExtensionContext = {
         extensionId: 'graph-view',
         graphId: 'g1',
         clientVersion: '0.8.54',
         dev: false,
+        part: 'extension',
+        conditions: { set: () => {} },
+        shared,
         views: {
             register(kind, view) {
                 views.set(kind, view)
@@ -138,7 +158,19 @@ export function fakeContext(options: { desktop?: boolean } = {}) {
             },
         },
     }
+    const context = {
+        ...whole,
+        concepts: { ...whole.concepts, canonicalName: async (name: string) => whole.concepts.canonicalName(name) },
+        index: { ...whole.index, allConcepts: async () => whole.index.allConcepts() },
+    } as unknown as FramedExtensionContext
     /** The rows a Context Menu raised on `target` would list. */
-    const rowsFor = (target: MenuTarget) => rows.filter((row) => !row.when || row.when(target))
+    const rowsFor = (target: MenuTarget) =>
+        rows.filter((row) => {
+            if (typeof row.when === 'function') return row.when(target)
+            if (typeof row.when !== 'string') return true
+            // A declared condition, answered as the Client answers it: from the target's facts.
+            const fields = target as { kind: string; concept?: unknown }
+            return declaredCondition(row.when)({ kind: fields.kind, concept: typeof fields.concept === 'string' ? fields.concept : undefined, desktop: layout.isDesktop() })
+        })
     return { context, views, commands, rows, rowsFor, keybindings, layout }
 }

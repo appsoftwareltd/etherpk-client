@@ -19,7 +19,7 @@ import type { ExtensionEmbeds } from './embeds'
 import type { ExtensionEvents } from './events'
 import type { ExtensionIndex } from './graph-index'
 import type { ExtensionJournal, ExtensionJournalPanels } from './journal'
-import type { CommandBarButton, CommandMenuItem, ContextMenuItem, GraphSidebarButton, MenuTarget, MenuTask } from './menus'
+import type { CommandBarButton, CommandMenuItem, ContextMenuItem, ExtensionConditions, GraphSidebarButton, MenuTarget, MenuTask } from './menus'
 import type { ExtensionNameFilters } from './name-filters'
 import type { ExtensionPersonalRecords } from './personal-records'
 import type { ExtensionQuotes } from './quotes'
@@ -45,7 +45,8 @@ export interface ExtensionCommands {
     /**
      * Run a Command: the extension's own, another running extension's, or one of the Client's that
      * {@link CLIENT_COMMANDS} names. Rejects if no Command has the id, or if it is one of the
-     * Client's that the list does not name. An extension that comes with EtherPK may run any.
+     * Client's that the list does not name. An extension in frames runs no other extension's. An
+     * extension that comes with EtherPK may run any.
      */
     execute(id: string, arg?: unknown): Promise<unknown>
     /** Whether a Command the extension may run has the id. */
@@ -248,6 +249,12 @@ export interface ExtensionLayout {
         closesOnOutsideClick?(): boolean
         /** Draw into `host`, which fills the window under the heading. */
         mount(host: HTMLElement, window: { close(): void }): { destroy(): void }
+        /**
+         * Asked when the person closes the window with its close button, Escape, Back or a click
+         * outside it. Answer false to keep it open, as an editor with changes does while it asks.
+         * The `close` handed to `mount` closes it without asking.
+         */
+        beforeClose?(): boolean
         onClose?(): void
     }): { close(): void }
 }
@@ -278,7 +285,10 @@ export interface ExtensionConcepts {
      * one another way.
      */
     key(name: string): string
-    /** The name a concept resolves to: an alias's page, a page's own title, or the name itself. */
+    /**
+     * The name a concept resolves to: an alias's page, a page's own title, or the name itself. In
+     * frames it answers a promise ({@link FramedExtensionContext}).
+     */
     canonicalName(name: string): string
 }
 
@@ -416,6 +426,25 @@ export interface ExtensionContributions {
 }
 
 /**
+ * Values the parts of an extension share while a graph is open, and never keep after it closes.
+ *
+ * In frames each part of an extension runs in a frame of its own and they share no memory: a
+ * variable a Command sets is not there for a View to read. A value set here reaches every part, and
+ * a part that starts later reads what was last set. Values are data: text, numbers, lists and plain
+ * objects. In the page an extension is one part, and this works the same.
+ *
+ * @public
+ */
+export interface ExtensionShared {
+    /** The value last set under `key` by any part, or undefined. */
+    get<T>(key: string): T | undefined
+    /** Set a value for every part. `null` takes it away. */
+    set(key: string, value: unknown): void
+    /** Called after any value changes, in every part. Returns the unsubscribe. */
+    subscribe(listener: () => void): () => void
+}
+
+/**
  * What an extension is started with, once for each graph that opens.
  *
  * @public
@@ -461,6 +490,18 @@ export interface ExtensionContext {
      * @beta
      */
     readonly journal: ExtensionJournal
+    /** The facts the extension's declared conditions and words read: when a menu row shows, what a row says. */
+    readonly conditions: ExtensionConditions
+    /** What the extension's parts share while the graph is open: how a Command tells a View something. */
+    readonly shared: ExtensionShared
+    /**
+     * Which part of the extension this code runs as. In the page, always `extension`. In frames the
+     * same module runs in each frame: `extension` in the hidden frame that holds its Commands, and in
+     * a frame that draws one thing, what it draws: `view`, `fence`, `journal-panel`, `settings`,
+     * `window` or `inline-panel`. What `activate` adds for the whole extension is added by the
+     * `extension` part alone, so an extension reads this only to skip work a drawing frame does not need.
+     */
+    readonly part: 'extension' | 'view' | 'fence' | 'journal-panel' | 'settings' | 'window' | 'inline-panel'
     /**
      * Adding key chords.
      */

@@ -135,7 +135,16 @@ function servedFiles(extension: LoadedExtension): string[] {
  * offline.
  */
 export function builtInFileAddresses(extensions: readonly LoadedExtension[]): string[] {
-    return extensions.flatMap((extension) => servedFiles(extension).map((file) => `${extension.base}${file}`))
+    return extensions.flatMap((extension) => [...servedFiles(extension).map((file) => `${extension.base}${file}`), ...framePageAddress(extension)])
+}
+
+/**
+ * The page the frames of an extension that runs in frames open (ADR 0236), which the Client's server
+ * answers: kept with the extension's files, so the extension starts with no network.
+ */
+function framePageAddress(extension: LoadedExtension): string[] {
+    const isolation = (extension.packageJson.etherpk as { isolation?: unknown } | undefined)?.isolation
+    return isolation === 'frames' ? [extension.base.replace(/^\/extensions\//, '/__etherpk-extension/') + 'frame.html'] : []
 }
 
 /** The served file a request names, or null when it names nothing an extension serves. */

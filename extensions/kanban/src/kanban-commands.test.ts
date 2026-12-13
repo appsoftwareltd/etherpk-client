@@ -280,7 +280,7 @@ describe('the Graph Kanban', () => {
             contributions
                 .list('graph-sidebar-button')
                 .map((entry) => entry.value as GraphSidebarButton)
-                .filter((button) => button.when?.() ?? true)
+                .filter((button) => (typeof button.when === 'function' ? button.when() : true))
         const desktop = setup()
         const [button] = sidebarButtons(desktop.contributions)
         expect(button).toMatchObject({

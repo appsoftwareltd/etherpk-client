@@ -143,7 +143,7 @@ export interface CommandMenuItem {
     keywords?: string[];
     order?: number;
     title: string;
-    when?: (context: CommandMenuContext) => boolean;
+    when?: string | ((context: CommandMenuContext) => boolean);
 }
 
 // @public
@@ -160,6 +160,9 @@ export interface ConceptCandidate {
 export type ConceptKind = 'page' | 'journal' | 'alias' | 'pageless';
 
 // @public
+export const CONDITION_MAX = 500;
+
+// @public
 export interface ContextMenuItem {
     command: string;
     danger?: boolean;
@@ -167,9 +170,15 @@ export interface ContextMenuItem {
     id: string;
     label: string | ((target: MenuTarget) => string);
     order?: number;
-    separatorBefore?: boolean | ((target: MenuTarget) => boolean);
-    when?: (target: MenuTarget) => boolean;
+    separatorBefore?: boolean | string | ((target: MenuTarget) => boolean);
+    when?: string | ((target: MenuTarget) => boolean);
 }
+
+// @public
+export function declaredCondition(text: string): (facts: Facts) => boolean;
+
+// @public
+export function declaredText(text: string): (facts: Facts) => string;
 
 // @beta
 export interface DialogFrameChanges {
@@ -279,6 +288,12 @@ export type EmbeddedEditorSource = {
 // @beta
 export type EmbeddedTaskPart = 'description' | 'comments' | 'additionalContext';
 
+// @public
+export const EXTENSION_HOSTS_LIMIT = 20;
+
+// @public
+export const EXTENSION_PERMISSIONS: readonly ExtensionPermission[];
+
 // @beta
 export interface ExtensionAnnotations {
     registerAction(action: AnnotationAction): () => void;
@@ -325,6 +340,11 @@ export interface ExtensionConcepts {
 }
 
 // @public
+export interface ExtensionConditions {
+    set(name: string, value: string | number | boolean | null): void;
+}
+
+// @public
 export interface ExtensionContext {
     // @beta
     readonly annotations: ExtensionAnnotations;
@@ -335,6 +355,7 @@ export interface ExtensionContext {
     readonly commandMenu: ExtensionCommandMenu;
     readonly commands: ExtensionCommands;
     readonly concepts: ExtensionConcepts;
+    readonly conditions: ExtensionConditions;
     readonly contextMenu: ExtensionContextMenu;
     // @beta
     readonly contributions: ExtensionContributions;
@@ -359,6 +380,7 @@ export interface ExtensionContext {
     // @beta
     readonly nameFilters: ExtensionNameFilters;
     notify(text: string, options?: NoticeOptions): void;
+    readonly part: 'extension' | 'view' | 'fence' | 'journal-panel' | 'settings' | 'window' | 'inline-panel';
     // @beta
     readonly personalRecords: ExtensionPersonalRecords;
     readonly personStorage: ExtensionPersonStorage;
@@ -366,6 +388,7 @@ export interface ExtensionContext {
     readonly quotes: ExtensionQuotes;
     readonly records: ExtensionGraphRecords;
     readonly settings: ExtensionSettings;
+    readonly shared: ExtensionShared;
     readonly storage: ExtensionStorage;
     readonly theme: ExtensionTheme;
     readonly views: ExtensionViews;
@@ -527,7 +550,7 @@ export interface ExtensionIndex {
 }
 
 // @public
-export type ExtensionIsolation = 'shadow' | 'page';
+export type ExtensionIsolation = 'frames' | 'shadow' | 'page';
 
 // @beta
 export interface ExtensionJournal {
@@ -571,6 +594,7 @@ export interface ExtensionLayout {
         }): {
             destroy(): void;
         };
+        beforeClose?(): boolean;
         onClose?(): void;
     }): {
         close(): void;
@@ -581,11 +605,13 @@ export interface ExtensionLayout {
 // @public
 export interface ExtensionManifest {
     displayName: string;
+    hosts?: string[];
     icons?: Record<string, string>;
     id: string;
     isolation?: ExtensionIsolation;
     main: string;
     minClientVersion?: string;
+    permissions?: ExtensionPermission[];
     publisher: string;
     settings?: SettingDeclaration[];
     styles?: string[];
@@ -618,6 +644,9 @@ export interface ExtensionPackage {
     version: string;
 }
 
+// @public
+export type ExtensionPermission = 'documents.read' | 'documents.write' | 'clipboard.write' | 'location' | 'sign-in';
+
 // @beta
 export interface ExtensionPersonalRecords {
     delete(name: string): Promise<void>;
@@ -647,6 +676,13 @@ export interface ExtensionSettings {
 }
 
 // @public
+export interface ExtensionShared {
+    get<T>(key: string): T | undefined;
+    set(key: string, value: unknown): void;
+    subscribe(listener: () => void): () => void;
+}
+
+// @public
 export interface ExtensionStorage {
     get<T>(key: string): T | undefined;
     remove(key: string): void;
@@ -664,6 +700,12 @@ export interface ExtensionViews {
     // @beta
     setBadge(kind: string, count: number | null, label?: string): void;
 }
+
+// @public
+export type Fact = string | number | boolean | undefined;
+
+// @public
+export type Facts = Readonly<Record<string, Fact>>;
 
 // @public
 export interface FenceContext extends FenceInfo {
@@ -785,6 +827,196 @@ export interface FormOptions {
 }
 
 // @public
+export interface FramedCommandMenuItem extends Omit<CommandMenuItem, 'detail' | 'when'> {
+    // (undocumented)
+    detail?: string;
+    // (undocumented)
+    when?: string;
+}
+
+// @public
+export interface FramedContextMenuItem extends Omit<ContextMenuItem, 'label' | 'when' | 'separatorBefore'> {
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    separatorBefore?: boolean | string;
+    // (undocumented)
+    when?: string;
+}
+
+// @public
+export interface FramedExtensionContext extends Omit<ExtensionContext, 'concepts' | 'index' | 'documents' | 'editor' | 'layout' | 'commands' | 'contextMenu' | 'commandMenu' | 'graphSidebar' | 'auth' | 'dialogs' | 'contributions' | 'personalRecords' | 'quotes' | 'nameFilters' | 'embeddedEditors' | 'annotations' | 'journal' | 'assets' | 'embeds'> {
+    // (undocumented)
+    readonly auth: Pick<ExtensionAuth, 'redirectUri'> & {
+        authorize(url: string): Promise<Record<string, string>>;
+    };
+    readonly clipboard: {
+        writeText(text: string): Promise<void>;
+    };
+    // (undocumented)
+    readonly commandMenu: {
+        register(item: FramedCommandMenuItem): () => void;
+    };
+    // (undocumented)
+    readonly commands: ExtensionCommands;
+    // (undocumented)
+    readonly concepts: Pick<ExtensionConcepts, 'key'> & {
+        canonicalName(name: string): Promise<string>;
+    };
+    // (undocumented)
+    readonly contextMenu: {
+        register(item: FramedContextMenuItem): () => void;
+    };
+    // (undocumented)
+    readonly dialogs: {
+        prompt(options: Omit<PromptOptions, 'validate'> & {
+            validate?: {
+                links: string[];
+                message: string;
+            };
+        }): ReturnType<ExtensionDialogs['prompt']>;
+        choose(options: Omit<ChooseOptions, 'submitLabel'> & {
+            submitLabel?: string;
+        }): ReturnType<ExtensionDialogs['choose']>;
+    };
+    // (undocumented)
+    readonly documents: Omit<ExtensionDocuments, 'formatGuide'> & {
+        formatGuide(): Promise<string>;
+    };
+    // (undocumented)
+    readonly editor: {
+        registerFence(info: string, widget: FramedFenceWidget, options?: FramedFenceOptions): () => void;
+        insertBlock(text: string, options?: {
+            focus?: boolean;
+        }): Promise<boolean>;
+        openPanel(options: FramedInlinePanelOptions): {
+            close(): void;
+            closed: Promise<InlinePanelCloseReason>;
+        };
+    };
+    readonly embeds: {
+        readonly frameHosts: readonly string[];
+    };
+    // (undocumented)
+    readonly graphSidebar: {
+        register(button: FramedGraphSidebarButton): () => void;
+    };
+    // (undocumented)
+    readonly index: Omit<ExtensionIndex, 'allConcepts'> & {
+        allConcepts(): Promise<readonly ConceptCandidate[]>;
+    };
+    readonly inlinePanels: {
+        register(name: string, panel: FramedInlinePanel): () => void;
+    };
+    // (undocumented)
+    readonly layout: Omit<ExtensionLayout, 'openWindow' | 'isDraft' | 'activeFile'> & {
+        openWindow(options: FramedWindowOptions): {
+            close(): void;
+            closed: Promise<unknown>;
+        };
+        openLink(href: string): Promise<void>;
+    };
+    readonly windows: {
+        register(name: string, window: FramedWindow): () => void;
+    };
+}
+
+// @public
+export interface FramedFenceContext extends Omit<FenceContext, 'edit' | 'remove' | 'takeFocus' | 'setEditing' | 'undo' | 'redo'> {
+    edit(change: Parameters<FenceContext['edit']>[0]): Promise<boolean>;
+    hidePlayer(): Promise<void>;
+    remove(options?: {
+        notice?: string;
+    }): Promise<boolean>;
+    showPlayer(player: FramedPlayer): Promise<void>;
+    takeFocus(): Promise<boolean>;
+}
+
+// @public
+export interface FramedFenceOptions extends Pick<FenceOptions, 'title' | 'publish' | 'quote'> {
+    fromPaste?: {
+        links: string[];
+    };
+}
+
+// @public
+export interface FramedFenceWidget {
+    // (undocumented)
+    height(info: FenceInfo): number;
+    // (undocumented)
+    mount(host: HTMLElement, context: FramedFenceContext): Omit<MountedFence, 'update'> & {
+        update(context: FramedFenceContext): void;
+    };
+}
+
+// @public
+export interface FramedGraphSidebarButton extends Omit<GraphSidebarButton, 'when'> {
+    // (undocumented)
+    when?: string;
+}
+
+// @public
+export interface FramedInlinePanel {
+    // (undocumented)
+    mount(host: HTMLElement, props: FramedInlinePanelProps): {
+        destroy(): void;
+    };
+}
+
+// @public
+export interface FramedInlinePanelOptions {
+    at?: 'caret' | 'end' | 'caret-or-end';
+    data?: unknown;
+    height?: number;
+    panel: string;
+}
+
+// @public
+export interface FramedInlinePanelProps {
+    close(): void;
+    data: unknown;
+    document: string | null;
+    focus(): void;
+    insertBlock(text: string): Promise<boolean>;
+    // @beta
+    lineText(): Promise<string | null>;
+    outline(): Promise<string | null>;
+    resize(height: number): void;
+}
+
+// @public
+export interface FramedPlayer {
+    height: number;
+    maxWidth?: number;
+    src: string;
+    title: string;
+}
+
+// @public
+export interface FramedWindow {
+    // (undocumented)
+    mount(host: HTMLElement, props: FramedWindowProps): {
+        destroy(): void;
+    };
+}
+
+// @public
+export interface FramedWindowOptions {
+    closesOnOutsideClick?: boolean;
+    data?: unknown;
+    size?: 'whole' | 'dialog';
+    title: string;
+    window: string;
+}
+
+// @public
+export interface FramedWindowProps {
+    close(result?: unknown): void;
+    data: unknown;
+    onCloseRequest(handler: () => void): void;
+}
+
+// @public
 export interface FrameOptions {
     src: string;
     title: string;
@@ -799,7 +1031,7 @@ export interface GraphSidebarButton {
     id: string;
     order?: number;
     title: string;
-    when?: () => boolean;
+    when?: string | (() => boolean);
 }
 
 // @public
@@ -839,6 +1071,9 @@ export interface InlinePanelOptions {
     };
     onClose?(reason: InlinePanelCloseReason): void;
 }
+
+// @public
+export function isDeclaredHost(value: unknown): value is string;
 
 // @beta
 export interface JournalAdded {
