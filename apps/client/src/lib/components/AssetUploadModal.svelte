@@ -156,6 +156,11 @@
         return total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 100;
     }
 
+    /** How files chosen for a document are uploaded: the protection note was said above the drop zone already, and a place of the caller's own takes each file where it has one. */
+    function uploadOptions(run: number) {
+        return { optimizeImages, notedAlready: protectedNote !== null, onFileBytes: track(run), ...(picker.place ? { place: picker.place } : {}) };
+    }
+
     async function handleFiles(files: readonly File[] | null) {
         if (uploading) return;
         // Resolved now, not when the dialog opened: a promoting [[Draft]] may have remounted
@@ -191,8 +196,7 @@
                 store,
                 files,
                 target.pos,
-                // Said above the drop zone already, so the outcome does not say it again.
-                { optimizeImages, notedAlready: protectedNote !== null, onFileBytes: track(run) },
+                uploadOptions(run),
             );
             if (run !== closes) return;
             if (activity.state === "failed") {

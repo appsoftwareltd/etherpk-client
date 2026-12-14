@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TreeEntry } from './folder-tree-adapter'
-import { type FileTreeState, ancestorsOf, sortEntries, treeKey, treeRows } from './file-tree'
+import { type FileTreeState, ancestorsOf, isHiddenFile, sortEntries, treeKey, treeRows } from './file-tree'
 
 const file = (name: string): TreeEntry => ({ name, kind: 'file' })
 const dir = (name: string): TreeEntry => ({ name, kind: 'directory' })
@@ -51,6 +51,13 @@ describe('the file tree', () => {
     it('names the directories to open for a file to show', () => {
         expect(ancestorsOf('guide/images/bed 2.png')).toEqual(['guide', 'guide/images'])
         expect(ancestorsOf('README.md')).toEqual([])
+    })
+})
+
+describe('a file the tree leaves out', () => {
+    it('is one in a hidden directory, at any depth, or a swap file', () => {
+        expect(['.github/ci.yml', 'docs/.notes/a/b.md', 'a.md.crswap'].map(isHiddenFile)).toEqual([true, true, true])
+        expect(['a.md', '.gitignore', 'docs/.env', 'docs/a.b/c.md'].map(isHiddenFile)).toEqual([false, false, false, false])
     })
 })
 

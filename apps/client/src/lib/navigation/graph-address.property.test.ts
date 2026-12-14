@@ -100,7 +100,7 @@ describe('a workspace address leaves no words of a person in a log', () => {
     /** A word that cannot appear in an address by accident, so finding it means it was not cut. */
     const secret = fc.stringMatching(/^[a-z]{6,10}$/).map((text) => `zq${text}qz`)
     /** The segments a route accepts after the Graph Address, each followed by something a person named. */
-    const named = fc.constantFrom('d', 'a', 't', 'k', 'm', 'x', 'day', 'x/some-extension/board')
+    const named = fc.constantFrom('d', 'a', 't', 'k', 'm', 'x', 'mindmap', 'day', 'x/some-extension/board')
 
     /** Every way a secret can stand in an address that carries it after its Graph Address. */
     function carrying(graph: GraphAddress, lead: string, word: string): string[] {

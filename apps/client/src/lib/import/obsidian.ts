@@ -421,6 +421,10 @@ function convertMarkdownLinks(text: string, note: ObsidianNote, links: NoteLinks
 /** A note's body in EtherPK's form: callouts, tasks, embeds and links, outside code. */
 function convertNoteBody(note: ObsidianNote, body: string, links: NoteLinks, assetPlan: AssetPlan, report: ReportEntry[]): string {
     const inFence = createFenceTracker()
+    // A Mind Map (`mindmap: true`, ADR 0238) is a page EtherPK wrote: what ends its bullets (` ^w9x3f`)
+    // are the written ids its Mind Map Block names Nodes by, not Obsidian's block ids, so they stay.
+    // The block itself is fenced, and comes across as written with every other fence.
+    const mindMap = note.frontmatter.mindmap === true
     const out: string[] = []
     for (const raw of body.split('\n')) {
         if (inFence(raw)) {
@@ -438,8 +442,8 @@ function convertNoteBody(note: ObsidianNote, body: string, links: NoteLinks, ass
         }
         const line = convertObsidianTaskLine(callout ? callout.line : raw, note.concept, report)
         out.push(outsideInlineCode(line, (segment) => {
-            // Trailing block-id anchor: presentation-only, strip.
-            const text = segment.replace(/\s\^[A-Za-z0-9-]+$/, '')
+            // Trailing block-id anchor: presentation-only, strip. On a Mind Map it is a written id, and kept.
+            const text = mindMap ? segment : segment.replace(/\s\^[A-Za-z0-9-]+$/, '')
             return convertMarkdownLinks(
                 convertWikilinks(convertEmbeds(text, note, links, assetPlan, report), note, links, assetPlan, report),
                 note,

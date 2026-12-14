@@ -15,6 +15,7 @@ import { isSafeAssetName } from '../../../storage/fs/asset-names'
 import { APP_FENCE_INFO, readAppSource } from '../../app/app-block'
 import { isExtensionFenceInfo } from '../../extension-fence'
 import { MAP_FENCE_INFO, readMapBody } from '../../map-text'
+import { MAP_FENCE } from '../../mind-map/map-block'
 import { type ParsedAlt, displayMaxWidth, parseImageDisplaySizeHint } from '../../view/augmentations/image-display-size'
 import { mediaKindOfTarget } from '../../media-line'
 import { publishSlug } from '../../wikilink/derive'
@@ -141,6 +142,39 @@ export interface DocumentRenderer {
     fences(body: string): FenceRef[]
 }
 
+/** A fence as the parser gives it: how deep it is nested, and how far its opening line is indented (`markFenceIndents`). */
+interface FenceToken {
+    level: number
+    meta: unknown
+}
+
+/**
+ * Whether a fence spelled as a Mind Map's block is the map's own: one in no bullet and with no
+ * indent, where the map reads its block (`findMapBlocks`). Any other is code, printed as written.
+ */
+function atPageStart(token: FenceToken): boolean {
+    return token.level === 0 && ((token.meta as { indent?: number } | null)?.indent ?? 0) === 0
+}
+
+/**
+ * Whether a fence nothing drew is left out of the page: one a publisher left out (`output` null), and
+ * an Extension Fence, which is never printed as its data. Text spelled as a Mind Map's block inside a
+ * bullet, or indented, is code and is printed as written.
+ */
+function leftOut(output: unknown, lang: string, token: FenceToken): boolean {
+    if (lang === MAP_FENCE && !atPageStart(token)) return false
+    return output === null || isExtensionFenceInfo(lang)
+}
+
+/** Notes on each fence of a parsed text how far its opening line is indented: the parser keeps the nesting and not the column. */
+function markFenceIndents(state: { src: string; tokens: Token[] }): void {
+    const lines = state.src.split('\n')
+    for (const token of state.tokens) {
+        if (token.type !== 'fence' || !token.map) continue
+        token.meta = { ...(token.meta as object | null), indent: /^[ \t]*/.exec(lines[token.map[0]] ?? '')![0].length }
+    }
+}
+
 /** A document-relative asset reference: any number of `../`, `assets/`, the name. */
 const ASSET_REF = /^(?:\.\.\/)*assets\/(.+)$/
 
@@ -220,6 +254,7 @@ function mediaElement(asset: string | null, target: string, src: string, alt: Pa
 
 export function createDocumentRenderer(options: RendererOptions): DocumentRenderer {
     const md = new MarkdownIt({ html: options.rawHtml !== false, linkify: true, typographer: false })
+    md.core.ruler.after('block', 'fence-indent', markFenceIndents)
     // markdown-it refuses `file:` links as unsafe; the editor renders them (they copy their path,
     // ADR 0079's neighbour `file-link.ts`), and on a static site the link is merely inert.
     const validateLink = md.validateLink
@@ -336,8 +371,9 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
         if (lang === APP_FENCE_INFO) return appFence(code)
         const output = options.fenceOutput?.(lang, code)
         if (output) return fenceOutputHtml(output)
+
         // Left out, or published by nothing: an Extension Fence is never printed as its data.
-        if (output === null || isExtensionFenceInfo(lang)) return omitted({ kind: 'extension', info: lang })
+        if (leftOut(output, lang, token)) return omitted({ kind: 'extension', info: lang })
         const highlighted = options.highlighted?.(lang, code)
         const cls = lang === '' ? '' : ` class="language-${escapeHtml(lang)}"`
         const inner = highlighted ?? escapeHtml(code)
@@ -395,6 +431,9 @@ export function createDocumentRenderer(options: RendererOptions): DocumentRender
         for (const token of md.parse(body, {})) {
             if (token.type !== 'fence') continue
             const lang = token.info.trim().split(/\s+/)[0] ?? ''
+            // Text spelled as a Mind Map's block inside a bullet, or indented, is code (the fence rule
+            // above prints it): nothing is made for it ahead of the render.
+            if (lang === MAP_FENCE && !atPageStart(token)) continue
             out.push({ lang, code: token.content })
         }
         return out

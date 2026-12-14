@@ -23,7 +23,7 @@ import type { Backend } from '#lib/document/frontmatter/proposal.js'
 import { withAddedFileNote } from '#lib/document/protection/file-notes.js'
 import { workspaceService } from '#lib/workspace/workspace-services.js'
 
-import { type UploadOutcome, uploadAndInsert } from './asset-upload'
+import { type UploadOptions, type UploadOutcome, uploadAndInsert } from './asset-upload'
 import { isProtectedDocumentFacet } from './augmentations/protected-document'
 import { LOCKED_BODY_MESSAGE, bodyWritable } from './body-writable'
 import { type ImageOptimizer, optimizeImage } from './image-optimize'
@@ -48,6 +48,11 @@ export interface AssetUploadOptions {
     notedAlready?: boolean
     /** Each file's own progress (`UploadOptions.onFileBytes`): the upload dialog's line per file. */
     onFileBytes?: (index: number, done: number, total: number) => void
+    /**
+     * Where each saved file goes, in place of the running position in the editor
+     * (`UploadOptions.place`): a [[Mind Map]] writes it under the Node it was attached to.
+     */
+    place?: UploadOptions['place']
 }
 
 /**
@@ -94,6 +99,7 @@ export function startAssetUpload(
                 onFileBytes: options.onFileBytes,
                 signal: handle.signal,
                 optimize,
+                ...(options.place ? { place: options.place } : {}),
             }).catch((error: unknown) => {
                 throw explainUploadFailure(error, files.map((file) => file.name))
             })

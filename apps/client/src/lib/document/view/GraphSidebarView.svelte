@@ -57,6 +57,7 @@
     import type { RecentEntry } from "#lib/navigation/recents.js";
     import type { FilesystemDocumentStore } from "#lib/storage/index.js";
     import { withLibraryButton } from "#lib/library/library-button.js";
+    import { MIND_MAPS_BUTTON } from "#lib/document/mind-map/mind-maps-view.js";
     import { recentCountOf } from "#lib/storage/fs/graph-settings.js";
     import {
         attachContextMenu,
@@ -261,7 +262,7 @@
     const extensionButtons = $derived.by<GraphSidebarButton[]>(() => {
         watchButtons();
         // The Library's button stands among the extensions' (library-button.ts).
-        return withLibraryButton(contributions ? graphSidebarButtons(contributions) : []);
+        return withLibraryButton(contributions ? graphSidebarButtons(contributions) : [], [MIND_MAPS_BUTTON]);
     });
 
     /** Run a button's Command, as the Command Menu runs a row's. A Command gone with its extension does nothing. */
@@ -303,10 +304,12 @@
      * The row: as many columns as fit at the narrowest a button may be (36px, 44px under a
      * finger), with `auto-fit` collapsing the columns no button fills, so the buttons stretch
      * across the whole width and start a second row only when one more would be narrower than
-     * that.
+     * that. 4px apart: the six buttons a graph has with the extensions that come with EtherPK
+     * (Search, Today, Graph Kanban, Graph Map, Mind maps, Library) then share one row of a phone's
+     * drawer, 288px across at a phone 390px wide, where 8px would put the last on a row of its own.
      */
     const iconRow =
-        "grid grid-cols-[repeat(auto-fit,minmax(2.25rem,1fr))] gap-2 pointer-coarse:grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))]";
+        "grid grid-cols-[repeat(auto-fit,minmax(2.25rem,1fr))] gap-1 pointer-coarse:grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))]";
 
     /**
      * How many columns the buttons take (`sidebarButtonColumns`): one row when every button fits

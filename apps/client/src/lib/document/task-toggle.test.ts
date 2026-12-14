@@ -45,6 +45,14 @@ describe('toggling an indexed task', () => {
         expect(text()).toBe('inserted\n- [ ] a different task\n- [x] the real one')
     })
 
+    it('ticks a Mind Map’s task from the words the index holds, and leaves its written id on the line', async () => {
+        // The index reads a Mind Map's bullets without their written ids (ADR 0238), and the line keeps them.
+        const { store, text } = storeOf('- Garden ^b2n6d\n  - [ ] Sharpen the spade ^w9x3f')
+
+        expect(await toggleIndexedTask(store, task(1, 'Sharpen the spade'), true)).toMatchObject({ ok: true, done: true })
+        expect(text()).toBe('- Garden ^b2n6d\n  - [x] Sharpen the spade ^w9x3f')
+    })
+
     it('refuses when the moved task cannot be told apart from another with the same text', async () => {
         const { store, text } = storeOf('inserted\n- [ ] a different task\n- [ ] the same\n- [ ] the same')
         const before = text()

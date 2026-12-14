@@ -272,6 +272,19 @@ describe('taskDetailCard', () => {
         expect(taskDetailCard(snapshot, last, { line: 3, text: '  - [ ] #P1 Send the quote today' })).toBe(edited)
     })
 
+    it('finds a Mind Map’s task, whose card leaves out the written id its line ends with', () => {
+        // The index reads a Mind Map's bullets without their written ids, and the editor's line keeps them.
+        const edited = card('Sharpen the spade today', 'Acme', 3)
+        const snapshot = board([['open', 1, [card('Call Sam', 'Acme', 1), edited]]])
+        expect(taskDetailCard(snapshot, last, { line: 3, text: '  - [ ] #P1 Sharpen the spade today ^k3j9a ^w9x3f' })).toBe(edited)
+    })
+
+    it('finds a task that ends with the same letters on a page that is no Mind Map, whose card keeps them', () => {
+        const edited = card('Sharpen the spade today ^w9x3f', 'Acme', 3)
+        const snapshot = board([['open', 1, [card('Call Sam', 'Acme', 1), edited]]])
+        expect(taskDetailCard(snapshot, last, { line: 3, text: '- [ ] Sharpen the spade today ^w9x3f' })).toBe(edited)
+    })
+
     it('keeps the card it last found while the index has yet to read the edit', () => {
         const before = card('Send the quote', 'Acme', 3)
         const snapshot = board([['open', 1, [before]]])

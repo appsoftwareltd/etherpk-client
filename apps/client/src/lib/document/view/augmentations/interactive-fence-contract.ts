@@ -124,6 +124,12 @@ export interface InteractiveFence {
     mount(host: HTMLElement, context: InteractiveFenceContext): InteractiveFenceView
     /** What the fence holds, such as "Drawing": a tab's title and a window's heading start with it. */
     readonly title?: string
+    /**
+     * The fence is drawn only where its opening line starts at column 0. One inside a bullet is left
+     * as that bullet's code. For a block that is its page's own data and is read only there, such as
+     * a Mind Map's block, so the document draws as that data what the reader takes as that data.
+     */
+    readonly atLineStartOnly?: boolean
     /** Mod+Z and Mod+Y pressed inside the widget are its own, not the editor's undo and redo. */
     readonly keepsHistory?: boolean
     /** The fence's own id, read from its body, so a tab or a window can find it again after any change. */

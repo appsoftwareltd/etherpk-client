@@ -16,7 +16,7 @@
  */
 import type { AssetStore } from '#lib/storage/fs/asset-store.js'
 
-import { APP_HEIGHT_DEFAULT, APP_IMPORT_MAX_BYTES, type AppImport, type AppSource, readAppSource } from '../../app/app-block'
+import { APP_HEIGHT_CHANGES_MAX, APP_HEIGHT_DEFAULT, APP_HEIGHT_EVERY_MS, APP_HEIGHT_WINDOW_MS, APP_IMPORT_MAX_BYTES, type AppImport, type AppSource, readAppSource } from '../../app/app-block'
 import { APP_COLOURS_DARK, APP_COLOURS_LIGHT, type AppColours, buildAppDocument } from '../../app/app-document'
 import { APP_FRAME_ALLOW, APP_FRAME_PATH, appFrameSandboxAttribute } from '../../app/app-frame-policy'
 import { appDocumentMessage, fromAppFrame, readAppFrameMessage } from '../../app/app-frame-protocol'
@@ -51,10 +51,6 @@ const FRAME_READY_MS = 15_000
 /** Said in place of an app whose frame's page came without its sandbox. */
 const FRAME_NOT_SANDBOXED =
     'This app was not started. The frame an app runs in loaded without the limits that keep the app away from your notes. Reload the page. If the app still does not start, tell the person who runs this EtherPK.'
-/** The least time between two changes of a frame's height, and how many changes a frame may make in a while before it stops following. */
-const HEIGHT_EVERY_MS = 150
-const HEIGHT_CHANGES_MAX = 8
-const HEIGHT_WINDOW_MS = 10_000
 /** The least time between two errors of an app shown in the bar. */
 const ERROR_EVERY_MS = 1000
 
@@ -405,7 +401,7 @@ class AppBlockView implements InteractiveFenceView {
 
     /**
      * Follow the app's content, where it asked for no height of its own. A frame that has changed
-     * height {@link HEIGHT_CHANGES_MAX} times in {@link HEIGHT_WINDOW_MS} stays as it is until the app
+     * height {@link APP_HEIGHT_CHANGES_MAX} times in {@link APP_HEIGHT_WINDOW_MS} stays as it is until the app
      * starts again: an app must not be able to keep the lines below it moving, and one whose content
      * is as tall as its frame would otherwise grow at each report.
      */
@@ -415,8 +411,8 @@ class AppBlockView implements InteractiveFenceView {
             const key = heightKey(this.context)
             if (reported.get(key) === height) return
             const now = Date.now()
-            this.heightChanges = [...this.heightChanges.filter((at) => now - at < HEIGHT_WINDOW_MS), now]
-            if (this.heightChanges.length > HEIGHT_CHANGES_MAX) {
+            this.heightChanges = [...this.heightChanges.filter((at) => now - at < APP_HEIGHT_WINDOW_MS), now]
+            if (this.heightChanges.length > APP_HEIGHT_CHANGES_MAX) {
                 this.heightHeld = true
                 this.say(HEIGHT_HELD)
                 return
@@ -426,7 +422,7 @@ class AppBlockView implements InteractiveFenceView {
         }
         clearTimeout(this.heightTimer)
         const last = this.heightChanges.at(-1) ?? 0
-        const wait = HEIGHT_EVERY_MS - (Date.now() - last)
+        const wait = APP_HEIGHT_EVERY_MS - (Date.now() - last)
         if (wait <= 0) apply()
         else this.heightTimer = setTimeout(apply, wait)
     }

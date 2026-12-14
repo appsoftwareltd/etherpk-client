@@ -8,7 +8,8 @@
  * a page's children when it evicts or re-renders one, so an overlay is attached again each time its
  * page renders. Everything here is built with DOM calls and no HTML strings (ADR 0130).
  */
-import { frameToPdf, pdfToFrame, quadsHit, smoothPath, strokeHit, strokeToFrame, type PageFrame, createStreamline, pressureOutline, settleStroke, type Streamline } from '#lib/document/pdf/pdf-geometry.js'
+import { frameToPdf, pdfToFrame, quadsHit, strokeHit, strokeShape, strokeToFrame, type PageFrame } from '#lib/document/pdf/pdf-geometry.js'
+import { PenStroke, samplesOf } from '#lib/document/pen/pen-stroke.js'
 import type { PdfAnnotation, PdfNote } from '#lib/document/pdf/pdf-state.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -68,19 +69,11 @@ export function frameOf(page: OverlayPage): PageFrame | null {
 /** The width a highlight stroke's opacity reads at: the page must show through. */
 export const HIGHLIGHT_OPACITY = 0.38
 
-/** How far a stylus's pressure moves toward each new reading. */
-const PRESSURE_FOLLOW = 0.3
-
-/** A stroke being drawn. */
+/** A stroke being drawn: the shared pen's capture (`document/pen/pen-stroke.ts`) and its live path. */
 interface LiveStroke {
     pointerId: number
     tool: 'pen' | 'highlighter'
-    points: number[]
-    /** One for each point when a stylus is drawing with pressure. */
-    pressures: number[] | null
-    steady: Streamline
-    /** Where the pointer really is, which the steadied line trails. */
-    reached: [number, number]
+    stroke: PenStroke
     path: SVGPathElement
 }
 
@@ -104,8 +97,9 @@ function highlightElement(frame: PageFrame, annotation: Extract<PdfAnnotation, {
 
 /** A line of one width strokes a path. One whose width changes fills its outline. */
 function pathAttributes(points: readonly number[], pressures: readonly number[] | null, colour: string, width: number): Record<string, string> {
-    if (pressures) return { d: pressureOutline(points, pressures, width), fill: colour }
-    return { d: smoothPath(points), fill: 'none', stroke: colour, 'stroke-width': String(width), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    const shape = strokeShape(points, pressures, width)
+    if (shape.filled) return { d: shape.d, fill: colour }
+    return { d: shape.d, fill: 'none', stroke: colour, 'stroke-width': String(width), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
 }
 
 function strokeElement(frame: PageFrame, annotation: Extract<PdfAnnotation, { kind: 'stroke' }>): SVGElement {
@@ -214,17 +208,16 @@ class PageOverlay {
         const path = svgElement('path', { 'data-live': 'true', ...(tool === 'highlighter' ? { opacity: String(HIGHLIGHT_OPACITY) } : {}) })
         this.svg.append(path)
         // About one pixel on screen, at any zoom.
-        const steady = createStreamline(frame.width / this.root.getBoundingClientRect().width)
-        steady.next(point[0], point[1])
-        const pressures = tool === 'pen' && event.pointerType === 'pen' && this.host.usesPressure() ? [event.pressure] : null
-        this.live = { pointerId: event.pointerId, tool, points: [...point], pressures, steady, reached: point, path }
+        const minStep = frame.width / this.root.getBoundingClientRect().width
+        const pressure = tool === 'pen' && event.pointerType === 'pen' && this.host.usesPressure() ? event.pressure : null
+        this.live = { pointerId: event.pointerId, tool, stroke: new PenStroke(point[0], point[1], minStep, pressure), path }
         this.drawLive()
     }
 
     private drawLive(): void {
         if (!this.live) return
-        const { tool, points, pressures, path } = this.live
-        for (const [name, value] of Object.entries(pathAttributes(points, pressures, this.host.strokeColour(tool), this.host.strokeWidth(tool)))) path.setAttribute(name, value)
+        const { tool, stroke, path } = this.live
+        for (const [name, value] of Object.entries(pathAttributes(stroke.points, stroke.pressures, this.host.strokeColour(tool), this.host.strokeWidth(tool)))) path.setAttribute(name, value)
     }
 
     private onPointerMove(event: PointerEvent): void {
@@ -235,24 +228,11 @@ class PageOverlay {
         if (!this.live || event.pointerId !== this.live.pointerId) return
         // Coalesced events are the points the browser merged between frames. Without them a fast
         // stylus stroke draws as a coarse polygon.
-        const events = event.getCoalescedEvents?.() ?? []
-        for (const each of events.length > 0 ? events : [event]) this.addLivePoint(each)
-        this.drawLive()
-    }
-
-    private addLivePoint(event: PointerEvent): void {
-        const live = this.live
-        const point = this.pointFrom(event)
-        if (!live || !point) return
-        live.reached = point
-        const steadied = live.steady.next(point[0], point[1])
-        if (!steadied) return
-        live.points.push(...steadied)
-        if (live.pressures) {
-            // A hand's pressure jitters more than its line does, and a width that jumps shows at once.
-            const held = live.pressures[live.pressures.length - 1]
-            live.pressures.push(Math.round((held + (event.pressure - held) * PRESSURE_FOLLOW) * 100) / 100)
+        for (const each of samplesOf(event)) {
+            const point = this.pointFrom(each)
+            if (point) this.live.stroke.add(point[0], point[1], each.pressure)
         }
+        this.drawLive()
     }
 
     private onPointerUp(event: PointerEvent): void {
@@ -268,15 +248,10 @@ class PageOverlay {
         this.finishStroke(live)
     }
 
-    private finishStroke({ tool, points, pressures, reached }: LiveStroke): void {
+    private finishStroke({ tool, stroke }: LiveStroke): void {
         const frame = this.frame()
         if (!frame) return
-        // The steadied line trails the pointer, and the stroke ends where the pen came off the page.
-        if (points.length > 2 || reached[0] !== points[0] || reached[1] !== points[1]) {
-            points.push(...reached)
-            if (pressures) pressures.push(pressures[pressures.length - 1])
-        }
-        const settled = settleStroke(points)
+        const { points: settled, pressures } = stroke.finish()
         const inPdf: number[] = []
         for (let i = 0; i < settled.length; i += 2) inPdf.push(...frameToPdf(frame, settled[i], settled[i + 1]))
         this.host.strokeDone(this.page.id, tool, inPdf, pressures ?? undefined)

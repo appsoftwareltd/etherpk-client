@@ -15,6 +15,7 @@ import { openContextMenu, type MisspellingContextMenuTarget } from '#lib/surface
 
 import { getActiveSpellService } from '../spelling/active-spell-service'
 import type { WordRange } from '../spelling/words'
+import { guardsWrittenIds } from './augmentations/written-id'
 import { editorDocument } from './editor-document'
 
 let menuView: EditorView | null = null
@@ -30,7 +31,8 @@ export async function openSpellingMenu(view: EditorView, hit: WordRange, x: numb
     // The line the word is on, so the menu also carries the line's [[Bookmark]] rows (ADR 0159).
     const doc = view.state.facet(editorDocument)
     const at = view.state.doc.lineAt(hit.from)
-    const line = doc ? { concept: doc.concept, panelId: doc.panelId, line: at.number, text: at.text } : undefined
+    // Not in a Mind Map's Node editor, whose line is a Node and takes none of a line's rows: the word's own rows alone.
+    const line = doc && !guardsWrittenIds(view.state) ? { concept: doc.concept, panelId: doc.panelId, line: at.number, text: at.text } : undefined
     const target: MisspellingContextMenuTarget = { kind: 'misspelling', ...hit, suggestions, line }
     openContextMenu(target, x, y)
 }

@@ -73,7 +73,7 @@ import {
 } from './dockview-geometry'
 import { installTabStripScrollbar } from './tab-strip-scrollbar'
 import { NO_PAGE_OPEN } from './no-page-open'
-import { installTabContextMenu, labelOf } from './tab-context-menu'
+import { installTabContextMenu, labelOf, panelOfTab } from './tab-context-menu'
 import { unavailableViewMessage } from './unavailable-view'
 
 /** The single dockview component id; the View `kind` (in params) drives mounting. */
@@ -341,10 +341,8 @@ export function createDockviewRenderer(options: DockviewRendererOptions): Dockvi
         const label = labelOf(tab)
         const group = api.groups.find((g) => g.element.contains(tab))
         const panels = group?.panels ?? api.panels
-        const panel = panels.find((p) => {
-            const view = parseViewKey(p.id)
-            return view.target === label || p.title === label
-        })
+        // Two tabs of one Pane can read the same: a page's own tab and its Mind Map's.
+        const panel = panelOfTab(tab, panels, (p) => [parseViewKey(p.id).target, p.title])
         if (!panel) return null
         const view = parseViewKey(panel.id)
         return view.kind === 'document' && view.target === label

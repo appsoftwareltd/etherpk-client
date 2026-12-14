@@ -8,7 +8,7 @@
  * keyboard are tested in Node.
  */
 import type { TreeEntry } from './folder-tree-adapter'
-import { dirOf, joinPath } from './plain-path'
+import { baseName, dirOf, joinPath } from './plain-path'
 
 export interface FileTreeState {
     /** The entries of each listed directory, by its path. The root is the empty path. */
@@ -38,6 +38,11 @@ export function isHiddenEntry(entry: TreeEntry): boolean {
     return entry.name.endsWith('.crswap')
 }
 
+/** Whether a file is left out of the tree: by its own name, or for a directory it is in. */
+export function isHiddenFile(path: string): boolean {
+    return isHiddenEntry({ name: baseName(path), kind: 'file' }) || ancestorsOf(path).some((dir) => isHiddenEntry({ name: baseName(dir), kind: 'directory' }))
+}
+
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /** Directories first, then files, each by name with numbers in their natural order. */
@@ -47,12 +52,13 @@ export function sortEntries(entries: readonly TreeEntry[]): TreeEntry[] {
         .sort((a, b) => (a.kind === b.kind ? byName.compare(a.name, b.name) || (a.name < b.name ? -1 : 1) : a.kind === 'directory' ? -1 : 1))
 }
 
-/** The rows to draw, top to bottom. */
-export function treeRows(state: FileTreeState): TreeRow[] {
+/** The rows to draw, top to bottom, less the entries `leaveOut` names (what Git ignores, when asked). */
+export function treeRows(state: FileTreeState, leaveOut: (path: string) => boolean = () => false): TreeRow[] {
     const rows: TreeRow[] = []
     const walk = (dir: string, depth: number) => {
         for (const entry of sortEntries(state.listed.get(dir) ?? [])) {
             const path = joinPath(dir, entry.name)
+            if (leaveOut(path)) continue
             const open = entry.kind === 'directory' && state.open.has(path)
             rows.push({ path, name: entry.name, kind: entry.kind, depth, open, loading: open && !state.listed.has(path) })
             if (open) walk(path, depth + 1)

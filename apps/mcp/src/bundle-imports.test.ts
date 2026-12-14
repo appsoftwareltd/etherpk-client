@@ -74,14 +74,19 @@ describe('the built Headless Client bundle', () => {
                 build: { write: false, emptyOutDir: false },
             })) as Rolldown.RolldownOutput
             const imported = new Set<string>()
+            // The bundle has two entries (main.ts and the Git Bridge's), so its chunks import each
+            // other by file name: those are the bundle's own files, not packages.
+            const ownFiles = new Set(output.output.map((file) => file.fileName))
             for (const chunk of output.output) {
                 if (chunk.type !== 'chunk') continue
                 for (const id of [...chunk.imports, ...chunk.dynamicImports]) {
-                    if (id.startsWith('node:') || builtinModules.includes(id)) continue
+                    if (id.startsWith('node:') || builtinModules.includes(id) || ownFiles.has(id)) continue
                     const name = packageOf(id)
                     if (name !== null) imported.add(name)
                 }
             }
+            // Both entries are there, and a part fetched when first needed is a file of the bundle's own.
+            expect(output.output.filter((chunk) => chunk.type === 'chunk' && chunk.isEntry).map((chunk) => chunk.fileName).sort()).toEqual(['git-bridge.js', 'main.js'])
             expect(imported.size).toBeGreaterThan(0)
             expect([...imported].filter((name) => !dependencies.includes(name)).sort()).toEqual([])
         },

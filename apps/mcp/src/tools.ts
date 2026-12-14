@@ -67,6 +67,7 @@ import { buildAssetMarkdown, displayAssetName, mimeTypeForExt, splitNameExt } fr
 import { AssetRefusedError, assetIdFromRef } from '#lib/storage/synced/server-asset-store.js'
 import { type GraphFile, fileKindOf } from '#lib/storage/graph-files.js'
 
+import { appendChange, keepsMapBlocks } from './append-place'
 import { offlineSince, type GraphConnection } from './graph-connection'
 import { readLocalFile, writeDownload } from './headless-assets'
 import { imagePixelSize } from './image-size'
@@ -80,7 +81,7 @@ import {
     taskFingerprint,
     taskReferenceId,
 } from '#lib/document/task-reference.js'
-import { ancestorChain, bulletLabel, deriveDoc, type TaskRow } from '#lib/document/index-derive.js'
+import { ancestorChain, bulletLabel, deriveDoc, labelWithoutWrittenId, type TaskRow } from '#lib/document/index-derive.js'
 import { parseLaneReference } from '#lib/document/lane-reference.js'
 import { graphAddressPath, referencesGraph, type GraphAddress } from '#lib/navigation/graph-address.js'
 import { isTemplate, templateBody } from '#lib/document/templates/template-page.js'
@@ -1049,9 +1050,16 @@ export async function appendDocument(graph: HeadlessGraph, args: AppendDocumentA
         return { concept: target, created: true }
     }
     const { text: current } = await requireWritable(graph, target)
-    const separator = current === '' || current.endsWith('\n') ? '' : '\n'
-    const appended = `${separator}${text}${text.endsWith('\n') ? '' : '\n'}`
-    graph.store.open(existing.concept).applyChange(changeAsWritten(current, current.length, current.length, appended), 'external')
+    // At the end of the page, or above a Mind Map's block, which stays the last thing on the page.
+    const place = appendChange(current, text)
+    const change = changeAsWritten(current, place.from, place.to, place.insert)
+    if (!keepsMapBlocks(current, change)) {
+        throw new ToolError(
+            'invalid_argument',
+            `Nothing was written to "${existing.concept}". The text opens a fenced block with no closing line, which would take in the mind map's mindmap.map block below. Add the closing line and append the text again.`,
+        )
+    }
+    graph.store.open(existing.concept).applyChange(change, 'external')
     await settle(graph)
     return { concept: existing.concept, created: false }
 }
@@ -1544,9 +1552,12 @@ export async function setTask(graph: HeadlessGraph, args: SetTaskArgs) {
     const current = lines[line]
     const parsed = current === undefined ? null : parseTaskLine(current)
     if (!parsed) throw new ToolError('task_moved', `Line ${line} of "${identity.concept}" is not a task now - read the document or list tasks again.`)
-    // `tasks` reports the text with its tag run; a caller may also pass the bare text.
-    const afterCheckbox = current!.replace(/^\s*-\s+\[[ xX]\]\s?/, '').trim()
-    if (args.expect !== undefined && args.expect.trim() !== afterCheckbox && args.expect.trim() !== parsed.text.trim()) {
+    // `tasks` reports the text with its tag run; a caller may also pass the bare text. A written id
+    // a Mind Map's line ends with (` ^k3j9a`) decides nothing: `tasks` lists a Mind Map's task
+    // without it, and the line keeps it.
+    const words = (said: string) => labelWithoutWrittenId(said.trim()).trim()
+    const afterCheckbox = current!.replace(/^\s*-\s+\[[ xX]\]\s?/, '')
+    if (args.expect !== undefined && words(args.expect) !== words(afterCheckbox) && words(args.expect) !== words(parsed.text)) {
         throw new ToolError('task_moved', `Line ${line} of "${identity.concept}" now reads "${parsed.text}", not "${args.expect}" - list tasks again before changing it.`)
     }
     // A task line, since `parsed` is not null; a task already as asked comes back unchanged.

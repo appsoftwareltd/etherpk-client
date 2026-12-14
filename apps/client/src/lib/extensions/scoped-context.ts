@@ -116,8 +116,15 @@ export function createScopedContext(
      * Whether the extension may run a Command (ADR 0120, amended 2026-10-17): its own, another
      * extension's, or one of the Client's Stable Commands. One that comes with EtherPK may run any.
      */
+    /** The Commands this extension registered. */
+    const registered = new Set<string>()
+    /**
+     * A Command under the extension's id, unless something else registered it: the Client's own
+     * Commands begin with words an extension's id could be, such as `git` or `publish`.
+     */
+    const isOwn = (command: string) => command.startsWith(`${id}.`) && (registered.has(command) || !graph.commands.has(command))
     const mayRun = (command: string) => {
-        if (builtIn || command.startsWith(`${id}.`) || CLIENT_COMMANDS.includes(command)) return true
+        if (builtIn || isOwn(command) || CLIENT_COMMANDS.includes(command)) return true
         // An extension in frames runs no other extension's Command, which would act with that
         // extension's reach, beyond what install showed for this one (ADR 0236).
         if (inFrames) return false
@@ -268,7 +275,13 @@ export function createScopedContext(
         commands: {
             register(commandId, handler) {
                 own('Command', commandId)
-                return disposed ? noop : keep(graph.commands.register(commandId, handler))
+                if (disposed) return noop
+                const undo = graph.commands.register(commandId, handler)
+                registered.add(commandId)
+                return keep(() => {
+                    registered.delete(commandId)
+                    undo()
+                })
             },
             execute: (commandId, arg) => {
                 try {

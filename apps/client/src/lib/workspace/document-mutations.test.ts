@@ -51,9 +51,9 @@ function layoutWith(open: string[], front: string | null) {
     }
 }
 
-/** What the layout was asked to re-key, `from -> to` by target, in order. */
+/** The document Views the layout was asked to re-key, `from -> to` by target, in order. Each page's map is re-keyed beside it. */
 function replaced(layout: { replaceView: ReturnType<typeof vi.fn> }): string[] {
-    return layout.replaceView.mock.calls.map(([from, to]) => `${from.target} -> ${to.target}`)
+    return layout.replaceView.mock.calls.filter(([from]) => from.kind === 'document').map(([from, to]) => `${from.target} -> ${to.target}`)
 }
 
 describe('workspace document mutations', () => {
@@ -94,6 +94,8 @@ describe('workspace document mutations', () => {
         await controller.rename('Garden', null, 'Pantry', 'rewrite')
 
         expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'document', target: 'Garden' }, { kind: 'document', target: 'Pantry' })
+        // The page's map is a View of the same page: its tab follows the name too, or it would name a page that is gone.
+        expect(layout.replaceView).toHaveBeenCalledWith({ kind: 'mindmap', target: 'Garden' }, { kind: 'mindmap', target: 'Pantry' })
         expect(layout.closeView).not.toHaveBeenCalled()
     })
 
@@ -249,7 +251,7 @@ describe('workspace document mutations', () => {
 
         await expect(controller.delete('New')).resolves.toBe(true)
         expect(store.deleteDocument).toHaveBeenCalledWith('New')
-        expect(layout.closeView).toHaveBeenLastCalledWith({
+        expect(layout.closeView).toHaveBeenCalledWith({
             kind: 'document',
             target: 'New',
         })
@@ -653,8 +655,10 @@ describe('boards follow their concept', () => {
     it('keeps a board open when its document is deleted: its tasks can still answer to the concept', async () => {
         const layout = layoutOf(['document:Old', 'kanban.board:Old'], 'document:Old')
         await controllerOver(layout).delete('Old')
-        expect(layout.closeView).toHaveBeenCalledTimes(1)
+        // The page's own tab and its map's: a map of a page that is gone would write the page back at the next key.
+        expect(layout.closeView).toHaveBeenCalledTimes(2)
         expect(layout.closeView).toHaveBeenCalledWith({ kind: 'document', target: 'Old' })
+        expect(layout.closeView).toHaveBeenCalledWith({ kind: 'mindmap', target: 'Old' })
     })
 })
 

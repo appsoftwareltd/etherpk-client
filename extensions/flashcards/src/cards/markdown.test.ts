@@ -102,6 +102,8 @@ describe('words', () => {
     it('take off formatting, so a reformatted Question has the same words', () => {
         expect(normaliseWords('**Water**  the ==beans== in `the` [[Garden]]')).toBe('water the beans in the garden')
         expect(normaliseWords('See [the guide](../assets/guide.pdf)')).toBe('see the guide ../assets/guide.pdf')
+        // A Mind Map's written id (ADR 0238) is no part of a Question's words.
+        expect(normaliseWords('What do beans need? ^k3j9a')).toBe(normaliseWords('What do beans need?'))
     })
 
     it('match as whole words', () => {

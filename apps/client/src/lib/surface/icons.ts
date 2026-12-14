@@ -62,6 +62,15 @@ export const ICON_PATHS: Record<string, string> = {
     reset: '<path d="M13 8a5 5 0 0 1-8.7 3.4M3 8a5 5 0 0 1 8.7-3.4"/><path d="M11.7 2v2.6H9.1M4.3 14v-2.6h2.6"/>',
     /** "abc" over a tick: the spell check preference (its Command Menu rows). */
     'spell-check': '<text x="8" y="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="ui-sans-serif, system-ui, sans-serif" font-size="7" font-weight="700">abc</text><path d="M4.5 11.5 7 14l4.5-4.5"/>',
+    /** Two branches, one parting from the other: the Git View. */
+    git: '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-2.5 2.5-5 3.2"/>',
+    /** The same with a line through it: the folder is not a Git repository. */
+    'git-off': '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-2.5 2.5-5 3.2"/><path d="M2 14 14 2"/>',
+    /** A dot on a line: a commit, and the Commit History. */
+    'git-commit': '<circle cx="8" cy="8" r="2.5"/><path d="M1.5 8h4M10.5 8h4"/>',
+    /** Stage, and take it back. */
+    'git-stage': '<path d="M8 3.5v9M3.5 8h9"/>',
+    'git-unstage': '<path d="M3.5 8h9"/>',
     fold: '<path d="M4 6 8 10 12 6"/>',
     /** An arrow curling back to the left: take the last step back. */
     undo: '<path d="M3.5 6.5h6.5a3 3 0 0 1 0 6H7"/><path d="M6 4 3.5 6.5 6 9"/>',
@@ -206,6 +215,10 @@ export const ICON_PATHS: Record<string, string> = {
     archive: '<rect x="2" y="3" width="12" height="3" rx="0.8"/><path d="M3 6v6.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 8.75h3"/>',
     /** A bin with a lid: destroy this. */
     trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2M6.8 7v4M9.2 7v4"/>',
+    /** A square in front of two others' corners: draw this in front of the rest. */
+    'to-front': '<rect x="5.5" y="5.5" width="5" height="5" rx="1"/><path d="M3 6.5a1.2 1.2 0 0 1-1.2-1.2V3A1.2 1.2 0 0 1 3 1.8h2.3A1.2 1.2 0 0 1 6.5 3M9.5 13a1.2 1.2 0 0 0 1.2 1.2H13a1.2 1.2 0 0 0 1.2-1.2v-2.3A1.2 1.2 0 0 0 13 9.5"/>',
+    /** Two squares with the corners of one behind them: draw this behind the rest. */
+    'to-back': '<rect x="9.2" y="9.2" width="5" height="5" rx="1"/><rect x="1.8" y="1.8" width="5" height="5" rx="1"/><path d="M4.8 9.2v.8A1.2 1.2 0 0 0 6 11.2h.8M9.2 4.8h.8A1.2 1.2 0 0 1 11.2 6v.8"/>',
     /** A cross: close this. */
     close: '<path d="M4 4l8 8M12 4l-8 8"/>',
 
@@ -276,6 +289,24 @@ export const ICON_PATHS: Record<string, string> = {
      * everything a graph holds. On its tab, its Explorer button and its Activity Bar shortcut.
      */
     library: '<rect x="2" y="2.5" width="2.8" height="11" rx=".6"/><rect x="5.8" y="2.5" width="2.8" height="11" rx=".6"/><path d="m9.9 4.5 2.4-.7 2.2 9.1-2.4.7z"/>',
+    /** A box with two lines to two smaller boxes: a Mind Map, on its tab and its menu rows. */
+    mindmap: '<rect x="1.5" y="6" width="5" height="4" rx="1"/><rect x="10.5" y="2" width="4" height="3.5" rx="1"/><rect x="10.5" y="10.5" width="4" height="3.5" rx="1"/><path d="M6.5 8c2 0 2-4.25 4-4.25M6.5 8c2 0 2 4.25 4 4.25"/>',
+    /** An arrow pointer: the tool that picks and moves things on a canvas. */
+    select: '<path d="M3.5 2.5 12.5 6.6 8.7 8.2 7.4 12.2z"/><path d="m9 8.6 3.6 3.6"/>',
+    /** A loop with a trailing end: the lasso that picks pen lines by drawing round them. */
+    lasso: '<path d="M8 2.5c3.2 0 5.5 1.5 5.5 3.5S11.200 9.500 8 9.500 2.500 8 2.500 6 4.800 2.500 8 2.500z"/><path d="M5.2 9.1c-1 .7-.9 2 .1 2.300.9.200 1.500-.6 1.200-1.300M5.300 11.400c.400.900.200 1.700-.500 2.300"/>',
+    /** A dot joined by a curve to an arrow head: a Connector between two Nodes. */
+    connector: '<circle cx="3.6" cy="12.2" r="1.5"/><path d="M5.1 11.600c3-.6 5.300-2.700 6.600-6.300"/><path d="m9.100 5.200 2.700-.400.900 2.600"/>',
+    /** A line in dashes: a line drawn dashed, not solid. */
+    'line-dashed': '<path d="M2 8h2.500M6.750 8h2.500M11.500 8H14"/>',
+    /** A line that bows: a line drawn curved, not straight. */
+    'line-curved': '<path d="M2.500 12.500C4 5 12 5 13.500 12.500"/>',
+    /** A box with a plus to its right: a new Node under this one, which a map draws to its right. */
+    'node-child': '<rect x="1.5" y="5.25" width="6.5" height="5.5" rx="1.2"/><path d="M10.500 8h4M12.500 6v4"/>',
+    /** A triangle, a circle and a square: the icons a Node can carry. */
+    'node-icon': '<path d="M8 2 10.9 6.900H5.100z"/><circle cx="4.5" cy="11.5" r="2.5"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
+    /** A box with a plus below it: a new Node after this one. */
+    'node-sibling': '<rect x="3" y="1.5" width="10" height="5.500" rx="1.2"/><path d="M8 9.500v4.500M5.750 11.750h4.500"/>',
     /** Four squares: a grid of pictures. */
     grid: '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
     /** Four corners: fit the whole picture in view. */

@@ -137,8 +137,8 @@ const PERMISSION_LINES: Record<Exclude<ExtensionPermission, 'documents.read' | '
     location: 'Ask where you are',
 }
 
-/** What a release in the page can do, as install has always said it. */
-const PAGE_LINES = ['Read and change the documents in the graphs you open, protected ones included', "Read every extension's settings, keys included", 'Send what it reads to other websites']
+/** What a release in the page can do: the page's reach, which includes the Git Bridge while the person runs it (ADR 0202). */
+const PAGE_LINES = ['Read and change the documents in the graphs you open, protected ones included', "Read every extension's settings, keys included", 'Send what it reads to other websites', 'Run Git as you, in the folders you gave the Git Bridge, while the Git Bridge is running']
 
 /**
  * What a release can do, one line for each thing, as install and an update's review list them.

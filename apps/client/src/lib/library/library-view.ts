@@ -40,7 +40,7 @@ export interface LibraryReach {
     deleted: boolean
 }
 
-/** The tabs this graph has, in order. Documents is always one. */
+/** The tabs this graph has, in order. Documents is always there. */
 export function libraryTabs(reach: LibraryReach): { id: LibraryTab; label: string }[] {
     return LIBRARY_TABS.filter((tab) => tab.id === 'documents' || reach[tab.id])
 }

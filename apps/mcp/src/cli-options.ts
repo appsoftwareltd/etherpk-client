@@ -17,6 +17,7 @@ export const CLI_OPTIONS = {
     'dry-run': { type: 'boolean' },
     all: { type: 'boolean' },
     name: { type: 'string' },
+    json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
     version: { type: 'boolean', short: 'v' },
 } as const

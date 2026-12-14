@@ -3,7 +3,7 @@
      * The bar above a text file of a [[Plain Folder]]: where the file is, the headings the caret is
      * under, and the editor it is open in (ADR 0204).
      *
-     * Each part of the path is a way there: a directory shows it in Files, the file's name and a
+     * Each part of the path is a way there: a directory shows it in the File Explorer, the file's name and a
      * heading show that line. The headings are a markdown file's, in either editor, and follow the
      * caret. The button at the end names the editor and opens the menu of editors. A file with one
      * editor has no button.
@@ -87,7 +87,7 @@
             <ol>
                 {#each directories as directory (directory)}
                     <li class="directory">
-                        <button type="button" data-own-button-style="a crumb of the file bar" data-testid="file-crumb" data-tooltip="Show in Files" aria-description="Show in Files" onclick={() => session?.showInTree(directory)}>{baseName(directory)}</button>
+                        <button type="button" data-own-button-style="a crumb of the file bar" data-testid="file-crumb" data-tooltip="Show in File Explorer" aria-description="Show in File Explorer" onclick={() => session?.showInTree(directory)}>{baseName(directory)}</button>
                         {@render chevron()}
                     </li>
                 {/each}

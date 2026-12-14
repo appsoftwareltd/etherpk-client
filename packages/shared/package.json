@@ -57,6 +57,10 @@
             "types": "./src/build-stamp/build-stamp.ts",
             "default": "./src/build-stamp/build-stamp.ts"
         },
+        "./git-bridge": {
+            "types": "./src/git-bridge/index.ts",
+            "default": "./src/git-bridge/index.ts"
+        },
         "./server/shutdown": {
             "types": "./src/server/shutdown.ts",
             "default": "./src/server/shutdown.ts"

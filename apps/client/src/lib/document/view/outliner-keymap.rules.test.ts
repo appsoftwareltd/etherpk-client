@@ -50,6 +50,8 @@ import { blockRange } from './block-actions'
 import { bulletFoldRange, foldedBulletLines, foldOfBullet, hasFoldedDescendant, outlineFolds, toggleBulletFoldSpec, unfoldBranchSpec } from './augmentations/outline-folds'
 import { outlineBaseIn } from './augmentations/outline-base'
 import { chevronLine } from './augmentations/fold-controls'
+import { type BranchSlot } from '../branch-move'
+import { moveBlocksTransaction } from './block-drag-move'
 import { commandMenuShown, slashCompletion } from './augmentations/slash-complete'
 import { refreshOpenPopovers } from './augmentations/popover-menu'
 import { learnedFreeTags, taskTagCompletion } from './augmentations/task-tag-complete'
@@ -102,7 +104,9 @@ import { blockViewRange } from './block-view-range'
 import { blockPartNames, blockPartRange } from './block-part-range'
 import { oneBlock } from './one-block'
 import { lineIndent } from '../outliner'
+import { typedBeforeId, writtenIdAugmentation } from './augmentations/written-id'
 import { collectRefusals, editorFixture, type FixtureOptions, type HeadlessEditor, press } from './testing/editor-state-fixture'
+import { nodeEditor, pressNodeKey } from './testing/node-editor-fixture'
 import { FIND_REPLACE_EVENT, FIND_SELECT_EVENT } from '../find/find-edit'
 import { wikilinkButtonSpec } from './wrap-selection'
 import { insertTemplate } from './template-insert'
@@ -6506,3 +6510,310 @@ describe('a caret nobody placed reveals nothing (EtherPK)', () => {
     })
 })
 
+describe('Dragging a Block (Editor Content Rules → Dragging a Block)', () => {
+    /** The page after dropping the Blocks rooted at 0-based `roots` on `slot`, or the page unchanged. */
+    const drop = (before: string, roots: number[], slot: BranchSlot) => {
+        const editor = editorFixture(before)
+        const tr = moveBlocksTransaction(editor.state, roots, slot)
+        if (tr) editor.dispatch(tr)
+        return editor.fixture()
+    }
+    const rows: { rule: string; precedent: string; before: string; roots: number[]; slot: BranchSlot; after: string }[] = [
+        { rule: 'a Block dropped above a bullet lands before it, at its depth', precedent: 'Logseq', before: '- a|\n- b\n  - c', roots: [0], slot: { before: 2 }, after: '- b\n  - |a\n  - c' },
+        { rule: 'a Block dropped as a child goes one level deeper, its children with it', precedent: 'Logseq', before: '- a|\n  - a1\n- b', roots: [0], slot: { firstChildOf: 2 }, after: '- b\n  - |a\n    - a1' },
+        { rule: 'a Block dropped after an ancestor climbs out of the list', precedent: 'Logseq', before: '- a\n  - b|\n- c', roots: [1], slot: { after: 2 }, after: '- a\n- c\n- |b' },
+        { rule: 'a Block Selection moves whole, in its order', precedent: 'Logseq', before: '- a|\n- b\n- c', roots: [0, 1], slot: { firstChildOf: 2 }, after: '- c\n  - |a\n  - b' },
+        { rule: 'a drop inside the dragged Block moves nothing', precedent: 'Logseq', before: '- a|\n  - b\n- c', roots: [0], slot: { firstChildOf: 1 }, after: '- a|\n  - b\n- c' },
+        { rule: 'a bullet-shaped line in code is nowhere to land', precedent: 'EtherPK', before: '- a|\n```\n- x\n```', roots: [0], slot: { after: 2 }, after: '- a|\n```\n- x\n```' },
+    ]
+    for (const row of rows) {
+        it(`${row.rule} (${row.precedent})`, () => {
+            expect(drop(row.before, row.roots, row.slot)).toBe(row.after)
+        })
+    }
+
+    it('a drop is one step of Undo (EtherPK)', () => {
+        const editor = editorFixture('- a|\n  - a1\n- b')
+        editor.dispatch(moveBlocksTransaction(editor.state, [0], { after: 2 })!)
+        editor.key('Mod-z')
+        expect(editor.text()).toBe('- a\n  - a1\n- b')
+    })
+})
+
+// ── Editor Content Rules → A Node on a Mind Map ───────────────────────────────────────────────
+// A Mind Map's Node editor is a field of one Block (ADR 0224) with a second line (the owner's choice
+// of 2026-12-11): Enter moves on to the next Node, and Shift+Enter adds a Continuation Line, as it
+// does in a document. The Node's written id (ADR 0238) is hidden there and stays last on the Node's
+// own line, whatever is broken off it or joined onto it.
+describe('a Node being typed in on a Mind Map (Editor Content Rules → A Node on a Mind Map)', () => {
+    /** `key` pressed in a Node's editor, set up in the live order (`node-editor-fixture.ts`): the text it leaves, and how often it moved on. */
+    function pressNode(before: string, key: string): { after: string; movedOn: number } {
+        let movedOn = 0
+        const editor = nodeEditor(before, () => (movedOn += 1))
+        for (const each of key.split(' ')) pressNodeKey(editor, each)
+        return { after: editor.fixture(), movedOn }
+    }
+    const rows: Array<Rule & { movedOn: number }> = [
+        { rule: 'Shift+Enter at the end of the words starts a second line of the Node', precedent: 'Logseq', before: '- Beans|', key: 'Shift-Enter', after: '- Beans\n  |', movedOn: 0 },
+        { rule: 'Shift+Enter among the words takes the rest to the second line', precedent: 'Logseq', before: '- Runner |beans', key: 'Shift-Enter', after: '- Runner \n  |beans', movedOn: 0 },
+        { rule: 'Shift+Enter on a second line adds a third', precedent: 'Logseq', before: '- Beans\n  sown in May|', key: 'Shift-Enter', after: '- Beans\n  sown in May\n  |', movedOn: 0 },
+        { rule: 'Shift+Enter over a selection replaces it with the line break, as in a document', precedent: 'Logseq', before: '- Ru«nn»er beans', key: 'Shift-Enter', after: '- Ru\n  |er beans', movedOn: 0 },
+        { rule: 'Shift+Enter over a selection on a second line breaks that line', precedent: 'Logseq', before: '- Beans ^b2n6d\n  s«ow»n in May', key: 'Shift-Enter', after: '- Beans ^b2n6d\n  s\n  |n in May', movedOn: 0 },
+        { rule: 'Shift+Enter at the end of the words keeps the written id last on the Node’s own line', precedent: 'EtherPK', before: '- Beans| ^b2n6d', key: 'Shift-Enter', after: '- Beans ^b2n6d\n  |', movedOn: 0 },
+        { rule: 'Shift+Enter among the words takes the rest down and leaves the id where it was', precedent: 'EtherPK', before: '- Runner |beans ^b2n6d', key: 'Shift-Enter', after: '- Runner  ^b2n6d\n  |beans', movedOn: 0 },
+        { rule: 'Shift+Enter in a Node with no words yet keeps the bullet its own space before the id', precedent: 'EtherPK', before: '- |^b2n6d', key: 'Shift-Enter', after: '-  ^b2n6d\n  |', movedOn: 0 },
+        { rule: 'Shift+Enter over a selection that takes in the id replaces the words and keeps the id', precedent: 'EtherPK', before: '- Run«ner beans ^b2n6d»', key: 'Shift-Enter', after: '- Run ^b2n6d\n  |', movedOn: 0 },
+        { rule: 'Shift+Enter over a selection that runs into the second line leaves the rest of that line under the Node', precedent: 'EtherPK', before: '- Run«ner ^b2n6d\n  be»ans', key: 'Shift-Enter', after: '- Run ^b2n6d\n  |ans', movedOn: 0 },
+        { rule: 'Shift+Enter over a selection that takes in the bullet’s own mark breaks after the mark, and the Node stays a bullet', precedent: 'EtherPK', before: '»- «', key: 'Shift-Enter', after: '- \n  |', movedOn: 0 },
+        { rule: 'Backspace at the start of the second line joins its words before the id', precedent: 'EtherPK', before: '- Runner  ^b2n6d\n  |beans', key: 'Backspace', after: '- Runner |beans ^b2n6d', movedOn: 0 },
+        { rule: 'Delete at the end of the first line’s words joins the second line before the id', precedent: 'EtherPK', before: '- Runner | ^b2n6d\n  beans', key: 'Delete', after: '- Runner |beans ^b2n6d', movedOn: 0 },
+        { rule: 'Backspace at the start of a second line with no words takes the line away', precedent: 'EtherPK', before: '- Beans ^b2n6d\n  |', key: 'Backspace', after: '- Beans| ^b2n6d', movedOn: 0 },
+        { rule: 'Shift+Enter then Backspace leaves the Node as it was', precedent: 'EtherPK', before: '- Run|ner beans ^b2n6d', key: 'Shift-Enter Backspace', after: '- Run|ner beans ^b2n6d', movedOn: 0 },
+        { rule: 'Shift+Enter, Undo, Redo leaves the caret on the new line', precedent: 'EtherPK', before: '- Run|ner beans ^b2n6d', key: 'Shift-Enter Mod-z Mod-y', after: '- Run ^b2n6d\n  |ner beans', movedOn: 0 },
+        { rule: 'Backspace at the start of a code block under the Node’s words does nothing: its fence never joins the words', precedent: 'EtherPK', before: '- see ^b2n6d\n  |```js\n  let a = 1\n  ```', key: 'Backspace', after: '- see ^b2n6d\n  |```js\n  let a = 1\n  ```', movedOn: 0 },
+        { rule: 'Delete at the end of the words over a code block does nothing', precedent: 'EtherPK', before: '- see| ^b2n6d\n  ```js\n  let a = 1\n  ```', key: 'Delete', after: '- see| ^b2n6d\n  ```js\n  let a = 1\n  ```', movedOn: 0 },
+        { rule: 'Enter moves on to the next Node and writes nothing, on the first line', precedent: 'EtherPK', before: '- Run|ner beans ^b2n6d', key: 'Enter', after: '- Run|ner beans ^b2n6d', movedOn: 1 },
+        { rule: 'Enter moves on to the next Node and writes nothing, on the second line', precedent: 'EtherPK', before: '- Beans ^b2n6d\n  sown| in May', key: 'Enter', after: '- Beans ^b2n6d\n  sown| in May', movedOn: 1 },
+    ]
+    for (const row of rows) {
+        it(`${row.key}: ${row.rule} (${row.precedent})`, () => {
+            const { after, movedOn } = pressNode(row.before, row.key)
+            expect(after).toBe(row.after)
+            expect(movedOn).toBe(row.movedOn)
+        })
+    }
+
+    it('words typed over a selection that runs from the first line into the second leave the id on the first, and the caret after the words (EtherPK)', () => {
+        const editor = nodeEditor('- Ru«nner ^b2n6d\n  be»ans')
+        for (const letter of 'abc') editor.type(letter)
+        expect(editor.fixture()).toBe('- Ruabc| ^b2n6d\n  ans')
+        // To the end of the second line: nothing is left of it, and no empty line stays.
+        const whole = nodeEditor('- Ru«nner ^b2n6d\n  beans»')
+        whole.type('x')
+        expect(whole.fixture()).toBe('- Rux| ^b2n6d')
+        // Across a line between the two: it goes, and the rest of the last line stays under the Node.
+        const three = nodeEditor('- Ru«nner ^b2n6d\n  sown in May\n  be»ans')
+        three.type('x')
+        expect(three.fixture()).toBe('- Rux| ^b2n6d\n  ans')
+        // Pasted over it, the same.
+        const pasted = nodeEditor('- Ru«nner ^b2n6d\n  be»ans')
+        pasted.paste('peas')
+        expect(pasted.fixture()).toBe('- Rupeas| ^b2n6d\n  ans')
+    })
+
+    it('a selection from the end of the words into the second line is deleted, typed over and cut as any other (EtherPK)', () => {
+        // Found in review: the change starts where the id starts, and was dropped whole as one that would break the id.
+        const select = () => {
+            const editor = nodeEditor('- Beans| ^b2n6d\n  beans')
+            editor.dispatch(editor.state.update({ selection: { anchor: '- Beans'.length, head: '- Beans ^b2n6d\n  be'.length } }))
+            return editor
+        }
+        const deleted = select()
+        deleted.key('Backspace')
+        expect(deleted.fixture()).toBe('- Beans| ^b2n6d\n  ans')
+        const typed = select()
+        typed.type('!')
+        expect(typed.fixture()).toBe('- Beans!| ^b2n6d\n  ans')
+        const cut = select()
+        cut.cut()
+        expect(cut.fixture()).toBe('- Beans| ^b2n6d\n  ans')
+    })
+
+    it('a join made any other way than the two keys never puts words after the id (EtherPK)', () => {
+        // The line break after the id's line deleted as a keyboard's own delete would: refused, the Node stays two lines.
+        const editor = nodeEditor('- Beans| ^b2n6d\n  beans')
+        const end = '- Beans ^b2n6d'.length
+        editor.dispatch(editor.state.update({ changes: { from: end, to: end + 3 }, userEvent: 'delete.backward' }))
+        expect(editor.text()).toBe('- Beans ^b2n6d\n  beans')
+        // Text dragged to the end of the id's line goes before the id.
+        editor.dispatch(editor.state.update({ changes: { from: end, insert: 'Runner ' }, userEvent: 'move.drop' }))
+        expect(editor.text()).toBe('- BeansRunner  ^b2n6d\n  beans')
+    })
+
+    it('Shift+Enter on a line of a code block under the Node is the code block’s own, also on a code line that reads as a bullet with an id (EtherPK)', () => {
+        const editor = nodeEditor('- see ^b2n6d\n  ```md\n  - co|de ^k3j9a\n  ```')
+        pressNodeKey(editor, 'Shift-Enter')
+        expect(editor.text().split('\n')[0]).toBe('- see ^b2n6d')
+        expect(editor.text()).toContain('^k3j9a')
+        expect(editor.text().split('\n').filter((line) => line.includes('^k3j9a'))).toHaveLength(1)
+    })
+
+    it('a line break pasted is a space, as in any field of one Block (EtherPK)', () => {
+        const editor = nodeEditor('- Runner | ^b2n6d')
+        editor.paste('beans\n  and peas')
+        expect(editor.text()).toBe('- Runner beans and peas ^b2n6d')
+    })
+
+    it('a field of one Block with no second line still moves on at Shift+Enter, at the caret and over a selection (EtherPK; a text field)', () => {
+        for (const before of ['- Beans|', '- Be«an»s']) {
+            let movedOn = 0
+            const editor = editorFixture(before, { extensions: [oneBlock(() => (movedOn += 1))] })
+            editor.key('Shift-Enter')
+            expect(editor.fixture()).toBe(before)
+            expect(movedOn).toBe(1)
+        }
+    })
+})
+
+// ── Editor Content Rules → A Mind Map's page as a document ────────────────────────────────────
+// A written id (` ^k3j9a`, ADR 0238) names its bullet to the page's Mind Map Block, and is drawn as a
+// pill. What is typed after the pill joins the block's words, so the id still ends its line.
+describe('a written id on a page that is a Mind Map (Editor Content Rules → A Mind Map’s page as a document)', () => {
+    const MAP = '---\nmindmap: true\n---\n'
+    const editor = (body: string) => editorFixture(MAP + body, { caret: '¦', extensions: [writtenIdAugmentation()] })
+    const body = (made: HeadlessEditor) => made.fixture({ caret: '¦' }).slice(MAP.length)
+    /** The page with `key` pressed. */
+    const editorKey = (text: string, key: string) => {
+        const made = editor(text)
+        made.key(key)
+        return made
+    }
+    /** Type as the live input handlers see it: after a pill, the id's own rule takes the text first. */
+    const type = (made: HeadlessEditor, text: string) => {
+        const spec = typedBeforeId(made.state, made.head(), made.head(), text)
+        if (spec) made.dispatch(made.state.update(spec))
+        else made.type(text)
+    }
+
+    it('text typed after the pill joins the words before it (EtherPK)', () => {
+        const made = editor('- Beans ^b2n6d¦')
+        type(made, '!')
+        expect(body(made)).toBe('- Beans!¦ ^b2n6d')
+        type(made, '?')
+        expect(body(made)).toBe('- Beans!?¦ ^b2n6d')
+    })
+
+    it('on a block with no words, text typed goes before the id, with a space of its own (EtherPK)', () => {
+        const made = editor('- ^b2n6d¦')
+        type(made, 'Peas')
+        expect(body(made)).toBe('- Peas¦ ^b2n6d')
+    })
+
+    it('Enter after the pill makes the next block, and the id stays on its own (Logseq)', () => {
+        const made = editor('- Beans ^b2n6d¦\n- Peas')
+        made.key('Enter')
+        expect(body(made)).toBe('- Beans ^b2n6d\n- ¦\n- Peas')
+    })
+
+    it('a page that is not a Mind Map is typed in as written (EtherPK)', () => {
+        const made = editorFixture('- Beans ^b2n6d¦', { caret: '¦', extensions: [writtenIdAugmentation()] })
+        type(made, '!')
+        expect(made.text()).toBe('- Beans ^b2n6d!')
+    })
+
+    // A join puts the joined words where it puts them on any page, and the id after them: the caret
+    // is at the join, and the map's records still find the Node. A Node's own editor joins the same way.
+    const joins: Rule[] = [
+        { rule: 'at the start of the block under one with an id joins its words before the id', precedent: 'EtherPK', before: '- Beans ^b2n6d\n- ¦Peas', key: 'Backspace', after: '- Beans¦Peas ^b2n6d' },
+        { rule: 'after the pill joins the next block’s words before the id', precedent: 'EtherPK', before: '- Beans ^b2n6d¦\n- Peas', key: 'Delete', after: '- Beans¦Peas ^b2n6d' },
+        { rule: 'joining two blocks that both have an id keeps both, in order, after the words', precedent: 'EtherPK', before: '- Beans ^b2n6d\n- ¦Peas ^k3j9a', key: 'Backspace', after: '- Beans¦Peas ^b2n6d ^k3j9a' },
+        { rule: 'after the pill, with an id on the next block too, keeps both in order', precedent: 'EtherPK', before: '- Beans ^b2n6d¦\n- Peas ^k3j9a', key: 'Delete', after: '- Beans¦Peas ^b2n6d ^k3j9a' },
+        { rule: 'onto a block with an id and no words leaves the joined words before the id, which keeps its space', precedent: 'EtherPK', before: '- ^b2n6d\n- ¦Peas', key: 'Backspace', after: '- ¦Peas ^b2n6d' },
+        { rule: 'joining a block with an id and no words adds its id to the run', precedent: 'EtherPK', before: '- Beans ^b2n6d\n- ¦^k3j9a', key: 'Backspace', after: '- Beans¦ ^b2n6d ^k3j9a' },
+        { rule: 'at the start of a second line of the block joins its words before the id', precedent: 'EtherPK', before: '- Beans ^b2n6d\n  ¦sown in May', key: 'Backspace', after: '- Beans¦sown in May ^b2n6d' },
+        { rule: 'joining a block with an id onto the second line of the block above adds its id to that block’s run', precedent: 'EtherPK', before: '- Beans ^b2n6d\n  sown in May\n- ¦Peas ^k3j9a', key: 'Backspace', after: '- Beans ^b2n6d ^k3j9a\n  sown in May¦Peas' },
+        { rule: 'at the end of a block’s second line joins the next block the same way', precedent: 'EtherPK', before: '- Beans ^b2n6d\n  sown in May¦\n- Peas ^k3j9a', key: 'Delete', after: '- Beans ^b2n6d ^k3j9a\n  sown in May¦Peas' },
+        { rule: 'over a selection from after the pill into the next block joins what is left before the id', precedent: 'EtherPK', before: '- Beans ^b2n6d«\n- Pe»as', key: 'Backspace', after: '- Beans¦as ^b2n6d' },
+        // Found by the property test: the heal after the delete closes up the spaces after the mark, the id's own space among them, and the id was then taken for deleted.
+        { rule: 'over the line break under a block with an id and no words joins its second line before the id', precedent: 'EtherPK', before: '- Peas ^b2n6d\n  -  ^k3j9a«\n    »sown in May', key: 'Backspace', after: '- Peas ^b2n6d¦\n  - sown in May ^k3j9a' },
+        { rule: 'over a selection that takes in the id deletes it with the words: the person’s own delete', precedent: 'EtherPK', before: '- Be«ans ^b2n6d\n- Pe»as', key: 'Backspace', after: '- Be¦as' },
+        { rule: 'onto the second line of a block with no words puts the id after the bullet’s mark, never inside it', precedent: 'EtherPK', before: '- \n  sown\n- ¦Peas ^k3j9a', key: 'Backspace', after: '-  ^k3j9a\n  sown¦Peas' },
+        { rule: 'onto the second line of a task with no words puts the id after the checkbox', precedent: 'EtherPK', before: '- [ ] \n  sown\n- ¦Peas ^k3j9a', key: 'Backspace', after: '- [ ]  ^k3j9a\n  sown¦Peas' },
+        { rule: 'a join then Undo puts back both blocks in one step', precedent: 'EtherPK', before: '- Beans ^b2n6d\n- ¦Peas', key: 'Backspace Mod-z', after: '- Beans ^b2n6d\n- ¦Peas' },
+        { rule: 'a join, Undo, then Redo joins again with the id last', precedent: 'EtherPK', before: '- Beans ^b2n6d\n- ¦Peas', key: 'Backspace Mod-z Mod-y', after: '- Beans¦Peas ^b2n6d' },
+    ]
+    for (const row of joins) {
+        it(`${row.key}: ${row.rule} (${row.precedent})`, () => {
+            const made = editor(row.before)
+            for (const key of row.key.split(' ')) made.key(key)
+            expect(body(made)).toBe(row.after)
+        })
+    }
+
+    it('text pasted or dropped after the pill joins the words before it, and what follows a line break pasted goes to the next line (EtherPK)', () => {
+        const pasted = editor('- Beans ^b2n6d¦')
+        pasted.paste(' and peas')
+        expect(body(pasted)).toBe('- Beans and peas¦ ^b2n6d')
+        const dropped = editor('- Beans ^b2n6d¦')
+        dropped.paste(' and peas', 'input.drop')
+        expect(body(dropped)).toBe('- Beans and peas¦ ^b2n6d')
+        // The pasted text's own id joins the run, after the words.
+        const named = editor('- Beans ^b2n6d¦')
+        named.paste(' and peas ^k3j9a')
+        expect(body(named)).toBe('- Beans and peas ^b2n6d ^k3j9a¦')
+        // The paste rules place the lines as on any page (the first joins the words, the rest are blocks under it), and the id then ends its line.
+        const lines = editor('- Beans ^b2n6d¦\n- Shed')
+        lines.paste('and peas\n- Kale')
+        expect(body(lines)).toBe('- Beansand peas ^b2n6d\n  - Kale¦\n- Shed')
+    })
+
+    it('text pasted on a block with an id and no words brings the id the space it needs (EtherPK)', () => {
+        const made = editor('- ¦^b2n6d')
+        made.paste('Peas')
+        expect(body(made)).toBe('- Peas¦ ^b2n6d')
+    })
+
+    it('words typed over a selection that runs from after the pill into the next block go before the id (EtherPK)', () => {
+        const made = editor('- Beans ^b2n6d«\n- Pe»as')
+        made.type('x')
+        expect(body(made)).toBe('- Beansx¦as ^b2n6d')
+    })
+
+    it('the map’s own edits, another device’s and a word being composed are left as they are (EtherPK)', () => {
+        const end = MAP.length + '- Beans ^b2n6d'.length
+        for (const userEvent of [undefined, 'mindmap.edit', 'input.type.compose']) {
+            const made = editor('- Beans ^b2n6d¦')
+            made.dispatch(made.state.update({ changes: { from: end, insert: 'x' }, userEvent }))
+            expect(made.text().slice(MAP.length)).toBe('- Beans ^b2n6dx')
+        }
+    })
+
+    it('a bullet’s mark deleted leaves its id on its line as text: the mark typed again makes it the block’s id again (EtherPK)', () => {
+        const made = editor('- Beans ^b2n6d\n  «- »Peas ^k3j9a')
+        made.key('Backspace')
+        expect(body(made)).toBe('- Beans ^b2n6d\n  ¦Peas ^k3j9a')
+    })
+
+    // A bullet that holds one thing only (a code block's opening line, a picture, a task's Comments
+    // bullet) carries no id. A block joined onto a second line of one joins as on any page, and its id
+    // stays on that line as text: the same key on a page that is not a Mind Map gives the same text.
+    const noIdBullets: Rule[] = [
+        { rule: 'joins onto the line under a code block as on any page, and the code block’s opening line takes no id', precedent: 'EtherPK', before: '- ```js\n  code\n  ```\n  after\n- ¦Peas ^k3j9a', key: 'Backspace', after: '- ```js\n  code\n  ```\n  after¦Peas ^k3j9a' },
+        { rule: 'at the end of the line under a code block joins the next block the same way', precedent: 'EtherPK', before: '- ```js\n  code\n  ```\n  after¦\n- Peas ^k3j9a', key: 'Delete', after: '- ```js\n  code\n  ```\n  after¦Peas ^k3j9a' },
+        { rule: 'joins onto the second line of a picture’s bullet as on any page, and the picture stays a picture', precedent: 'EtherPK', before: '- ![Beds](../assets/beds.png)\n  caption\n- ¦Peas ^k3j9a', key: 'Backspace', after: '- ![Beds](../assets/beds.png)\n  caption¦Peas ^k3j9a' },
+        { rule: 'joins onto a comment as on any page, and the Comments bullet takes no id', precedent: 'EtherPK', before: '- [ ] Task\n  - Comments\n    said so\n  - ¦Peas ^k3j9a', key: 'Backspace', after: '- [ ] Task\n  - Comments\n    said so¦Peas ^k3j9a' },
+    ]
+    for (const row of noIdBullets) {
+        it(`${row.key}: ${row.rule} (${row.precedent})`, () => {
+            expect(body(editorKey(row.before, row.key))).toBe(row.after)
+            expect(press(row.before, row.key, { caret: '¦', extensions: [writtenIdAugmentation()] })).toBe(row.after)
+        })
+    }
+
+    it('a selection cut from the line under a code block into a block with an id leaves both code blocks paired (EtherPK)', () => {
+        const made = editor('- ```js\n  code\n  ```\n  after«\n- »Peas ^k3j9a\n- ```\n  more\n  ```')
+        made.cut()
+        expect(body(made)).toBe('- ```js\n  code\n  ```\n  after¦Peas ^k3j9a\n- ```\n  more\n  ```')
+    })
+
+    it('an edit that would make an id’s own bullet a code block’s opening line, a picture or a Comments bullet, with the id in the middle of it, is refused (EtherPK)', () => {
+        const fence = editor('- ^b2n6d¦')
+        fence.paste('```')
+        expect(body(fence)).toBe('- ^b2n6d¦')
+        const picture = editor('- ^b2n6d¦')
+        picture.paste('![Beds](../assets/beds.png)')
+        expect(body(picture)).toBe('- ^b2n6d¦')
+        const before = editor('- ¦^b2n6d')
+        before.paste('![Beds](../assets/beds.png)')
+        expect(body(before)).toBe('- ¦^b2n6d')
+        // A picture's bullet joined onto a block with an id and no words: the key does nothing.
+        expect(body(editorKey('- ^b2n6d\n- ¦![Beds](../assets/beds.png)', 'Backspace'))).toBe('- ^b2n6d\n- ¦![Beds](../assets/beds.png)')
+    })
+
+    it('on a page that is not a Mind Map a join is the join of any two blocks (EtherPK)', () => {
+        const options = { caret: '¦', extensions: [writtenIdAugmentation()] }
+        expect(press('- Beans ^b2n6d\n- ¦Peas', 'Backspace', options)).toBe('- Beans ^b2n6d¦Peas')
+        expect(press('- Beans ^b2n6d¦\n- Peas ^k3j9a', 'Delete', options)).toBe('- Beans ^b2n6d¦Peas ^k3j9a')
+        expect(press('---\ntitle: Garden\n---\n- Beans ^b2n6d\n- ¦Peas', 'Backspace', options)).toBe('---\ntitle: Garden\n---\n- Beans ^b2n6d¦Peas')
+    })
+})

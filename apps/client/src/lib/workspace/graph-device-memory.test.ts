@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { mapFoldsKey, mapViewKey } from '#lib/document/mind-map/map-device-memory.js'
 import type { GraphRecord } from '#lib/storage/index.js'
 
 import { forgetGraphOnDevice, forgetMirrorOnDevice, graphDeviceMemoryKeys, type ForgetGraphDeps } from './graph-device-memory'
@@ -60,6 +61,17 @@ describe('forgetGraphOnDevice', () => {
         expect(forget.calls).toEqual(['cache g1', 'assets g1', 'mirror g1', 'extension records g1', 'index g1', 'record g1', 'last graph'])
         for (const key of graphDeviceMemoryKeys('g1')) expect(storage.getItem(key)).toBeNull()
         expect(storage.getItem('etherpk-recents:other')).toBe('kept')
+    })
+
+    it('removes where each of the graph\'s Mind Maps was left and their folds, and leaves another graph\'s', async () => {
+        const own = [mapViewKey('g1', 'Garden')!, mapFoldsKey('g1', 'Garden')!, mapViewKey('g1', 'Kitchen')!]
+        const others = [mapViewKey('g10', 'Garden')!, mapFoldsKey('other', 'Garden')!]
+        const storage = memoryStorage(Object.fromEntries([...own, ...others].map((key) => [key, 'x'])))
+
+        await forgetGraphOnDevice(synced, deps(storage, 'g1'))
+
+        for (const key of own) expect(storage.getItem(key)).toBeNull()
+        for (const key of others) expect(storage.getItem(key)).toBe('x')
     })
 
     it('leaves a folder graph\'s files alone and forgets only what the browser holds', async () => {

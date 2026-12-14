@@ -16,6 +16,8 @@
  * Kept free of `#lib` imports, so an e2e fixture can import it.
  */
 
+import { WRITTEN_ID } from '../../mind-map/written-id'
+
 /**
  * A kept fold: its bullet's 1-based line, the fingerprint of the bullet's words and of every
  * bullet above it in the outline, and which of the bullets with that fingerprint it is, counted from
@@ -102,7 +104,14 @@ export function foldMemoryKeysIn(storage: Pick<FoldStorage, 'length' | 'key'>, g
  * from its neighbours; it is not a security measure.
  */
 export function foldFingerprint(text: string): string {
-    const words = text.normalize('NFC').replace(/[^\S\n]+/g, ' ').trim()
+    // A written id a Mind Map gives a bullet (ADR 0238) is no part of its words, on any line of the path.
+    const words = text
+        .split('\n')
+        .map((line) => line.replace(WRITTEN_ID, ''))
+        .join('\n')
+        .normalize('NFC')
+        .replace(/[^\S\n]+/g, ' ')
+        .trim()
     let hash = 0x811c9dc5
     for (let i = 0; i < words.length; i++) {
         hash ^= words.charCodeAt(i)

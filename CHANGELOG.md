@@ -17,10 +17,109 @@ starts at 0.9.3.
   frames, EtherPK lists the sites it connects to and what it may do, such as read your documents
   or ask you to sign in to another service. A newer release that asks for more is not installed
   until you agree: its row in **Settings > Extensions** says what it adds.
+- **Check an app before you share it.** `etherpk-mcp app check <file>` runs each app block in a
+  document, or one block's HTML, as EtherPK does: in the light and dark theme, at a desktop's and a
+  phone's width. It says which scripts failed, what the app's frame refused to load, and whether
+  the frame will keep up with the app's height. `app preview` serves the apps on your device to try
+  in a browser. The `AGENTS.md` EtherPK writes into a graph folder, and the Headless Client's
+  instructions, now tell agents the rules an app breaks without an error.
+- **Git in a folder.** A Plain Folder or a folder graph in a Git repository has a **Git** view in the
+  sidebar (**Alt+V**), a **Commit history** with a line for each branch (**Alt+H**), and a side-by-side
+  view of what changed in a file. EtherPK reads the repository from the folder and does not change the
+  repository. With the Headless Client's new Git Bridge running on your device, you can stage, commit,
+  amend, discard, switch branch, fetch, pull and push, with your installed Git.
+- **File Explorer.** The Files view of a Plain Folder is called File Explorer. In a Git repository a
+  changed file has a colour and a letter, a folder that holds one has a dot, and **Changed only** and
+  **Hide ignored** narrow the tree. **Hide colours** turns the colours off.
+- **Git Bridge.** `npx @appsoftwareltd/etherpk-mcp git <folder>` lets EtherPK in your browser run your
+  installed Git in the folders you name. The Git Bridge needs no login, runs until you stop it, and
+  pairs with the browser by a code. Hooks are off unless you turn hooks on for a folder with `--hooks`.
+  A folder inside a repository is limited to its own files, unless you name it with
+  `--whole-repository`. When a folder's Git settings can run a program, the Git Bridge asks you to
+  approve them in the terminal before it runs anything there, and when they change it asks again. If
+  they change while EtherPK is running Git there, the Git Bridge stops working in that folder until
+  you start it again. Git 2.26 or later is needed.
+- **Mind maps.** **Open as mind map** on a page's menu draws its outline as a map you can pan, zoom
+  and fold. Enter and Tab add nodes and typing writes them, all as edits to the page. **Enter** adds a node beside the selected one, last under the same parent.
+  **Shift+Enter** starts a second line in a node. A node you drag stays where you put it, on empty
+  canvas or over another node. **Ctrl+A** selects every node and pen line. **New node**
+  in the toolbar, a double-click on empty canvas or the canvas's right-click menu makes a node that
+  is not under another, in front of everything on the map. **New node** makes it in the middle of
+  the view. **Mind maps** on the Activity Bar lists and creates them. A page that is
+  a mind map opens as its map from links, search and lists, and **Open as document** on the map's
+  tab menu opens its text. A map opens at 100%, and from then on where you left it on that device.
+  Editing or adding a node never changes the zoom.
+- **Copy, paste and duplicate on a mind map.** **Ctrl+C**, **Ctrl+X**, **Ctrl+V** and **Ctrl+D**
+  act on the selected nodes with their child nodes, and a node's right-click menu has the same. A
+  copy is an outline that also pastes into a document, and pasted text becomes nodes under the
+  selected node or on the canvas. Pasted on a mind map, or duplicated, a copy keeps its nodes'
+  colours, the pen lines drawn on them and the connectors between them. Hold **Shift** and press a node or a pen line to add it to the
+  selection. Pressing the line that joins a node to its parent selects that node. Deleting a node
+  with child nodes says how many went, with **Undo**. A new node left with no words, picture or
+  icon is removed.
+- **Colours for a mind map's nodes.** **Colour** on a node's bar fills the node with one of eight
+  ready-made colours, with its words in black or white, whichever reads better. The colour is kept
+  in the page.
+- **Icons for a mind map's nodes.** **Icon** on a node's bar, or **Icon…** on its right-click menu,
+  draws the node as an icon with its words under it. Choose from 481 icons in groups, with brands
+  among them, or find one with the filter box. A node's colour shows as a tile behind its icon. The
+  icon is kept in the page, and shows on the map's card in the Mind maps view, in a print and on a
+  published page.
+  On a phone, the node's bar has **More**, which opens the node's menu. The bar stays while you
+  edit a node, so a new node can take a picture, a colour or an icon with or without words.
+- **Pen lines on a mind map.** A pen and a highlighter draw on the map, in your choice of colour and
+  thickness. A line drawn on a node, such as an underline or a ring round it, travels with the node,
+  and any other line stays where you drew it. The eraser takes a whole line or the part it passes
+  over. The pointer picks a line you press, and the lasso picks lines to move, scale, turn, copy or
+  delete, and nodes to move or delete. A stylus draws while a finger pans, unless you turn on
+  **Draw with a finger**.
+- **In front and behind on a mind map.** **Bring to front** and **Send to back** put a node or a pen
+  line over everything it overlaps, or under it: on a node's right-click menu, and on the bar of the
+  pen lines you have selected. A node takes the line to its parent and its connectors with it.
+- **Connectors on a mind map.** The Connector tool joins two nodes by pressing one and then the other,
+  or by dragging from one. Let go on empty canvas and a new node is made there, joined to the first.
+  A connector can carry a label, be dashed or solid, and have an arrow at either end or both. Drag a
+  selected connector's middle to bend it to either side. Press near a node's edge and the connector
+  starts or ends at that point, shown by a dot before you press. Press in the node's middle and the
+  map chooses the place. Each end of a connector has a handle that you drag round its node. Two nodes
+  can have more than one connector.
+- **Pictures and files in a mind map's nodes.** A node draws the pictures, the audio and video
+  players and the words written under its block. Drag the grip at the corner of a picture or a video to resize it, and a picture keeps its shape. **Attach** on the node's bar opens
+  the upload dialog, and files dragged or pasted onto the map go to the node they land on, or into a
+  new node on empty canvas.
+- **Mind maps for agents.** An agent can colour a mind map's nodes, give them icons and connect
+  them: the `AGENTS.md` section, the agent skill and the Headless Client's instructions say how.
+  The format's specification has a page for a mind map's records.
+- **The Mind maps view, print and OPML.** The **Mind maps** view shows each map on a card with the
+  map drawn in small, and **Import OPML** makes a mind map from an outline another tool exported. A map's **More** menu prints the map, exports its outline as OPML, and has **Remove
+  as mind map**, which takes the map's positions, connectors, pen lines, colours and icons and keeps the page's blocks.
+  A published mind map leads its page with the map as a picture.
+- **A mind map's page as a document.** The page's own tab draws the map's data block as a card, with
+  **Open as mind map**, and the id at the end of a node's block as a **Map** pill that opens the map
+  at that node. The pill stays at the end of its block as you type or join blocks, and the id
+  stays when the map no longer keeps anything for the node. The ids do not show in the Tasks view,
+  on Kanban cards, in search results, linked references or flashcards, and the Task Editor and the
+  importers keep them. The Headless Client tells an
+  agent to keep each id and the data block as they are, and `append_document` adds text above the
+  data block.
+- **PDFs and EBooks open beside the page.** A click on a link to a PDF or an EBook opens the file in
+  the pane to the right, so the page that links to it stays in view. The link's menu has **Open in
+  pane to the right** and **Open in a new tab**. On a phone the file opens as a tab.
+- **Drag a block by its dot.** A line shows where the block will land, and moving left or right
+  chooses how deep. The block takes everything nested under it, a selection moves all its blocks,
+  and one Undo puts it back. On a touch screen, hold the dot and then move; let go without moving to
+  open the block menu.
 - **Fixes.**
   - The dialogs, buttons and messages about a Recovery Code say "Recovery Code" in full, such as
     **Keep current Recovery Code** and **Retire old Recovery Code and use this one**. They said
     "code", which could also be the code Device Approval shows.
+  - An icon button that is switched on keeps its icon visible under the pointer, and after a tap on a
+    touch screen.
+  - The caret on an empty indented line under a block stands where its text will start.
+  - A pinch on a PDF ends when the fingers lift, also when the page was drawn again under them, and
+    two fingers on the reader's toolbar no longer zoom the whole app.
+  - The PDF reader's tools follow **Select text** in the order **Pen**, **Eraser**, **Freehand
+    highlighter**, **Highlight text**, **Typed note**, in its toolbar and on the Command Bar.
 
 ## 1.17.0 - 2026-12-12
 

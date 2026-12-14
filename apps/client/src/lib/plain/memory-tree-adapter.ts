@@ -6,7 +6,7 @@
  * `ignoreCase` makes names meet whatever their case, as on macOS and Windows, while each entry
  * keeps the spelling it was created with.
  */
-import { baseName, dirOf, joinPath } from './plain-path'
+import { baseName, dirOf, joinPath, refuseGitPath } from './plain-path'
 import { type FileStamp, type FolderTreeAdapter, type TreeEntry, notFound } from './folder-tree-adapter'
 
 export interface MemoryTreeOptions {
@@ -89,16 +89,19 @@ export function createMemoryTreeAdapter(options: MemoryTreeOptions): FolderTreeA
         },
 
         async write(path, bytes) {
+            refuseGitPath(path)
             const dir = spelling(dirOf(path))
             if (dir === null || !directories.has(dir)) throw notFound(dirOf(path))
             return put(spelling(path) ?? joinPath(dir, baseName(path)), bytes)
         },
 
         async createDirectory(path) {
+            refuseGitPath(path)
             makeDirectories(path)
         },
 
         async remove(path) {
+            refuseGitPath(path)
             const at = spelling(path)
             if (at === null) return
             files.delete(at)
@@ -113,6 +116,7 @@ export function createMemoryTreeAdapter(options: MemoryTreeOptions): FolderTreeA
         },
 
         async move(from, to) {
+            refuseGitPath(from, to)
             const at = spelling(from)
             if (at === null) throw notFound(from)
             // A change of case alone is a rename of the same entry, not a clash with it.

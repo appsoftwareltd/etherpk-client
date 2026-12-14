@@ -1,6 +1,7 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { DARK_INK, LIGHT_INK, inkFor, relativeLuminance } from './contrast-ink'
+import { DARK_INK, LIGHT_INK, inkFor, paperFor, relativeLuminance } from './contrast-ink'
 
 describe('relativeLuminance', () => {
     it('spans 0 (black) to 1 (white)', () => {
@@ -46,3 +47,35 @@ describe('inkFor', () => {
         expect(inkFor('#1e90ff')).toBe(DARK_INK)
     })
 })
+
+describe('paperFor', () => {
+    const hex = (channels: number[]) => `#${channels.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`
+    const channels = (colour: string) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16))
+    /** `share` of `paper` mixed into `colour`, channel by channel, as CSS `color-mix(in srgb, ...)` mixes two opaque colours. */
+    const mixed = (paper: string, share: number, colour: string) => hex(channels(colour).map((c, i) => c + (channels(paper)[i] - c) * share))
+    const contrast = (a: string, b: string) => {
+        const [la, lb] = [relativeLuminance(a), relativeLuminance(b)]
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
+
+    it('is white under dark ink and black under light ink', () => {
+        expect(paperFor('#f9a8d4')).toBe('#ffffff')
+        expect(paperFor('#1e3a8a')).toBe('#000000')
+    })
+
+    it('for any colour, the ink reads no worse on the colour with any share of paper mixed in than on the colour itself', () => {
+        fc.assert(
+            fc.property(fc.tuple(fc.integer({ min: 0, max: 255 }), fc.integer({ min: 0, max: 255 }), fc.integer({ min: 0, max: 255 })), fc.double({ min: 0, max: 1, noNaN: true }), (rgb, share) => {
+                const colour = hex(rgb)
+                const ink = inkFor(colour)
+                const onColour = contrast(ink, colour)
+                // The worst colour for either ink is at the crossover: 4.3:1, the dark ink being a shade off black.
+                expect(onColour).toBeGreaterThanOrEqual(4.3)
+                // Rounding a mixed channel to a whole number can cost a hair of contrast.
+                expect(contrast(ink, mixed(paperFor(colour), share, colour))).toBeGreaterThanOrEqual(onColour - 0.05)
+            }),
+            { numRuns: Number(process.env.FUZZ_RUNS ?? 500), seed: 20261212 },
+        )
+    })
+})
+

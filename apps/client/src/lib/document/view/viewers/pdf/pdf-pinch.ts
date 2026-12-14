@@ -88,9 +88,19 @@ function spreadOf(touches: TouchList): Spread {
     }
 }
 
+/**
+ * Tells `handlers` of a pinch on `element` from the two fingers coming down to their lifting.
+ *
+ * A touch's events go to the element the finger came down on, for as long as it is down. When the
+ * reader draws a page again mid pinch, that element is out of the page, and the lifting is told to it
+ * alone: nothing reaches `element`. So the pinch listens on what the fingers came down on as well. A
+ * pinch whose end was never heard at all ends when the next finger comes down.
+ */
 export function listenForPinch(element: HTMLElement, handlers: PinchHandlers, signal: AbortSignal): void {
     let pinch: Pinch | null = null
     let frame: number | null = null
+    /** Stops the listeners on what the fingers of this pinch came down on. */
+    let under: AbortController | null = null
     const options = { passive: false, signal }
     const tell = () => {
         frame = null
@@ -101,35 +111,51 @@ export function listenForPinch(element: HTMLElement, handlers: PinchHandlers, si
         if (frame !== null) cancelAnimationFrame(frame)
         frame = null
         pinch = null
+        under?.abort()
+        under = null
     }
-    element.addEventListener(
-        'touchstart',
-        (event) => {
-            if (event.touches.length !== 2) return
-            event.preventDefault()
-            pinch = new Pinch(spreadOf(event.touches))
-            handlers.onStart()
-        },
-        options,
-    )
-    element.addEventListener(
-        'touchmove',
-        (event) => {
-            if (!pinch || event.touches.length !== 2) return
-            event.preventDefault()
-            pinch.move(spreadOf(event.touches))
-            // A screen can report several moves for each frame it draws, and each change lays out every page.
-            frame ??= requestAnimationFrame(tell)
-        },
-        options,
-    )
-    const finish = (event: TouchEvent) => {
-        if (!pinch || event.touches.length >= 2) return
+    const end = () => {
         // The last moves, whose frame has not come: where the fingers lifted is where the page stays.
         tell()
         drop()
         handlers.onEnd()
     }
+    const move = (event: TouchEvent) => {
+        if (!pinch || event.touches.length !== 2) return
+        event.preventDefault()
+        pinch.move(spreadOf(event.touches))
+        // A screen can report several moves for each frame it draws, and each change lays out every page.
+        frame ??= requestAnimationFrame(tell)
+    }
+    const finish = (event: TouchEvent) => {
+        if (pinch && event.touches.length < 2) end()
+    }
+    /** The same listeners on what each finger came down on, until the pinch ends. */
+    const listenUnder = (touches: TouchList) => {
+        under = new AbortController()
+        const own = { passive: false, signal: under.signal }
+        for (const target of new Set(Array.from(touches, (touch) => touch.target))) {
+            if (target === element) continue
+            target.addEventListener('touchmove', move as EventListener, own)
+            target.addEventListener('touchend', finish as EventListener, own)
+            target.addEventListener('touchcancel', finish as EventListener, own)
+        }
+    }
+    element.addEventListener(
+        'touchstart',
+        (event) => {
+            // A pinch still in hand when one or two fingers come down afresh never heard its end. A third
+            // finger beside the two is no end: the pinch goes on when it lifts.
+            if (pinch && event.touches.length <= 2) end()
+            if (event.touches.length !== 2) return
+            event.preventDefault()
+            pinch = new Pinch(spreadOf(event.touches))
+            listenUnder(event.touches)
+            handlers.onStart()
+        },
+        options,
+    )
+    element.addEventListener('touchmove', move, options)
     element.addEventListener('touchend', finish, { signal })
     element.addEventListener('touchcancel', finish, { signal })
     signal.addEventListener('abort', drop)

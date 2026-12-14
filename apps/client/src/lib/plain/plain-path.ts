@@ -137,3 +137,16 @@ export function headingSlugs(headings: readonly string[]): string[] {
         return count === 0 ? slug : `${slug}-${count}`
     })
 }
+
+/**
+ * A path in Git's own directory. The folder's adapters never write one: Git's files are the
+ * installed Git's to change (ADR 0201), and a hook or a setting there can name a program (ADR 0202).
+ */
+export function isGitPath(path: string): boolean {
+    return path.split('/').some((part) => part.normalize('NFC').toLowerCase() === '.git')
+}
+
+/** Refuse a write, a move or a removal there. */
+export function refuseGitPath(...paths: string[]): void {
+    if (paths.some(isGitPath)) throw new DOMException("EtherPK does not change Git's own files.", 'NotAllowedError')
+}

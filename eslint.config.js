@@ -435,6 +435,7 @@ export default tseslint.config(
             'packages/shared/src/logging/logger.ts',
             // The Headless Client's command line: stdout is the user's, stderr the operator's.
             'apps/mcp/src/main.ts',
+            'apps/mcp/src/git-bridge/command.ts',
             '*.config.ts',
             '*.config.js',
         ],

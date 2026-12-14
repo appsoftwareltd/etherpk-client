@@ -9,6 +9,8 @@
  *
  * Paths are as plain-path.ts writes them: forward slashes, no leading slash, the root the empty
  * path, names composed (NFC). Files are bytes here. What they mean is file-form.ts's to say.
+ *
+ * Nothing under `.git` is ever written, moved or removed (ADR 0202). It can be read.
  */
 
 import type { FolderHandle } from '../native/folder-ref'

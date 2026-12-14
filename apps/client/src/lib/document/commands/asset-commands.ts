@@ -38,6 +38,7 @@ import type { FileHoldings } from '../pdf/orphan-notes'
 import { removeAssetReference } from '../view/asset-remove'
 import type { EditorView } from '@codemirror/view'
 import { whenDocumentText } from '../draft'
+import { isReaderFile } from '../reader-file'
 import { editorDocument } from '../view/editor-document'
 import { type Rotation, rotateAsset, undoRotation, type RotationDeps } from '../image-rotation'
 import type { LinkEdit } from '../pdf/rename-links'
@@ -53,13 +54,36 @@ export const ASSET_DELETE_FILE = 'asset.delete-file'
 export const ASSET_RESTORE_FILE = 'asset.restore-file'
 /** Remove one reference and leave the file: a reference whose file is missing has nothing to lose. */
 export const ASSET_REMOVE_REFERENCE = 'asset.remove-reference'
+/**
+ * Open the file where a click opens it: a PDF or an EBook in the Pane to the right of what holds
+ * the link, so that stays in view, and any other file a viewer can show in a tab.
+ */
 export const ASSET_OPEN = 'asset.open'
+/** Open a PDF or an EBook as a tab of the Pane the link is in. */
+export const ASSET_OPEN_IN_TAB = 'asset.open-in-tab'
+/** Open a PDF or an EBook in the Pane to the right of the one the link is in, moving it there when it is open elsewhere. */
+export const ASSET_OPEN_TO_THE_RIGHT = 'asset.open-to-the-right'
+
+/** Where a file's tab is opened: where a click opens it, as a tab of the Pane the link is in, or in the Pane to its right. */
+export type AssetPlacement = 'click' | 'tab' | 'right'
 export const ASSET_COPY_IMAGE = 'asset.copy-image'
 export const ASSET_VIEW_IMAGE = 'asset.view-image'
 /** Show a picture turned, with Rotate again, Save and Cancel (`view/augmentations/image-rotate.ts`). */
 export const ASSET_ROTATE_IMAGE = 'asset.rotate-image'
 /** Save a turn shown by Rotate (`../image-rotation.ts`). */
 export const ASSET_SAVE_ROTATION = 'asset.save-rotation'
+
+/**
+ * Whether a file's tab opens in the Pane to the right of what holds the link, rather than as a tab
+ * where the Layout would place it. Asked for outright, it does and it does not. On a click, a PDF or
+ * an EBook that is not open does, so the page that links to it stays in view, and one already open
+ * comes to the front where it is. `asked` is a link that opens beside by its host's wish (an
+ * extension's quote), whatever the file.
+ */
+export function placeAssetToTheRight(placement: AssetPlacement, file: { reader: boolean; open: boolean; asked: boolean }): boolean {
+    if (placement !== 'click') return placement === 'right'
+    return file.asked || (file.reader && !file.open)
+}
 
 /** A file that went: what an Undo needs, and what the notice names. */
 export interface DeletedFile {
@@ -107,9 +131,12 @@ export interface AssetCommandDeps {
     viewImage: (image: LightboxImage) => void
     /**
      * Open the asset's own tab. `line` and `concept` say where the reference is, when it was used
-     * from an editor, and `beside` is the panel to open it beside (`AssetContextMenuTarget.beside`).
+     * from an editor, `beside` is the panel to open it beside (`AssetContextMenuTarget.beside`), and
+     * `placement` says where the person asked for it.
      */
-    openAsset: (assetId: string, ref: string, line?: number, concept?: string, beside?: string) => void
+    openAsset: (assetId: string, ref: string, line?: number, concept?: string, beside?: string, placement?: AssetPlacement) => void
+    /** Whether a file can open in a Pane to the right of the one a link in `beside` is in, or of the Pane in front. Absent, it cannot. */
+    canOpenBeside?: (beside?: string) => boolean
     /** Whether anything registered can show this file in a tab (surface/asset-viewer.ts). */
     canOpen: (ref: string) => boolean
     /** Whether the reference is an image this browser's clipboard can take (`asset-affordances.ts`). */
@@ -235,10 +262,10 @@ export function registerAssetCommands(
         return Promise.resolve()
     }
 
-    async function open(target: AssetContextMenuTarget): Promise<void> {
+    async function open(target: AssetContextMenuTarget, placement: AssetPlacement = 'click'): Promise<void> {
         const assetId = deps.tools()?.identify(target.ref)
         if (!assetId) return
-        deps.openAsset(assetViewTarget(assetId, target.ref), target.ref, target.line, target.concept, target.beside)
+        deps.openAsset(assetViewTarget(assetId, target.ref), target.ref, target.line, target.concept, target.beside, placement)
     }
 
     /** What the person keeps on the file, for the question. Not known counts as nothing. */
@@ -407,6 +434,14 @@ export function registerAssetCommands(
             const target = targetOf(arg)
             return target ? guard(open(target)) : undefined
         }),
+        commands.register(ASSET_OPEN_IN_TAB, (arg) => {
+            const target = targetOf(arg)
+            return target ? guard(open(target, 'tab')) : undefined
+        }),
+        commands.register(ASSET_OPEN_TO_THE_RIGHT, (arg) => {
+            const target = targetOf(arg)
+            return target ? guard(open(target, 'right')) : undefined
+        }),
         commands.register(ASSET_VIEW_IMAGE, (arg) => {
             const target = targetOf(arg)
             return target && isImageAssetRef(target.ref) ? guard(viewImage(target)) : undefined
@@ -477,13 +512,32 @@ export function registerAssetCommands(
             when: isAssetTarget,
         }),
         registerContextMenuItem(contributions, {
+            id: ASSET_OPEN_TO_THE_RIGHT,
+            label: 'Open in pane to the right',
+            command: ASSET_OPEN_TO_THE_RIGHT,
+            icon: 'pane-right',
+            // A PDF or an EBook, which a click opens there too: named in the menu beside the other
+            // place it can open. Not offered where no Pane can be beside another (the phone).
+            order: 19,
+            when: (target) => isAssetTarget(target) && isReaderFile(target.ref) && deps.canOpen(target.ref) && (deps.canOpenBeside?.(target.beside) ?? false),
+        }),
+        registerContextMenuItem(contributions, {
+            id: ASSET_OPEN_IN_TAB,
+            label: 'Open in a new tab',
+            command: ASSET_OPEN_IN_TAB,
+            icon: 'open-external',
+            order: 20,
+            when: (target) => isAssetTarget(target) && isReaderFile(target.ref) && deps.canOpen(target.ref),
+        }),
+        registerContextMenuItem(contributions, {
             id: ASSET_OPEN,
             label: 'Open in a new tab',
             command: ASSET_OPEN,
             icon: 'open-external',
             order: 20,
-            // Only where something can actually show it — see the asset-viewer registry.
-            when: (target) => isAssetTarget(target) && deps.canOpen(target.ref),
+            // Only where something can actually show it — see the asset-viewer registry. A PDF and an
+            // EBook have the pair above in its place.
+            when: (target) => isAssetTarget(target) && !isReaderFile(target.ref) && deps.canOpen(target.ref),
         }),
         registerContextMenuItem(contributions, {
             id: ASSET_DELETE,

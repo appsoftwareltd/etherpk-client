@@ -116,7 +116,7 @@
         setActiveDocument,
     } from "#lib/document/index.js";
     import { todayISO } from "#lib/document/calendar/month-grid-core.js";
-    import { canonicalConceptName, openConcept, openConceptAtDocumentLine, openConceptAtLine, openConceptBeside, openViewInPaneOf } from "#lib/document/open-concept.js";
+    import { conceptView, canonicalConceptName, openConcept, openConceptAtDocumentLine, openConceptAtLine, openConceptBeside, openViewInPaneOf } from "#lib/document/open-concept.js";
     import { isOpenDraft } from "#lib/document/open-drafts.js";
     import LibraryView from "#lib/library/LibraryView.svelte";
     import { LIBRARY_OPEN, withLibraryButton } from "#lib/library/library-button.js";
@@ -360,7 +360,7 @@
     import SetProtectionPassphraseDialog from "#lib/document/protection/ui/SetProtectionPassphraseDialog.svelte";
     import UnlockProtectionDialog from "#lib/document/protection/ui/UnlockProtectionDialog.svelte";
     import { registerTabCommands } from "#lib/layout/tab-commands.js";
-    import { type DeletedFile, registerAssetCommands } from "#lib/document/commands/asset-commands.js";
+    import { type AssetPlacement, type DeletedFile, placeAssetToTheRight, registerAssetCommands } from "#lib/document/commands/asset-commands.js";
     import type { FileDeleteAnswer, FileDeleteQuestion } from "#lib/document/file-delete-question.js";
     import FileDeleteDialog from "#lib/document/ui/FileDeleteDialog.svelte";
     import { deleteOutcomeSentence, keptDaysOf } from "#lib/sync/version-history/kept-copy.js";
@@ -481,7 +481,7 @@
     import { browserSignIn } from "#lib/extensions/sign-in.js";
     import { createInstalledExtensions } from "#lib/extensions/installed.js";
     import { createInstalledSync } from "#lib/extensions/installed-sync.js";
-    import { lookupInteractiveFence } from "#lib/document/view/augmentations/interactive-fence-contract.js";
+    import { lookupInteractiveFence, registerInteractiveFence } from "#lib/document/view/augmentations/interactive-fence-contract.js";
     import { insertBlock } from "#lib/document/view/block-insert.js";
     import { blockAtEditorCaret } from "#lib/document/view/caret-block-at.js";
     import { sameConcept } from "#lib/document/concept-rules.js";
@@ -492,6 +492,15 @@
     import { setTaskEditorHost } from "#lib/task-editor/task-editor-host.js";
     import FenceView from "#lib/document/view/FenceView.svelte";
     import BlockView from "#lib/document/view/BlockView.svelte";
+    import MindMapTab from "#lib/document/mind-map/MindMapTab.svelte";
+    import MindMapsView from "#lib/document/mind-map/MindMapsView.svelte";
+    import { MIND_MAPS_BUTTON, MIND_MAPS_KIND, MIND_MAPS_NAME, MIND_MAPS_VIEW, mindMapsViewOfRoute } from "#lib/document/mind-map/mind-maps-view.js";
+    import { MIND_MAP_KIND, registerMindMapCommands } from "#lib/document/mind-map/mind-map-commands.js";
+    import { MAP_FENCE } from "#lib/document/mind-map/map-block.js";
+    import { rememberCarried } from "#lib/document/mind-map/map-carried.js";
+    import { releaseMapMemoryGraph, setMapMemoryGraph } from "#lib/document/mind-map/map-device-memory.js";
+    import { mindMapBlockFence } from "#lib/document/mind-map/map-block-card.js";
+    import { isMindMapPage, watchMindMapPages } from "#lib/document/mind-map/mind-map-pages.js";
     import { BLOCK_VIEW_KIND, BLOCK_VIEW_TITLE_PREFIX, blockSeen, blockViewAt, blockViewDocument, liveBlockView, openBlockView, parseBlockViewTarget } from "#lib/document/block-view.js";
     import { copyBlockLink } from "#lib/document/block-link-copy.js";
     import { registerBlockViewCommands } from "#lib/document/commands/block-view-commands.js";
@@ -674,6 +683,8 @@
     import GraphSettingsDialog from "#lib/sync/ui/GraphSettingsDialog.svelte";
     import InviteDialog from "#lib/sync/ui/InviteDialog.svelte";
     import { isDemoGraph } from "#lib/demo/demo-graph.js";
+    import { GIT_VIEW, registerGitViews, SHOW_GIT } from "#lib/git/views.js";
+    import { openGraphGit, repositoryFolder } from "./graph-git.js";
     import { chosenGraphState } from "#lib/workspace/chosen-graph.js";
     import { LOST_PUBLISH_FOLDER } from "#lib/workspace/lost-folder-copy.js";
     import { rechooseGraphFolder, type RechosenFolder } from "#lib/workspace/rechoose-folder.js";
@@ -3187,7 +3198,7 @@
      * its own editor, which a request reaches from that editor as Mod+F's does.
      */
     async function findInDocumentTab(concept: string) {
-        controller?.openView({ kind: "document", target: concept });
+        controller?.openView(conceptView(concept));
         // A frame, so the menu has closed and handed focus back before the box takes it.
         await tick();
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -3516,6 +3527,8 @@
     // the sidebar's button both read the clock when invoked). Computed, never created —
     // reaching a day writes nothing until something is typed into it (ADR 0056).
     let detachReconcile: (() => void) | undefined;
+    /** The folder of a graph that may be in a Git repository, or undefined. */
+    let gitFolder = $state.raw<FileSystemDirectoryHandle>();
     let stopWatch: (() => void) | undefined;
     let conflict = $state<DocumentConflict | null>(null);
     /** The conflict's choice is being written or read, so a second press cannot run it again. */
@@ -3745,6 +3758,23 @@
         );
     }
 
+    /** Git for a folder graph (ADR 0201), once its store and its Commands are up. */
+    function openGit(root: FileSystemDirectoryHandle | undefined, folder: FilesystemDocumentStore): () => void {
+        if (!root) return () => {};
+        return openGraphGit({
+            root,
+            folder,
+            graphId,
+            name: graphDisplayName,
+            commands: commandRegistry!,
+            keybindings: keybindingTable,
+            conflict: () => conflict,
+            openDocument: (concept) => openConcept(concept),
+            openView: (view) => controller?.openView(view),
+            showGit: () => sidebars.reveal(GIT_VIEW.kind),
+        });
+    }
+
     /** The toolbar's toggles run the same Commands as the chords, so a closed resident comes back from either. */
     function toggleSidebar(side: "left" | "right") {
         void commandRegistry?.execute(
@@ -3852,6 +3882,8 @@
         icon: () => (protection?.isUnlocked ? "lock-open" : "lock"),
     });
 
+    registerGitViews(registry);
+
     // The chords the window listens with: the app's own, and those extensions add as they start.
     const keybindingTable = createKeybindingTable<ShortcutBinding>(APP_KEYBINDINGS);
 
@@ -3914,6 +3946,25 @@
         },
         titlePrefix: BLOCK_VIEW_TITLE_PREFIX,
     });
+    // The [[Mind Maps View]]: the graph's Mind Maps, to open one or make one. In the MAIN region, as the Library is.
+    registry.register({
+        kind: MIND_MAPS_KIND,
+        component: MindMapsView,
+        naturalRegion: "main",
+        title: () => MIND_MAPS_NAME,
+        icon: "mindmap",
+        soleTarget: MIND_MAPS_VIEW.target,
+    });
+    // A [[Mind Map]] (ADR 0238): a page's outline drawn as a map.
+    registry.register({
+        kind: MIND_MAP_KIND,
+        component: MindMapTab,
+        naturalRegion: "main",
+        title: (view) => view.target,
+        icon: "mindmap",
+        conceptTarget: true,
+        favourite: true,
+    });
     setExtensionAddresses(extensionHost.addresses);
     function registerExtensionViews(views: ReturnType<typeof extensionHost.views>) {
         for (const declared of views) {
@@ -3940,6 +3991,8 @@
     const viewFavourites = createViewFavourites({
         registry,
         availability(kind) {
+            // A core kind, always here (ADR 0238).
+            if (kind === MIND_MAP_KIND) return { state: "on" };
             const declared = extensionHost.views().find((view) => view.declaration.kind === kind);
             if (!declared || !extensionHost.catalogue.extensions.some((entry) => entry.id === declared.extensionId)) {
                 return { state: "missing" };
@@ -4027,6 +4080,7 @@
                 }));
         return [
             { ...RESIDENTS.graph, role: "primary" },
+            { kind: GIT_VIEW.kind, role: "primary", fallback: () => GIT_VIEW, command: SHOW_GIT, after: RESIDENTS.graph.kind, available: gitFolder !== undefined },
             { ...RESIDENTS.tasks, role: "primary" },
             { ...RESIDENTS.protectedDocuments, role: "primary", after: RESIDENTS.tasks.kind },
             ...declared("primary"),
@@ -4059,7 +4113,7 @@
         // Quick note first: the workspace's own button, which opens its dialog (ADR 0230).
         return [
             { id: "quick-note", title: "Quick note", icon: "quick-notes", command: QUICK_NOTES_OPEN },
-            ...withLibraryButton(graphSidebarButtons(contributions)).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args })),
+            ...withLibraryButton(graphSidebarButtons(contributions), [MIND_MAPS_BUTTON]).map(({ id, title, icon, command, args }) => ({ id, title, icon: icon ?? "default", command, args })),
         ];
     }
     /**
@@ -4908,6 +4962,7 @@
         let currentGraphIndex: RemoteGraphIndex | undefined;
         let detachIndexPersistence = () => {};
         let detachIndexBusy = () => {};
+        let detachMindMapPages = () => {};
         let detachSearchRefresh = () => {};
         let ownsIndexCleanup = false;
         const useGraphIndex = (next: RemoteGraphIndex) => {
@@ -4921,6 +4976,9 @@
             });
             // The toolbar's indexing icon follows whichever index is current: the inline
             // fallback replaces the worker's mid-open, and its own work is what to show.
+            // Which pages are Mind Maps, for a wikilink to open one as a map (ADR 0238).
+            detachMindMapPages();
+            detachMindMapPages = watchMindMapPages(next);
             detachIndexBusy();
             detachIndexBusy = next.onBusyChanged((busy) => {
                 if (!attempt.isCurrent() || graphIndex !== next) return;
@@ -4988,6 +5046,7 @@
                 attempt.own(() => {
                     detachIndexPersistence();
                     detachIndexBusy();
+                    detachMindMapPages();
                     indexingIndicator.busy(false);
                     detachSearchRefresh();
                     ownedGraphIndex?.dispose();
@@ -5003,6 +5062,9 @@
             if (!root) return false; // phase already set (missing / needs-permission)
             openFolder = root;
             const adapter = directoryAdapterFor(root);
+            // Git, for a graph kept in a folder on this device (ADR 0201).
+            gitFolder = await attempt.wait(repositoryFolder(root));
+            attempt.own(() => (gitFolder = undefined));
             const s = createFilesystemDocumentStore(adapter, {
                 autosaveMs: dev ? autosaveMs : undefined,
                 onConflict: (c) => {
@@ -5421,6 +5483,8 @@
             // themselves is closed explicitly by `confirmDelete`.
             if (getActiveDocument() === target) return;
             controller?.closeView({ kind: "document", target });
+            // Its map goes with it: a map of a page that is gone has nothing to draw, and a key pressed there would write the page back.
+            controller?.closeView({ kind: MIND_MAP_KIND, target });
         });
 
         // Recents: per-device, per-graph (ADR 0036 §3). Opened before the Views mount so the
@@ -5820,7 +5884,7 @@
                 openDocument(concept, options = {}) {
                     const target = canonicalConceptName(concept);
                     if (options.beside !== undefined && controller) {
-                        controller.openViewToTheRight({ kind: "document", target }, options.beside);
+                        controller.openViewToTheRight(conceptView(target), options.beside);
                         if (options.line !== undefined) revealLine(target, options.line);
                     } else if (options.line !== undefined) {
                         openConceptAtLine(target, options.line, options.inPaneOf);
@@ -5950,10 +6014,20 @@
             copyLink: copyBlockLink,
             openBlock: (link, panelId) => void openBlockView(link, panelId),
         });
+        const detachMindMapRows = registerMindMapCommands(commandRegistry, contributions, {
+            open: (concept, panelId) => void openViewInPaneOf({ kind: MIND_MAP_KIND, target: canonicalConceptName(concept) }, panelId),
+            openDocument: (concept, panelId) => void openViewInPaneOf({ kind: "document", target: concept }, panelId),
+            openList: () => void controller?.openView(MIND_MAPS_VIEW),
+            isProtected: (concept) => isConceptProtected(concept),
+        });
+        // A document shows its Mind Map Block as a card, never its records (map-block-card.ts).
+        const detachMapBlockCard = registerInteractiveFence(contributions, MAP_FENCE, mindMapBlockFence({ open: (concept) => void openViewInPaneOf({ kind: MIND_MAP_KIND, target: canonicalConceptName(concept) }) }));
         detachPasteCommands = () => {
             detachLinePaste();
             detachBlockMenu();
             detachBlockViewRows();
+            detachMindMapRows();
+            detachMapBlockCard();
         };
         detachBookmarkCommands = registerBookmarkCommands(commandRegistry, contributions, {
             openDocumentAtLine: (concept, line) => openConceptAtDocumentLine(concept, line),
@@ -5999,7 +6073,11 @@
                 quickNoteTexts: allQuickNoteTexts,
                 download: downloadUrl,
                 copyImage: copyImageToClipboard,
-                openAsset: (assetId, ref, line, concept, beside) => {
+                canOpenBeside: (beside) => {
+                    const source = beside ?? controller?.frontPanelOf("main") ?? undefined;
+                    return source !== undefined && (controller?.canOpenBeside(source) ?? false);
+                },
+                openAsset: (assetId, ref, line, concept, beside, placement = "click") => {
                     // A link to a page of a PDF. The tab is keyed by the Asset alone.
                     const linkedPage = pageFromReference(ref);
                     if (linkedPage !== null) requestPdfPage(assetId, linkedPage);
@@ -6008,11 +6086,11 @@
                     if (linkedPlace !== null) requestEbookPlace(assetId, linkedPlace);
                     // Named by the editor it was used in, so it holds however focus has gone.
                     if (line !== undefined && concept) notePdfOpenedFrom(assetId, { concept, line });
-                    // A link in an extension's quote that asks for it opens in the Pane beside the quote's
-                    // tab, which stays in view (ADR 0155); on a phone the Layout opens it as it would anyway.
-                    const view = { kind: "asset", target: assetId } as const;
-                    if (beside !== undefined) controller?.openViewToTheRight(view, beside);
-                    else controller?.openView(view);
+                    // A PDF or an EBook opens in the Pane to the right of what holds the link, which stays in
+                    // view (ADR 0155), and so does any file a link in an extension's quote asks to open
+                    // beside. One already open comes to the front where it is, unless the person asked for
+                    // the Pane to the right. On a phone the Layout opens a tab, as it would anyway.
+                    if (controller) placeAssetView(controller, { kind: "asset", target: assetId }, ref, beside, placement);
                 },
                 viewImage: (image) => void openLightbox([image]),
                 canOpen: canOpenAsset,
@@ -6280,7 +6358,11 @@
                 isProtected: (concept) => isConceptProtected(concept),
                 lockNow,
                 promptUnlock: () => void openUnlockProtection(null),
-                promptProtect: (concept) => void startProtect(concept),
+                // A Mind Map is never a Protected Document (ADR 0238): the map is drawn from the page's text, which protection seals.
+                promptProtect: (concept) =>
+                    isMindMapPage(canonicalConceptName(concept))
+                        ? notify(`${concept} is a mind map, and a mind map cannot be a protected document. To protect the page, open its map and choose Remove as mind map from More first.`)
+                        : void startProtect(concept),
                 promptUnprotect: (concept) => void startUnprotect(concept),
                 activeConcept: () => getActiveDocument(),
                 // Only pages can be protected — a journal entry's body is its identity by date.
@@ -6298,11 +6380,13 @@
 
         // Reconciliation is a Filesystem-only concern (external edits under a dirty buffer).
         // A CRDT backend merges instead of conflicting, so reconcile() is a no-op — skip it.
-        if (!useServer)
+        if (!useServer) {
             detachReconcile = attachReconciliation(
                 s as FilesystemDocumentStore,
                 { watch: folderWatch(openFolder) },
             );
+            attempt.own(openGit(gitFolder, s as FilesystemDocumentStore));
+        }
         attempt.checkpoint();
         workspaceGeneration = publishWorkspaceServices({
             graphId,
@@ -6467,7 +6551,7 @@
      */
     function openJournalDay(day: string): void {
         if (!controller) return;
-        const { panelId } = controller.openView({ kind: "document", target: day });
+        const { panelId } = controller.openView(conceptView(day));
         revealTop(day);
         focusActivatedDocument(panelId);
     }
@@ -6672,7 +6756,7 @@
         if (isDemoGraph(graphId)) return;
         const open = store;
         const today = todayISO();
-        layout.openView({ kind: "document", target: today });
+        layout.openView(conceptView(today));
         revealTop(today);
         // A phone's drawer, left open, would be over it.
         if (useMobile) for (const side of ["left", "right"] as const) layout.toggleSidebar(side, false);
@@ -6732,6 +6816,29 @@
         return renamed ? { kind: "document", target: renamed } : null;
     }
 
+    /** A View its address names by one key: a [[Mind Map]]'s page (ADR 0238), an [[Asset]]'s id, a [[Theme]]'s id. */
+    /** Open a file's tab where `placement` and the file say (`placeAssetToTheRight`): in the Pane to the right of `beside`, or of the View in front, or as a tab. */
+    function placeAssetView(layout: LayoutController, view: ViewRef, ref: string, beside: string | undefined, placement: AssetPlacement): void {
+        const source = beside ?? layout.frontPanelOf("main") ?? undefined;
+        const toTheRight = placeAssetToTheRight(placement, { reader: isReaderFile(ref), open: layout.isOpen(view), asked: beside !== undefined });
+        if (toTheRight && source !== undefined && source !== viewKey(view)) layout.openViewToTheRight(view, source);
+        else layout.openView(view);
+    }
+
+    function keyedViewFromParams(): ViewRef | null {
+        // A Mind Map's page is resolved as a document's is.
+        const map = page.params.map;
+        if (map) return { kind: MIND_MAP_KIND, target: canonicalConceptName(map) };
+        const assetId = page.params.assetId;
+        if (assetId) return { kind: "asset", target: assetId };
+        const themeId = page.params.themeId;
+        if (themeId) return { kind: "theme", target: themeId };
+        return null;
+    }
+
+    /** The View of a route that lists what the graph holds: the Mind Maps View or the Library, or null for any other route. */
+    const listViewOfRoute = (): ViewRef | null => mindMapsViewOfRoute(page.route.id, page.params.tab) ?? libraryViewOfRoute(page.route.id, page.params.tab);
+
     function viewFromParams(): ViewRef | null {
         const concept = page.params.concept;
         // By the name the index resolves it to, as a wikilink opens it: an alias (a bookmark, a
@@ -6739,13 +6846,12 @@
         // A Block's address (ADR 0209): the document's, with the Block in its fragment. Read from
         // the location, which a shallow write keeps current and `page.url` does not.
         if (concept) return blockViewAt(location.href, canonicalConceptName) ?? { kind: "document", target: canonicalConceptName(concept) };
-        const assetId = page.params.assetId;
-        if (assetId) return { kind: "asset", target: assetId };
-        const themeId = page.params.themeId;
-        if (themeId) return { kind: "theme", target: themeId };
-        // The Library, on the tab its address names. An address that names none opens Documents.
-        const library = libraryViewOfRoute(page.route.id, page.params.tab);
-        if (library) return library;
+        const keyed = keyedViewFromParams();
+        if (keyed) return keyed;
+        // The Mind Maps View, at its own address or the one the Library's Mind maps tab had. Then the
+        // Library, on the tab its address names: an address that names none opens Documents.
+        const listed = listViewOfRoute();
+        if (listed) return listed;
         // An address an extension declares (ADR 0121): the address book says which View it names,
         // and a concept in it is resolved like a document's.
         const address = page.params.address;
@@ -7987,11 +8093,11 @@
             onpublish: publishTo,
             outcomes: publishOutcomes,
             showReport: graphSettingsDialog?.publishReport,
-            onopenpage: (concept) => openViewFromSettings({ kind: "document", target: concept }),
+            onopenpage: (concept) => openViewFromSettings(conceptView(concept)),
             oncreatepublication: async (input: NewPublicationInput) => {
                 if (!store) throw new Error("No graph is open.");
                 const concept = await createPublicationPage(store, input);
-                openViewFromSettings({ kind: "document", target: concept });
+                openViewFromSettings(conceptView(concept));
             },
             onupdatepublication: async (publication, changes) => {
                 if (!store) throw new Error("No graph is open.");
@@ -9424,6 +9530,13 @@
             releaseActiveFoldMemory(folds);
             folds.dispose();
         });
+        // Where each Mind Map of this graph was left, and its folds, are kept under the graph (map-device-memory.ts).
+        setMapMemoryGraph(graphId);
+        session.own(() => {
+            releaseMapMemoryGraph(graphId);
+            // The last copy made on a map is kept in memory for a menu's Paste (map-carried.ts): it goes with the graph.
+            rememberCarried("", "keys");
+        });
         // Spell Check (ADR 0095). One service for the tab, opened on this graph while the device
         // preference is on (closed, it neither downloads nor holds a dictionary); it hears the
         // Graph Dictionary's words, reports downloads on the activity rail, and tries a failed
@@ -9887,7 +10000,7 @@
                   // Settings closes and the page opens; its View's address drops the settings
                   // param, so Back returns to Maintenance with the results intact.
                   onopenpage: (concept, line) => {
-                      openViewFromSettings({ kind: "document", target: concept });
+                      openViewFromSettings(conceptView(concept));
                       revealLine(concept, line);
                   },
               }

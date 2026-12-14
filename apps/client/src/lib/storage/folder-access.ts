@@ -57,6 +57,11 @@ export function singleFilesTreeFor(files: readonly FileHandle[]): SingleFilesAda
     return createSingleFilesAdapter(files.map(singleFileOf))
 }
 
+/** The browser's own handle of a folder, or null for an installed app's, which reaches its files through the shell. */
+export function browserHandleOf(folder: FolderHandle): FileSystemDirectoryHandle | null {
+    return isNativeFolder(folder) ? null : folder
+}
+
 /** Remove a file or a directory directly inside the folder, with everything in it. */
 export async function removeFromFolder(folder: FolderHandle, name: string): Promise<void> {
     if (isNativeFolder(folder)) await treeAdapterFor(folder).remove(name)

@@ -15,6 +15,7 @@
  *
  * Framework-free: the Client resolves a link here, and the Headless Client could with the same code.
  */
+import { withoutWrittenId } from './mind-map/written-id'
 import { referencedGraphPath, type GraphAddress } from '../navigation/graph-address'
 import { encodeConceptPath } from '../navigation/concept-path'
 import { fencedBlocks } from './fenced-code'
@@ -37,7 +38,8 @@ export interface BlockLink {
  * changing its priority leaves its links working.
  */
 export function blockWords(line: string): string {
-    return labelWords(bulletContent(line), taskDone(line) !== undefined)
+    // A written id a Mind Map gives the bullet (ADR 0238) is no part of its words.
+    return labelWords(bulletContent(withoutWrittenId(line)), taskDone(line) !== undefined)
 }
 
 /** The words of a bullet's label (its text after the marker and any checkbox). */

@@ -7,7 +7,9 @@
  *
  * The field is one line (the amendment of 2026-12-08, the owner's choice): Shift+Enter moves on as
  * Enter does, as in a text field, and a line break the person types or pastes, or a field's button
- * puts in, is a space ({@link oneLine}). The [[Continuation Line]]s a Block already has stay, shown
+ * puts in, is a space ({@link oneLine}). A [[Mind Map]]'s Node editor is the exception (`breaks`, the
+ * owner's choice of 2026-12-11): Shift+Enter there adds a [[Continuation Line]], a second line of the
+ * Node's words, as it does in a document. A break pasted is still a space. The [[Continuation Line]]s a Block already has stay, shown
  * and editable: they are words of the question, which the Review shows, and joining them would
  * rewrite the person's text unasked. Enter, and a line break pasted, in a code block of the Block
  * are the code block's own.
@@ -16,17 +18,32 @@
  * refuses any other edit that would leave a second Block among its lines: a `- ` typed at the
  * start of a Continuation Line, say.
  */
-import { ChangeSet, type ChangeSpec, EditorState, type Extension, Facet, Transaction } from '@codemirror/state'
+import { Annotation, ChangeSet, type ChangeSpec, EditorState, type Extension, Facet, Transaction } from '@codemirror/state'
 
 import { analysisFor } from './analysis/editor-analysis'
 
 /** What Enter does in an editor of one Block: the host's move to its next field. */
 const oneBlockFacet = Facet.define<() => void, (() => void) | null>({ combine: (values) => values[0] ?? null })
 
-/** Mark the editor as holding one Block, with what Enter does there. */
-export function oneBlock(onEnter: () => void): Extension {
-    return [oneBlockFacet.of(onEnter), oneLine]
+/** Whether Shift+Enter adds a Continuation Line in an editor of one Block. */
+const breaksFacet = Facet.define<boolean, boolean>({ combine: (values) => values.some(Boolean) })
+
+/** Mark the editor as holding one Block, with what Enter does there. With `breaks`, Shift+Enter adds a Continuation Line. */
+export function oneBlock(onEnter: () => void, options: { breaks?: boolean } = {}): Extension {
+    return [oneBlockFacet.of(onEnter), breaksFacet.of(options.breaks === true), oneLine]
 }
+
+/** Whether Shift+Enter adds a Continuation Line in `state`'s editor of one Block, where it otherwise moves on as Enter does. */
+export function oneBlockBreaks(state: EditorState): boolean {
+    return state.facet(breaksFacet)
+}
+
+/**
+ * Marks the transaction Shift+Enter makes over a selection (`lineBreakOverRange`, `outliner-keymap.ts`):
+ * where the field takes line breaks, its break is the person's second line and stands. A break that
+ * arrives any other way (a paste, a drop, a field's button) is a space, whatever the field.
+ */
+export const softBreakKey = Annotation.define<boolean>()
 
 /** A line break and the indentation either side of it, as text put in a field of one line has them. */
 const LINE_BREAK = /[ \t]*\r?\n[ \t]*/g
@@ -39,6 +56,8 @@ const LINE_BREAK = /[ \t]*\r?\n[ \t]*/g
  */
 function oneLineEdit(tr: Transaction): ChangeSpec[] | null {
     if (!tr.docChanged || !tr.isUserEvent('input')) return null
+    // Shift+Enter over a selection, in a field that takes line breaks: the editor's own soft line, left as it is.
+    if (tr.annotation(softBreakKey) && tr.startState.facet(breaksFacet)) return null
     const blocks = analysisFor(tr.startState).fencedBlocks
     // A line of a code block from its opener on: a break put after the opener starts its first code line.
     const inCode = (index: number) => blocks.some((block) => index >= block.start && index < block.end)

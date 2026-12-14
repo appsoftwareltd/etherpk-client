@@ -146,6 +146,18 @@ export function popoverSpace(view: EditorView): { left: number; top: number; rig
 // (the Date Picker, the table size, the concept picker) alike.
 const paneTooltips = tooltips({ tooltipSpace: popoverSpace })
 
+/**
+ * An editor whose popovers are held by the page, outside the editor's own box, and bounded by the
+ * visible window: a [[Mind Map]]'s Node editor. Its box is a Node's, which may be a word wide and a
+ * row tall, and it is drawn in the map's own space, which a transform moves and scales. A popover
+ * placed inside such an editor has only the Node's box for room, and CodeMirror does not draw one it
+ * has no room for: in a short Node the Command Menu and the completions never showed. Held by the
+ * page's body they are placed against the window, over whatever is beside the Node, as a menu is.
+ */
+export function popoversOverPage(): Extension {
+    return [tooltipsOverWindow.of(true), tooltips({ parent: document.body })]
+}
+
 /** The space inside the scroller that scrolls the editor. */
 function scrollerSpace(view: EditorView): { left: number; top: number; right: number; bottom: number } {
     // The scroller that scrolls the editor bounds it: an older day in a Journal Roll is as tall

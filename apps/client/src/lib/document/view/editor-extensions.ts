@@ -13,6 +13,7 @@
  */
 
 import { pathCompletion } from './augmentations/path-complete'
+import { popoversOverPage } from './augmentations/popover-menu'
 import type { LinkPlacement, PlainProfile } from '#lib/plain/plain-profile.js'
 import type { Extension } from '@codemirror/state'
 import { EditorView, type ViewUpdate } from '@codemirror/view'
@@ -38,6 +39,8 @@ import { pasteToFenceAugmentation } from './augmentations/paste-to-fence'
 import { plainPasteAugmentation } from './augmentations/plain-paste'
 import { richPasteAugmentation } from './augmentations/rich-paste'
 import { bulletMarkerAugmentation } from './augmentations/bullet-marker'
+import { blockDragAugmentation } from './augmentations/block-drag'
+import { writtenIdAugmentation, writtenIdGuard } from './augmentations/written-id'
 import { foldControlsAugmentation, type MenuLine } from './augmentations/fold-controls'
 import { foldPersistence } from './augmentations/fold-persistence'
 import { codeCopyAugmentation } from './augmentations/code-copy'
@@ -208,6 +211,19 @@ export interface EditorExtensionServices {
      * next field, rather than starting a second Block. Absent, Enter is the outliner's.
      */
     oneBlock?: () => void
+    /** With `oneBlock`: Shift+Enter adds a Continuation Line, where a field of one Block otherwise moves on as Enter does. */
+    oneBlockBreaks?: boolean
+    /**
+     * The editor is a [[Mind Map]]'s, typing in a Node: a written id (ADR 0238) is hidden and kept out
+     * of the caret's reach (`written-id.ts`), where a document's editor draws it as a pill.
+     */
+    guardWrittenIds?: boolean
+    /**
+     * The editor's popovers (the Command Menu, the completions, the Date Picker) are held by the page
+     * and bounded by the window, not by the editor's own box (`popoversOverPage`): a Mind Map's Node
+     * editor, whose box is a Node's.
+     */
+    popoversOverPage?: boolean
     /**
      * The file is one of a [[Plain Folder]] (ADR 0194): the graph's features are left out, and
      * links and picture lines are resolved by path through this. Needs `document`, whose `concept`
@@ -346,6 +362,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         { name: 'markdown-format', extension: markdownFormatAugmentation() },
         // Inline HTML (inline-html.ts): its tags hidden like the marks above, its text drawn as the element.
         { name: 'inline-html', extension: inlineHtmlAugmentation() },
+        // A Mind Map's written id (` ^k3j9a`, ADR 0238), drawn as a pill on a page that is a Mind Map.
+        // Its press opens a page of the graph, so a Plain Folder's file has none.
+        { name: 'written-id', extension: graphOnly(writtenIdAugmentation()) },
         // A Template's variables, marked as they are written (ADR 0144). A mark inside a code line,
         // so before the code line's scroll container, which must stay one box around it.
         { name: 'template-variables', extension: graphOnly(templateVariablesAugmentation()) },
@@ -359,6 +378,8 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
             name: 'fold-controls',
             extension: foldControlsAugmentation({ blockMenu: services.blockMenu, lineMenu: services.bookmarks?.lineMenu }),
         },
+        // Dragging a Block by its dot, which the fold controls' press starts: the drop line and the move.
+        { name: 'block-drag', extension: blockDragAugmentation() },
         // Content-column clamp (ADR 0020), then the selection highlight drawn from the laid-out lines.
         { name: 'content-clamp', extension: contentClampAugmentation() },
         // A code line's scroll container (ADR 0094) fills the geometry the clamp gives the line, and
@@ -511,6 +532,9 @@ export function editorFeatures(services: EditorExtensionServices): EditorFeature
         // words at its box's edge; and the facet that tells a file link to leave out Open and Delete
         // (`in-dialog.ts`). A facet and themes, so its place in the list is free.
         { name: 'in-dialog', extension: inDialogFeature(services) },
+        // An editor in a box too small to hold a popover, drawn under a transform: its popovers are
+        // the page's. A facet and a configuration, so its place in the list is free.
+        { name: 'popovers-over-page', extension: services.popoversOverPage ? popoversOverPage() : [] },
         // Read by the interactive fences, so a widget behind another tab lets go of what it holds.
         { name: 'on-screen', extension: editorOnScreen.init(() => services.onScreen?.() ?? true) },
         { name: 'line-anchor', extension: lineAnchor() },
@@ -613,6 +637,8 @@ export const QUESTION_FEATURES: ReadonlySet<string> = new Set([
     'editor-document',
     // Popups at full size, and the words at the box's edge.
     'in-dialog',
+    // Popups held by the page, where the field is a Mind Map's Node: its box is too small for one.
+    'popovers-over-page',
     // Whether the field is on screen, read by what lets go of resources behind another tab.
     'on-screen',
     // The Block followed through lines added above it.
@@ -762,11 +788,17 @@ function keepsFolds(services: EditorExtensionServices): boolean {
 
 /**
  * What part of a document the editor shows: a run (`shownRange`), a part held until it is written
- * (`partOfDocument`), or the whole; with a field of one Block (ADR 0224), whose Enter moves on.
+ * (`partOfDocument`), or the whole; with a field of one Block (ADR 0224), whose Enter moves on, and
+ * in a Mind Map's Node editor the guard that keeps the caret out of a written id (ADR 0238).
  */
-function shownPart(services: EditorExtensionServices): Extension {
+export function shownPart(services: EditorExtensionServices): Extension {
     const part = services.shownRange ? [shownRange(services.shownRange)] : services.partOfDocument ? [showsPart()] : []
-    return services.oneBlock ? [...part, oneBlock(services.oneBlock)] : part
+    // The id's guard first. Filters run from the last registered back, so its caret filter, `Prec.highest`
+    // as the shown run's own is, then runs after the run's: the run puts a caret that left it at its
+    // end, which is past the id. Its other filters run after the field's one-line filter, on the text
+    // that filter leaves.
+    const guard = services.guardWrittenIds ? [writtenIdGuard()] : []
+    return services.oneBlock ? [...guard, ...part, oneBlock(services.oneBlock, { breaks: services.oneBlockBreaks })] : [...guard, ...part]
 }
 
 /** The flat extension list `createDocumentEditor` loads. */

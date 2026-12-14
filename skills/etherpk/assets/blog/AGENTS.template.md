@@ -148,6 +148,8 @@ AGENTS.md                                     this file
   `"true"`. To publish a document,
   add the two keys to its block. To make a publication, write such a page. The user runs the
   publish from EtherPK.
+- **Mind maps.** A page whose frontmatter says `mindmap: true` is a Mind Map, which EtherPK draws
+  from the page's outline. See Mind maps under Document syntax before you edit one.
 - **Templates.** A page whose frontmatter says `template: true` (the boolean, never `"true"`)
   is a Template: the user copies its body into any document with `/Template`, and a new day
   opens holding the graph's Journal Template (`journalTemplate` in `etherpk/settings.json`,
@@ -294,14 +296,35 @@ touching another `$`, an escaped `\$` and a `$` in inline code are text. Inline 
 code is: a task tag, a free tag or a wikilink inside it is part of the formula, not a tag or a link.
 
 **Apps.** A ` ```app ` block holds an HTML document that EtherPK runs as a small app, where the
-block is, while the cursor is outside it: markup, `<style>` and `<script>`, as a browser reads
-them. Use one for a calculator, a quiz, a chart or a diagram that moves. Give it a `<title>`,
-which names it. `<meta name="etherpk:height" content="480">` sets its height in pixels, and
-without it the app is as tall as its content. The app runs in a frame with no network and no
-way to read the graph, so it cannot fetch anything and must hold everything it needs. The CSS
-variables `--app-background`, `--app-text`, `--app-muted`, `--app-border` and `--app-accent` are
-the colours of the page around it. To import a library, put a single-file ES module build of it
-in `assets/` and name it in an import map inside the block:
+block is, while the cursor is outside it. Use one for a calculator, a quiz, a chart or a diagram
+that moves. The full rules are at <https://docs.etherpk.com/interactive-apps>. These are the ones
+an app breaks without saying so:
+
+- The block is the body of the document: markup, `<style>` and `<script>`, as a browser reads them.
+  EtherPK writes the doctype and `<head>` around it, with 12 pixels of padding and a 16 pixel system
+  font that the app's own styles can change. Give it a `<title>`, which names it.
+- The app runs in a frame with no network, no storage and no way to read the graph. It loads
+  nothing from a web address (no stylesheet, font, picture or script), so styles and scripts go in
+  the block and pictures and fonts in it as `data:` addresses. Using `localStorage` throws, and
+  nothing the app holds survives it starting again. Keep data a person wants kept as text in the
+  block, for example a `<script type="application/json">` the app reads when it starts, with a
+  line the app shows for the person to paste there.
+- `<meta name="etherpk:height" content="480">` sets the frame's height, from 80 to 2000 pixels.
+  Without it the frame follows the height of the app's content, but stops after 8 changes in 10
+  seconds, so give a height to an app that is tall or that changes height as it is used. An app
+  taller than its frame scrolls inside it.
+- The CSS variables `--app-background`, `--app-text`, `--app-muted`, `--app-border` and
+  `--app-accent` are the colours of the page around the app. They are set when the app starts, and
+  the app starts again when the theme changes. Use them, or `light-dark()`, rather than
+  `prefers-color-scheme`, which follows the device and not the page.
+- Typing in a block's code slows down past about 500 KB. Put large data or code in an ES module in
+  `assets/` and import it.
+- Before handing an app over, run `npx @appsoftwareltd/etherpk-mcp app check <file>` on the page
+  or on the block's HTML. It runs each app as EtherPK does, in both themes at a desktop's and a
+  phone's width, and says what failed or was refused.
+
+To import a library, put a single-file ES module build of it in `assets/` and name it in an import
+map inside the block:
 
 ```html
 <script type="importmap">
@@ -344,7 +367,8 @@ object per line. EtherPK draws it through the extension, never searches it, and 
 as text. Leave such a fence exactly as it is: do not edit, reformat, re-indent or sort its lines,
 and do not add one by hand, because the extension that wrote it reads every line. A drawing is the
 one exception, as set out below. A fence whose info-string is an extension's id alone (such as
-`video`, holding a link) is ordinary text that you may read and edit.
+`video`, holding a link) is ordinary text that you may read and edit. A `mindmap.map` fence is
+EtherPK's own and no extension's: see Mind maps below.
 
 **Drawings.** You may start an `excalidraw.drawing` fence and add lines to one, to draw shapes or to
 place an image and draw over it. Never edit, re-indent or reorder the lines already there. The first
@@ -367,6 +391,46 @@ line names the drawing, and each line after it is one thing it draws, as one JSO
 - A line added later draws above the ones before it, so place the image first and the marks after it.
 - EtherPK rewrites a line you add as a full element, with more fields, the next time the drawing is
   shown. A line it has rewritten has a `version` field: leave those as they are.
+
+**Mind maps.** A page whose frontmatter says `mindmap: true` is a Mind Map: EtherPK draws its
+outline as a map, each block a node and the blocks nested under it its child nodes, with the first
+top-level block at the centre. Read and write the page as any outline. A block you add is placed by
+the map's own layout.
+
+````markdown
+---
+mindmap: true
+---
+- Garden plan
+  - Beds ^b2n6d
+    - Beans ^k3j9a
+  - Water ^w9x3f
+
+```mindmap.map
+- {map: 1, layout: right}
+- {link: e4h8s, v: 1, from: w9x3f, to: b2n6d, label: "waters, daily"}
+- {fill: k3j9a, v: 1, colour: "#6ee7b7"}
+- {icon: w9x3f, v: 1, name: droplet}
+```
+````
+
+- A block's first line may end with a **written id**: a space, `^` and five lowercase letters or
+  digits, which the records name the block by. Keep it at the end of that line when you edit the
+  words, move it with its block, and never copy it onto another block.
+- The ` ```mindmap.map ` fence at the end of the page, with no indent, holds one record a line:
+  positions, connectors, pen lines, colours and icons. Never edit, reorder or delete a line that is
+  there, and write new blocks above the fence, never below it.
+- You may colour a block (`fill`), give it an icon (`icon`) or join two blocks with a connector
+  (`link`), by adding a line just above the fence's closing line, as in the example, with `v: 1`.
+  `colour` is `"#rrggbb"` in double quotes. `name` is a node icon name, such as `database`,
+  `server`, `user` or `brand-github`. A `link` has an id of its own, and an optional `label` in double quotes.
+- A block that a line names needs a written id. Where it has none, write one of your own: five
+  lowercase letters or digits, the first a letter, that appear nowhere else on the page. A page
+  with no fence gets one at its end, after a blank line and with no indent, with
+  `- {map: 1, layout: right}` first.
+- Write no other kind of line: a position or a pen line depends on the size of each node as the
+  map draws it.
+- Every record and field, and the icon names: <https://docs.etherpk.com/mind-map-format>.
 
 **Tables.** GFM pipe tables. Leave a blank line between two tables or they read as one. A
 table cannot sit inside a code block or the frontmatter.
@@ -471,8 +535,11 @@ https://app.etherpk.com/graph/folder/reports/d/Garden%20Notes
 - Images and files: <https://docs.etherpk.com/images-and-files>
 - Code, maths and diagram blocks: <https://docs.etherpk.com/code-maths-and-diagrams>
 - Tables: <https://docs.etherpk.com/tables>
+- Apps in a document: <https://docs.etherpk.com/interactive-apps>
 - Protected documents: <https://docs.etherpk.com/protected-documents>
+- Mind maps: <https://docs.etherpk.com/mind-maps>
 - Every construct on one page: <https://docs.etherpk.com/document-syntax>
 - The format's specification: <https://docs.etherpk.com/etherpk-format>
+- A mind map's records: <https://docs.etherpk.com/mind-map-format>
 - Everything else: <https://docs.etherpk.com>
 <!-- END ETHERPK -->

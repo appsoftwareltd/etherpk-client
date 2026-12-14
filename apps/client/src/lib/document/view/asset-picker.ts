@@ -15,6 +15,7 @@ import type { EditorView } from '@codemirror/view'
 import type { SavedAsset } from '#lib/storage/fs/asset-store.js'
 
 import { getActiveEditorView } from '../active-editor'
+import type { UploadOptions } from './asset-upload'
 import { liveEditorView } from './editor-succession'
 
 export interface AssetPickerState {
@@ -22,6 +23,11 @@ export interface AssetPickerState {
     view: EditorView | null
     /** The caret offset to insert at, pinned when the dialog opened. */
     pos: number
+    /**
+     * Where each saved file goes, in place of the caret: a [[Mind Map]] opens the dialog for a
+     * [[Node]] and writes each file under it (`UploadOptions.place`).
+     */
+    place?: UploadOptions['place']
     /**
      * The dialog was opened from the [[Library]], which adds files to the graph and writes no
      * reference anywhere: there is no editor and no caret. `uploaded` is told what was stored.
@@ -83,6 +89,12 @@ export function resolveAssetPickerTarget(): { view: EditorView; pos: number } | 
 /** Open the dialog, pinning the editor and the caret offset to insert at once files arrive. */
 export function openAssetPicker(view: EditorView): void {
     state = { open: true, view, pos: view.state.selection.main.head }
+    emit()
+}
+
+/** Open the dialog over `view`'s document, with each saved file handed to `place` rather than written at the caret. */
+export function openAssetPickerTo(view: EditorView, place: NonNullable<UploadOptions['place']>): void {
+    state = { open: true, view, pos: 0, place }
     emit()
 }
 

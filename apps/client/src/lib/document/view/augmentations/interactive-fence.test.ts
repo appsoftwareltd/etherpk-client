@@ -29,6 +29,7 @@ beforeEach(() => {
     const registry = createContributionRegistry()
     registerInteractiveFence(registry, 'map', widget)
     registerInteractiveFence(registry, 'garden.plan', widget)
+    registerInteractiveFence(registry, 'shed.plan', { ...widget, atLineStartOnly: true })
     setActiveContributionRegistry(registry)
 })
 
@@ -55,6 +56,14 @@ describe('which fences are drawn as a widget', () => {
             [2, 0, ['Garden @ 50.7, -1.0']],
             [7, 1, ['Kitchen @ 51.1, -2.1']],
         ])
+    })
+
+    it('draws a fence that is its page’s own data only where it starts a line, and leaves one inside a bullet as that bullet’s code', () => {
+        const doc = ['- Shortlist', '  ```shed.plan', '  - {row: 1}', '  ```', '', '```shed.plan', '- {row: 2}', '```'].join('\n')
+        const fences = interactiveFences(state(doc))
+        expect(fences.map((f) => [f.start, f.body])).toEqual([[5, ['- {row: 2}']]])
+        // The one in the bullet is not counted before the other.
+        expect(fences[0].ordinal).toBe(0)
     })
 
     it('reads an empty fence as an empty body', () => {

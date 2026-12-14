@@ -154,6 +154,13 @@
         border-color: var(--gk-primary-hover);
         background: var(--gk-primary-hover);
     }
+    /* A toggle that is on keeps the primary button's ink under the pointer, and after a tap. The
+       icon button's own hover rule below gives the icon the page's strong ink, which is the colour of
+       the fill a toggle that is on has: the icon could not be seen on it. */
+    .gk-icon-button[aria-pressed='true']:hover,
+    .gk-icon-button[aria-pressed='true']:active {
+        color: var(--gk-primary-text);
+    }
 
     /* A square button holding only an icon. Give it an accessible name (`aria-label`). */
     .gk-icon-button {
@@ -170,9 +177,19 @@
         color: var(--gk-text-muted);
         cursor: pointer;
     }
-    .gk-icon-button:hover {
-        background: var(--gk-menu-hover);
-        color: var(--gk-text-strong);
+    /* The fill under the pointer. A touch screen has no pointer to be under: there a button would keep
+       the fill after a tap until something else was tapped, so it is filled only while it is pressed. */
+    @media (hover: hover) {
+        .gk-icon-button:hover {
+            background: var(--gk-menu-hover);
+            color: var(--gk-text-strong);
+        }
+    }
+    @media (hover: none) {
+        .gk-icon-button:active {
+            background: var(--gk-menu-hover);
+            color: var(--gk-text-strong);
+        }
     }
     /* A disabled icon is 45% of the icon's own ink. The subtle grey a disabled labelled button
        takes is held to 4.5:1 for the words on it, and is the same grey as an icon at rest, so it
@@ -193,8 +210,15 @@
         border: 1px solid var(--gk-control-border);
         background: var(--gk-surface-0);
     }
-    .gk-icon-button.gk-button--raised:hover {
-        background: linear-gradient(var(--gk-menu-hover), var(--gk-menu-hover)), var(--gk-surface-0);
+    @media (hover: hover) {
+        .gk-icon-button.gk-button--raised:hover {
+            background: linear-gradient(var(--gk-menu-hover), var(--gk-menu-hover)), var(--gk-surface-0);
+        }
+    }
+    @media (hover: none) {
+        .gk-icon-button.gk-button--raised:active {
+            background: linear-gradient(var(--gk-menu-hover), var(--gk-menu-hover)), var(--gk-surface-0);
+        }
     }
     .gk-icon-button.gk-button--raised[aria-pressed='true'] {
         border-color: var(--gk-primary-bg);

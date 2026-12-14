@@ -15,6 +15,7 @@
      * text in the box stays the only source of truth; a chip is a readout with a way to remove
      * its term, and a suggestion writes into the box.
      */
+    import { conceptView } from "#lib/document/open-concept.js";
     import { tick, untrack } from "svelte";
 
     import LoadingSweep from "#lib/components/LoadingSweep.svelte";
@@ -141,7 +142,8 @@
             return;
         }
         if (item.kind === "hit") revealLine(item.target, item.line);
-        getActiveLayoutController().openView({ kind: "document", target: item.target });
+        // A page that is a Mind Map opens as its map, as a link to it does: a result that names a line selects that line's Node.
+        getActiveLayoutController().openView(conceptView(item.target));
     }
 
     // A Dismissable Overlay: the browser's Back closes it as Escape does, and moves nothing under

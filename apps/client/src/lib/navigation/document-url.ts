@@ -25,6 +25,8 @@ import { BLOCK_VIEW_KIND, blockViewUrl } from '#lib/document/block-view.js'
 import { DIRECTORY_SEGMENT, EXTENSION_ADDRESS_KIND } from '#lib/extensions/addresses.js'
 import type { ViewRef } from '#lib/layout/index.js'
 import { LIBRARY_KIND } from '#lib/library/library-view.js'
+import { MIND_MAP_KIND, MIND_MAP_SEGMENT } from '#lib/document/mind-map/mind-map-kind.js'
+import { MIND_MAPS_KIND, MIND_MAPS_SEGMENT } from '#lib/document/mind-map/mind-maps-view.js'
 
 import { encodeConceptPath } from './concept-path'
 import { extensionAddresses } from './extension-addresses'
@@ -57,6 +59,12 @@ export function graphUrl(graph: GraphAddress): string {
     return graphAddressPath(graph)
 }
 
+/** A [[Mind Map]]'s URL (ADR 0238), its page's name under its own segment, or the [[Mind Maps View]]'s, which lists a graph's Mind Maps. Null for any other View. */
+function mindMapUrl(graph: GraphAddress, view: ViewRef): string | null {
+    if (view.kind === MIND_MAPS_KIND) return `${graphUrl(graph)}/${MIND_MAPS_SEGMENT}`
+    return view.kind === MIND_MAP_KIND ? `${graphUrl(graph)}/${MIND_MAP_SEGMENT}/${encodeConceptPath(view.target)}` : null
+}
+
 /**
  * The URL naming a [[View]], or `null` when that kind has no address.
  *
@@ -73,6 +81,9 @@ export function viewUrl(graph: GraphAddress, view: ViewRef): string | null {
     if (view.kind === LIBRARY_KIND) return libraryUrl(graph, view.target)
     // A [[Block View]] (ADR 0209): its document's address, with the Block in the fragment.
     if (view.kind === BLOCK_VIEW_KIND) return blockViewUrl(graph, view)
+    // A [[Mind Map]] and the [[Mind Maps View]], each under a segment of its own.
+    const mindMap = mindMapUrl(graph, view)
+    if (mindMap) return mindMap
     // A page of an extension not installed here keeps the address it was opened at.
     if (view.kind === EXTENSION_ADDRESS_KIND) return `${graphUrl(graph)}/${DIRECTORY_SEGMENT}/${encodeConceptPath(view.target)}`
     // Every other kind is an extension's, addressed as its manifest declares (ADR 0121).

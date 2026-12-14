@@ -19,6 +19,7 @@ import { parseWikilinks } from '../wikilink/parser'
 import { renderWikilinkSegmentsToHtml } from '../wikilink/render-html'
 import type { ResolvedTarget } from '../wikilink/resolver'
 import { isTemplate } from '../templates/template-page'
+import { publishedBody } from './body'
 import type { PublishDocument } from './types'
 
 export type TargetStatus =
@@ -73,8 +74,10 @@ export function createPublicationResolver(input: ResolverInput): PublicationReso
         input.included.map((doc) => {
             const { data, body } = parseFrontmatter(doc.text)
             // A public Template still has a page that links resolve to, but its body is a pattern,
-            // so its links are no backlinks on the site, as in the app (ADR 0144).
-            return { concept: doc.concept, kind: doc.kind, aliases: [...doc.aliases], text: isTemplate(data, doc.kind) ? '' : body }
+            // so its links are no backlinks on the site, as in the app (ADR 0144). Any other body is
+            // read as its page is rendered from, so a Linked reference quotes a Mind Map's bullet
+            // without its written id.
+            return { concept: doc.concept, kind: doc.kind, aliases: [...doc.aliases], text: isTemplate(data, doc.kind) ? '' : publishedBody(data, body) }
         }),
     )
     // Alias folding across the whole graph, so a link to a private page's alias is "private",

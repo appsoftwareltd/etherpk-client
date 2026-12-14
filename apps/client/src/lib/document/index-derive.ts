@@ -15,6 +15,7 @@ import { extensionFences } from './extension-fence'
 import { mayHoldInlineHtml, withoutInlineHtml } from './inline-html'
 import { codeLineText, fenceLineInfo, fencedBlocks, fencedBlockTree } from './fenced-code'
 import { MAP_FENCE_INFO, readMapBody } from './map-text'
+import { withoutWrittenId } from './mind-map/written-id'
 import { containsCipherFence } from './protection/fence-info'
 import { freeTagsIn, parseTaskTags, taskDisplay, type TaskPriority, taskTagTokens } from './task-tags'
 import { wikilinkOccurrencesInSource } from './wikilink'
@@ -31,7 +32,10 @@ export interface BlockRow {
     startLine: number
     endLine: number
     text: string
-    /** Display label — first line, marker stripped (the outline-chain breadcrumb text). */
+    /**
+     * Display label — first line, marker stripped (the outline-chain breadcrumb text). On a
+     * [[Mind Map]], a bullet's or task's label leaves out its written id ({@link DeriveOptions.mindMap}).
+     */
     label: string
 }
 
@@ -48,7 +52,10 @@ export interface LinkRow {
 export interface TaskRow {
     blockLocalId: number
     done: boolean
-    /** The block label — the leading [[Task Tag]] run INCLUDED, exactly as authored. */
+    /**
+     * The block label — the leading [[Task Tag]] run INCLUDED, exactly as authored, less the written
+     * id a [[Mind Map]] gave the line ({@link DeriveOptions.mindMap}).
+     */
     text: string
     line: number
     priority: TaskPriority | null
@@ -270,8 +277,31 @@ export function bulletLabel(line: string): string {
     return line.trimStart().replace(/^-\s+(\[[ xX]\]\s+)?/, '')
 }
 
+/** Whether a block is one a [[Mind Map]] writes an id on: a bullet or a task, never a heading or a paragraph. */
+function isBulletKind(kind: Block['type']): boolean {
+    return kind === 'bullet' || kind === 'task'
+}
+
+/**
+ * A block's label on a [[Mind Map]]: a bullet's or a task's without the written ids its first line
+ * ends with (` ^k3j9a`, ADR 0238), which name the bullet for the map and are none of its words.
+ * Every label the index shows comes from here: a task's text, a breadcrumb, a quoted reference.
+ */
+function mindMapLabel(block: Block): string {
+    return isBulletKind(block.type) ? bulletLabel(withoutWrittenId(block.text.split('\n', 1)[0])) : blockLabel(block)
+}
+
+/**
+ * A label without a written id at its end. The index holds a bullet's label without its id on a
+ * [[Mind Map]] and with those letters on any other page, so a reader that has a line of a document,
+ * and not its Frontmatter, compares the line's label with the index's by this.
+ */
+export function labelWithoutWrittenId(label: string): string {
+    return withoutWrittenId(label)
+}
+
 /** Flatten the block tree into rows in document (DFS) order, recording parentage. */
-function flatten(roots: Block[]): BlockRow[] {
+function flatten(roots: Block[], mindMap: boolean): BlockRow[] {
     const rows: BlockRow[] = []
     const walk = (block: Block, parentId: number | null, ord: number) => {
         const localId = rows.length
@@ -285,7 +315,7 @@ function flatten(roots: Block[]): BlockRow[] {
             startLine: block.startLine,
             endLine: block.endLine,
             text: block.text,
-            label: blockLabel(block),
+            label: mindMap ? mindMapLabel(block) : blockLabel(block),
         })
         block.children.forEach((child, i) => walk(child, localId, i))
     }
@@ -298,8 +328,8 @@ function flatten(roots: Block[]): BlockRow[] {
  * each source line belongs to (the deepest whose own range covers it). The one reading of a
  * document's outline that the index rows and {@link blockConceptChain} share.
  */
-function blocksAndLinks(text: string): { blocks: BlockRow[]; links: LinkRow[]; lineToBlock: Map<number, number> } {
-    const blocks = flatten(parseBlocks(text))
+function blocksAndLinks(text: string, mindMap = false): { blocks: BlockRow[]; links: LinkRow[]; lineToBlock: Map<number, number> } {
+    const blocks = flatten(parseBlocks(text), mindMap)
     const lineToBlock = new Map<number, number>()
     for (const b of blocks) {
         for (let line = b.startLine; line <= b.endLine; line++) lineToBlock.set(line, b.localId)
@@ -323,12 +353,22 @@ export interface DeriveOptions {
      * other links stay so a rename rewrites them; the views that show links leave them out.
      */
     template?: boolean
+    /**
+     * The document is a [[Mind Map]] (`mindmap: true` in its Frontmatter, ADR 0238), so a written id
+     * at the end of a bullet's first line (` ^k3j9a`, or a run of them) is the map's name for the
+     * bullet and not its words. Each bullet's and task's label, each task's text and what Search
+     * reads leave it out, so no view that shows words from the index shows an id. A block's own
+     * `text` and its lines stay as written. On any other document the same letters are a person's
+     * text and are kept.
+     */
+    mindMap?: boolean
 }
 
 /** Derive the index rows for a single document's text. Pure. */
 export function deriveDoc(text: string, options: DeriveOptions = {}): DerivedRows {
-    if (options.template) return deriveTemplate(text)
-    const { blocks, links, lineToBlock } = blocksAndLinks(text)
+    const mindMap = options.mindMap === true
+    if (options.template) return deriveTemplate(text, mindMap)
+    const { blocks, links, lineToBlock } = blocksAndLinks(text, mindMap)
 
     // Scanning for fences costs a regex per line of the document, so it is worth deciding
     // whether there is anything to exclude first. Most documents hold no tasks at all, and on
@@ -367,15 +407,24 @@ export function deriveDoc(text: string, options: DeriveOptions = {}): DerivedRow
         tasks,
         taskConcepts: deriveTaskConcepts(blocks, links, taskBlocks),
         ...maps,
-        searchText: withoutInlineHtmlTags(blocks, withoutExtensionFences(text, blocks, lineToBlock, maps.searchText)),
+        searchText: searchTextOf(text, blocks, lineToBlock, maps.searchText, mindMap),
     }
+}
+
+/**
+ * What search reads for each block where that is not the block's text: `fromMaps` (a Map Block's
+ * names), then without an extension's fence, an Inline HTML tag, or a Mind Map's written id.
+ */
+function searchTextOf(text: string, blocks: readonly BlockRow[], lineToBlock: ReadonlyMap<number, number>, fromMaps: Map<number, string>, mindMap: boolean): Map<number, string> {
+    const read = withoutInlineHtmlTags(blocks, withoutExtensionFences(text, blocks, lineToBlock, fromMaps))
+    return mindMap ? withoutWrittenIds(blocks, read) : read
 }
 
 /** A variable's opening braces in a link target: `[[{{date}}]]` names no concept until copied. */
 const VARIABLE_IN_TARGET = /\{\{/
 
-function deriveTemplate(text: string): DerivedRows {
-    const { blocks, links, lineToBlock } = blocksAndLinks(text)
+function deriveTemplate(text: string, mindMap: boolean): DerivedRows {
+    const { blocks, links, lineToBlock } = blocksAndLinks(text, mindMap)
     // The map rows are dropped, but the search text keeps reading a Map Block's names instead of
     // its coordinates, as it does for every document.
     const maps = deriveMaps(text, blocks, links, lineToBlock)
@@ -386,7 +435,7 @@ function deriveTemplate(text: string): DerivedRows {
         taskConcepts: [],
         mapItems: [],
         mapConcepts: [],
-        searchText: withoutInlineHtmlTags(blocks, withoutExtensionFences(text, blocks, lineToBlock, maps.searchText)),
+        searchText: searchTextOf(text, blocks, lineToBlock, maps.searchText, mindMap),
     }
 }
 
@@ -427,6 +476,21 @@ function withoutInlineHtmlTags(blocks: readonly BlockRow[], searchText: Map<numb
         const read = searchText.get(block.localId) ?? block.text
         if (!mayHoldInlineHtml(read)) continue
         const stripped = withoutInlineHtml(read)
+        if (stripped !== read) searchText.set(block.localId, stripped)
+    }
+    return searchText
+}
+
+/**
+ * What search and Semantic Search read for a bullet or task of a [[Mind Map]] that ends with a
+ * written id: its text without the id, as its label is ({@link mindMapLabel}), so a result shows
+ * the bullet's words and an id's letters find nothing. Added to what came before, block by block.
+ */
+function withoutWrittenIds(blocks: readonly BlockRow[], searchText: Map<number, string>): Map<number, string> {
+    for (const block of blocks) {
+        if (!isBulletKind(block.kind)) continue
+        const read = searchText.get(block.localId) ?? block.text
+        const stripped = withoutWrittenId(read)
         if (stripped !== read) searchText.set(block.localId, stripped)
     }
     return searchText

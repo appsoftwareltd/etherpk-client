@@ -3,7 +3,7 @@
     "version": "1.17.0",
     "mcpName": "io.github.appsoftwareltd/etherpk",
     "license": "Elastic-2.0",
-    "description": "EtherPK Headless Client: an MCP server over a synced knowledge graph, run beside the agent on the user's own machine.",
+    "description": "EtherPK Headless Client: an MCP server over a knowledge graph, run beside the agent on your own device, and the Git Bridge, which runs your installed Git for EtherPK in your browser.",
     "type": "module",
     "private": false,
     "bin": {
@@ -11,7 +11,8 @@
     },
     "files": [
         "bin",
-        "dist"
+        "dist",
+        "THIRD-PARTY-NOTICES.md"
     ],
     "scripts": {
         "client-tsconfig": "pnpm --dir ../client exec svelte-kit sync",
@@ -42,6 +43,7 @@
         "mermaid": "^11.16.1",
         "mustache": "4.2.0",
         "playwright-core": "1.59.1",
+        "ws": "^8.21.0",
         "y-protocols": "1.0.7",
         "yaml": "^2.9.0",
         "yjs": "13.6.31",
@@ -55,6 +57,8 @@
         "@appsoftwareltd/etherpk-themes": "workspace:*",
         "@codemirror/view": "^6.43.0",
         "@types/node": "^25.6.0",
+        "@types/ws": "^8.18.1",
+        "fast-check": "^4.9.0",
         "typescript": "^6.0.2",
         "vite": "^8.3.3",
         "vitest": "^4.1.12"

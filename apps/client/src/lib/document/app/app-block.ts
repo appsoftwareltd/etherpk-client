@@ -25,6 +25,16 @@ export const APP_HEIGHT_MAX = 2000
 /** The height a frame has until its app has said how tall it is. */
 export const APP_HEIGHT_DEFAULT = 320
 
+/**
+ * How a frame follows the height its app reports, where the app names none: at most one change every
+ * {@link APP_HEIGHT_EVERY_MS}, and after more than {@link APP_HEIGHT_CHANGES_MAX} changes within
+ * {@link APP_HEIGHT_WINDOW_MS} the frame stays as it is until the app starts again. The editor's widget
+ * applies the rule, and the Headless Client's `app check` predicts it.
+ */
+export const APP_HEIGHT_EVERY_MS = 150
+export const APP_HEIGHT_CHANGES_MAX = 8
+export const APP_HEIGHT_WINDOW_MS = 10_000
+
 /** How many libraries one app may import, and how large each may be. */
 export const APP_IMPORTS_MAX = 16
 export const APP_IMPORT_MAX_BYTES = 4 * 1024 * 1024

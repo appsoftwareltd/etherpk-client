@@ -13,6 +13,7 @@
      * document has taken since is left, with a field in its row for the name to restore it under:
      * a restore never merges two documents.
      */
+    import { conceptView } from "#lib/document/open-concept.js";
     import { onMount } from "svelte";
 
     import FilterInput from "#lib/components/FilterInput.svelte";
@@ -420,7 +421,7 @@
                 {outcome.text}
                 {#if outcome.open}
                     {@const target = outcome.open}
-                    <button type="button" class="gk-link ml-1" onclick={() => getActiveLayoutController().openView({ kind: "document", target })} data-testid="deleted-items-open">Open it</button>
+                    <button type="button" class="gk-link ml-1" onclick={() => getActiveLayoutController().openView(conceptView(target))} data-testid="deleted-items-open">Open it</button>
                 {/if}
             </p>
         {/if}
@@ -456,7 +457,7 @@
                                 {#each links as concept, at (concept)}{#if at > 0}, {/if}{#if concept === "Quick notes"}Quick notes{:else}<button
                                             type="button"
                                             class="gk-link"
-                                            onclick={() => getActiveLayoutController().openView({ kind: "document", target: concept })}>{concept}</button
+                                            onclick={() => getActiveLayoutController().openView(conceptView(concept))}>{concept}</button
                                         >{/if}{/each}
                             </p>
                         {/if}

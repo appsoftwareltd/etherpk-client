@@ -790,9 +790,13 @@ const theme = EditorView.baseTheme({
     // row its characters would have started). `pre` keeps its leading spaces from collapsing or
     // wrapping; `text-indent: 0` because the property inherits into the positioned box.
     '.cm-line-prefix': { position: 'absolute', left: '0', whiteSpace: 'pre', textIndent: '0' },
-    // A continuation line's indent sits one gutter in, where its in-flow spaces used to start, so a
-    // caret resolved against the prefix's right edge lands on the content column.
-    '.cm-line-prefix--indent': { left: CONTENT_GUTTER },
+    // A continuation line's indent ends at the line's content column, so a caret resolved against the
+    // prefix's right edge lands there: on an empty continuation line that is where the caret is drawn,
+    // and where the first letter typed goes. The column is the bullet's indent, its `- ` and the gutter
+    // (`proseTextTerms`), and the indent is two spaces where the bullet has `- `, so it starts a gutter
+    // in and then the difference between a dash and a space. Without that difference the caret stood
+    // short of the column by it, which an editor as wide as its text (a Mind Map's Node) cut off.
+    '.cm-line-prefix--indent': { left: `calc(${CONTENT_GUTTER} + ${PUBLISHED_UNITS.dash} - ${PUBLISHED_UNITS.space})` },
 })
 
 /** The content-column clamp augmentation (ADR 0020). Mounted in DocumentView alongside the others. */

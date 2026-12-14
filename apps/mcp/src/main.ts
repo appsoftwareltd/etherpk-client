@@ -12,6 +12,8 @@
  *   etherpk-mcp publish (--graph <id or name> | --folder <path>) --publication <id> [--out <dir> | --github <owner/name[#branch]> | --dry-run] [--replace]
  *   etherpk-mcp diagrams setup | status
  *
+ * `etherpk-mcp git` is not here: bin/etherpk-mcp.js loads the Git Bridge's own entry for it.
+ *
  * One config file holds a login per Sync Server (ADR 0075). `--sync-server` names the one a
  * command means and may be left out while there is only one login.
  *
@@ -27,7 +29,7 @@ import { createInterface } from 'node:readline/promises'
 import { hostname } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { unlink } from 'node:fs/promises'
+import { readFile, unlink } from 'node:fs/promises'
 
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -85,7 +87,9 @@ import {
 } from './login'
 import { agentSetupLine, loginSummary, SWITCHING_TO_RECOVERY_CODE } from './login-summary'
 import { createMcpServer } from './mcp-server'
-import { chromiumStartFailure, chromiumStatus, setupDiagrams } from './diagrams'
+import { anyError, appInputs, checkApp, describeReport, previewPage, readInput, reportsJson } from './app-check'
+import { browserLogErrors, chromiumStartFailure, chromiumStatus, launchChromium, setupDiagrams } from './diagrams'
+import { servePage } from './page-server'
 import {
     defaultPublishFoldersPath,
     parseRepositoryArgument,
@@ -117,7 +121,7 @@ nameThisClient({ kind: 'headless', version: VERSION })
  */
 const CMD = /[\\/]_npx[\\/]/.test(process.argv[1] ?? '') ? 'npx @appsoftwareltd/etherpk-mcp' : 'etherpk-mcp'
 
-const USAGE = `etherpk-mcp - EtherPK Headless Client (an MCP server over one synced graph)
+const USAGE = `etherpk-mcp - EtherPK Headless Client (an MCP server over one graph, and the Git Bridge)
 
   ${CMD} login --sync-server <url> [--code <Agent Setup Code>] [--recovery-code]
       Sign in this device as one of your account's devices. Create an Agent Setup Code in EtherPK
@@ -195,6 +199,21 @@ const USAGE = `etherpk-mcp - EtherPK Headless Client (an MCP server over one syn
   ${CMD} diagrams status
       Which browser a publish would use, if any, and whether it starts from this terminal. An agent's
       publish runs in the graph's background process, with the environment of the agent that started it.
+  ${CMD} app check <file | -> [--folder <path>] [--out <dir>] [--json]
+      Check an app before a person sees it. The file is a document (.md), whose every app block is
+      checked, or the HTML of one app block; - reads the block from standard input. Says what the
+      frame an app runs in will refuse (storage, the network, files from web addresses), then runs
+      each app as EtherPK does, in the light and dark theme, 1100 and 390 pixels wide, and says
+      which scripts failed, what was refused, and whether its height will hold. Running needs the
+      browser "diagrams setup" installs. --folder is the graph's folder, for libraries the app
+      imports from assets/ (by default they are read beside the file). --out writes a screenshot
+      of each run into a folder. Exits with 1 when an app has an error.
+  ${CMD} app preview <file> [--folder <path>]
+      Serve the file's apps on this device, each in a frame as EtherPK runs it, with a switch
+      between the light and dark theme, until Ctrl+C. Open the address it prints in a browser.
+  ${CMD} git <folder>...
+      Start the Git Bridge, so that EtherPK in your browser can commit, switch branch, pull and
+      push in the folders you name. The Git Bridge needs no login and no agent. "git --help" says more.
 
 This machine can hold logins for several Sync Servers at once. The --sync-server flag says
 which one a command means, and can be left out while there is only one. The config file is
@@ -203,6 +222,7 @@ ETHERPK_MCP_CONFIG) - cached graphs live under ~/.cache/etherpk/mcp (override wi
 ETHERPK_MCP_CACHE_DIR). ETHERPK_MCP_SECRETS=file keeps tokens and Encryption Keys in the config file
 even where there is a keychain.
 Docs: https://docs.etherpk.com/using-ai-agents-with-your-notes
+Apps: https://docs.etherpk.com/interactive-apps
 `
 
 function fail(message: string): never {
@@ -627,6 +647,39 @@ async function diagramsCommand(what: string | undefined): Promise<void> {
         }
         default:
             fail(`diagrams needs one of: setup, status.\n\n${USAGE}`)
+    }
+}
+
+/**
+ * `app check` and `app preview` (app-check.ts): run an App Block as EtherPK runs it, so an agent can
+ * test an app before a person sees it. Neither needs a sign-in or a graph host.
+ */
+async function appCommand(what: string | undefined, file: string | undefined, args: { folder?: string; out?: string; json?: boolean }): Promise<void> {
+    if ((what !== 'check' && what !== 'preview') || !file) fail(`app needs check or preview, then a file.\n\n${USAGE}`)
+    const inputs = appInputs(file, await readInput(file), args.folder)
+    if (inputs.length === 0) fail(`${file} has no app block. An app block is a fenced block marked app.`)
+    if (what === 'preview') {
+        if (file === '-') fail('app preview needs a file, so that it can read the file again when you reload the page.')
+        const { server, origin } = await servePage(async () => previewPage(appInputs(file, await readFile(file, 'utf8'), args.folder)), new Map())
+        console.log(`Serving ${inputs.length === 1 ? 'the app' : `${inputs.length} apps`} at ${origin}/page.html on this device only. Reload the page after you change the file. Press Ctrl+C to stop.`)
+        await new Promise<void>((done) => process.once('SIGINT', () => server.close(() => done())))
+        return
+    }
+    let browser: Awaited<ReturnType<typeof launchChromium>> = null
+    let browserNote: string | null = null
+    try {
+        browser = await launchChromium(process.env)
+        if (!browser) browserNote = `Not run: no browser is set up. Run ${CMD} diagrams setup once, or set ETHERPK_CHROMIUM, to run apps as well.`
+    } catch (error) {
+        browserNote = `Not run: the browser did not start.\n${browserLogErrors(error instanceof Error ? error.message : String(error))}`
+    }
+    try {
+        const reports = []
+        for (const input of inputs) reports.push(await checkApp(input, browser, args.out))
+        console.log(args.json ? reportsJson(reports) : reports.map((report) => describeReport(report, browserNote)).join('\n\n'))
+        if (anyError(reports)) process.exitCode = 1
+    } finally {
+        await browser?.close()
     }
 }
 
@@ -1276,6 +1329,8 @@ async function main(): Promise<void> {
             return publishCommand(values)
         case 'diagrams':
             return diagramsCommand(positionals[1])
+        case 'app':
+            return appCommand(positionals[1], positionals[2], values)
         default:
             fail(`Unknown command "${command}".\n\n${USAGE}`)
     }

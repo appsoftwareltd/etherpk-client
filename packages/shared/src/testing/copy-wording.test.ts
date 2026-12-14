@@ -171,7 +171,7 @@ describe('findCopyViolations', () => {
     // without it is clean: the patterns neither miss their own name nor match plain words.
     it('finds each retired name in any sentence, and nothing in the sentence without it', () => {
         const frames = ['Open %s to see them.', 'The %s is on the left', '%s', 'under "%s", choose one', 'see (%s).']
-        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good']
+        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good', 'Git Helper']
         expect(names.length).toBeGreaterThanOrEqual(RETIRED_TERMS.length - 1)
         for (const frame of frames) {
             expect(rules(frame.replace('%s', 'the page'), 'Page.md'), frame).toEqual([])

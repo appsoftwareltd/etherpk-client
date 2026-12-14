@@ -176,6 +176,18 @@ button:not(:disabled),
     --gk-text-danger: #b91c1c;
     /* Warning text (amber-800): 7.1:1 on surface-0, and at least 4.5:1 on the warning surface. */
     --gk-text-warning: #92400e;
+    /* Success text (green-800): 7.1:1 on surface-0, and at least 4.5:1 on the success surface. A file
+       Git does not have yet takes it, as a changed one takes the warning's (ADR 0203). */
+    --gk-text-success: #166534;
+    /* The lanes of the Commit History (ADR 0203), and nothing else: lines and dots, never text. The
+       first is the checked-out branch's. Each is at least 3:1 on surfaces 0 to 2. */
+    --gk-commit-lane-1: var(--gk-accent);
+    --gk-commit-lane-2: #15803d;
+    --gk-commit-lane-3: #b45309;
+    --gk-commit-lane-4: #7c3aed;
+    --gk-commit-lane-5: #0f766e;
+    --gk-commit-lane-6: #db2777;
+    --gk-commit-lane-7: #737373;
     /* Code tokens (code-token-styles.ts), each at least 4.5:1 on the code panel (a 10% grey wash
        over the surface): the hues of the original palette, deepened until they read as text. */
     --gk-code-keyword: #067a55;
@@ -242,6 +254,13 @@ html.dark {
     --gk-danger-hover: rgba(69, 10, 10, 0.3);
     --gk-text-danger: #fca5a5;
     --gk-text-warning: #fcd34d;
+    --gk-text-success: #86efac;
+    --gk-commit-lane-2: #4ade80;
+    --gk-commit-lane-3: #fbbf24;
+    --gk-commit-lane-4: #a78bfa;
+    --gk-commit-lane-5: #2dd4bf;
+    --gk-commit-lane-6: #f472b6;
+    --gk-commit-lane-7: #a3a3a3;
     /* The same hues lifted for the dark code panel, each at least 4.5:1 on it. Without these the
        light-theme fallbacks applied here too, and numbers read at 2.1:1. */
     --gk-code-keyword: #3dc99a;

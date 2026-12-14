@@ -55,6 +55,10 @@ describe('readExtensionPackage', () => {
         expect(errorsOf(graphView({ id, views: [] }))).toContain('"etherpk.id" must be lowercase letters, digits and hyphens, starting with a letter.')
     })
 
+    it.each(['git', 'plain', 'document', 'publish', 'layout', 'search'])('refuses the id %j, which is a part of EtherPK\'s own Commands', (id) => {
+        expect(errorsOf(graphView({ id, views: [] }))).toContain(`"etherpk.id" is "${id}", which EtherPK's own Commands begin with. Choose another id.`)
+    })
+
     it.each(['displayName', 'publisher', 'main'])('refuses an empty %s', (key) => {
         expect(errorsOf(graphView({ [key]: ' ' }))).toContain(`"etherpk.${key}" must be a non-empty string.`)
     })

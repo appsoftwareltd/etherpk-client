@@ -35,6 +35,21 @@ export function labelOf(tab: HTMLElement): string {
     return (tab.querySelector('.dv-default-tab-content')?.textContent ?? tab.textContent ?? '').trim()
 }
 
+/**
+ * The panel the tab `tab` stands for, among the `panels` of its [[Pane]]: the one whose label the
+ * tab reads. Two tabs of one Pane can read the same, as a page's tab and the tab of its Mind Map
+ * do. They are then told apart by their order, which is the same in the strip as in the Pane's
+ * panels: the first tab with a label is the first panel with it.
+ */
+export function panelOfTab<P>(tab: HTMLElement, panels: readonly P[], labelsOf: (panel: P) => readonly (string | undefined)[]): P | undefined {
+    const label = labelOf(tab)
+    const named = panels.filter((panel) => labelsOf(panel).includes(label))
+    if (named.length < 2) return named[0]
+    const strip = tab.closest('.dv-tabs-container') ?? tab.parentElement
+    const alike = [...(strip?.querySelectorAll<HTMLElement>('.dv-tab') ?? [])].filter((each) => labelOf(each) === label)
+    return named[Math.max(0, alike.indexOf(tab))] ?? named[0]
+}
+
 export function installTabContextMenu(container: HTMLElement, targetForTab: TargetForTab): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined
     let start: { x: number; y: number } | null = null

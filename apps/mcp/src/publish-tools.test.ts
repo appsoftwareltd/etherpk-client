@@ -240,6 +240,28 @@ describe.each(backends)('%s backend', (_name, openGraph) => {
         expect(existsSync(join(site, 'handbook.html'))).toBe(false)
     })
 
+    it('publishes a mind map with its Nodes’ icons drawn in the picture, from the table of icons its bundle carries', async () => {
+        const g = await graph('g-pub-icons')
+        const { host, env, dir } = await hostFor()
+        await createPublication(g, { title: 'Docs', home: 'Shop' }, host)
+        await g.store.createPage('Shop', ['- Shop ^s1111', '  - Orders ^d1111', '  - Later ^l1111', '', '```mindmap.map', '- {icon: d1111, v: 1, name: database}', '- {icon: l1111, v: 1, name: an-icon-of-a-later-build}', '```'].join('\n'))
+        await g.settle()
+        await setFrontmatter(g, { concept: 'Shop', patch: { mindmap: true, public: true, publications: ['docs'] } })
+        const site = join(dir, 'site')
+        await writePublishFolders(env.ETHERPK_MCP_PUBLISH_CONFIG!, withPublishFolder({ folders: {} }, publishGraphKey(g.backend, g.graphId), 'docs', site))
+        expect((await publish(g, { id: 'docs' }, host)).ok).toBe(true)
+        const html = await readFile(join(site, 'index.html'), 'utf8')
+        expect(html).toContain('<figure class="mind-map">')
+        // The database's first path, drawn as a line: Orders is its icon, with its word under it.
+        expect(html).toContain('stroke-linejoin="round"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/>')
+        expect(html).toContain('>Orders</tspan>')
+        // A name the table lacks: a Node of words.
+        expect(html).toContain('>Later</tspan>')
+        // The block and the ids stay out of the page's text.
+        expect(html).not.toContain('an-icon-of-a-later-build')
+        expect(html).not.toContain('d1111')
+    })
+
     // A Publish Repository (ADR 0152): only the person's own command commits to it, with the token
     // in ETHERPK_GITHUB_TOKEN. GitHub is the in-memory fake the Client's tests use.
     describe('a publication that publishes to a GitHub repository', () => {

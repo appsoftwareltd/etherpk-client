@@ -311,6 +311,8 @@ function cut(text: string, from: number, to: number): string {
  */
 export function normaliseWords(markdown: string): string {
     return markdown
+        // A written id a Mind Map gives a bullet (` ^k3j9a`, ADR 0238) is no part of its words.
+        .replace(/ \^[a-z0-9]{5}[ \t]*$/m, '')
         .normalize('NFC')
         .replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, '$1 $2')
         .replace(/\[\[|\]\]/g, '')

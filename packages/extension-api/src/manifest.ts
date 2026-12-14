@@ -211,6 +211,11 @@ export interface ExtensionPackage {
 export type ReadExtensionPackageResult = { ok: true; extension: ExtensionPackage } | { ok: false; errors: string[] }
 
 const NAME = /^[a-z][a-z0-9-]*$/
+/**
+ * The words EtherPK's own Commands begin with. An extension's Commands begin with its id, so an id
+ * that is one of these would name Commands of the Client's as its own.
+ */
+const CLIENT_COMMAND_WORDS: ReadonlySet<string> = new Set(['agents', 'backlinks', 'bookmarks', 'chats', 'document', 'editor', 'etherpk', 'extensions', 'git', 'graph', 'help', 'index', 'input', 'journal', 'layout', 'mirror', 'navigation', 'plain', 'protection', 'publish', 'search', 'settings', 'sidebar', 'spelling', 'tabs', 'tasks', 'theme', 'today', 'workspace'])
 const VERSION = /^\d+\.\d+\.\d+$/
 const REGIONS: readonly ViewRegion[] = ['main', 'left-sidebar', 'right-sidebar']
 /** The longest an icon's markup may be: a 16 by 16 picture needs a few hundred characters. */
@@ -239,6 +244,7 @@ export function readExtensionPackage(packageJson: unknown): ReadExtensionPackage
 
     const id = field.id
     if (typeof id !== 'string' || !NAME.test(id)) errors.push('"etherpk.id" must be lowercase letters, digits and hyphens, starting with a letter.')
+    else if (CLIENT_COMMAND_WORDS.has(id)) errors.push(`"etherpk.id" is "${id}", which EtherPK's own Commands begin with. Choose another id.`)
     const ownId = typeof id === 'string' ? id : ''
     for (const key of ['displayName', 'publisher', 'main'] as const) {
         if (typeof field[key] !== 'string' || (field[key] as string).trim() === '') errors.push(`"etherpk.${key}" must be a non-empty string.`)

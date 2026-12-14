@@ -85,10 +85,19 @@
         return () => observer.disconnect();
     };
 
+    /**
+     * The picture's address as a value. The effect below reads this and not the prop: a prop is
+     * read through whatever the parent computed it from, so the effect would run again whenever the
+     * quoted line was read again with the same address (its width hint changed, a word beside it was
+     * typed), and take the picture away to load it once more. A derived value tells its readers only
+     * when it is another address.
+     */
+    const address = $derived(url);
+
     // Resolving the bytes is a genuine external effect, and it has to re-run when the panel
     // re-points this slot at a different image.
     $effect(() => {
-        const target = url;
+        const target = address;
         src = null;
         loaded = false;
         broken = false;
@@ -134,7 +143,7 @@
         {#if ref}<AssetActions {ref} canDownload={false} size={16} />{/if}
     </span>
 {:else}
-    <span class="figure" data-testid="reference-image" {@attach assetMenu} {@attach measureRoom}>
+    <span class="figure" data-testid="reference-image" style:max-width={maxWidth === undefined ? null : `min(${maxWidth}px, 100%)`} {@attach assetMenu} {@attach measureRoom}>
         {#if !loaded}
             <!-- Holds the row open while the bytes arrive, so the panel does not jump when they
                  do. No remembered footprint to reserve here: unlike the editor, nothing collapses
@@ -172,7 +181,9 @@
 <style>
     /* Shrink-to-fit around the picture, so the overlay's corner is the picture's corner. The
        containing block is the reference card, which has a definite width, so the image's
-       `max-width: 100%` resolves against that. `touch-action` / `user-select` are what the
+       `max-width: 100%` resolves against that. A picture given a width has it on this box too: a
+       box sized to its content takes the file's width, not the width the picture is drawn at, and
+       the overlay then stood beside a picture drawn narrower than its file. `touch-action` / `user-select` are what the
        long-press contract asks for, or iOS Safari's callout takes the gesture first. */
     .figure {
         position: relative;

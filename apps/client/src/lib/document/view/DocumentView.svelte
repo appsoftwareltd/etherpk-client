@@ -64,6 +64,7 @@
     import { editorWaits, endTextWait as textWaitOver, waitingForText as editorWaitsForText } from './text-arriving'
     import { caretBesideFence } from './augmentations/interactive-fence'
     import { lineMenuActions } from './augmentations/link-actions'
+    import { guardsWrittenIds } from './augmentations/written-id'
     import { commandBeingTyped, commandMenuOpen, resumeCommand } from './augmentations/slash-complete'
     import { frontmatterIdentityTick } from './augmentations/frontmatter'
     import { carrySpellCheck, spellCheckChanged } from './augmentations/spell-check'
@@ -115,6 +116,9 @@
         oncaret,
         source: sourceProp,
         oneBlock: oneBlockProp,
+        oneBlockBreaks: oneBlockBreaksProp = false,
+        guardWrittenIds: guardWrittenIdsProp = false,
+        popoversOverPage: popoversOverPageProp = false,
         inDialog: inDialogProp = false,
     }: {
         view: ViewRef
@@ -169,10 +173,20 @@
         source?: EditorDocument
         /**
          * Embedded only: the editor holds one Block (`one-block.ts`, ADR 0224), such as the Question
-         * of a Flashcard. Enter calls this, the host's move to its next field, and writes nothing;
-         * Shift+Enter still adds a Continuation Line.
+         * of a Flashcard. Enter calls this, the host's move to its next field, and writes nothing,
+         * and so does Shift+Enter, unless `oneBlockBreaks`.
          */
         oneBlock?: () => void
+        /** With `oneBlock`: Shift+Enter adds a Continuation Line. A Mind Map's Node editor. */
+        oneBlockBreaks?: boolean
+        /** Embedded only: hide a Mind Map's written ids and keep the caret out of them (`written-id.ts`): a Node's editor. */
+        guardWrittenIds?: boolean
+        /**
+         * Embedded only: the editor's popovers are held by the page and bounded by the window
+         * (`popoversOverPage`, `popover-menu.ts`), for an editor in a box too small to hold one and
+         * drawn under a transform: a Mind Map's Node editor.
+         */
+        popoversOverPage?: boolean
         /**
          * Whether this View is on screen (view-visibility.ts), which every presenter passes, and a
          * Kanban Board passes on to its Task Detail. The editor is told (editor-on-screen.ts), so a
@@ -456,7 +470,8 @@
     function editorLineAt(x: number, y: number): EditorLine | undefined {
         const cm = editor?.view
         const pos = cm?.posAtCoords({ x, y })
-        if (!cm || pos === null || pos === undefined) return undefined
+        // A Mind Map's Node editor gives a menu no line, and so none of the line's rows: its line is a Node.
+        if (!cm || pos === null || pos === undefined || guardsWrittenIds(cm.state)) return undefined
         const line = cm.state.doc.lineAt(pos)
         return { concept: view.target, panelId, line: line.number, text: line.text }
     }
@@ -1377,6 +1392,7 @@
      * not the target's document.
      */
     function targetServices(): Pick<EditorExtensionServices, 'document' | 'bookmarks' | 'wikilinksEdited' | 'blockMenu'> {
+        const nodeEditor = untrack(() => embeddedProp && guardWrittenIdsProp)
         // A held draft has the line menu alone, with its rows about the words: Paste and spelling.
         // In a dialog they act on the editor the person is in (`bookmarkEditorFor`), not on the target's document.
         if (source) return inDialog ? { bookmarks: { lineMenu: (line, x, y, rows, above) => openContextMenu({ kind: 'line', concept: view.target, panelId, line: line.number, text: line.text, ...(rows ? { rows } : {}) }, x, y, { above }) } } : {}
@@ -1389,7 +1405,9 @@
             blockMenu: (line, x, y, touch) =>
                 openContextMenu({ kind: 'block', concept: view.target, panelId, line: line.number, text: line.text, touch }, x, y),
             bookmarks: {
-                lineMenu: (line, x, y, rows, above) => {
+                // A Mind Map's Node editor has no line menu: a Bookmark marks a place in a document, and
+                // the map has none. A right-click in the Node's words is the browser's, with its Copy and Paste.
+                lineMenu: nodeEditor ? undefined : (line, x, y, rows, above) => {
                     // The buttons after the line's links that are about the whole line (Flashcards'),
                     // offered anywhere on it, as a task's rows are (`link-actions.ts`).
                     const actions = !rows && editor ? lineMenuActions(editor.view, line.number) : []
@@ -1668,6 +1686,9 @@
                 textArriving: waitsForText,
                 inDialog,
                 oneBlock: oneBlockField,
+                oneBlockBreaks: untrack(() => oneBlockBreaksProp),
+                guardWrittenIds: untrack(() => embeddedProp && guardWrittenIdsProp),
+                popoversOverPage: untrack(() => embeddedProp && popoversOverPageProp),
             })],
         })
         // Command Menu handlers reach this editor through the active-view accessor. An embedded

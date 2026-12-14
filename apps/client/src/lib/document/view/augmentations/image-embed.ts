@@ -78,7 +78,7 @@ import {
     selectedImageLine,
 } from './image-select'
 import { actionButtonTheme, buildActionCluster } from './inline-actions'
-import { HANDLE_INSIDE_MIN, MIN_DISPLAY_WIDTH, attachResizeHandle, displayWidthChange, resizeHandleTheme } from './resize-handle'
+import { HANDLE_INSIDE_MIN, MIN_DISPLAY_WIDTH, attachResizeHandle, displayWidthChange, resizeHandleTheme, screenScale, widestHere } from './resize-handle'
 import { isProtectedDocumentFacet } from './protected-document'
 import { drawnWithoutKeyboard, lineRevealed, revealInputsChanged, revealedLines } from './reveal-policy'
 import { isBulletImageLine, isImageLine, parseImageLine } from '../../image-line'
@@ -856,16 +856,35 @@ class ImageWidget extends WidgetType {
         if (!root.isConnected) return
         const cs = getComputedStyle(root)
         const margin = (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0)
-        const height = Math.round(root.getBoundingClientRect().height + margin)
+        // The footprint is in the picture's own px, which is what the held line's CSS is in: the
+        // screen's measure is divided by the scale the editor is drawn at (a zoomed Mind Map's).
+        const scale = screenScale(img)
+        const height = Math.round(root.getBoundingClientRect().height / scale + margin)
         const imgBox = img.getBoundingClientRect()
-        const width = Math.round(imgBox.width)
+        const width = Math.round(imgBox.width / scale)
         const lineEl = root.closest('.cm-line')
-        const left = lineEl ? Math.round(imgBox.left - lineEl.getBoundingClientRect().left) : 0
+        const left = lineEl ? Math.round((imgBox.left - lineEl.getBoundingClientRect().left) / scale) : 0
         if (height <= 0) return
         // Kept for the next session too, unless the reference is protected text (a [[Protected
         // Document]] must leave no plaintext behind) or cannot outlive this session.
         const persist = persistableImageUrl(this.url) && !view.state.facet(isProtectedDocumentFacet)()
-        activeImageFootprints().remember(imageKey(this.url, this.maxWidth, this.maxHeight), { width, height, left }, { persist })
+        activeImageFootprints().remember(this.footprintKey(view, root), { width, height, left }, { persist })
+    }
+
+    /**
+     * The key the picture's footprint is kept under: its address at the size its line asks for now.
+     * Read from the line, not from this widget: CodeMirror keeps a picture's DOM, and what watches it,
+     * when only the size hint changes (`updateDOM`), so the widget that built them holds the hint the
+     * line had then. A footprint filed under that would be the old size's.
+     */
+    private footprintKey(view: EditorView, root: HTMLElement): string {
+        try {
+            const key = imageKeyOn(view.state.doc.lineAt(view.posAtDOM(root)).text)
+            if (key !== null) return key
+        } catch {
+            // The widget has left the document: the size it was built with is all there is.
+        }
+        return imageKey(this.url, this.maxWidth, this.maxHeight)
     }
 
     /**
@@ -892,7 +911,7 @@ class ImageWidget extends WidgetType {
                 : attachResizeHandle(view, wrap, img, {
                       title: 'Drag to resize. Double-click for the original size.',
                       // A picture is never enlarged, so a width past its own would write a number it cannot show.
-                      limits: () => ({ narrowest: MIN_DISPLAY_WIDTH, widest: Math.min(img.naturalWidth || img.getBoundingClientRect().width, columnWidth(wrap, img)) }),
+                      limits: () => ({ narrowest: MIN_DISPLAY_WIDTH, widest: Math.min(img.naturalWidth || img.offsetWidth, widestHere(wrap) ?? columnWidth(wrap, img)) }),
                       commit: (width) => {
                           // Read the line live from the widget's DOM, as the click handler does: CM reuses
                           // the DOM across edits above it, so an offset kept from building it goes stale.
@@ -915,6 +934,12 @@ class ImageWidget extends WidgetType {
             wrap.style.setProperty('--gk-image-gap-bottom', `${Math.max(0, wrap.clientHeight - (img.offsetTop + img.offsetHeight))}px`)
             wrap.classList.toggle('cm-md-image--small', Math.min(img.offsetWidth, img.offsetHeight) < HANDLE_INSIDE_MIN)
             wrap.style.setProperty('--gk-actions-right', `${actionsRight(wrap, img, actions, gap)}px`)
+            // The size the picture is drawn at now is the size its line is held open at when the caret
+            // comes onto it. Kept true here, at every change of the picture's box: a footprint taken
+            // once, as the picture decoded, is the width the editor had then, and an editor that is
+            // moved and sized after that (a Node's, on a Mind Map) held a place of another size. Not
+            // during a drag of the handle, whose width is not written yet.
+            if (!wrap.classList.contains('cm-md-resizing')) this.recordFootprint(view, root, img)
         }
         trackImageBox()
         // Fires once on observe and again whenever a box reflows, so the overlays never drift off
@@ -1084,11 +1109,16 @@ function trackHover(wrap: HTMLElement, actions: HTMLElement, parts: readonly (HT
     })
 }
 
-/** The width (px) the picture may take: from its left edge to the right of its line's text column. */
+/**
+ * The width the picture may take, in its own px: from its left edge to the right of its line's text
+ * column. The boxes are measured on the screen, so the distance is divided by the scale they are
+ * drawn at ({@link screenScale}): an editor on a zoomed Mind Map is not at the screen's.
+ */
 function columnWidth(wrap: HTMLElement, img: HTMLImageElement): number {
     const column = wrap.closest('.cm-line') ?? wrap
-    const right = column.getBoundingClientRect().right - (parseFloat(getComputedStyle(column).paddingRight) || 0)
-    return right - img.getBoundingClientRect().left
+    const scale = screenScale(img)
+    const right = column.getBoundingClientRect().right / scale - (parseFloat(getComputedStyle(column).paddingRight) || 0)
+    return right - img.getBoundingClientRect().left / scale
 }
 
 /**
@@ -1114,7 +1144,7 @@ function widgetLineFrom(view: EditorView, root: Element): { lineFrom: number } |
  */
 function actionsRight(wrap: HTMLElement, img: HTMLImageElement, actions: HTMLElement, gap: number): number {
     // A bullet image's wrap hugs it, so the room beside it is its line's.
-    const room = columnWidth(wrap, img) - img.getBoundingClientRect().width
+    const room = columnWidth(wrap, img) - img.offsetWidth
     return gap + overlayRightOffset(img.offsetWidth, actions.offsetWidth + OVERLAY_INSET * 2, room)
 }
 

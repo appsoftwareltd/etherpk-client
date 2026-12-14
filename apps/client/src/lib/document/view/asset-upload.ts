@@ -163,8 +163,10 @@ function landNext(landing: Landing, asset: SavedAsset, index: number, files: rea
     const { at, placeAt } = whereNext(landing, held, index, live)
     landing.pos = at
     landing.target = live.view
-    if (place) place(landing.target, asset, index)
-    else insertFollowing(landing, asset, index, placeAt)
+    // A place of the host's own says when it had nowhere to put the file, which is then reported as any unplaced file is.
+    if (place) {
+        if (place(landing.target, asset, index) === false) landing.unplaced.push(files[index].name)
+    } else insertFollowing(landing, asset, index, placeAt)
     const rest = files.slice(index + 1).map((file) => file.name)
     if (landing.placeId !== null && rest.length > 0) landing.target.dispatch({ effects: holdUploadPlace.of({ id: landing.placeId, at: landing.pos, label: placeholderLabel(rest) }) })
 }
@@ -250,7 +252,7 @@ export interface UploadOptions {
      * rewrites the reference it already wrote (`remote-image-upload.ts`). Called in file order on
      * the live editor, `index` being the file's place in `files`.
      */
-    place?: (view: EditorView, asset: SavedAsset, index: number) => void
+    place?: (view: EditorView, asset: SavedAsset, index: number) => boolean | void
 }
 
 /** Each upload's place has an id of its own, so two uploads into one editor never move each other's. */

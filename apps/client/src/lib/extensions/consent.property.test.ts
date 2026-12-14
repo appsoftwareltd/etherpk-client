@@ -5,7 +5,7 @@ import { EXTENSION_PERMISSIONS } from '@appsoftwareltd/etherpk-extension-api'
 
 import { createPersonSettings } from '#lib/person-settings/person-settings.js'
 
-import { type ReleaseAsk, addedBy, agreementOf, recordAgreement } from './consent'
+import { type ReleaseAsk, addedBy, agreementOf, consentLines, recordAgreement } from './consent'
 import { memoryStorage } from './testing'
 
 const RUNS = Number(process.env.CONSENT_FUZZ_RUNS ?? 500)
@@ -51,6 +51,16 @@ describe('what a person agreed an extension may do', () => {
                 expect(added.hosts.every((entry) => release.hosts.includes(entry) && !agreed.hosts.includes(entry))).toBe(true)
                 expect(added.permissions.every((entry) => release.permissions.includes(entry) && !agreed.permissions.includes(entry))).toBe(true)
                 expect(addedBy(release, { hosts: [...agreed.hosts, ...added.hosts], permissions: [...agreed.permissions, ...added.permissions] })).toBeNull()
+            }),
+            { numRuns: RUNS, seed: SEED },
+        )
+    })
+
+    it('says a release can run Git only when it runs in the page, where the Git Bridge is paired (ADR 0202)', () => {
+        fc.assert(
+            fc.property(ask, fc.boolean(), (release, own) => {
+                const namesGit = consentLines(release, { own }).some((line) => line.includes('Git'))
+                expect(namesGit).toBe(!release.framed)
             }),
             { numRuns: RUNS, seed: SEED },
         )

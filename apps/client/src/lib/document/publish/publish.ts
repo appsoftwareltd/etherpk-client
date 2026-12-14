@@ -11,7 +11,9 @@
  * included documents alone.
  */
 
-import { parseFrontmatter } from '#lib/storage/fs/frontmatter.js'
+import { MAP_FENCE } from '../mind-map/map-block'
+import type { NodeIconTable } from '../mind-map/icons/node-icons'
+import { isMindMapText, mapPicture, pictureIcons, pictureSvg } from '../mind-map/map-picture'
 
 import { APP_FENCE_INFO, type AppSource, importsNotKept, readAppSource } from '../app/app-block'
 import { APP_FRAMES_SCRIPT, APP_FRAMES_SCRIPT_PATH, publishedAppFrame } from '../app/app-document'
@@ -21,6 +23,7 @@ import { extensionOfFence, isExtensionFenceInfo } from '../extension-fence'
 import { checkedFenceAnswer } from '../fence-answer'
 import { MAP_FENCE_INFO, mapAltText } from '../map-text'
 import { wikilinkOccurrencesInSource } from '../wikilink/source'
+import { bodyOf } from './body'
 import { searchIndexJson, searchIndexScript, sitemapXml, feedXml, llmsTxt, type SearchEntry, type FeedItem, type SitemapEntry, type LlmsEntry, type LlmsSection } from './derived'
 import {
     type BacklinkView,
@@ -266,9 +269,32 @@ function assetHrefOf(name: string): string {
     return `assets/${encodeURIComponent(name)}`
 }
 
-/** A document's text without its frontmatter. */
-export function bodyOf(doc: PublishDocument): string {
-    return parseFrontmatter(doc.text).body
+export { bodyOf }
+
+/**
+ * A [[Mind Map]]'s page leads with the map as a picture, drawn from the page's text
+ * (`map-picture.ts`), over its outline as text. The picture takes the page's own text colour, so it
+ * reads in any theme, and a page with no Node to draw has none. `icons` is the table of Node icons,
+ * which the publication loads when one of its maps has a Node with an icon ({@link mapIconsFor}).
+ */
+export function withMapPicture<T extends { html: string }>(doc: PublishDocument, rendered: T, icons?: NodeIconTable): T {
+    if (!isMindMapText(doc.text)) return rendered
+    const picture = mapPicture(doc.text, new Map(), icons)
+    if (!picture) return rendered
+    return { ...rendered, html: `<figure class="mind-map">${pictureSvg(picture, `Mind map of ${doc.concept}`)}</figure>\n${rendered.html}` }
+}
+
+/**
+ * The table of Node icons when one of `docs` is a Mind Map with an `icon` record, else nothing: the
+ * table is loaded only for a site that draws one. Where it cannot be loaded the maps are drawn
+ * with their Nodes' words alone and `report` says so.
+ */
+export async function mapIconsFor(docs: readonly PublishDocument[], report?: PublishReport): Promise<NodeIconTable | undefined> {
+    const maps = docs.filter((doc) => isMindMapText(doc.text)).map((doc) => doc.text)
+    return pictureIcons(maps, undefined, (error) => {
+        console.error('[publish] could not load the icons of mind maps', error)
+        report?.warnings.push({ level: 'warning', code: 'map-icons-unavailable', message: 'The icons of mind maps could not be loaded, so the maps are drawn without them. Check your connection, then publish again.' })
+    })
 }
 
 /** Every `http(s)` resource a piece of HTML or CSS pulls in, for the report. */
@@ -392,7 +418,7 @@ export async function publishPublication(
     })
 
     // 5. Render every document.
-    const pages = renderPages(included, slugs, homeDoc, renderer, scopeDiagrams, resolver, report, take, progress)
+    const pages = renderPages(included, slugs, homeDoc, renderer, scopeDiagrams, resolver, report, take, progress, await mapIconsFor(included, report))
     progress('rendering', included.length, included.length)
 
     // 6. Navigation and the include pages.
@@ -494,6 +520,7 @@ function renderPages(
     report: PublishReport,
     take: (issues: readonly PublishIssue[]) => void,
     progress: (phase: PublishProgress['phase'], done: number, total: number) => void,
+    mapIcons: NodeIconTable | undefined,
 ): RenderedPage[] {
     const pages: RenderedPage[] = []
     let done = 0
@@ -501,7 +528,7 @@ function renderPages(
         progress('rendering', done++, included.length)
         const slug = slugs.get(conceptKey(doc.concept)) as string
         scopeDiagrams(`mermaid_${slug}`)
-        const rendered = renderer.render(bodyOf(doc))
+        const rendered = withMapPicture(doc, renderer.render(bodyOf(doc)), mapIcons)
         const isHome = doc === homeDoc
         const page: RenderedPage = {
             doc,
@@ -843,6 +870,11 @@ async function settleExtensionFence(
         }
     }
     if (!isExtensionFenceInfo(fence.lang)) return false
+    // A Mind Map's own block (ADR 0238) is left out and nothing is said: the map's picture leads its page (`withMapPicture`).
+    if (fence.lang === MAP_FENCE) {
+        made.fenceOutputs.set(fenceKey, null)
+        return true
+    }
     // Nothing here draws it (the Headless Client, or its extension off): left out and said, never
     // printed, since its body is the extension's data (ADR 0138).
     made.fenceOutputs.set(fenceKey, null)

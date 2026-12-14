@@ -141,6 +141,6 @@ describe('buildCatalogue', () => {
     })
 
     it('keeps the addresses of the Client\'s own routes', () => {
-        expect(RESERVED_SEGMENTS).toEqual(expect.arrayContaining(['d', 'a', 't', 'x']))
+        expect(RESERVED_SEGMENTS).toEqual(expect.arrayContaining(['d', 'a', 't', 'x', 'mindmap']))
     })
 })

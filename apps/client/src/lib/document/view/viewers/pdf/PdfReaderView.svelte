@@ -36,6 +36,7 @@
 
     import { tryGetActiveAssetStore } from "../../../active-asset-store";
     import { getActiveDocumentStore } from "../../../active-store";
+    import { ownPinch } from "../../own-pinch";
     import ReadingPlaceBar from "../ReadingPlaceBar.svelte";
     import ToolOptions from "../ToolOptions.svelte";
     import { ASSET_DELETE_FILE } from "#lib/document/commands/asset-commands.js";
@@ -607,13 +608,18 @@
         void reader.print(includeAnnotations);
     }
 
+    /**
+     * The tools, in the order the toolbar and the Command Bar show them and the keyboard reaches them:
+     * the caret first, then what draws by hand and what takes it away (the Pen, the Eraser, the Freehand
+     * highlighter), then the two that work on the page's text or a typed note.
+     */
     const toolButtons: { tool: PdfTool; label: string; icon: string }[] = [
         { tool: "select", label: "Select text", icon: "pdf-select" },
-        { tool: "highlight", label: "Highlight text", icon: "highlight" },
-        { tool: "highlighter", label: "Freehand highlighter", icon: "pdf-highlighter" },
         { tool: "pen", label: "Pen", icon: "pdf-pen" },
-        { tool: "note", label: "Typed note", icon: "pdf-note" },
         { tool: "eraser", label: "Eraser", icon: "pdf-eraser" },
+        { tool: "highlighter", label: "Freehand highlighter", icon: "pdf-highlighter" },
+        { tool: "highlight", label: "Highlight text", icon: "highlight" },
+        { tool: "note", label: "Typed note", icon: "pdf-note" },
     ];
 
     /** For a mouse. A finger already moves the page, so a touch screen and the phone's bar leave it out. */
@@ -922,6 +928,7 @@
 
 <div
     bind:this={root}
+    {@attach ownPinch}
     class={["etherpk-pdf-reader flex h-full flex-col", reader.preferences.darkPages && "etherpk-pdf-dark-pages"]}
     data-testid="pdf-asset-viewer"
     data-pages={reader.pageCount || undefined}
@@ -1176,6 +1183,9 @@
     .etherpk-pdf-reader {
         position: relative;
         background: var(--gk-surface-2);
+        /* Two fingers zoom the PDF, never the app, wherever on the reader they are: its bars as much as
+           its pages (`own-pinch.ts` refuses what this does not reach). One finger still scrolls. */
+        touch-action: pan-x pan-y;
     }
     /* The strip the phone's top bar lies over, where something needs to be reachable below it. */
     .etherpk-pdf-top-bar-room {

@@ -823,6 +823,11 @@ const theme = EditorView.baseTheme({
         fontSize: 'max(0.875rem, 0.85em)',
     },
     '.gk-extension-fence-placeholder p': { margin: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+    // A Mind Map Block's card (mind-map/map-block-card.ts): what the block holds on a line of its own,
+    // so it is read whole at a phone's width, and its two buttons under it.
+    '.gk-mind-map-block': { flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: '0.5rem' },
+    '.gk-mind-map-block p': { maxWidth: '100%' },
+    '.gk-mind-map-block-buttons': { display: 'flex', flexShrink: '0', gap: '0.5rem' },
     '.gk-extension-fence-placeholder-show': {
         flexShrink: '0',
         border: '1px solid var(--gk-border-strong)',

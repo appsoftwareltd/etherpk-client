@@ -117,6 +117,17 @@ describe('locateTask', () => {
         expect(locateTask(lines, 99, 'Send the quote', 3)).toBe(3)
         expect(locateTask(['- [ ] Send the quote', '---'], 99, 'Send the quote', 1)).toBeNull()
     })
+
+    it('finds a Mind Map’s task by the words the index holds, which leave out the written id its line ends with', () => {
+        // The index reads a Mind Map's bullets without their written ids (ADR 0238), and the line keeps them.
+        expect(locateTask(['- Garden ^b2n6d', '  - [ ] Sharpen the spade ^w9x3f'], 1, 'Sharpen the spade')).toBe(1)
+        expect(locateTask(['A line typed above', '- [ ] Other', '- [ ] #P1 Sharpen the spade ^k3j9a ^w9x3f'], 1, 'Sharpen the spade')).toBe(2)
+    })
+
+    it('finds a task whose line has been given a written id since the index read it, and one that has lost it', () => {
+        expect(locateTask(['- [ ] Sharpen the spade ^w9x3f'], 0, 'Sharpen the spade')).toBe(0)
+        expect(locateTask(['- [ ] Sharpen the spade'], 0, 'Sharpen the spade ^w9x3f')).toBe(0)
+    })
 })
 
 describe('isTaskLine', () => {
@@ -172,6 +183,13 @@ describe('writeTaskChanges', () => {
         const outcome = await writeTaskChanges(store, task(1, 'Send the quote'), { priority: 1 })
         expect(outcome).toMatchObject({ ok: true, line: 2 })
         expect(store.open('Acme').getText()).toBe('Typed above\n- [ ] Other\n- [ ] #P1 Send the quote')
+    })
+
+    it('changes a Mind Map’s task from the words the index holds, and leaves its written id on the line', async () => {
+        const store = createInMemoryDocumentStore({ Acme: '---\nmindmap: true\n---\n- Garden ^b2n6d\n  - [ ] Sharpen the spade ^w9x3f' })
+        const outcome = await writeTaskChanges(store, task(1, 'Sharpen the spade'), { status: 'doing', priority: 1 })
+        expect(outcome).toMatchObject({ ok: true, line: 1, after: '  - [ ] #P1 #D Sharpen the spade ^w9x3f' })
+        expect(store.open('Acme').getText()).toBe('---\nmindmap: true\n---\n- Garden ^b2n6d\n  - [ ] #P1 #D Sharpen the spade ^w9x3f')
     })
 
     it('writes nothing and says so when it cannot tell which task was meant', async () => {

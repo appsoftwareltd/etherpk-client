@@ -5,7 +5,8 @@
  * A task is its line and the [[Block]]s nested under it, and the structure is only a way of reading
  * them:
  *
- * - **Title**: the task's words, without its [[Task Tag]] run and its [[Free Tag]]s.
+ * - **Title**: the task's words, without its [[Task Tag]] run, its [[Free Tag]]s and the written ids
+ *   a [[Mind Map]] ends the line with.
  * - **Lane, priority, due and scheduled dates and Free Tags**: read from the line by the task grammar
  *   (`task-tags.ts`).
  * - **Assets**: every asset reference the task line and the lines nested under it show, fenced code
@@ -19,13 +20,20 @@
  *   in exactly one part, nothing in the text is ever lost to the structure, and the markdown stays
  *   the truth an agent reads.
  *
+ * A task that is a [[Mind Map]]'s Node ends its line with a written id, ` ^w9x3f`, or a run of them
+ * (ADR 0238, `mind-map/written-id.ts`). The map finds an id only at the end of the line, so every
+ * rewrite of a task's line here keeps the ids last, with one space before them, whatever it adds,
+ * removes or reorders ({@link keepingWrittenIds}). This holds on any page: a line that ends in such
+ * an id on a page that is no map is a person's own text, and stays where they wrote it.
+ *
  * Pure and DOM-free: the Client's Task Editor and the [[Headless Client]]'s `add_task_note` both
  * read and write through it, so a comment an agent adds lands where the editor shows it.
  */
 import { fencedBlocks, type FencedBlockRange, linesInFencedBlocks } from './fenced-code'
 import { INDENT } from './indent-unit'
+import { withoutWrittenId, withWrittenId, writtenIdsOf } from './mind-map/written-id'
 import { branchRange, bulletContent, isBulletLine, lineIndent, taskDone } from './outliner'
-import { applyStrayTaskTags, applyTaskTag, freeTagsIn, isTaskDate, parseTaskLine, parseTaskTags, serialiseTags, type TaskChanges, type TaskPriority, taskLineWith, taskStatus, type TaskStatus, withoutFreeTags } from './task-tags'
+import { applyStrayTaskTags, applyTaskTag, freeTagsIn, isFreeTagWord, isTaskDate, parseTaskLine, parseTaskTags, serialiseTags, type TaskChanges, type TaskPriority, taskLineWith, taskStatus, type TaskStatus, withoutFreeTags } from './task-tags'
 import type { TextChange } from './types'
 
 /** The words of the bullet that holds a task's [[Task Comment]]s. */
@@ -91,7 +99,8 @@ export function taskTitle(label: string): string {
  */
 export function readTaskStructure(lines: readonly string[], index: number, blocks: readonly FencedBlockRange[] = fencedBlocks(lines)): TaskStructure | null {
     const inFence = linesInFencedBlocks(blocks)
-    const parsed = index >= 0 && index < lines.length && !inFence.has(index) ? parseTaskLine(lines[index]) : null
+    // Read without the written ids that end the line: they are no part of the task's title.
+    const parsed = index >= 0 && index < lines.length && !inFence.has(index) ? parseTaskLine(withoutWrittenId(lines[index])) : null
     if (!parsed) return null
     const end = branchEnd(lines, index, blocks)
     const commentsLine = commentsBulletOf(lines, index, end, inFence, blocks)
@@ -165,6 +174,42 @@ export function taskComments(lines: readonly string[], task: TaskStructure): str
 /** The task line's checkbox and what is after it, or null when the line is not a task. */
 const CHECKBOX = /^(\s*-\s+\[[ xX]\])\s?(.*)$/
 
+/** `line` ending with the written `ids`, in the order given, in place of any it ended with. With no ids, the line as it is. */
+function withWrittenIds(line: string, ids: readonly string[]): string {
+    if (ids.length === 0) return line
+    return withWrittenId(line, ids[0]) + ids.slice(1).map((id) => ` ^${id}`).join('')
+}
+
+/**
+ * `rewrite` made to a task's line with the written ids that end it held aside, and written last
+ * again: the rewrite sees the line without them, so nothing it adds can land after them. A rewrite
+ * that changes nothing gives the line back as it was written, and a line with no ids is rewritten
+ * as it is.
+ */
+function keepingWrittenIds(line: string, rewrite: (line: string) => string | null): string | null {
+    const ids = writtenIdsOf(line)
+    if (ids.length === 0) return rewrite(line)
+    const bare = withoutWrittenId(line)
+    const next = rewrite(bare)
+    if (next === null) return null
+    return next === bare ? line : withWrittenIds(next, ids)
+}
+
+/**
+ * The written ids a typed title's words end with, and the title without them. A Free Tag typed after
+ * the ids is still after the words, so the ids are looked for before any Free Tags that end the
+ * title. `text` is a title's text as {@link readTitle} gives it, its Task Tags taken out.
+ */
+function idsEndingTitle(text: string): { words: string; ids: string[] } {
+    const tags = /(?:\s+#\S+)*\s*$/.exec(text)![0]
+    // Led by a space, so a title that is only ids reads as ids, as a bullet with no words does.
+    const head = ` ${text.slice(0, text.length - tags.length)}`
+    const ids = writtenIdsOf(head)
+    const free = tags.split(/\s+/).filter((tag) => tag !== '')
+    if (ids.length === 0 || !free.every((tag) => isFreeTagWord(tag.slice(1)))) return { words: text, ids: [] }
+    return { words: [withoutWrittenId(head).trim(), ...free].filter((part) => part !== '').join(' '), ids }
+}
+
 /** What a typed title says once its tags are taken out: empty for a title that is only tags. */
 export function titleWords(title: string): string {
     return withoutFreeTags(parseTaskTags(title.trim()).text)
@@ -195,15 +240,18 @@ function readTitle(title: string): { text: string; freeTags: string[]; changes: 
  * Tags. A tag typed in the title is the task's tag, as it is typed in a document ({@link readTitle}):
  * a Free Tag stays among the words, and a Task Tag is written into the run, where it replaces the
  * run's priority or date and sets the status it names. A Free Tag the title holds is left out of
- * `others`, so no tag is written twice.
+ * `others`, so no tag is written twice. Written ids the title's words end with (a title read from a
+ * Mind Map's bullet carries them) are written last, after every Free Tag ({@link idsEndingTitle}).
  */
 function lineWithTitle(start: string, title: string, others: readonly string[]): string {
     const typed = readTitle(title)
+    const { words, ids } = idsEndingTitle(typed.text)
     const has = new Set(typed.freeTags.map((tag) => tag.toLowerCase()))
     const kept = others.filter((tag) => !has.has(tag.toLowerCase())).map((tag) => `#${tag}`)
-    const line = [start, typed.text, ...kept].filter((part) => part !== '').join(' ')
+    const line = [start, words, ...kept].filter((part) => part !== '').join(' ')
     const written = taskLineWith(line, typed.changes) ?? line
-    return typed.completion === null ? written : (applyTaskTag(written, { kind: 'completion', value: typed.completion }) ?? written)
+    const dated = typed.completion === null ? written : (applyTaskTag(written, { kind: 'completion', value: typed.completion }) ?? written)
+    return withWrittenIds(dated, ids)
 }
 
 /** What a line says of its task, for telling whether a rewrite would change anything a person reads. */
@@ -232,30 +280,39 @@ function retitled(line: string, title: string): string {
  * there, and a title saved twice writes its tags once. A line that is rewritten has a Task Tag
  * written after its words applied first, as any write to a task does (`taskLineWith`). Null when
  * the line is not a task.
+ *
+ * Written ids that end the line stay the line's and stay last ({@link keepingWrittenIds}): the title
+ * is shown without them, and one typed with ids at its end is read without those.
  */
 export function taskLineWithTitle(line: string, title: string): string | null {
     if (!CHECKBOX.test(line)) return null
-    const next = retitled(line, title)
-    if (reading(next) === reading(line)) return line
-    const tidied = applyStrayTaskTags(line)
-    return tidied === null ? next : retitled(tidied, title)
+    return keepingWrittenIds(line, (bare) => {
+        const typed = bare === line ? title : idsEndingTitle(title.trim()).words
+        const next = retitled(bare, typed)
+        if (reading(next) === reading(bare)) return bare
+        const tidied = applyStrayTaskTags(bare)
+        return tidied === null ? next : retitled(tidied, typed)
+    })
 }
 
 /**
- * `line` with the Free Tag `tag` (no `#`) added at its end, or taken out wherever it is written,
- * matched ignoring case. Adding a tag the line has already leaves it alone. Null when not a task.
+ * `line` with the Free Tag `tag` (no `#`) added at the end of its words, or taken out wherever it is
+ * written, matched ignoring case. Adding a tag the line has already leaves it alone. Written ids
+ * that end the line stay last, after an added tag ({@link keepingWrittenIds}). Null when not a task.
  */
 export function taskLineWithFreeTag(line: string, tag: string, present: boolean): string | null {
-    const marker = CHECKBOX.exec(line)
-    if (!marker) return null
-    const key = tag.toLowerCase()
-    const label = marker[2]
-    if (present) {
-        if (freeTagsIn(label).some((written) => written.toLowerCase() === key)) return line
-        return `${line.trimEnd()} #${tag}`
-    }
-    const kept = withoutFreeTags(label, (word) => word.toLowerCase() === key)
-    return kept === label ? line : [marker[1], kept].filter((part) => part !== '').join(' ')
+    return keepingWrittenIds(line, (bare) => {
+        const marker = CHECKBOX.exec(bare)
+        if (!marker) return null
+        const key = tag.toLowerCase()
+        const label = marker[2]
+        if (present) {
+            if (freeTagsIn(label).some((written) => written.toLowerCase() === key)) return bare
+            return `${bare.trimEnd()} #${tag}`
+        }
+        const kept = withoutFreeTags(label, (word) => word.toLowerCase() === key)
+        return kept === label ? bare : [marker[1], kept].filter((part) => part !== '').join(' ')
+    })
 }
 
 /** What a new task is made of: the Task Editor's fields. */

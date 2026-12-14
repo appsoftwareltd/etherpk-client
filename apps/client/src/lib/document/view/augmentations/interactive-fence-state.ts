@@ -62,7 +62,7 @@ function findInteractiveFences(state: EditorState): InteractiveFenceRange[] {
     for (const f of analysisFor(state).renderableFences) {
         // An Extension Fence nothing draws shows a note in its place, never its data (ADR 0138).
         const fence = lookupInteractiveFence(f.info) ?? (isExtensionFenceInfo(f.info) ? extensionFencePlaceholder(f.info) : undefined)
-        if (!fence) continue
+        if (!fence || (fence.atLineStartOnly && f.fenceColumn !== 0)) continue
         const ordinal = ordinals.get(f.info) ?? 0
         ordinals.set(f.info, ordinal + 1)
         out.push({

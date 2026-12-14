@@ -12,7 +12,9 @@
     import { goto } from "$app/navigation";
 
     const surfaces = ["--gk-surface-0", "--gk-surface-1", "--gk-surface-2", "--gk-field-bg", "--gk-menu-bg", "--gk-primary-bg", "--gk-emphasis-bg"];
-    const inks = ["--gk-text-strong", "--gk-text-default", "--gk-text-muted", "--gk-accent", "--gk-text-danger"];
+    const inks = ["--gk-text-strong", "--gk-text-default", "--gk-text-muted", "--gk-accent", "--gk-text-danger", "--gk-text-warning", "--gk-text-success"];
+    /** The Commit History's lanes: lines and dots, never text (ADR 0203). */
+    const lanes = [1, 2, 3, 4, 5, 6, 7].map((lane) => `--gk-commit-lane-${lane}`);
     const borders = ["--gk-border-soft", "--gk-border-strong", "--gk-control-border", "--gk-field-focus"];
     const washes = ["--gk-danger-surface", "--gk-warning-surface", "--gk-success-surface", "--gk-highlight-bg"];
     const radii = [
@@ -59,6 +61,18 @@
         {@render swatches(borders)}
         <h3 class="gk-label">States and washes</h3>
         {@render swatches(washes)}
+        <h3 class="gk-label">Commit history lanes</h3>
+        <div class="flex flex-wrap gap-x-6 gap-y-2" data-testid="style-guide-lanes">
+            {#each lanes as lane (lane)}
+                <span class="flex items-center gap-2">
+                    <svg width="40" height="28" aria-hidden="true">
+                        <path d="M20 0V28" stroke="var({lane})" stroke-width="2" />
+                        <circle cx="20" cy="14" r="3.5" fill="var({lane})" />
+                    </svg>
+                    <code>{lane}</code>
+                </span>
+            {/each}
+        </div>
         <h3 class="gk-label">Text</h3>
         <div class="flex flex-wrap gap-x-6 gap-y-2">
             {#each inks as ink (ink)}

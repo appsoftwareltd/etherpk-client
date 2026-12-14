@@ -19,6 +19,7 @@
  *
  * Framework-free, and shared with the Headless Client through the `#lib` alias.
  */
+import { withoutWrittenId } from './mind-map/written-id'
 import { encodeConceptPath } from '../navigation/concept-path'
 import { REFERENCED_GRAPH_PATTERN, referencedGraphFrom, referencedGraphPath, referencesGraph, type GraphAddress, type ReferencedGraph } from '../navigation/graph-address'
 import { fencedBlocks } from './fenced-code'
@@ -45,7 +46,8 @@ export interface TaskReference {
  * Free Tags alone is its Free Tags, and one written as Task Tags alone is its tags.
  */
 export function taskWords(label: string): string {
-    const after = parseTaskTags(label).text
+    // A written id a Mind Map gives the task's bullet (ADR 0238) is no part of its words.
+    const after = parseTaskTags(withoutWrittenId(label)).text
     const text = withoutFreeTags(after) || after || label
     return text.normalize('NFC').replace(/\s+/g, ' ').trim()
 }

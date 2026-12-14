@@ -8,7 +8,7 @@
  * through changes to its own words, and through a block move (see `followLine`).
  */
 
-import { type EditorState, type Extension, type Line, StateEffect, StateField, type Text, type Transaction } from '@codemirror/state'
+import { type ChangeDesc, type EditorState, type Extension, type Line, StateEffect, StateField, type Text, type Transaction } from '@codemirror/state'
 
 /** Anchor the line starting at this position, or none (null). */
 export const anchorLine = StateEffect.define<number | null>()
@@ -60,17 +60,29 @@ export function lineRemoved(
     same: SameLine = exactly,
     contentStart: (text: string) => number = () => 0,
 ): boolean {
-    const doc = tr.startState.doc
+    const line = tr.startState.doc.lineAt(start)
+    const words = line.from + contentStart(line.text)
+    const wordless = words >= line.to || line.text.slice(words - line.from).trim() === ''
+    // A line with no words has no text to be found by, so one a change wrote again is not looked for.
+    return lineTakenOut(start, tr.startState.doc, tr.changes, contentStart) && (wordless || writtenLine(start, tr, same) === null)
+}
+
+/**
+ * Whether `changes` to `doc` take the line starting at `start` out of where it stands: {@link lineRemoved}
+ * without the question of whether the change wrote the line again somewhere. A caller that follows
+ * lines by a rule of its own for a line written again (`held-lines.ts`) asks this and then looks.
+ */
+export function lineTakenOut(start: number, doc: Text, changes: ChangeDesc, contentStart: (text: string) => number = () => 0): boolean {
     const line = doc.lineAt(start)
     const words = line.from + contentStart(line.text)
-    if (words >= line.to || line.text.slice(words - line.from).trim() === '') return wordlessLineRemoved(doc, line, tr, contentStart)
+    if (words >= line.to || line.text.slice(words - line.from).trim() === '') return wordlessLineRemoved(doc, line, changes, contentStart)
     let removed = false
-    tr.changes.iterChangedRanges((fromA, toA) => {
+    changes.iterChangedRanges((fromA, toA) => {
         const coversWords = fromA <= words && line.to <= toA
         const crossesBreak = fromA < line.from || toA > line.to
         if (coversWords && crossesBreak) removed = true
     })
-    return removed && writtenLine(start, tr, same) === null
+    return removed
 }
 
 /**
@@ -80,9 +92,9 @@ export function lineRemoved(
  * words took the neighbour instead, and this line is left in its place: deleting a line of text
  * with the break after it leaves the blank line below it, and that blank line is not the one deleted.
  */
-function wordlessLineRemoved(doc: Text, line: Line, tr: Transaction, contentStart: (text: string) => number): boolean {
+function wordlessLineRemoved(doc: Text, line: Line, changes: ChangeDesc, contentStart: (text: string) => number): boolean {
     let removed = false
-    tr.changes.iterChangedRanges((fromA, toA) => {
+    changes.iterChangedRanges((fromA, toA) => {
         if (removed) return
         const breakBefore = line.number > 1 && fromA < line.from && line.from <= toA
         const breakAfter = line.number < doc.lines && fromA <= line.to && line.to < toA

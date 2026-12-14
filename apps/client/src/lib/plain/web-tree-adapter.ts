@@ -15,7 +15,7 @@
 import { writeFileContents } from '../storage/fs/file-write'
 
 import { type FileStamp, type FolderTreeAdapter, type TreeEntry, isNotFound, notFound } from './folder-tree-adapter'
-import { baseName, dirOf } from './plain-path'
+import { baseName, dirOf, refuseGitPath } from './plain-path'
 
 type AnyHandle = FileSystemFileHandle | FileSystemDirectoryHandle
 
@@ -134,6 +134,7 @@ export function createWebTreeAdapter(root: FileSystemDirectoryHandle): FolderTre
         },
 
         async write(path, bytes) {
+            refuseGitPath(path)
             const parent = await directoryAt(dirOf(path))
             // An existing file is written through its own handle, so a name the folder holds
             // decomposed, or in another case, is not joined by a second file.
@@ -145,6 +146,7 @@ export function createWebTreeAdapter(root: FileSystemDirectoryHandle): FolderTre
         },
 
         async createDirectory(path) {
+            refuseGitPath(path)
             let at = root
             for (const name of path === '' ? [] : path.split('/')) {
                 const existing = await childOf(at, name)
@@ -154,6 +156,7 @@ export function createWebTreeAdapter(root: FileSystemDirectoryHandle): FolderTre
         },
 
         async remove(path) {
+            refuseGitPath(path)
             const parent = await handleAt(dirOf(path))
             if (parent?.kind !== 'directory') return
             const target = await childOf(parent, baseName(path))
@@ -168,6 +171,7 @@ export function createWebTreeAdapter(root: FileSystemDirectoryHandle): FolderTre
         directoryHandle: directoryAt,
 
         async move(from, to) {
+            refuseGitPath(from, to)
             const source = await handleAt(from)
             if (source === null) throw notFound(from)
             const fromParent = await directoryAt(dirOf(from))

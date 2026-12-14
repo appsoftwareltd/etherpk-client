@@ -65,6 +65,8 @@ export default defineConfig({
                     // Agent Chat reaches a model server on the person's own machine, such as Ollama,
                     // over plain HTTP on loopback only (ADR 0147).
                     allowLoopbackHttp: true,
+                    // The Git Bridge listens there too, on a WebSocket (ADR 0202).
+                    allowGitBridge: true,
 
                     // Documents embed images from the web (`![alt](https://…)`); without this
                     // every one of them rendered as the broken-image affordance.

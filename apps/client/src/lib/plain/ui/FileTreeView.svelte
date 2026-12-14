@@ -25,8 +25,12 @@
     import { workspaceService } from '#lib/workspace/workspace-services.js'
     import { type ContextMenuTarget, registerContextMenuItem, tryGetActiveCommandRegistry, tryGetActiveContributionRegistry } from '#lib/surface/index.js'
 
+    import { gitWorkspace } from '#lib/git/git-session.svelte.js'
+    import { NO_MARKS, STATE_COLOURS, STATE_LETTERS, STATE_NAMES, changedListings, deletedSide } from '#lib/git/model.js'
+    import { treeGitSettings } from '#lib/git/tree-settings.svelte.js'
+
     import { fileIconOf } from '../file-kind'
-    import { type FileTreeState, type TreeMove, type TreeRow, ancestorsOf, treeKey, treeRows } from '../file-tree'
+    import { type FileTreeState, type TreeMove, type TreeRow, ancestorsOf, isHiddenFile, treeKey, treeRows } from '../file-tree'
     import type { TreeEntry } from '../folder-tree-adapter'
     import BookmarksSection from '#lib/document/view/BookmarksSection.svelte'
     import EbookBookmarksSection from '#lib/document/view/EbookBookmarksSection.svelte'
@@ -67,8 +71,38 @@
     let deleteOpen = $state(false)
     let treeError = $state<string | null>(null)
 
-    const treeState = $derived<FileTreeState>({ listed, open })
-    const rows = $derived(treeRows(treeState))
+    // --- Git (ADR 0203) -------------------------------------------------------------------------
+
+    const git = $derived(gitWorkspace.current)
+    /** The folder is in a repository, so its filters and marks apply. */
+    const inRepository = $derived(git?.state.phase === 'ready')
+    const marks = $derived(inRepository && git ? git.marks : NO_MARKS)
+    const changedOnly = $derived(inRepository && treeGitSettings.changedOnly)
+    /** The changed files and the folders that hold them, in place of the folder's own listings. */
+    const changedTree = $derived(changedOnly ? changedListings(marks) : null)
+    /** Folders closed while the tree shows only what changed: it starts opened out. */
+    let closedChanged = $state.raw<ReadonlySet<string>>(new Set())
+
+    const treeState = $derived<FileTreeState>(
+        changedTree === null ? { listed, open } : { listed: changedTree, open: new Set([...changedTree.keys()].filter((dir) => dir !== '' && !closedChanged.has(dir))) },
+    )
+    const rows = $derived(treeRows(treeState, inRepository && treeGitSettings.hideIgnored ? marks.isIgnored : undefined))
+
+    /** What a row's name says of the change: its colour, and the letter that says the same. */
+    function markOf(row: TreeRow) {
+        const state = row.kind === 'file' ? marks.files.get(row.path) : marks.folders.get(row.path)
+        if (state !== undefined) return { state, colour: STATE_COLOURS[state] }
+        return marks.isIgnored(row.path) ? { state: null, colour: 'var(--gk-text-subtle)' } : null
+    }
+    /** Whether a row is of a deleted file, which only the tree of what changed lists. */
+    const isGone = (path: string) => changedOnly && marks.files.get(path) === 'deleted'
+    function showChanges(path: string): void {
+        const status = git?.state.status ?? null
+        const whole = `${status?.prefix ?? ''}${path}`
+        git?.openDiff({ side: deletedSide(status, whole), path: whole })
+    }
+    /** Changed files in the directories the tree leaves out, which the tree of what changed does not list either. */
+    const hiddenChanges = $derived(changedOnly ? [...marks.files.keys()].filter(isHiddenFile).length : 0)
     const loadedRoot = $derived(listed.has(''))
 
     /** The rows as drawn: with a row for the name of a new entry, where it will be. */
@@ -106,6 +140,14 @@
     }
 
     function setOpen(dir: string, value: boolean): void {
+        // Filtered to what changed, the tree keeps its own open folders, and the person's are as they were.
+        if (changedOnly) {
+            const closed = new Set(closedChanged)
+            if (value) closed.delete(dir)
+            else closed.add(dir)
+            closedChanged = closed
+            return
+        }
         const next = new Set(open)
         if (value) next.add(dir)
         else next.delete(dir)
@@ -126,7 +168,13 @@
 
     async function openDirectory(dir: string): Promise<void> {
         setOpen(dir, true)
-        await list(dir)
+        if (!changedOnly) await list(dir)
+    }
+
+    /** Open a file, or the diff of one that is no longer in the folder. */
+    function openRow(path: string): void {
+        if (isGone(path)) showChanges(path)
+        else void session?.openFile(path)
     }
 
     // The folder opened, or it may have changed on disk: read the root and every open directory.
@@ -153,7 +201,7 @@
         const path = session?.activePath ?? null
         if (path === null) return
         untrack(() => {
-            for (const dir of ancestorsOf(path)) if (!open.has(dir)) void openDirectory(dir)
+            if (!changedOnly) for (const dir of ancestorsOf(path)) if (!open.has(dir)) void openDirectory(dir)
             focused = path
         })
     })
@@ -162,8 +210,17 @@
     $effect(() => {
         const target = session?.treeTarget
         if (!target) return
-        untrack(() => void reveal(target.path).then(() => focusRow(target.path)))
+        untrack(() => {
+            unhide(target.path)
+            void reveal(target.path).then(() => focusRow(target.path))
+        })
     })
+
+    /** Turn off a filter that hides the directory at `path`, which was asked for by name. */
+    function unhide(path: string): void {
+        if (changedTree !== null && !changedTree.has(path)) treeGitSettings.setChangedOnly(false)
+        if (marks.isIgnored(path)) treeGitSettings.setHideIgnored(false)
+    }
 
     async function focusRow(path: string): Promise<void> {
         focused = path
@@ -175,7 +232,7 @@
 
     /** Whether `path` is, or is inside, a directory that holds a graph of its own. */
     const inGraph = (path: string) => directoryHolding(session?.graphFolders ?? [], path) !== null
-    const targetOf = (row: TreeRow): EntryTarget => ({ kind: 'plain-entry', path: row.path, entry: row.kind, ...(inGraph(row.path) ? { inGraph: true } : {}) })
+    const targetOf = (row: TreeRow): EntryTarget => ({ kind: 'plain-entry', path: row.path, entry: row.kind, ...(inGraph(row.path) ? { inGraph: true } : {}), ...(isGone(row.path) ? { gone: true } : {}) })
 
     const rowAt = (path: string | null) => (path === null ? undefined : rows.find((row) => row.path === path))
 
@@ -187,8 +244,8 @@
             openContextMenu(targetOf(at), box.left + 24, box.bottom)
             return true
         }
-        // A graph's own files are that graph's to rename or remove.
-        if (inGraph(at.path)) return false
+        // A graph's own files are that graph's to rename or remove, and a deleted file is not there to.
+        if (inGraph(at.path) || isGone(at.path)) return false
         if (event.key === 'F2') void startNaming({ mode: 'rename', path: at.path })
         else if (event.key === 'Delete') void askDelete(at.path, at.kind)
         else return false
@@ -200,7 +257,7 @@
         if (move.kind === 'focus') void focusRow(move.path)
         else if (move.kind === 'open-directory') void openDirectory(move.path)
         else if (move.kind === 'close-directory') setOpen(move.path, false)
-        else void session?.openFile(move.path)
+        else openRow(move.path)
     }
 
     function onkeydown(event: KeyboardEvent): void {
@@ -220,7 +277,7 @@
     function press(row: TreeRow): void {
         focused = row.path
         if (naming) return
-        if (row.kind === 'file') void session?.openFile(row.path)
+        if (row.kind === 'file') openRow(row.path)
         else if (row.open) setOpen(row.path, false)
         else void openDirectory(row.path)
     }
@@ -263,7 +320,7 @@
     /** Show every directory down to `dir` open, so a new name is typed where the entry will be. */
     async function reveal(dir: string): Promise<void> {
         if (dir === '') return
-        for (const each of [...ancestorsOf(dir), dir]) if (!open.has(each)) await openDirectory(each)
+        for (const each of [...ancestorsOf(dir), dir]) if (!treeState.open.has(each)) await openDirectory(each)
     }
 
     async function startNaming(next: Naming): Promise<void> {
@@ -394,7 +451,7 @@
 
     const isEntry = (target: ContextMenuTarget): target is EntryTarget => target.kind === 'plain-entry'
     /** Somewhere the tree may write: not in a directory that holds a graph of its own. */
-    const isWritable = (target: ContextMenuTarget) => isEntry(target) && !target.inGraph
+    const isWritable = (target: ContextMenuTarget) => isEntry(target) && !target.inGraph && !target.gone
     const isRealEntry = (target: ContextMenuTarget) => isWritable(target) && isEntry(target) && target.entry !== 'root'
     const isGraph = (target: ContextMenuTarget) => isEntry(target) && target.inGraph === true
     /** The directory a target names: itself, the one a file sits in, or the folder for the tree's background. */
@@ -448,7 +505,22 @@
                 icon: 'star',
                 command: 'plain.tree.favourite',
                 order: 15,
-                when: (target) => isEntry(target) && target.entry === 'file',
+                when: (target) => isEntry(target) && target.entry === 'file' && !target.gone,
+            }),
+            commands.register(
+                'plain.tree.showChanges',
+                onEntry((target) => showChanges(target.path)),
+            ),
+            registerContextMenuItem(contributions, { id: 'plain.tree.showChanges', label: 'Show changes', icon: 'git', command: 'plain.tree.showChanges', order: 15, when: (target) => isEntry(target) && target.gone === true }),
+            commands.register('plain.tree.colourChanged', () => treeGitSettings.setColour(!treeGitSettings.colour)),
+            registerContextMenuItem(contributions, {
+                id: 'plain.tree.colourChanged',
+                label: () => (treeGitSettings.colour ? 'Turn off colours of changed files' : 'Colour changed files'),
+                icon: 'git',
+                command: 'plain.tree.colourChanged',
+                order: 89,
+                separatorBefore: true,
+                when: (target) => isEntry(target) && target.entry === 'root' && inRepository,
             }),
             // On the folder itself: its settings, which a phone has no toolbar button for.
             registerContextMenuItem(contributions, { id: 'plain.settings', label: 'Folder settings…', icon: 'settings', command: 'plain.settings', order: 90, when: (target) => isEntry(target) && target.entry === 'root' }),
@@ -587,6 +659,13 @@
             </button>
         </span>
     </div>
+    {#if inRepository}
+        <div class="filters" role="group" aria-label="Git filters" data-testid="file-tree-filters">
+            <button type="button" class="gk-button gk-button--small" aria-pressed={treeGitSettings.changedOnly} data-testid="file-tree-changed-only" onclick={() => treeGitSettings.setChangedOnly(!treeGitSettings.changedOnly)}>Changed only</button>
+            <button type="button" class="gk-button gk-button--small" aria-pressed={treeGitSettings.hideIgnored} data-testid="file-tree-hide-ignored" onclick={() => treeGitSettings.setHideIgnored(!treeGitSettings.hideIgnored)}>Hide ignored</button>
+            <button type="button" class="gk-button gk-button--small" aria-pressed={!treeGitSettings.colour} data-testid="file-tree-hide-colours" onclick={() => treeGitSettings.setColour(!treeGitSettings.colour)}>Hide colours</button>
+        </div>
+    {/if}
     {#if treeError}
         <p class="note gk-error" role="alert" data-testid="file-tree-failure">{treeError}</p>
     {/if}
@@ -595,7 +674,12 @@
     {:else if !loadedRoot}
         <p class="note" role="status">Reading the folder…</p>
     {:else}
-        {#if drawn.length === 0}
+        {#if hiddenChanges > 0}
+            <p class="note" data-testid="file-tree-hidden-changes">{hiddenChanges === 1 ? '1 changed file is in a hidden folder.' : `${hiddenChanges} changed files are in hidden folders.`} The Git view lists every changed file.</p>
+        {/if}
+        {#if drawn.length === 0 && changedOnly}
+            {#if hiddenChanges === 0}<p class="note" data-testid="file-tree-no-changes">No changed files.</p>{/if}
+        {:else if drawn.length === 0}
             <p class="note" data-testid="file-tree-empty">This folder is empty. Add a file with the button above, or put one in the folder.</p>
         {/if}
         <ul class="rows" role="tree" aria-labelledby="file-tree-label" bind:this={treeElement}>
@@ -610,6 +694,7 @@
                     </li>
                 {:else}
                     {@const row = entry.row}
+                    {@const mark = markOf(row)}
                     <li
                         role="treeitem"
                         class="row"
@@ -641,9 +726,18 @@
                         {#if naming !== null && !isNewEntry(naming) && naming.path === row.path}
                             {@render nameField()}
                         {:else}
-                            <span class="name">{row.name}</span>
+                            <span class="name" class:gone={mark?.state === 'deleted' && row.kind === 'file'} data-testid="file-tree-name-text" style:color={mark && treeGitSettings.colour ? mark.colour : undefined}>{row.name}</span>
                             {#if row.kind === 'directory' && session?.graphFolders.includes(row.path)}
                                 <span class="chip" title="This folder holds an EtherPK graph. Right-click it to open the graph.">graph</span>
+                            {/if}
+                            {#if row.kind === 'directory' && marks.nested.has(row.path)}
+                                <span class="chip" data-testid="file-tree-nested" title="This folder is a Git repository of its own. EtherPK shows changes for the repository at the top of the folder you opened.">git</span>
+                            {/if}
+                            {#if mark?.state}
+                                <!-- The letter says what the colour says, so the colour is never the only sign. -->
+                                <span class="mark" data-testid="file-tree-mark" style:color={treeGitSettings.colour ? mark.colour : undefined} role="img" aria-label={row.kind === 'file' ? STATE_NAMES[mark.state] : 'Changes inside'} title={row.kind === 'file' ? STATE_NAMES[mark.state] : 'Changes inside'}>
+                                    {row.kind === 'file' ? STATE_LETTERS[mark.state] : '•'}
+                                </span>
                             {/if}
                         {/if}
                     </li>
@@ -799,6 +893,29 @@
         border: 1px solid var(--gk-border-strong);
         border-radius: 0.25rem;
         color: var(--gk-text-muted);
+    }
+    .chip + .chip {
+        margin-left: 0;
+    }
+    .name.gone {
+        text-decoration: line-through;
+    }
+    /* The state of a changed file, or that a folder holds one, at the row's right edge. */
+    .mark {
+        flex: none;
+        width: 1rem;
+        margin-left: auto;
+        color: var(--gk-text-muted);
+        text-align: center;
+    }
+    .chip + .mark {
+        margin-left: 0;
+    }
+    .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding: 0 0.375rem 0.5rem;
     }
     .naming {
         flex: 1;

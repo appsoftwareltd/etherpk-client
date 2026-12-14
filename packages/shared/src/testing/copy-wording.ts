@@ -84,6 +84,7 @@ export const RETIRED_TERMS: readonly { pattern: RegExp; now: string }[] = [
     { pattern: /\bremov(?:e|ed|es|ing|al)\b[^.?!\n]{0,60}?\bfor good\b/gi, now: 'Delete permanently' },
     // Quick notes is a dialog, and a note goes straight into the journal (ADR 0230).
     { pattern: /\bQuick [Nn]otes [Vv]iew\b/g, now: 'the Quick note dialog' },
+    { pattern: /\bgit helpers?\b/gi, now: 'Git Bridge' },
 ]
 
 const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accounts?|cop(?:y|ies)|tasks?|flashcards?'

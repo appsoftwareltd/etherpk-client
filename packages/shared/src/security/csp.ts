@@ -20,6 +20,16 @@ import { readFileSync } from 'node:fs'
 /** Inline `<script>` blocks, ignoring those with a `src` (which `script-src 'self'` covers). */
 const INLINE_SCRIPT = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g
 
+/** The programs on the person's own device a page may reach. */
+function loopbackSources(options: Pick<CspOptions, 'allowLoopbackHttp' | 'allowGitBridge'>): string[] {
+    return [
+        // No `http://[::1]:*`: CSP's host grammar has no IPv6 literal, so browsers drop it as invalid.
+        ...(options.allowLoopbackHttp ? ['http://localhost:*', 'http://127.0.0.1:*'] : []),
+        // An `http:` source does not cover a WebSocket, and the Client opens one to this address alone.
+        ...(options.allowGitBridge ? ['ws://127.0.0.1:*'] : []),
+    ]
+}
+
 /**
  * sha256 source expressions for every inline script in an `app.html`. Hashing the exact
  * bytes between the tags is what the CSP specification requires, so this must not normalise
@@ -49,6 +59,12 @@ export interface CspOptions {
      * an HTTPS page may fetch from it. Only the Client sets this.
      */
     allowLoopbackHttp?: boolean
+    /**
+     * The Client opens a WebSocket to the Git Bridge, a program the person starts on their own
+     * device, which listens on a loopback address (ADR 0202). Only `127.0.0.1` is added, any port,
+     * never the whole `ws:` scheme. Only the Client sets this.
+     */
+    allowGitBridge?: boolean
     /**
      * The Client renders documents that may embed images from anywhere on the web
      * (`![alt](https://…)`), which the base policy blocks. Only the Client sets this: the
@@ -97,8 +113,7 @@ export function cspDirectives(options: CspOptions): Record<string, string[]> {
     // are untouched, and nothing is framed.
     const connectSrc = ["'self'", 'blob:']
     if (options.allowArbitrarySyncOrigins) connectSrc.push('https:', 'wss:')
-    // No `http://[::1]:*`: CSP's host grammar has no IPv6 literal, so browsers drop it as invalid.
-    if (options.allowLoopbackHttp) connectSrc.push('http://localhost:*', 'http://127.0.0.1:*')
+    connectSrc.push(...loopbackSources(options))
     if (options.dev || options.plaintext) connectSrc.push('ws:', 'http:')
 
     // blob: is how decrypted assets are handed to <img>; data: covers inline SVG icons. The

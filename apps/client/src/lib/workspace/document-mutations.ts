@@ -11,6 +11,7 @@
  * as a [[Kanban Board]] (ADR 0113) or a [[Map View]] (ADR 0118). State an extension keeps under a
  * concept's name follows through the `concept:renamed` Event, reported before the Views move.
  */
+import { MIND_MAP_KIND } from '#lib/document/mind-map/mind-map-kind.js'
 import { deleteOutcomeSentence } from '#lib/sync/version-history/kept-copy.js'
 import type { RenameLinkStrategy, RenameOptions, RenamePlan, RenameResult } from '#lib/storage/rename.js'
 import { renameSteps } from '#lib/storage/rename.js'
@@ -123,8 +124,12 @@ function moveConceptViews(layout: DocumentMutationLayout, views: readonly OpenCo
  * open is left alone.
  */
 function rekeyDocument(layout: DocumentMutationLayout, from: string, to: string): void {
-    layout.replaceView({ kind: 'document', target: from }, { kind: 'document', target: to })
+    // The page's own tab, and its map's ([[Mind Map]], ADR 0238), which is a View of the same page.
+    for (const kind of PAGE_VIEW_KINDS) layout.replaceView({ kind, target: from }, { kind, target: to })
 }
+
+/** The kinds of View that show one page whole, and so are renamed and closed with it. */
+const PAGE_VIEW_KINDS = ['document', MIND_MAP_KIND] as const
 
 interface DocumentMutationRecents {
     forget(concept: string): void
@@ -405,7 +410,7 @@ export function createDocumentMutationController(dependencies: DocumentMutationD
             // Read before the delete, which takes the document out of the registry.
             const names = namesOf(store, concept)
             await store.deleteDocument(concept)
-            dependencies.layout()?.closeView({ kind: 'document', target: concept })
+            for (const kind of PAGE_VIEW_KINDS) dependencies.layout()?.closeView({ kind, target: concept })
             dependencies.recents()?.forget(concept)
             await writeLists('delete', async (write) => {
                 await write('favourites', () => dependencies.forgetFavourites?.(names))

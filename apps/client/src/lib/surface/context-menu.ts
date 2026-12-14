@@ -101,6 +101,8 @@ export interface PlainEntryContextMenuTarget {
      * are that graph's to change, so the tree offers to open the graph and nothing that writes.
      */
     inGraph?: boolean
+    /** A deleted file, listed for its change: the folder holds nothing to act on. */
+    gone?: boolean
 }
 
 /**

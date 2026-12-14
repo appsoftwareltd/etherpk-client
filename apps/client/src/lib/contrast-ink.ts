@@ -42,3 +42,13 @@ export function relativeLuminance(hex: string): number {
 export function inkFor(background: string): string {
     return relativeLuminance(background) > INK_CROSSOVER ? DARK_INK : LIGHT_INK
 }
+
+/**
+ * The far end of the scale from the ink for `background`: white under dark ink, black under light
+ * ink. Mixed into the background it gives a surface for something that stands on the background (a
+ * chip, a bar of buttons) that the same ink reads on better than on the background itself, however
+ * much of it is mixed in. Mixing the ink in would do the opposite.
+ */
+export function paperFor(background: string): string {
+    return inkFor(background) === DARK_INK ? '#ffffff' : '#000000'
+}

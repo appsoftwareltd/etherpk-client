@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { deriveDoc, deriveTitleLinks, documentTaskConcepts } from '../../document/index-derive'
+import { MIND_MAP_KEY } from '../../document/mind-map/mind-map-kind'
+import { propertiesOf } from '../../document/properties'
 import { freeTagsIn, parseTaskTags, taskStatus } from '../../document/task-tags'
 import sectionMarkdown from './agents-md-section.md?raw'
 import { parseFrontmatter } from './frontmatter'
@@ -54,7 +56,11 @@ function names(concepts: readonly string[]): string[] {
 
 /** One document of the example, as the app reads it, in the shape `expected.json` uses. */
 function readDocument(kind: string, name: string, aliases: string[], text: string): ExpectedDocument {
-    const { links, tasks, taskConcepts } = deriveDoc(parseFrontmatter(text).body)
+    const { data, body } = parseFrontmatter(text)
+    // A Mind Map's written ids are not words of its blocks: the index is told so from the page's own
+    // `mindmap: true`, as `index-db.ts` tells it (`isMindMap`).
+    const mindMap = propertiesOf(data).some((property) => property.key === MIND_MAP_KEY && property.value === 'true')
+    const { links, tasks, taskConcepts } = deriveDoc(body, { mindMap })
     const taskIndex = new Map(tasks.map((task, index) => [task.blockLocalId, index]))
     return {
         kind,

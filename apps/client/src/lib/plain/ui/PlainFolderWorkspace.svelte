@@ -18,6 +18,7 @@
     import { page } from '$app/state'
     import ConfirmDialog from '@appsoftwareltd/etherpk-shared/confirm-dialog'
     import Dialog from '@appsoftwareltd/etherpk-shared/dialog'
+    import { blobOf } from '@appsoftwareltd/etherpk-shared/git-bridge'
 
     import { showNotice } from '#lib/activity/notices.js'
     import { registerBlockCommands } from '#lib/document/commands/block-commands.js'
@@ -76,7 +77,7 @@
     import { chosenGraphState } from '#lib/workspace/chosen-graph.js'
     import { openChosenFolder } from '#lib/workspace/open-chosen-folder.js'
     import { folderWatch } from '#lib/native/folder-watch.js'
-    import { type FileHandle, type FolderHandle, singleFileOf, singleFilesTreeFor, treeAdapterFor } from '#lib/storage/folder-access.js'
+    import { type FileHandle, type FolderHandle, browserHandleOf, singleFileOf, singleFilesTreeFor, treeAdapterFor } from '#lib/storage/folder-access.js'
     import type { SingleFileEntry } from '../launched-file.svelte'
     import type { SingleFilesAdapter } from '../single-file-adapter'
     import { attachFolderRescan, type ChangedPaths } from '#lib/storage/fs/folder-rescan.js'
@@ -124,6 +125,8 @@
     import type { LinkPlacement, PlainProfile } from '../plain-profile'
     import { type PlainSession, plainSession } from '../plain-session.svelte'
     import { createRemoteImageTrust } from '../remote-images'
+    import { diffKey, gitWorkspace, openGitWorkspace } from '#lib/git/git-session.svelte.js'
+    import { COMMIT_HISTORY_VIEW, GIT_KEYBINDINGS, GIT_VIEW, SHOW_COMMIT_HISTORY, SHOW_GIT, gitDiffView, isRepositoryView, registerGitViews } from '#lib/git/views.js'
     import FileTreeView from './FileTreeView.svelte'
     import OutlineView from './OutlineView.svelte'
     import GoToFileDialog from './GoToFileDialog.svelte'
@@ -193,7 +196,8 @@
     registry.register({ kind: 'document', component: PlainDocumentView, title: (view) => baseName(view.target), icon: 'file-text' })
     // `asset` is the kind a graph gives a file in a tab of its own, and the kind the readers name when they open or retitle one.
     registry.register({ kind: 'asset', component: PlainFileView, title: (view) => baseName(view.target) })
-    registry.register({ kind: 'file-tree', component: FileTreeView, naturalRegion: 'left-sidebar', title: () => 'Files', icon: 'folder' })
+    registry.register({ kind: 'file-tree', component: FileTreeView, naturalRegion: 'left-sidebar', title: () => 'File Explorer', icon: 'folder' })
+    registerGitViews(registry)
     registry.register({ kind: 'plain-outline', component: OutlineView, naturalRegion: 'right-sidebar', title: () => 'Outline', icon: 'text-lines' })
     registry.register({ kind: 'plain-start', component: PlainStartView, title: () => folderName })
     /**
@@ -206,7 +210,8 @@
         { key: 'Alt+F', command: 'plain.goToFile', label: 'Go to a file', group: 'Go to' },
         { key: 'Mod+Shift+F', command: 'plain.search', label: 'Search in the folder', group: 'Go to' },
         // A letter for each Sidebar View, as a graph's have. G is the Explorer's there.
-        { key: 'Alt+G', command: SHOW_FILES, label: 'Files', group: 'Sidebars' },
+        { key: 'Alt+G', command: SHOW_FILES, label: 'File Explorer', group: 'Sidebars' },
+        ...GIT_KEYBINDINGS,
         { key: 'Alt+O', command: SHOW_OUTLINE, label: 'Outline', group: 'Sidebars' },
         // M for markdown. In a graph it is the Graph Map extension's, which a Plain Folder does not run.
         { key: 'Alt+M', command: SWITCH_EDITOR, label: 'Switch between the Markdown Editor and the Text Editor', group: 'Editor' },
@@ -452,7 +457,7 @@
     let saveTimer: ReturnType<typeof setTimeout> | undefined
     let disposed = false
 
-    // The two Sidebars (ADR 0198): Files in the Primary, chosen from the Activity Bar, and Outline
+    // The two Sidebars (ADR 0198): the File Explorer and Git in the Primary, chosen from the Activity Bar, and Outline
     // in the Secondary, each where the person's Sidebar Arrangement keeps it (ADR 0199).
     /** The buttons above the file tree, in their order: Go to file, then Search. */
     const FOLDER_BUTTONS = [
@@ -465,6 +470,8 @@
         settings: personSettings(),
         residents: () => [
             { kind: TREE_VIEW.kind, role: 'primary', fallback: () => TREE_VIEW, command: SHOW_FILES },
+            // One file opened on its own has no folder, so no repository.
+            { kind: GIT_VIEW.kind, role: 'primary', fallback: () => GIT_VIEW, command: SHOW_GIT, after: TREE_VIEW.kind, available: handle !== undefined },
             { kind: OUTLINE_VIEW.kind, role: 'secondary', fallback: () => OUTLINE_VIEW, command: SHOW_OUTLINE },
         ],
         controller: () => controller,
@@ -562,6 +569,7 @@
      * unsaved edits are the same object under the new path.
      */
     function entryMoved(from: string, to: string): void {
+        readGitSoon()
         void moveFavourites(from, to).catch((error: unknown) => console.warn('[plain-folder] a favourite could not follow its file', error))
         // A bookmarked line follows its file: the person marked the line, not the name.
         const moved = new Set(getBookmarks().map((bookmark) => bookmark.concept).filter((path) => path === from || path.startsWith(`${from}/`)))
@@ -622,6 +630,7 @@
 
     /** The tree removed an entry: its tabs close, and an emptied main region shows the start View again. */
     function entryRemoved(path: string): void {
+        readGitSoon()
         if (!controller) return
         const tabs = tabsUnder(path)
         const remaining = controller.serialize().model.regions.main.panes.flatMap((pane) => pane.views).length - tabs.length
@@ -761,7 +770,10 @@
         },
         openAsGraph,
         openFile,
-        listingChanged: () => lookOver(),
+        listingChanged: () => {
+            lookOver()
+            readGitSoon()
+        },
         entryMoved,
         notesGoingWith: async (path) => (tree && stateFolder ? notesGoingWith(tree, stateFolder, path) : null),
         deleteEntry: deleteFromFolder,
@@ -798,12 +810,24 @@
 
     /** The file in front of the main region, mirrored for the tree and the address bar. */
     function noteActive(): void {
-        const front = controller?.frontPanelOf('main') ?? null
-        const instances = controller?.serialize().model.regions.main.panes.flatMap((pane) => pane.views) ?? []
-        const inFront = front === null ? undefined : instances.find((instance) => instance.panelId === front)?.view
+        const inFront = viewInFront()
         activePath = inFront && isFileView(inFront) ? inFront.target : null
+        // The Commit history and a diff have no address of their own, so the address stays the file's.
+        // Opened from a phone's drawer, they are in front before the drawer's history entry is taken
+        // back, and that Back must find the address it left (overlay-history.ts).
+        if (!(inFront && isRepositoryView(inFront))) addressPath = activePath
         syncAddress()
     }
+
+    /** The View in front of the main region, if any. */
+    function viewInFront(): ViewRef | undefined {
+        const front = controller?.frontPanelOf('main') ?? null
+        const instances = controller?.serialize().model.regions.main.panes.flatMap((pane) => pane.views) ?? []
+        return front === null ? undefined : instances.find((instance) => instance.panelId === front)?.view
+    }
+
+    /** The file the address names: the one in front, or the one before a View of the repository was put in front. */
+    let addressPath: string | null = null
 
     /** The file an address asked for and the Layout has not shown yet: the address is not rewritten meanwhile. */
     let following: string | null = null
@@ -819,7 +843,7 @@
         // A file opened on its own has no address: the browser gave it once, to this page.
         if (alone) return
         if (!ready || following !== null) return
-        const wanted = activePath === null ? plainFolderUrl(folderName) : plainFileUrl(folderName, activePath)
+        const wanted = addressPath === null ? plainFolderUrl(folderName) : plainFileUrl(folderName, addressPath)
         if (addressed === wanted) return
         const from = parsePlainUrl(addressed)
         addressed = wanted
@@ -859,7 +883,7 @@
         if (alone) return
         addressed = window.location.pathname
         const path = parsePlainUrl(addressed)?.path ?? null
-        if (path === null || path === activePath || path === following) return
+        if (path === null || path === activePath || path === addressPath || path === following) return
         // Until that file is in front, the Layout's own changes must not write the old file's
         // address back over the one being followed.
         following = path
@@ -1071,6 +1095,58 @@
         }
     }
 
+    /** Read the repository again a moment after the folder changed here: saves come in runs. */
+    let gitTimer: ReturnType<typeof setTimeout> | undefined
+    function readGitSoon(): void {
+        clearTimeout(gitTimer)
+        gitTimer = setTimeout(() => void gitWorkspace.current?.session.refresh(), 400)
+    }
+
+    /** Git for the folder (ADR 0201): its session, and how the Views reach this workspace. */
+    function openGit(folder: FileSystemDirectoryHandle, folderTree: FolderTreeAdapter, folderStore: PlainFolderStore): () => void {
+        return openGitWorkspace({
+            handle: folder,
+            name: folderName,
+            host: {
+                id: workspaceId,
+                async settle() {
+                    // Git works on the files as they are on disk. Edits saved as typed are written first;
+                    // edits the person has not saved are theirs to save, so Git waits for them (ADR 0235).
+                    if (typing()) await folderStore.flushAll()
+                    const stuck = folderStore.openPaths().find((path) => folderStore.stateOf(path)?.conflict != null)
+                    if (stuck !== undefined) return `Finish the conflict in ${baseName(stuck)} first.`
+                    const unsaved = folderStore.openPaths().find((path) => folderStore.stateOf(path)?.dirty === true)
+                    if (unsaved === undefined) return null
+                    return typing() ? `${baseName(unsaved)} could not be saved. Save it first.` : `${baseName(unsaved)} has unsaved edits. Save it first.`
+                },
+                changed: () => lookOver(),
+            },
+            labelOf: (path) => ({ title: baseName(path), detail: dirOf(path) }),
+            openFile(path) {
+                void openFile(path)
+                return true
+            },
+            openHistory: () => void commands.execute(SHOW_COMMIT_HISTORY),
+            openDiff: (target) => {
+                controller?.openView(gitDiffView(diffKey(target)), { region: 'main' })
+                if (controller?.isOpen(START_VIEW)) controller.closeView(START_VIEW)
+            },
+            async readWorking(path) {
+                // An open file's text, unsaved edits included. Any other from the folder.
+                const held = folderStore.openPaths().includes(path) ? folderStore.open(path).getText() : null
+                if (held !== null) return held
+                try {
+                    const { bytes } = await folderTree.read(path)
+                    const blob = blobOf(bytes)
+                    return blob.kind === 'text' ? blob.text : null
+                } catch {
+                    return null
+                }
+            },
+            isProtected: async () => false,
+        })
+    }
+
     /** The folder, or the files opened on their own, as a tree. */
     function openTree(): FolderTreeAdapter {
         if (alone) {
@@ -1096,6 +1172,22 @@
         if ((await folder.stat('README.md'))?.kind === 'file') await openFile('README.md')
     }
 
+    /** Start following the folder's unsaved edits and keeping their copies. Returns a function that stops. */
+    function followUnsaved(folderStore: PlainFolderStore): () => void {
+        copies = alone ? NO_UNSAVED_COPIES : createUnsavedCopies(folderId, idbUnsavedCopyBackend())
+        unsaved = new UnsavedEdits({ store: folderStore, copies, saveAsYouType: typing, onNotSaved: sayNotSaved })
+        const stop = unsaved.attach()
+        if (!dev) return stop
+        // The random UI rules read what the store holds unsaved against the tabs' dots (ADR 0235).
+        const hooked = window as unknown as { __etherpkPlainUnsaved?: () => { paths: string[]; asYouType: boolean } }
+        const read = () => ({ paths: folderStore.unsavedPaths(), asYouType: typing() })
+        hooked.__etherpkPlainUnsaved = read
+        return () => {
+            stop()
+            if (hooked.__etherpkPlainUnsaved === read) delete hooked.__etherpkPlainUnsaved
+        }
+    }
+
     onMount(() => {
         const detach: Array<() => void> = []
         useMobile = prefersMobileLayout()
@@ -1117,18 +1209,7 @@
                         showNotice({ id: `plain-save:${path}`, tone: 'error', text: describeFilesystemSaveFailure(error, baseName(path)) })
                     },
                 })
-                copies = alone ? NO_UNSAVED_COPIES : createUnsavedCopies(folderId, idbUnsavedCopyBackend())
-                unsaved = new UnsavedEdits({ store, copies, saveAsYouType: typing, onNotSaved: sayNotSaved })
-                detach.push(unsaved.attach())
-                if (dev) {
-                    // The random UI rules read what the store holds unsaved against the tabs' dots (ADR 0235).
-                    const hooked = window as unknown as { __etherpkPlainUnsaved?: () => { paths: string[]; asYouType: boolean } }
-                    const read = () => ({ paths: store?.unsavedPaths() ?? [], asYouType: typing() })
-                    hooked.__etherpkPlainUnsaved = read
-                    detach.push(() => {
-                        if (hooked.__etherpkPlainUnsaved === read) delete hooked.__etherpkPlainUnsaved
-                    })
-                }
+                detach.push(followUnsaved(store))
                 media = createPlainMedia(tree)
                 index = createFolderIndex(tree)
                 const kept = createPlainStateFolder(tree, {
@@ -1196,6 +1277,19 @@
                     retitleView: (panelId, title) => renderer?.setTitle?.(panelId, title),
                 })
                 plainSession.set(session)
+                // Git reads a folder through a browser's handle. An installed app's folder has none.
+                const gitHandle = handle ? browserHandleOf(handle) : null
+                if (gitHandle) {
+                    const opened = store
+                    detach.push(openGit(gitHandle, tree, opened))
+                    // A file that was saved, reloaded or removed may have changed its state.
+                    detach.push(
+                        opened.onStateChanged((path) => {
+                            if (opened.stateOf(path)?.dirty !== true) readGitSoon()
+                        }),
+                        () => clearTimeout(gitTimer),
+                    )
+                }
 
                 commands.register('layout.toggleSidebar', () => {
                     sidebars.toggle('left')
@@ -1206,6 +1300,15 @@
                 commands.register(SHOW_FILES, () => {
                     sidebars.reveal(TREE_VIEW.kind)
                 })
+                if (handle) {
+                    commands.register(SHOW_GIT, () => {
+                        sidebars.reveal(GIT_VIEW.kind)
+                    })
+                    commands.register(SHOW_COMMIT_HISTORY, () => {
+                        controller?.openView(COMMIT_HISTORY_VIEW, { region: 'main' })
+                        if (controller?.isOpen(START_VIEW)) controller.closeView(START_VIEW)
+                    })
+                }
                 commands.register(SHOW_OUTLINE, () => {
                     sidebars.reveal(OUTLINE_VIEW.kind)
                 })

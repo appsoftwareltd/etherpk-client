@@ -7,7 +7,9 @@
  *   pointing down when open and right when folded. A click on it folds or unfolds, as the dot does.
  *   A device with no pointer never shows it, so the dot is the control there.
  * - A right-click on the dot, a long press on it on a touch screen, or Mod+Shift+. in the bullet,
- *   opens the block menu. A long press on a task's checkbox opens the line menu, which carries the
+ *   opens the block menu. On a touch screen the menu opens when the long press is let go: a finger
+ *   that moves on after the long press drags the Block instead (`block-drag.ts`), and a mouse drags it
+ *   from the dot at once. A long press on a task's checkbox opens the line menu, which carries the
  *   task's rows; a long press on text stays the browser's text selection.
  *
  * The dot's own drawing (its disc on hover and when folded) is bullet-marker.ts. The chevron is a
@@ -19,10 +21,12 @@ import { foldedRanges } from '@codemirror/language'
 import { type EditorState, type Extension, Prec, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, keymap, layer, RectangleMarker } from '@codemirror/view'
 
-import { isBulletLine, lineIndent } from '../../outliner'
+import { isBulletImageLine } from '../../image-line'
+import { contentStart, isBulletLine, lineIndent } from '../../outliner'
 import { analysisFor } from '../analysis/editor-analysis'
 import { lineShownIn } from '../shown-range'
-import { anchorBlockMenu, blockMenuAnchor } from '../block-menu-anchor'
+import { anchorBlockMenu, anchoredBlock, blockMenuAnchor } from '../block-menu-anchor'
+import { startBlockDrag } from './block-drag'
 import { allFolds, isFoldableBullet, isFoldedBullet, toggleBulletFoldSpec } from './outline-folds'
 
 /** A line a menu opens on: its 1-based number and its text when the menu opened. */
@@ -216,6 +220,14 @@ interface PendingPress {
     x: number
     y: number
     timer: ReturnType<typeof setTimeout>
+    /**
+     * Set when a long press on a dot has been held: the Block is picked up, and the block menu's
+     * anchor follows its bullet through a peer's edits (`block-menu-anchor.ts`). Moving on drags it,
+     * and letting go opens the block menu, where the editor has one.
+     */
+    held?: { open: ((line: number) => void) | null }
+    /** Keeps a finger that moves on a held dot from scrolling the page (registered at the press). */
+    holdScroll?: (event: TouchEvent) => void
 }
 
 const pressField = new WeakMap<EditorView, PendingPress>()
@@ -225,7 +237,39 @@ const swallowUntil = new WeakMap<EditorView, number>()
 function cancelPress(view: EditorView): void {
     const pending = pressField.get(view)
     if (pending) clearTimeout(pending.timer)
+    if (pending?.holdScroll) document.removeEventListener('touchmove', pending.holdScroll)
     pressField.delete(view)
+}
+
+/**
+ * The bullet a held dot belongs to now, 1-based: the block menu's anchor, followed through edits made
+ * while the finger was down. Null when the bullet is gone or its Block changed.
+ */
+function heldLine(view: EditorView): number | null {
+    return anchoredBlock(view.state)
+}
+
+/** Let go of a held dot without moving: the block menu, on the bullet as it is now. */
+function releaseHeld(view: EditorView, pending: PendingPress): void {
+    swallowUntil.set(view, Date.now() + 1000)
+    const line = heldLine(view)
+    if (line === null || !pending.held?.open) return
+    pending.held.open(line)
+    swallowNextClick()
+}
+
+/**
+ * The click a browser may still send for a touch let go (Chromium does when no context menu was raised
+ * for it) is the press's own: it would land outside the menu just opened and close it.
+ */
+function swallowNextClick(): void {
+    const swallow = (event: MouseEvent) => {
+        event.preventDefault()
+        event.stopPropagation()
+        document.removeEventListener('click', swallow, true)
+    }
+    document.addEventListener('click', swallow, true)
+    setTimeout(() => document.removeEventListener('click', swallow, true), 1000)
 }
 
 function dispatchHover(view: EditorView, row: number | null, dot: number | null, chevron: number | null): void {
@@ -240,7 +284,11 @@ const handlers = EditorView.domEventHandlers({
     pointermove(event, view) {
         if (event.pointerType === 'touch') {
             const pending = pressField.get(view)
-            if (pending && Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > LONG_PRESS_SLOP_PX) cancelPress(view)
+            if (!pending || Math.hypot(event.clientX - pending.x, event.clientY - pending.y) <= LONG_PRESS_SLOP_PX) return false
+            cancelPress(view)
+            // A Block picked up by a long press is dragged by the finger that moves on.
+            const line = pending.held ? heldLine(view) : null
+            if (line !== null) startBlockDrag(view, line, event.clientX, event.clientY, true)
             return false
         }
         const dot = dotLineOf(view, event.target)
@@ -259,33 +307,46 @@ const handlers = EditorView.domEventHandlers({
         const dot = dotLineOf(view, event.target)
         const box = dot === null ? checkboxLineOf(view, event.target) : null
         const { blockMenu, lineMenu } = options
-        const open =
-            dot !== null && blockMenu
-                ? (line: MenuLine, x: number, y: number) => {
-                      anchorMenu(view, line.number)
-                      blockMenu(line, x, y, true)
-                  }
-                : box !== null
-                  ? lineMenu
-                  : undefined
-        const line = dot ?? box
-        if (!open || line === null) return false
-        cancelPress(view)
         const { clientX: x, clientY: y, pointerId } = event
+        cancelPress(view)
+        if (dot !== null) {
+            // A dot's long press picks the Block up, in any editor that takes edits; the menu waits for
+            // the finger to let go. The scroll guard is registered now, before the browser decides at
+            // touchstart whether a move may scroll, and blocks only once the Block is held.
+            const menu = blockMenu ? (line: number) => blockMenu(menuLine(view.state, line), x, y, true) : null
+            const pending: PendingPress = { pointerId, x, y, timer: 0 as unknown as ReturnType<typeof setTimeout> }
+            pending.holdScroll = (touch: TouchEvent) => {
+                if (pending.held) touch.preventDefault()
+            }
+            document.addEventListener('touchmove', pending.holdScroll, { passive: false })
+            pending.timer = setTimeout(() => {
+                anchorMenu(view, dot)
+                pending.held = { open: menu }
+                navigator.vibrate?.(10)
+            }, LONG_PRESS_MS)
+            pressField.set(view, pending)
+            return false
+        }
+        if (box === null || !lineMenu) return false
         const timer = setTimeout(() => {
-            pressField.delete(view)
             swallowUntil.set(view, Date.now() + 1000)
-            open(menuLine(view.state, line), x, y)
+            pressField.delete(view)
+            lineMenu(menuLine(view.state, box), x, y)
         }, LONG_PRESS_MS)
         pressField.set(view, { pointerId, x, y, timer })
         return false
     },
     pointerup(_event, view) {
+        const pending = pressField.get(view)
         cancelPress(view)
+        if (pending?.held) releaseHeld(view, pending)
         return false
     },
     pointercancel(_event, view) {
+        // A browser that takes the touch over after the long press (to select text, say) still opens the menu.
+        const pending = pressField.get(view)
         cancelPress(view)
+        if (pending?.held) releaseHeld(view, pending)
         return false
     },
     mousedown(event, view) {
@@ -337,7 +398,10 @@ function pressControl(view: EditorView, event: MouseEvent): boolean {
         return true
     }
     const dot = dotLineOf(view, event.target)
-    if (dot === null || !isFoldableBullet(view.state, dot)) return false
+    if (dot === null) return false
+    // A picture's own bullet: its margin, the marker with it, is the picture's (Editor Content Rules →
+    // Pictures). Only a parent's dot keeps its press there.
+    if (!isFoldableBullet(view.state, dot) && isBulletImageLine(view.state.doc.line(dot).text)) return false
     event.preventDefault()
     clickOrDrag(view, event, dot)
     return true
@@ -368,9 +432,11 @@ function pressBesideFold(view: EditorView, event: MouseEvent): boolean {
 const CLICK_SLOP_PX = 4
 
 /**
- * A press on a dot: a click folds or unfolds its bullet; a drag that starts there selects text, as a
- * drag from the start of the line would, since the dot's own mousedown is kept from CodeMirror so a
- * click places no caret.
+ * A press on a dot: a click folds or unfolds its bullet, or on a bullet with no children puts the
+ * caret at the start of its words; a drag that starts there drags the Block (`block-drag.ts`). In an
+ * editor without block drag (a feature set that leaves it out, or a document that takes no edits) the
+ * drag selects text, as a drag from the start of the line would, since the dot's own mousedown is
+ * kept from CodeMirror so a click places no caret.
  */
 function clickOrDrag(view: EditorView, down: MouseEvent, line: number): void {
     const anchor = view.state.doc.line(line).from
@@ -379,18 +445,33 @@ function clickOrDrag(view: EditorView, down: MouseEvent, line: number): void {
         if (!dragging && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < CLICK_SLOP_PX) return
         if (!dragging) {
             dragging = true
+            if (startBlockDrag(view, line, event.clientX, event.clientY, false)) return stopListening()
             view.focus()
         }
         const head = view.posAtCoords({ x: event.clientX, y: event.clientY }, false)
         view.dispatch({ selection: { anchor, head }, userEvent: 'select.pointer' })
     }
     const up = () => {
+        stopListening()
+        if (!dragging) pressDot(view, Math.min(line, view.state.doc.lines))
+    }
+    function stopListening() {
         document.removeEventListener('mousemove', move)
         document.removeEventListener('mouseup', up)
-        if (!dragging) toggle(view, Math.min(line, view.state.doc.lines))
     }
     document.addEventListener('mousemove', move)
     document.addEventListener('mouseup', up)
+}
+
+/** A click on a dot: folds or unfolds a bullet with children; puts the caret at the start of a leaf's words. */
+function pressDot(view: EditorView, line: number): void {
+    if (isFoldableBullet(view.state, line)) {
+        toggle(view, line)
+        return
+    }
+    const { from, text } = view.state.doc.line(line)
+    view.focus()
+    view.dispatch({ selection: { anchor: from + contentStart(text) }, userEvent: 'select.pointer' })
 }
 
 /** Mod+Shift+. opens the block menu of the bullet the caret is in, under the bullet's dot. */

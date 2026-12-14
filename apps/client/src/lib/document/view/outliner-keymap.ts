@@ -8,7 +8,7 @@
 
 import { foldedRanges, unfoldEffect } from '@codemirror/language'
 import { insertNewlineAndIndent } from '@codemirror/commands'
-import { ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type Extension, MapMode, type StateCommand, StateEffect, Transaction, type TransactionSpec } from '@codemirror/state'
+import { type Annotation, ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type Extension, MapMode, type StateCommand, StateEffect, Transaction, type TransactionSpec } from '@codemirror/state'
 import { type Command, type KeyBinding, keymap } from '@codemirror/view'
 
 import { frontmatterLines } from '#lib/storage/fs/frontmatter-span.js'
@@ -63,7 +63,7 @@ import { anchoredMove } from './anchored-move'
 import { frontmatterEnter } from './frontmatter-keys'
 import { caretContext, type FencedBlock, fencedBlockAt, lineInFrontmatter, outermostFencedBlockAt, unterminatedFenceOpenerAt } from './outliner-context'
 import { plainLists } from './list-items-keymap'
-import { oneBlockEnter } from './one-block'
+import { oneBlockBreaks, oneBlockEnter, softBreakKey } from './one-block'
 import { shownRangeIn } from './shown-range'
 import { blockSelectionTaskLines, bulletToggleable, taskToggleable, toggledBullet } from './task-toggleable'
 
@@ -91,7 +91,7 @@ function dispatch(target: Target, spec: TransactionSpec): void {
  * carries it out to the margin, and inside a code sample an inner pair can dissolve with every line
  * still code: the pair check sees that, the line check alone would not.
  */
-function keepsStructure(state: EditorState, tr: Transaction): boolean {
+export function keepsStructure(state: EditorState, tr: Transaction): boolean {
     const before = state.doc
     const after = tr.state.doc
     const beforeLines = before.toString().split('\n')
@@ -1775,7 +1775,7 @@ function runChain(state: EditorState, commands: readonly StateCommand[]): { trs:
  * that judges an edit against the state before it (the shown range of a part, `shown-range.ts`) judges
  * the edit as the person made it, not only its steps.
  */
-function asOneTransaction(state: EditorState, trs: readonly Transaction[]): Transaction {
+function asOneTransaction(state: EditorState, trs: readonly Transaction[], annotations: readonly Annotation<unknown>[] = []): Transaction {
     let changes = ChangeSet.empty(state.doc.length)
     let effects: readonly StateEffect<unknown>[] = []
     for (const tr of trs) {
@@ -1788,6 +1788,7 @@ function asOneTransaction(state: EditorState, trs: readonly Transaction[]): Tran
         selection: last.state.selection,
         effects,
         userEvent: last.annotation(Transaction.userEvent) ?? 'input',
+        annotations: [...annotations],
         scrollIntoView: true,
     })
 }
@@ -1840,7 +1841,7 @@ function isRangeInText(state: EditorState): boolean {
  * Shift+Enter opens a soft line. CodeMirror's newline over the selection would put the rest of the
  * line at the margin, outside the block.
  */
-function lineBreakOverRange(atCaret: readonly StateCommand[]): StateCommand {
+function lineBreakOverRange(atCaret: readonly StateCommand[], soft = false): StateCommand {
     return (view) => {
         const { state } = view
         if (!isRangeInText(state)) return false
@@ -1853,7 +1854,8 @@ function lineBreakOverRange(atCaret: readonly StateCommand[]): StateCommand {
         }
         // CodeMirror's newline last, as the default keymap under the outliner's runs it at a caret.
         const broken = runChain(deleted.state, [...atCaret, insertNewlineAndIndent])
-        view.dispatch(asOneTransaction(state, [...deleted.trs, ...broken.trs]))
+        // Shift+Enter's break is marked as the key's own, so a field of one Block that takes line breaks keeps it (`one-block.ts`).
+        view.dispatch(asOneTransaction(state, [...deleted.trs, ...broken.trs], soft ? [softBreakKey.of(true)] : []))
         return true
     }
 }
@@ -1901,7 +1903,7 @@ function declinesAsFocusKey(run: StateCommand): StateCommand {
 
 // Frontmatter's own Enter first, as its bindings sit above the outliner's for a caret.
 const enterOverRange = lineBreakOverRange([frontmatterEnter, ...ENTER_AT_CARET])
-const shiftEnterOverRange = lineBreakOverRange(SHIFT_ENTER_AT_CARET)
+const shiftEnterOverRange = lineBreakOverRange(SHIFT_ENTER_AT_CARET, true)
 
 /**
  * The outliner key bindings in dispatch order (Dual Mode Editor.md → Keyboard scheme). Exported on
@@ -1968,8 +1970,9 @@ export function outlinerBindings(): readonly KeyBinding[] {
         { key: 'Backspace', run: backspaceEmptyBullet },
         { key: 'Backspace', run: backspaceMergeBullet },
         { key: 'Delete', run: deleteMergeNext },
-        // In a field of one Block, which is one line, Shift+Enter moves on as Enter does.
-        { key: 'Shift-Enter', run: enterInOneBlock },
+        // In a field of one Block, which is one line, Shift+Enter moves on as Enter does. A Mind Map's
+        // Node editor takes a second line: there the keys below write the Continuation Line.
+        { key: 'Shift-Enter', run: (target) => !oneBlockBreaks(target.state) && enterInOneBlock(target) },
         { key: 'Shift-Enter', run: shiftEnterOverRange },
         ...SHIFT_ENTER_AT_CARET.map((run) => ({ key: 'Shift-Enter', run })),
         // Consumed where the toggle is refused too, as the format toggles are, so the browser never acts on it.

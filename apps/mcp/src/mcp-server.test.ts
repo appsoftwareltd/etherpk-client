@@ -175,7 +175,13 @@ describe('the MCP server', () => {
         const instructions = client.getInstructions() ?? ''
         expect(instructions).toContain('etherpk:/graph/sync/<graph id>/d/<document>#task=<line>-<fingerprint>')
         // An app is a block an agent can write: what it holds, and that its library is an asset.
-        expect(instructions).toContain('a fenced block marked app holds an HTML document')
+        expect(instructions).toContain('a fenced block marked app holds the body of an HTML document')
+        // The limits an app breaks without an error, and the command that finds them.
+        expect(instructions).toContain('no network, no storage and no way to read the graph')
+        expect(instructions).toContain('80 to 2000 pixels tall')
+        expect(instructions).toContain('stops after 8 changes in 10 seconds')
+        expect(instructions).toContain('app check <file>')
+        expect(instructions).toContain('https://docs.etherpk.com/interactive-apps')
         expect(instructions).toContain('name it in an import map inside the block')
         expect(instructions).toContain('not a web address')
         expect(instructions).toContain('read each with read_asset')
@@ -183,6 +189,30 @@ describe('the MCP server', () => {
         // A Flashcard is a convention an agent can write, and its Review History is never in a document.
         expect(instructions).toContain('a block with [[Flashcard]] on its first line is a Flashcard')
         expect(instructions).toContain('never write review dates or scores into a document')
+    })
+
+    // A Mind Map's page is an outline an agent may edit, with two things it must leave where they are:
+    // the id at the end of a Node's first line, and the lines the Mind Map Block holds. It may add a
+    // colour, an icon or a Connector as a new line of the block, and no other kind of line.
+    it('says what a mind map page holds, what to leave as it is, and the three lines an agent may add', async () => {
+        const { client } = await connected()
+        const instructions = client.getInstructions() ?? ''
+        expect(instructions).toContain('a page whose frontmatter says mindmap: true is a mind map')
+        expect(instructions).toContain('"- Beans ^k3j9a"')
+        expect(instructions).toContain('Keep the id at the end of that line')
+        expect(instructions).toContain('never copy the id onto another block')
+        expect(instructions).not.toContain('never write a new id')
+        expect(instructions).toContain('a fenced block marked mindmap.map')
+        expect(instructions).toContain('Never edit, reorder or delete a line that is in the mindmap.map block')
+        expect(instructions).toContain('- {fill: k3j9a, v: 1, colour: "#6ee7b7"}')
+        expect(instructions).toContain('- {icon: k3j9a, v: 1, name: database}')
+        expect(instructions).toContain('- {link: e4h8s, v: 1, from: k3j9a, to: w9x3f}')
+        expect(instructions).toContain('the first a letter, used nowhere else on the page')
+        expect(instructions).toContain('Write no other kind of line')
+        expect(instructions).toContain('https://docs.etherpk.com/mind-map-format')
+        expect(instructions).toContain('write nothing below the mindmap.map block')
+        const { tools } = await client.listTools()
+        expect(tools.find((tool) => tool.name === 'append_document')?.description).toContain('above the mindmap.map block')
     })
 
     // An agent reads a task, then the images on it, and carries the same word from one call to the next.

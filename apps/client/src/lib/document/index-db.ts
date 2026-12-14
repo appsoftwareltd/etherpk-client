@@ -29,6 +29,7 @@ import {
     taskFreeTags,
     taskTagNeedle,
 } from './index-derive'
+import { MIND_MAP_KEY } from './mind-map/mind-map-kind'
 import type { IndexProperty } from './properties'
 import type { TaskStatus } from './task-tags'
 import { containsCipherFence } from './protection/fence-info'
@@ -178,9 +179,10 @@ export interface SqlDb {
  * `tasks.parent_task_local_id`, a task's [[Parent Task]] (ADR 0174). 21 adds `tasks.title_key`, what
  * a [[Board Filter]] searches. 22 adds `tasks.tags_key`, the tags a [[Task Text Filter]] searches.
  * 23 reads a [[Task Tag]] in any case (ADR 0032, amended 2026-11-05). 24 reads a Task Tag written
- * anywhere in a task's line (ADR 0032, amended 2026-11-24).
+ * anywhere in a task's line (ADR 0032, amended 2026-11-24). 25 reads a [[Mind Map]]'s bullets and
+ * tasks without their written ids (ADR 0238).
  */
-export const INDEX_SCHEMA_VERSION = 24
+export const INDEX_SCHEMA_VERSION = 25
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS index_metadata (
@@ -483,7 +485,7 @@ function insertDerived(db: SqlDb, pageId: number, doc: IndexDoc): string[] {
             [pageId, t.concept, conceptKey(t.concept), 0, doc.concept, t.matchStart, t.matchEnd, null],
         )
     }
-    const { blocks, links, tasks, taskConcepts, mapItems, mapConcepts, searchText } = deriveDoc(doc.text, { template: templateFlag(doc) === 1 })
+    const { blocks, links, tasks, taskConcepts, mapItems, mapConcepts, searchText } = deriveDoc(doc.text, { template: templateFlag(doc) === 1, mindMap: isMindMap(doc) })
     for (const b of blocks) {
         db.run(
             'INSERT INTO blocks (page_id, local_id, parent_local_id, ord, kind, depth, done, start_line, end_line, label, text) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
@@ -733,6 +735,17 @@ function protectedFlag(doc: IndexDoc): number {
  */
 function templateFlag(doc: IndexDoc): number {
     return doc.template === true && doc.kind === 'page' && protectedFlag(doc) === 0 ? 1 : 0
+}
+
+/**
+ * Whether the document is a [[Mind Map]] (ADR 0238): `mindmap: true` among its [[Property]]s, the
+ * row the Client's own list of Mind Maps is read from. The body handed to the index carries no
+ * Frontmatter, and the properties are part of {@link indexDocHash}, so a page that becomes a Mind
+ * Map, or stops being one, is derived again though its body is the same. The index then reads its
+ * bullets without their written ids (`DeriveOptions.mindMap`).
+ */
+function isMindMap(doc: IndexDoc): boolean {
+    return (doc.properties ?? []).some((property) => property.key === MIND_MAP_KEY && property.value === 'true')
 }
 
 function insertPage(db: SqlDb, pageId: number, generation: number, doc: IndexDoc): void {
@@ -2122,7 +2135,10 @@ export interface TaskHit {
     /** 0-based source line, for `revealLine` and for the write-back's stale-line guard. */
     line: number
     done: boolean
-    /** The block label with its [[Task Tag]] run still on it, exactly as authored. */
+    /**
+     * The block label with its [[Task Tag]] run still on it, exactly as authored, less the written
+     * id a [[Mind Map]] gave the line. A write finds the task's line by it (`task-write.ts`).
+     */
     text: string
     priority: number | null
     waiting: boolean

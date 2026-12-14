@@ -177,9 +177,14 @@ export const undoCommand: Command = (view) => view.state.facet(editorHistory).un
 /** Redo the last undone step of whichever history the view holds; what Mod-y does. */
 export const redoCommand: Command = (view) => view.state.facet(editorHistory).redo(view)
 
+/** How many steps there are to undo, in whichever history the editor holds. */
+export function undoDepthOf(state: EditorState): number {
+    return state.facet(editorHistory).undoDepth(state)
+}
+
 /** Whether there is a step to undo (the Command Bar's undo button greys otherwise). */
 export function canUndo(state: EditorState): boolean {
-    return state.facet(editorHistory).undoDepth(state) > 0
+    return undoDepthOf(state) > 0
 }
 
 /** Whether there is an undone step to redo. */

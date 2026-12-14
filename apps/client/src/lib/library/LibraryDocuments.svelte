@@ -8,6 +8,7 @@
      * Favourites row draws one. A row's menu is the document's own Context Menu, so Version
      * history, rename and delete are where they are everywhere else.
      */
+    import { conceptView } from "#lib/document/open-concept.js";
     import { onDestroy, onMount } from "svelte";
 
     import FilterInput from "#lib/components/FilterInput.svelte";
@@ -73,7 +74,7 @@
     }
 
     function open(concept: string) {
-        getActiveLayoutController().openView({ kind: "document", target: concept });
+        getActiveLayoutController().openView(conceptView(concept));
     }
 
     const menuOf = (concept: string) => ({ kind: "document-row" as DocumentContextMenuTarget["kind"], concept });

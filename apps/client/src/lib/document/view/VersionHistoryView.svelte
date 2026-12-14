@@ -12,6 +12,7 @@
      *
      * Mounted through the dockview adapter, so its services come from the workspace accessors.
      */
+    import { conceptView } from "#lib/document/open-concept.js";
     import { onMount } from "svelte";
 
     import type { VersionListEntry, VersionPolicy } from "@appsoftwareltd/etherpk-shared";
@@ -222,7 +223,7 @@
     }
 
     function openDocument(): void {
-        getActiveLayoutController().openView({ kind: "document", target: concept });
+        getActiveLayoutController().openView(conceptView(concept));
     }
 
     onMount(() => {

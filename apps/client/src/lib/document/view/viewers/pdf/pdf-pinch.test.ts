@@ -48,17 +48,28 @@ describe('listening for two fingers', () => {
         vi.stubGlobal('cancelAnimationFrame', () => void frames.splice(0))
         const changes: PinchChange[] = []
         const ended = vi.fn()
+        const started = vi.fn()
         const abort = new AbortController()
         listenForPinch(
             { addEventListener: (type: string, run: (event: unknown) => void) => void listeners.set(type, run) } as unknown as HTMLElement,
-            { onStart: () => {}, onMove: (change) => void changes.push(change), onEnd: ended },
+            { onStart: started, onMove: (change) => void changes.push(change), onEnd: ended },
             abort.signal,
         )
-        const fingers = (spread: number, x = 0) => ({ touches: [{ clientX: x - spread / 2, clientY: 0 }, { clientX: x + spread / 2, clientY: 0 }], preventDefault: () => {} })
+        /** What the fingers are on: parts of a page, which keep their own listeners as any element does. */
+        const under = [0, 1].map(() => {
+            const own = new Map<string, (event: unknown) => void>()
+            return { own, addEventListener: (type: string, run: (event: unknown) => void) => void own.set(type, run) }
+        })
+        const fingers = (spread: number, x = 0) => ({ touches: [{ clientX: x - spread / 2, clientY: 0, target: under[0] }, { clientX: x + spread / 2, clientY: 0, target: under[1] }], preventDefault: () => {} })
         return {
             changes,
             ended,
             abort,
+            started,
+            /** A finger lifts from a part of the page that was taken out of the page under it: the event comes to that part alone. */
+            liftFromRemoved: (finger: 0 | 1, left: number) => under[finger].own.get('touchend')!({ touches: { length: left }, preventDefault: () => {} }),
+            /** One finger comes down alone. */
+            one: () => listeners.get('touchstart')!({ touches: [{ clientX: 0, clientY: 0, target: under[0] }], preventDefault: () => {} }),
             frame: () => frames.splice(0).forEach((run) => run()),
             fire: (type: string, spread: number, x?: number) => listeners.get(type)!(fingers(spread, x)),
             lift: () => listeners.get('touchend')!({ touches: [], preventDefault: () => {} }),
@@ -85,6 +96,32 @@ describe('listening for two fingers', () => {
         expect(ended).toHaveBeenCalledTimes(1)
         lift()
         expect(ended).toHaveBeenCalledTimes(1)
+    })
+
+    it('hears the fingers lift from a part of the page that was redrawn under them', () => {
+        const { ended, fire, liftFromRemoved } = rig()
+        fire('touchstart', 100)
+        fire('touchmove', 140, 5)
+        // The page drew itself again mid pinch: what the fingers were on is out of the page, and their
+        // lifting is told to it alone, never to the reader's scroller.
+        liftFromRemoved(0, 1)
+        expect(ended).toHaveBeenCalledTimes(1)
+        liftFromRemoved(1, 0)
+        expect(ended).toHaveBeenCalledTimes(1)
+    })
+
+    it('ends a pinch it never heard the end of when the next finger comes down', () => {
+        const { ended, started, fire, one } = rig()
+        fire('touchstart', 100)
+        fire('touchmove', 140)
+        // No lift is heard. A single finger then comes down: the two are gone.
+        one()
+        expect(ended).toHaveBeenCalledTimes(1)
+        // And two that come down while a pinch is still in hand end it before they start their own.
+        fire('touchstart', 100)
+        fire('touchstart', 120)
+        expect(started).toHaveBeenCalledTimes(3)
+        expect(ended).toHaveBeenCalledTimes(2)
     })
 
     it('tells nothing once the reader has closed', () => {

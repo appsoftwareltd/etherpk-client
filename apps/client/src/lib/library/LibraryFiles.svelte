@@ -18,6 +18,7 @@
      * Previous and Next step through the list as it is shown, Enter opens the file in a tab, and
      * Delete asks about the row in front, or the ticked rows.
      */
+    import { conceptView } from "#lib/document/open-concept.js";
     import { onMount, tick as nextDraw } from "svelte";
 
     import FilterInput from "#lib/components/FilterInput.svelte";
@@ -986,7 +987,7 @@
                         ondelete={() => ask([file])}
                         onrename={(name) => rename(file, name)}
                         onkeep={(on) => void keep(file, on)}
-                        onopendocument={(concept) => getActiveLayoutController().openView({ kind: "document", target: concept })}
+                        onopendocument={(concept) => getActiveLayoutController().openView(conceptView(concept))}
                     />
                 </div>
             {/if}

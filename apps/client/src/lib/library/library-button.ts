@@ -23,8 +23,11 @@ export const LIBRARY_BUTTON: GraphSidebarButton = {
     command: LIBRARY_OPEN,
 }
 
-/** The Explorer's buttons after Search and Today, with the Library among them. */
-export function withLibraryButton(buttons: readonly GraphSidebarButton[]): GraphSidebarButton[] {
+/**
+ * The Explorer's buttons after Search and Today, with the Library among them. `before` are the
+ * Client's own buttons that stand just before the Library's: the [[Mind Maps View]]'s.
+ */
+export function withLibraryButton(buttons: readonly GraphSidebarButton[], before: readonly GraphSidebarButton[] = []): GraphSidebarButton[] {
     const at = buttons.findLastIndex((button) => button.bundled === true) + 1
-    return [...buttons.slice(0, at), LIBRARY_BUTTON, ...buttons.slice(at)]
+    return [...buttons.slice(0, at), ...before, LIBRARY_BUTTON, ...buttons.slice(at)]
 }

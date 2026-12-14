@@ -128,6 +128,13 @@ describe('cspDirectives', () => {
         expect(cspDirectives({ appHtmlPath: path, allowArbitrarySyncOrigins: true })['connect-src']).not.toContain('http://localhost:*')
     })
 
+    it('opens a WebSocket to the Git Bridge on loopback, and to no other plain address (ADR 0202)', () => {
+        const connectSrc = cspDirectives({ appHtmlPath: path, allowGitBridge: true })['connect-src']
+        expect(connectSrc).toContain('ws://127.0.0.1:*')
+        expect(connectSrc).not.toContain('ws:')
+        expect(cspDirectives({ appHtmlPath: path, allowLoopbackHttp: true })['connect-src']).not.toContain('ws://127.0.0.1:*')
+    })
+
     it('adds the plain-text schemes only in development', () => {
         expect(cspDirectives({ appHtmlPath: path, dev: true })['connect-src']).toContain('ws:')
         expect(cspDirectives({ appHtmlPath: path })['connect-src']).not.toContain('ws:')

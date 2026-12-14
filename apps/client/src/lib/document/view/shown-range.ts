@@ -330,7 +330,10 @@ function emptied(tr: Transaction, at: number): readonly TransactionSpec[] {
 /**
  * The person's edits kept inside the run. `Prec.highest`, and registered before every other
  * `Prec.highest` filter (the Extension Fence's caret, `interactive-fence.ts`): filters run from the last
- * registered back, so this one runs last and judges, and places the caret after, all the others.
+ * registered back, so this one runs last and judges, and places the caret after, all the others. One
+ * filter runs after it: a Mind Map's Node editor registers its written id's guard before the run
+ * (`shownPart`, `editor-extensions.ts`), whose caret rule puts a caret this one left at the run's end,
+ * past the id, back before the id (`written-id.ts`).
  */
 const keepEditsInside = Prec.highest(
     EditorState.transactionFilter.of((tr) => {
@@ -390,7 +393,8 @@ export function showsPartOfDocument(state: EditorState): boolean {
 
 /**
  * Show only the run `rangeOf` finds, and keep the person's edits inside it. Registered first in the
- * feature stack (`editor-extensions.ts`): its filter then runs after every other, and its hidden lines,
+ * feature stack (`editor-extensions.ts`): its filter then runs after every other but a written id's
+ * caret rule, which a Node's editor registers before it (`shownPart`), and its hidden lines,
  * at the highest precedence, are drawn in place of any widget another feature puts on them.
  */
 export function shownRange(rangeOf: ShownRangeOf): Extension {

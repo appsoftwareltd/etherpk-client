@@ -129,6 +129,7 @@ describe('what the person is told a release can do', () => {
             'Read and change the documents in the graphs you open, protected ones included',
             "Read every extension's settings, keys included",
             'Send what it reads to other websites',
+            'Run Git as you, in the folders you gave the Git Bridge, while the Git Bridge is running',
         ])
     })
 })

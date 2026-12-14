@@ -45,7 +45,7 @@ import { lineShownIn, shownRangeIn } from '../shown-range'
 import { BLOCK_WIDGET_SPACING, blockWidgetIndent } from './content-clamp'
 import { displayMaxWidth, parseImageDisplaySizeHint } from './image-display-size'
 import { type FoldRange, allFolds } from './outline-folds'
-import { attachResizeHandle, displayWidthChange, resizeHandleTheme } from './resize-handle'
+import { attachResizeHandle, displayWidthChange, resizeHandleTheme, widestHere } from './resize-handle'
 
 export interface MediaEmbedOptions {
     /** Resolve an [[Asset Reference]] to its bytes, name and type. Null: the graph has no such file. */
@@ -58,7 +58,7 @@ export interface MediaEmbedOptions {
 const SPACE_ABOVE = '0.75em'
 
 /** The narrowest (rem) the handle sizes a video to: the player's own least width (media-player.css). */
-const MIN_VIDEO_WIDTH_REM = 15
+export const MIN_VIDEO_WIDTH_REM = 15
 
 /** {@link MIN_VIDEO_WIDTH_REM} in px, at the browser's text size. */
 const minVideoWidth = () => MIN_VIDEO_WIDTH_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)
@@ -260,9 +260,11 @@ class MediaWidget extends WidgetType {
     private addResizeHandle(view: EditorView, root: HTMLElement, player: HTMLElement, stage: HTMLElement): void {
         attachResizeHandle(view, stage, player, {
             title: 'Drag to resize. Double-click for the full width.',
-            limits: () => ({ narrowest: minVideoWidth(), widest: columnWidth(root) }),
+            // Where the editor's owner says how wide a picture may be (a Node's editor on a Mind Map, which is only as
+            // wide as what it holds), that is the widest, and a width like any other.
+            limits: () => ({ narrowest: minVideoWidth(), widest: widestHere(root) ?? columnWidth(root) }),
             // The column is the width of a video with no hint, and stays the column on a wider screen.
-            widestLabel: 'Full width',
+            widestLabel: () => (widestHere(root) === null ? 'Full width' : undefined),
             commit: (width) => {
                 // The line, found from where the player stands now: CM keeps this DOM across edits above it.
                 const line = mediaLineOfPlayer(view.state, view.posAtDOM(root), this.url)

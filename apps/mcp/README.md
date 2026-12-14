@@ -9,7 +9,9 @@ read and edit documents without breaking EtherPK's format.
 
 This package is EtherPK's **Headless Client**, EtherPK without an editor. It serves a graph folder
 on your device or a graph synced through a Sync Server, with the same tools for both. Protected
-documents are never shown to the agent, not even by name; `graph_info` only counts them.
+documents are never shown to the agent, not even by name; `graph_info` only counts them. The Headless
+Client also has the [Git Bridge](#the-git-bridge), which lets EtherPK in your browser commit, pull and
+push in folders you name, with no agent.
 
 Needs Node.js 24 or later.
 
@@ -256,6 +258,38 @@ install the package globally once with `npm install -g @appsoftwareltd/etherpk-m
 | `publish (--graph <id or name> \| --folder <path>) --publication <id> [--out <dir> \| --github <owner/name[#branch]> \| --dry-run] [--replace]` | Publish one publication of a graph to a folder, or as a commit to a GitHub repository, and print the report. |
 | `diagrams setup` | Install a Chromium into the cache directory, so a publish can draw Mermaid diagrams, maps and drawings. |
 | `diagrams status` | Which browser a publish would use, if any, and whether it starts from this terminal. Exits with 1 and the browser's error when it does not start. |
+| `git <folder>... [--hooks <folder>]... [--whole-repository <folder>]... [--origin <url>]... [--port <number>]` | Start the Git Bridge for these folders. See [The Git Bridge](#the-git-bridge). |
+| `git unpair` | Forget every browser the Git Bridge was paired with. |
+
+### The Git Bridge
+
+The Git Bridge is part of the Headless Client. `etherpk-mcp git <folder>` lets EtherPK in your browser
+run your installed Git in the folders you name, so that EtherPK can commit, switch branch, pull and
+push. The Git Bridge is a process of its own, apart from `serve`. The Git Bridge needs no login and no
+agent, and loads nothing of your account. The process listens on this device only, prints a code to
+enter in EtherPK's Git view, and runs until you press Ctrl+C.
+
+While the Git Bridge runs, EtherPK can run Git as you in those folders, with your keys and sign-ins. Stop the Git Bridge when you have finished.
+
+- Hooks are off. `--hooks <folder>` serves a folder with its hooks on, which lets EtherPK run programs
+  there. Without this option, an operation that would run a hook is refused and says so. A hook named in
+  your Git settings counts as one.
+- A folder inside a repository is limited to the files in the folder. EtherPK cannot change the
+  repository's other files, switch branch or pull. `--whole-repository <folder>` serves the folder with
+  the whole of its repository. With `--hooks`, a hook can still act on files outside the folder.
+- A repository's own settings can name programs Git runs. The Git Bridge lists those settings
+  when you first start it for a folder. When the settings change, the Git Bridge runs nothing in that
+  folder until you type `approve` and the number shown in the terminal where the Git Bridge is running. The Git Bridge asks
+  in the same way when the folder's repository is not the one it was.
+- The Git Bridge continues only a merge, or a rebase that its own pull started. Finish anything else in a
+  terminal.
+- A repository inside the folder's, such as a submodule, is left alone. When its settings could run a
+  program, the Git Bridge changes nothing until you remove those settings.
+- Git 2.26 or later is needed.
+- `--origin <url>` accepts EtherPK from an address of your own as well, and `--port` listens on
+  another port (47180 by default).
+- Token hashes, approvals and a log of every operation that changes something are kept in `~/.local/state/etherpk/git-bridge`
+  (override with `ETHERPK_GIT_BRIDGE_DIR`).
 
 ### Flags
 

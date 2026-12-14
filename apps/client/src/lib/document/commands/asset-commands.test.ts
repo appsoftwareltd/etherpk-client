@@ -13,6 +13,9 @@ import {
     ASSET_REMOVE_REFERENCE,
     ASSET_RESTORE_FILE,
     ASSET_OPEN,
+    ASSET_OPEN_IN_TAB,
+    ASSET_OPEN_TO_THE_RIGHT,
+    placeAssetToTheRight,
     ASSET_VIEW_IMAGE,
     type AssetCommandDeps,
     assetViewTarget,
@@ -166,7 +169,28 @@ describe('asset.open', () => {
         await h.commands.execute(ASSET_OPEN, target)
 
         // The filesystem identity is already the file name, extension and all.
-        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, target.line, 'Garden', undefined)
+        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, target.line, 'Garden', undefined, 'click')
+    })
+
+    it('opens a PDF as a tab, or in the Pane to the right, when the menu asks for one of them', async () => {
+        const h = harness()
+
+        await h.commands.execute(ASSET_OPEN_IN_TAB, target)
+        await h.commands.execute(ASSET_OPEN_TO_THE_RIGHT, target)
+
+        expect(h.deps.openAsset).toHaveBeenNthCalledWith(1, ASSET_ID, REF, target.line, 'Garden', undefined, 'tab')
+        expect(h.deps.openAsset).toHaveBeenNthCalledWith(2, ASSET_ID, REF, target.line, 'Garden', undefined, 'right')
+    })
+
+    it('on a click, puts a PDF or an EBook that is not open in the Pane to the right, and brings an open one to the front where it is', () => {
+        expect(placeAssetToTheRight('click', { reader: true, open: false, asked: false })).toBe(true)
+        expect(placeAssetToTheRight('click', { reader: true, open: true, asked: false })).toBe(false)
+        // Any other file a viewer can show opens as a tab, unless its link asks for the Pane beside it.
+        expect(placeAssetToTheRight('click', { reader: false, open: false, asked: false })).toBe(false)
+        expect(placeAssetToTheRight('click', { reader: false, open: true, asked: true })).toBe(true)
+        // Asked for outright, the place is the one asked for, open or not.
+        expect(placeAssetToTheRight('right', { reader: true, open: true, asked: false })).toBe(true)
+        expect(placeAssetToTheRight('tab', { reader: true, open: false, asked: true })).toBe(false)
     })
 
     it('opens the tab beside the panel a link asks for, as a link in an extension\'s quote does', async () => {
@@ -174,7 +198,7 @@ describe('asset.open', () => {
 
         await h.commands.execute(ASSET_OPEN, { kind: 'asset', ref: REF, beside: 'flashcards.review' } satisfies AssetContextMenuTarget)
 
-        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, undefined, undefined, 'flashcards.review')
+        expect(h.deps.openAsset).toHaveBeenCalledWith(ASSET_ID, REF, undefined, undefined, 'flashcards.review', 'click')
     })
 })
 
@@ -439,6 +463,16 @@ describe('the context menu rows', () => {
 
         expect(rows.map((r) => r.label)).toEqual(['Download', 'Open in a new tab', 'Delete…'])
         expect(rows[2].separatorBefore).toBe(true)
+    })
+
+    it('names both places a PDF can open, where a Pane can be beside the link’s, and only for a PDF or an EBook', () => {
+        const h = harness({ canOpenBeside: () => true } as never)
+
+        const rows = listContextMenuItems(h.contributions, target)
+        expect(rows.map((r) => r.label)).toEqual(['Download', 'Open in pane to the right', 'Open in a new tab', 'Delete…'])
+        expect(rows.map((r) => r.command).slice(1, 3)).toEqual([ASSET_OPEN_TO_THE_RIGHT, ASSET_OPEN_IN_TAB])
+        // A picture opens as a tab, and has the one row.
+        expect(listContextMenuItems(h.contributions, imageTarget).map((r) => r.label)).not.toContain('Open in pane to the right')
     })
 
     it('leads with copy on an image and offers View larger just before open, only on an image', () => {

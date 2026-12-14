@@ -20,12 +20,20 @@ import { type AssetContextMenuTarget, canViewAsset, tryGetActiveCommandRegistry,
 
 import { ASSET_COPY_IMAGE, ASSET_DELETE, ASSET_DOWNLOAD, ASSET_OPEN, ASSET_ROTATE_IMAGE, ASSET_VIEW_IMAGE } from './commands/asset-commands'
 import { canRotateImageRef } from './image-rotation'
+import { isReaderFile } from './reader-file'
 import type { InlineAction } from './inline-action'
 // A browser-capability probe, not DOM: the one thing this module asks of the platform.
 import { canCopyImages } from './view/clipboard-image'
 
 /** One entry in the cluster: the shared inline-action shape (`inline-action.ts`), under the asset's name. */
 export type AssetAction = InlineAction
+
+/**
+ * What opening a PDF or an EBook is called on the controls that open it as a click does: beside what
+ * holds the link where the Layout has room for a Pane there, and as a tab where it has not. The
+ * link's menu names the two places.
+ */
+export const OPEN_READER_FILE = 'Open'
 
 /** The files a person reads, so a click opens them. Any other file a viewer can show still downloads on a click. */
 const READS_IN_A_TAB = new Set(['.pdf', '.epub'])
@@ -54,7 +62,7 @@ export function assetExtension(ref: string): string | null {
  */
 export function assetExtensionAction(ref: string, canOpen = true): string | null {
     if (isImageAssetRef(ref)) return null
-    return assetClickCommand(ref, canOpen) === ASSET_OPEN ? 'Open in a new tab' : 'Download'
+    return assetClickCommand(ref, canOpen) === ASSET_OPEN ? OPEN_READER_FILE : 'Download'
 }
 
 /** Whether anything registered can show this file in a tab (surface/asset-viewer.ts). */
@@ -119,7 +127,7 @@ export function assetActions(ref: string, options: AssetActionOptions = {}): Ass
         ...(hasBytes ? pictureActions(ref, options) : []),
         ...(hasBytes ? [{ command: ASSET_DOWNLOAD, icon: 'download', label: 'Download' }] : []),
         ...(hasBytes && isImageAssetRef(ref) ? [{ command: ASSET_VIEW_IMAGE, icon: 'view-larger', label: 'View larger' }] : []),
-        ...(options.canOpen !== false && canOpenAsset(ref) ? [{ command: ASSET_OPEN, icon: 'open-external', label: 'Open in a new tab' }] : []),
+        ...(options.canOpen !== false && canOpenAsset(ref) ? [{ command: ASSET_OPEN, icon: 'open-external', label: isReaderFile(ref) ? OPEN_READER_FILE : 'Open in a new tab' }] : []),
         ...(options.canDelete === false ? [] : [{ command: ASSET_DELETE, icon: 'trash', label: 'Delete' }]),
     ]
 }

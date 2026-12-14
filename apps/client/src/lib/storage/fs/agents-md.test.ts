@@ -267,3 +267,18 @@ describe('the Local Mirror section', () => {
         expect(await ensureMirrorAgentInstructions(adapter)).toEqual({ agents: 'unchanged', claude: 'unchanged' })
     })
 })
+
+describe('what the section tells an agent about apps', () => {
+    it('gives the limits an app breaks without an error, the command that finds them, and the full rules', () => {
+        // Facts an agent once had to dig out of EtherPK's source: an app in the block of a folder graph is
+        // written blind without them.
+        const section = buildAgentsMdSection().replace(/\s+/g, ' ')
+        expect(section).toContain('The block is the body of the document')
+        expect(section).toContain('no network, no storage and no way to read the graph')
+        expect(section).toContain('Using `localStorage` throws')
+        expect(section).toContain('from 80 to 2000 pixels')
+        expect(section).toContain('stops after 8 changes in 10 seconds')
+        expect(section).toContain('app check <file>')
+        expect(section).toContain('<https://docs.etherpk.com/interactive-apps>')
+    })
+})

@@ -129,6 +129,26 @@
                 }
             ]
         },
+        "pages/Garden Plan.md": {
+            "kind": "page",
+            "name": "Garden Plan",
+            "aliases": [],
+            "scopes": [],
+            "links": ["kitchen"],
+            "tasks": [
+                {
+                    "text": "#P2 Mend the hose",
+                    "status": "open",
+                    "priority": 2,
+                    "due": null,
+                    "scheduled": null,
+                    "completed": null,
+                    "freeTags": [],
+                    "subtaskOf": null,
+                    "about": ["garden plan"]
+                }
+            ]
+        },
         "pages/Soup_Stew.md": {
             "kind": "page",
             "name": "Soup/Stew",

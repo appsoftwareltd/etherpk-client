@@ -76,10 +76,15 @@ the renamed publication page, and every `publications:` list names the new id.
 
 Read the folder's `AGENTS.md` in full before you write a file in it. Its EtherPK section is the
 format reference: page names and identity, frontmatter, outliner blocks, tasks and their comments, flashcards, links, inline maths, assets,
-maps, apps (an `app` block is an HTML document EtherPK runs in the page), protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
+maps, apps (an `app` block is an HTML document EtherPK runs in the page), mind maps, protected documents, and the rules that keep a file readable by EtherPK. EtherPK rewrites that
 section to match the version the user runs, so where it and this skill differ, follow
 `AGENTS.md`. The format has a name and a version, the EtherPK Format, and its specification is at
 <https://docs.etherpk.com/etherpk-format>.
+
+Before you write an app, read <https://docs.etherpk.com/interactive-apps>: its frame has no
+network and no storage, and its height has limits. Then run
+`npx @appsoftwareltd/etherpk-mcp@latest app check <page>`, which runs each app in the page as
+EtherPK does and says what fails.
 
 **Check:** you have read the whole EtherPK section.
 
@@ -108,6 +113,11 @@ section to match the version the user runs, so where it and this skill differ, f
   today's date. A page with no date, such as About, is a fixed page. A public journal entry
   (`journals/YYYY-MM-DD.md`) is a post too. The archive of every post is `posts.html`, which the
   menu can link as `- [All posts](posts.html)`.
+- A page with `mindmap: true` in its frontmatter is a Mind Map, drawn from its outline: write it as
+  any outline. Keep a written id (`- Beans ^k3j9a`) at the end of its line, and write new blocks
+  above the `mindmap.map` fence that ends the page. To colour a node, give it an icon or connect
+  two nodes, add a `fill`, `icon` or `link` line to that fence as the Mind maps part of `AGENTS.md`
+  sets out, and change nothing else in it.
 - A page with `template: true` in its frontmatter is a Template: a pattern the user copies with
   `/Template`, its `{{date}}`, `{{title}}` and other variables filled in on the copy. Keep it off
   the site by leaving out `public: true`. To write a page from one, copy its body and fill the

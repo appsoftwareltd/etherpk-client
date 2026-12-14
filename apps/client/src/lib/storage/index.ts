@@ -26,6 +26,7 @@ export {
     type FileHandle,
     type FolderHandle,
     canPickFolder,
+    browserHandleOf,
     directoryAdapterFor,
     isFolderLost,
     isFolderOnDisk,

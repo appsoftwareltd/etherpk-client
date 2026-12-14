@@ -14,6 +14,7 @@ import { listFolderFiles } from '#lib/storage/fs/folder-files.js'
 import { assetIdFromRef } from '#lib/storage/synced/server-asset-store.js'
 
 import { fakeEmbeddingModel } from '#lib/document/semantic/embedding-model.js'
+import { readMapBlock } from '#lib/document/mind-map/map-block.js'
 import { taskFingerprint, taskReferenceId } from '#lib/document/task-reference.js'
 
 import { openHeadlessFolder } from './headless-folder'
@@ -630,6 +631,100 @@ describe('templates (ADR 0144)', () => {
     })
 })
 
+// A Mind Map's page ends with its Mind Map Block (ADR 0238), where the map writes its records. An
+// append goes above the block, as a line the map adds does, so the block stays last on the page.
+describe('append_document on a Mind Map', () => {
+    const OUTLINE = '- Beans ^k3j9a\n  - Peas\n- Shed ^w9x3f'
+    const BLOCK = '```mindmap.map\n- {map: 1, layout: right}\n- {place: k3j9a, v: 2, px: 620, py: 240}\n- {link: e4h8s, v: 1, from: k3j9a, to: w9x3f, label: carry}\n```'
+    /** The block's records as the map reads them, by key. */
+    const records = (body: string) => [...(readMapBlock(body.split('\n'))?.records ?? [])]
+
+    it('writes the text above the Mind Map Block, which stays last and reads as it did', async () => {
+        const g = await graph('g-append-map')
+        const before = `${OUTLINE}\n\n${BLOCK}`
+        await seed(g, 'Garden', before)
+        expect(await appendDocument(g, { concept: 'Garden', text: '- Carrots\n    - Hoe' })).toEqual({ concept: 'Garden', created: false })
+        const after = await text(g, 'Garden')
+        expect(after).toBe(`${OUTLINE}\n- Carrots\n  - Hoe\n\n${BLOCK}`)
+        expect(records(before)).toHaveLength(3)
+        expect(records(after)).toEqual(records(before))
+    })
+
+    it('keeps the line break a page ends with', async () => {
+        const g = await graph('g-append-map-trailing')
+        await seed(g, 'Garden', `${OUTLINE}\n\n${BLOCK}\n`)
+        await appendDocument(g, { concept: 'Garden', text: '- Carrots' })
+        expect(await text(g, 'Garden')).toBe(`${OUTLINE}\n- Carrots\n\n${BLOCK}\n`)
+    })
+
+    it('leaves one blank line above the block, when it had none and when the text ends with line breaks', async () => {
+        const g = await graph('g-append-map-blank')
+        await seed(g, 'Garden', `${OUTLINE}\n${BLOCK}`)
+        await appendDocument(g, { concept: 'Garden', text: '- Carrots\n\n' })
+        expect(await text(g, 'Garden')).toBe(`${OUTLINE}\n- Carrots\n\n${BLOCK}`)
+        await appendDocument(g, { concept: 'Garden', text: '- Leeks\n' })
+        expect(await text(g, 'Garden')).toBe(`${OUTLINE}\n- Carrots\n- Leeks\n\n${BLOCK}`)
+    })
+
+    it('nests an indented first line under the last block of the outline', async () => {
+        const g = await graph('g-append-map-nested')
+        await seed(g, 'Garden', `${OUTLINE}\n\n${BLOCK}`)
+        await appendDocument(g, { concept: 'Garden', text: '  - Hoe\n      - oiled' })
+        expect(await text(g, 'Garden')).toBe(`${OUTLINE}\n  - Hoe\n    - oiled\n\n${BLOCK}`)
+    })
+
+    it('writes a Template and the text above the block', async () => {
+        const g = await graph('g-append-map-template')
+        await seed(g, 'Meeting', '- Notes on [[{{title}}]]{{cursor}}\n  - [ ] send the minutes')
+        await setFrontmatter(g, { concept: 'Meeting', patch: { template: true } })
+        const before = `${OUTLINE}\n\n${BLOCK}\n`
+        await seed(g, 'Garden', before)
+        await appendDocument(g, { concept: 'Garden', template: 'Meeting', text: '- and more' })
+        const after = await text(g, 'Garden')
+        expect(after).toBe(`${OUTLINE}\n- Notes on [[Garden]]\n  - [ ] send the minutes\n- and more\n\n${BLOCK}\n`)
+        expect(records(after)).toEqual(records(before))
+    })
+
+    it('writes above the first block of a page that holds two, and on a page that holds only a block', async () => {
+        const g = await graph('g-append-map-two')
+        const second = '```mindmap.map\n- {place: w9x3f, v: 1, px: 40, py: 80}\n```'
+        const before = `${OUTLINE}\n\n${BLOCK}\n\n${second}`
+        await seed(g, 'Garden', before)
+        await appendDocument(g, { concept: 'Garden', text: '- Carrots' })
+        const after = await text(g, 'Garden')
+        expect(after).toBe(`${OUTLINE}\n- Carrots\n\n${BLOCK}\n\n${second}`)
+        expect(records(after)).toEqual(records(before))
+
+        await seed(g, 'Shed', BLOCK)
+        await appendDocument(g, { concept: 'Shed', text: '- Hoe' })
+        expect(await text(g, 'Shed')).toBe(`- Hoe\n\n${BLOCK}`)
+    })
+
+    it('appends at the end of a page with no Mind Map Block, whatever other fenced block it ends with', async () => {
+        const g = await graph('g-append-map-none')
+        await seed(g, 'Kitchen', '- Beans\n\n```js\nplant()\n```')
+        await appendDocument(g, { concept: 'Kitchen', text: '- Carrots' })
+        expect(await text(g, 'Kitchen')).toBe('- Beans\n\n```js\nplant()\n```\n- Carrots\n')
+        // The block's opening line quoted inside another fenced block is that block's text.
+        await seed(g, 'Shed', '- Hoe\n\n````markdown\n```mindmap.map\n- {map: 1, layout: right}\n```\n````\n')
+        await appendDocument(g, { concept: 'Shed', text: '- Rake' })
+        expect(await text(g, 'Shed')).toBe('- Hoe\n\n````markdown\n```mindmap.map\n- {map: 1, layout: right}\n```\n````\n- Rake\n')
+    })
+
+    it('refuses text whose open fenced block would take in the Mind Map Block, and writes nothing', async () => {
+        const g = await graph('g-append-map-refuse')
+        const before = `${OUTLINE}\n\n${BLOCK}`
+        await seed(g, 'Garden', before)
+        // Four backticks and no closing line: the block's own three would not end it.
+        const error = await rejectsWith(appendDocument(g, { concept: 'Garden', text: '- Carrots\n````\nrows' }), 'invalid_argument')
+        expect(error.message).toContain('closing line')
+        expect(await text(g, 'Garden')).toBe(before)
+        // A fenced block the text closes is ordinary text above the map's.
+        await appendDocument(g, { concept: 'Garden', text: '- Carrots\n  ````\n  rows\n  ````' })
+        expect(await text(g, 'Garden')).toBe(`${OUTLINE}\n- Carrots\n  \`\`\`\`\n  rows\n  \`\`\`\`\n\n${BLOCK}`)
+    })
+})
+
 describe('line endings (ADR 0112)', () => {
     it('writes line feeds only, whatever line endings the agent sent', async () => {
         const g = await graph('g-line-endings')
@@ -1182,6 +1277,63 @@ describe('set_task', () => {
 
         expect(await setTask(g, { concept: 'Plan', line: 3, changes: { status: 'test' } })).toMatchObject({ status: 'test', text: '#T done already' })
         expect((await readDocument(g, 'Plan')).text.split('\n')[3]).toBe('- [ ] #T done already')
+    })
+})
+
+// A Mind Map's bullets end with written ids (` ^w9x3f`, ADR 0238), which name them for the map and
+// are none of their words: the index reads the page without them, so the tools that answer from it
+// show none. On any other page the same letters are text.
+describe('the written ids of a Mind Map', () => {
+    const OUTLINE = '- Garden ^b2n6d\n  - [ ] #P1 Sharpen the spade ^w9x3f\n  - [ ] Mend the fence ^c6d2e ^f8g4h'
+
+    /** A Mind Map and a page that is none, with the same outline, once the index has read both. */
+    async function withMap(id: string): Promise<HeadlessGraph> {
+        const g = await graph(id)
+        await seed(g, 'Garden plan', OUTLINE)
+        await setFrontmatter(g, { concept: 'Garden plan', patch: { mindmap: true } })
+        await seed(g, 'Garden notes', OUTLINE)
+        await indexed(g, async () => {
+            const listed = await tasks(g)
+            return listed.total === 4 && listed.tasks.filter((t) => t.concept === 'Garden plan').every((t) => !t.text.includes('^'))
+        })
+        return g
+    }
+
+    it('are left out of the tasks `tasks` lists, and kept on a page that is no Mind Map', async () => {
+        const g = await withMap('g-map-tasks')
+        const byLine = <T extends { line: number }>(list: T[]) => [...list].sort((a, b) => a.line - b.line)
+        expect(byLine((await tasks(g, { concept: 'Garden plan' })).tasks).map((t) => [t.line, t.text, t.breadcrumb])).toEqual([
+            [1, '#P1 Sharpen the spade', ['Garden']],
+            [2, 'Mend the fence', ['Garden']],
+        ])
+        expect(byLine((await tasks(g, { concept: 'Garden notes' })).tasks).map((t) => [t.line, t.text, t.breadcrumb])).toEqual([
+            [1, '#P1 Sharpen the spade ^w9x3f', ['Garden ^b2n6d']],
+            [2, 'Mend the fence ^c6d2e ^f8g4h', ['Garden ^b2n6d']],
+        ])
+    })
+
+    it('are not what a search finds a Mind Map by', async () => {
+        const g = await withMap('g-map-search')
+        await indexed(g, async () => (await search(g, { query: 'spade' })).results.length === 2)
+        expect((await search(g, { query: 'w9x3f' })).results.map((result) => result.concept)).toEqual(['Garden notes'])
+    })
+
+    it('stay on the line when set_task changes a task by the text `tasks` listed', async () => {
+        const g = await withMap('g-map-set-task')
+        const spade = (await tasks(g, { concept: 'Garden plan' })).tasks.find((t) => t.text.endsWith('Sharpen the spade'))!
+        const line = async () => (await readDocument(g, 'Garden plan')).text.split('\n')[spade.line]
+
+        // `expect` as `tasks` listed it, as the bare words, and as the line holds it all pass the guard.
+        expect(await setTask(g, { concept: 'Garden plan', line: spade.line, expect: spade.text, changes: { status: 'doing' } })).toMatchObject({ status: 'doing', changed: true })
+        expect(await line()).toBe('  - [ ] #P1 #D Sharpen the spade ^w9x3f')
+        expect(await setTask(g, { concept: 'Garden plan', line: spade.line, expect: 'Sharpen the spade', changes: { status: 'open' } })).toMatchObject({ status: 'open', changed: true })
+        expect(await setTask(g, { concept: 'Garden plan', line: spade.line, expect: '#P1 Sharpen the spade ^w9x3f', changes: { priority: 2 } })).toMatchObject({ priority: 2 })
+        expect(await line()).toBe('  - [ ] #P2 Sharpen the spade ^w9x3f')
+        await rejectsWith(setTask(g, { concept: 'Garden plan', line: spade.line, expect: 'Mend the fence', changes: { status: 'done' } }), 'task_moved')
+
+        // The reference `tasks` gave finds the task too.
+        expect(await setTask(g, { reference: spade.reference, changes: { status: 'done' } })).toMatchObject({ line: spade.line, status: 'done' })
+        expect(await line()).toBe('  - [x] #P2 Sharpen the spade ^w9x3f')
     })
 })
 

@@ -37,10 +37,10 @@ const graphView: ExtensionPackage = {
  * An extension's context. `installed` makes it a release from the Extension Directory, and
  * `sideLoaded` a dev folder holding no built-in, rather than a built-in.
  */
-function setUp({ installed = false, sideLoaded = false, frames = false } = {}) {
+function setUp({ installed = false, sideLoaded = false, frames = false, id = 'graph-view' } = {}) {
     const entry: CatalogueEntry = {
-        id: 'graph-view',
-        package: frames ? { ...graphView, manifest: { ...graphView.manifest, isolation: 'frames' } } : graphView,
+        id,
+        package: { ...graphView, manifest: { ...graphView.manifest, id, ...(frames ? { isolation: 'frames' } : {}) } },
         source: 'loaded',
         base: '/extensions/graph-view/0.8.54/',
         installed: installed ? { version: '0.8.54', integrity: `sha512-${'A'.repeat(86)}==` } : undefined,
@@ -639,9 +639,22 @@ describe('an extension from the Extension Directory', () => {
         expect([context.commands.has('agents.settings'), context.commands.has('layout.toggleSidebar')]).toEqual([true, false])
     })
 
+    it("takes no Command of the Client's as its own because its id is the first word of the Command's", async () => {
+        for (const frames of [true, false]) {
+            const { context, commands } = setUp({ installed: true, frames, id: 'git' })
+            // Registered by the Client before any extension starts.
+            commands.register('git.show', () => 'the Client')
+            context.commands.register('git.mine', () => 'own')
+            expect(await context.commands.execute('git.mine')).toBe('own')
+            await expect(context.commands.execute('git.show')).rejects.toThrow('"git.show"')
+            expect(context.commands.has('git.show')).toBe(false)
+            expect(() => context.commandMenu.register({ id: 'git.open', title: 'Open', command: 'git.show' })).toThrow('"git.show"')
+        }
+    })
+
     it("runs no other extension's Command when it runs in frames: only its own and those CLIENT_COMMANDS names", async () => {
         const { context, commands, contributions } = setUp({ installed: true, frames: true })
-        commands.register('graph-view.reveal', () => 'own')
+        context.commands.register('graph-view.reveal', () => 'own')
         commands.register('kanban.open', () => 'another extension')
         commands.register('agents.settings', () => 'listed')
         expect(await context.commands.execute('graph-view.reveal')).toBe('own')
@@ -650,6 +663,9 @@ describe('an extension from the Extension Directory', () => {
         expect(context.commands.has('kanban.open')).toBe(false)
         expect(() => context.commandMenu.register({ id: 'graph-view.open', title: 'Open', command: 'kanban.open' })).toThrow('which is not one of its own Commands')
         expect(commandMenuItemsInOrder(contributions)).toEqual([])
+        // Nor a Command of the Client's that CLIENT_COMMANDS does not name, such as one of Git's.
+        commands.register('git.show', () => 'git')
+        await expect(context.commands.execute('git.show')).rejects.toThrow('An extension in frames runs only its own Commands and those CLIENT_COMMANDS names.')
         // One that comes with EtherPK runs any, in frames or not.
         await expect(setUp({ frames: true }).context.commands.execute('kanban.open')).rejects.not.toThrow('in frames')
     })

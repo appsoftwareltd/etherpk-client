@@ -87,6 +87,9 @@ source one.
 The EtherPK Format's specification, its example folder, the EtherPK section of `AGENTS.md` and the
 agent skill's starter folders are under the [MIT License](format/LICENSE).
 
+The icons a node of a mind map can carry are drawn from Tabler Icons (MIT) and Simple Icons (CC0).
+Their licences are in [Third-party notices](apps/client/THIRD-PARTY-NOTICES.md).
+
 ## Contents
 
 | Path | Contents |

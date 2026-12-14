@@ -20,6 +20,8 @@ import { conceptKey } from './backlinks/backlink-index'
 import { isFavourite, subscribeFavourites } from './favourites'
 import type { WikilinkIndicators } from './wikilink/indicators'
 import { revealDocumentLine, revealLine, revealTop } from './reveal'
+import { MIND_MAP_KIND } from './mind-map/mind-map-kind'
+import { isMindMapPage } from './mind-map/mind-map-pages'
 
 /** True when the index knows of no document for this concept (→ missing styling). */
 export function conceptIsMissing(concept: string): boolean {
@@ -151,7 +153,7 @@ export function openConceptBeside(concept: string, sourcePanelId: string, side: 
         return null
     }
     const target = canonicalConceptName(concept)
-    const view: ViewRef = { kind: 'document', target }
+    const view = conceptView(target)
     const opened = side === 'right' ? controller.openViewToTheRight(view, sourcePanelId) : controller.openViewBelow(view, sourcePanelId)
     if (line !== undefined) revealLine(target, line, { background: true })
     else if (opened.alreadyInFront) revealTop(target)
@@ -187,7 +189,16 @@ export function panelToOpenBeside(sourcePanelId: string | undefined): string | u
 
 /** Open `target` (already canonical) in the source panel's pane; false when there is no layout. */
 function tryOpen(target: string, sourcePanelId?: string): boolean {
-    return openViewInPaneOf({ kind: 'document', target }, sourcePanelId)
+    return openViewInPaneOf(conceptView(target), sourcePanelId)
+}
+
+/**
+ * The View a link to `target` (already canonical) opens: a [[Mind Map]] as its map (ADR 0238), every
+ * other page as its document. A link that names a line opens the same View, which lands on the line:
+ * a map selects the Node the line is of.
+ */
+export function conceptView(target: string): ViewRef {
+    return { kind: isMindMapPage(target) ? MIND_MAP_KIND : 'document', target }
 }
 
 /**

@@ -9,8 +9,15 @@
  * the document is written once, on release, as one undo step ({@link displayWidthChange}).
  * CodeMirror sees the height change and keeps its height map true during the drag and after a cancel
  * (tests-client/block-widget-height-map.test.ts holds that). Escape, or the pointer being taken
- * away, puts it back as it was. A double click on the handle removes the hint. A `WxH` hint becomes
+ * away (its cancel, its capture lost, a second finger, the window losing the keyboard:
+ * {@link onDragTakenAway}), puts it back as it was. A double click on the handle removes the hint. A `WxH` hint becomes
  * `W`: the handle sizes by width and keeps the aspect ratio.
+ *
+ * The picture may stand in a box drawn at another scale, as a [[Node]]'s editor on a zoomed [[Mind
+ * Map]] is. A width is in the picture's own px, which is what its CSS and its hint are in, so what
+ * the screen says (the pointer's travel, a box's measured width) is divided by the scale
+ * ({@link screenScale}, {@link draggedWidth}). Without that a drag at 50% began at half the
+ * picture's width.
  *
  * The handle is not focusable: the keyboard route is the hint itself (Editor Content Rules →
  * Selection). It is hidden until its owner raises it under the pointer, and always shows where there
@@ -39,7 +46,7 @@ export const HANDLE_INSIDE_MIN = 72
 /** The user event of a resize's write. */
 export const DISPLAY_RESIZE_USER_EVENT = 'input.resize'
 
-/** How far (px) a drag goes. */
+/** How far a drag goes, in the px of what is sized. */
 export interface DisplayWidthLimits {
     narrowest: number
     widest: number
@@ -54,6 +61,65 @@ const upperOf = (limits: DisplayWidthLimits) => Math.max(1, Math.floor(limits.wi
  */
 export function clampDisplayWidth(width: number, limits: DisplayWidthLimits): number {
     return Math.round(Math.min(upperOf(limits), Math.max(limits.narrowest, width)))
+}
+
+/**
+ * How many px of the screen one px of `element`'s own is: 1, but for an element in a box drawn at
+ * another scale (a transform on an ancestor). Its measured box is in the screen's px and its layout
+ * width in its own.
+ */
+export function screenScale(element: HTMLElement): number {
+    const own = element.offsetWidth
+    if (own <= 0) return 1
+    const scale = element.getBoundingClientRect().width / own
+    return Number.isFinite(scale) && scale > 0 ? scale : 1
+}
+
+/**
+ * The width a drag has reached: `startWidth` (own px) and the pointer's travel across the screen,
+ * `travel` px of it, at `scale` screen px to one of its own, kept within `limits`.
+ */
+export function draggedWidth(startWidth: number, travel: number, scale: number, limits: DisplayWidthLimits): number {
+    return clampDisplayWidth(startWidth + travel / (scale > 0 ? scale : 1), limits)
+}
+
+/**
+ * The widest a picture or a video is drawn in the editor `wrap` is in, where the editor's owner says: the
+ * `--gk-image-widest` custom property, in px. An editor that is as wide as what it holds (a Node's,
+ * on a Mind Map) has no column to measure a picture against: its column is the picture's own width,
+ * so a handle held to the column could never make the picture wider. Null where no owner says, and
+ * the column is the limit.
+ */
+export function widestHere(wrap: HTMLElement): number | null {
+    const said = parseFloat(getComputedStyle(wrap).getPropertyValue('--gk-image-widest'))
+    return Number.isFinite(said) && said > 0 ? said : null
+}
+
+/**
+ * Hear what takes a drag away from the pointer that began it, other than its own release, and call
+ * `abandon` then:
+ *
+ * - a second finger coming down while a finger drags. Two fingers are a pinch or a scroll, and the
+ *   first finger's drag is not what the person means any more. A hand resting beside a pen or a
+ *   mouse is no second finger: only a finger's drag is given up for one.
+ * - the window losing the keyboard (another app, a system gesture), after which the release may
+ *   never be heard here.
+ *
+ * Returns what stops listening. The pointer's own cancel and the loss of its capture are the
+ * handle's to hear: they come to the element that holds the pointer.
+ */
+export function onDragTakenAway(pointer: Pick<PointerEvent, 'pointerId' | 'pointerType'>, abandon: () => void): () => void {
+    const { pointerId, pointerType } = pointer
+    const onDown = (event: PointerEvent) => {
+        if (pointerType === 'touch' && event.pointerType === 'touch' && event.pointerId !== pointerId) abandon()
+    }
+    const onBlur = () => abandon()
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+        window.removeEventListener('pointerdown', onDown, true)
+        window.removeEventListener('blur', onBlur)
+    }
 }
 
 /**
@@ -80,13 +146,14 @@ export function displayWidthChange(state: EditorState, pos: number, url: string,
 export interface ResizeHandleOptions {
     /** The handle's tooltip: what a drag and a double click do here. */
     title: string
-    /** The narrowest and the widest (px) a drag goes, asked when the drag starts. */
+    /** The narrowest and the widest a drag goes, in the px of what is sized, asked when the drag starts. */
     limits(): DisplayWidthLimits
     /**
      * What a drag to the widest means: the width it has with no hint, which is then removed and read
-     * out in these words. Without it, the widest is a width like any other.
+     * out in these words. Without it, the widest is a width like any other. Asked as the drag is
+     * judged, where it depends on where the editor stands.
      */
-    widestLabel?: string
+    widestLabel?: () => string | undefined
     /** Write `width` px, or no hint for `null`, into the markdown of what this handle sizes. */
     commit(width: number | null): void
     /**
@@ -131,7 +198,10 @@ const sizingOf = (target: HTMLElement): Sizing => ({ maxWidth: target.style.maxW
 interface Drag {
     pointerId: number
     startX: number
+    /** The width when the press came, in the target's own px. */
     startWidth: number
+    /** How many screen px one of the target's own is ({@link screenScale}). */
+    scale: number
     limits: DisplayWidthLimits
     width: number
     /** The pointer has moved since the press. */
@@ -140,6 +210,8 @@ interface Drag {
     saved: Sizing
     /** The inline sizing the drag last wrote, which tells its own from the owner's. Null before it wrote any. */
     wrote: Sizing | null
+    /** Stops listening for what takes the drag away ({@link onDragTakenAway}). */
+    unwatch: () => void
 }
 
 /**
@@ -161,9 +233,9 @@ export function attachResizeHandle(view: EditorView, wrap: HTMLElement, target: 
     let drag: Drag | null = null
 
     /** Whether the drag is at the widest, where that is the width with no hint. */
-    const atDefault = ({ width, limits }: Drag) => options.widestLabel !== undefined && width === upperOf(limits)
+    const atDefault = ({ width, limits }: Drag) => options.widestLabel?.() !== undefined && width === upperOf(limits)
     const readOut = (shown: Drag) => {
-        readout.textContent = atDefault(shown) ? options.widestLabel! : `${shown.width} px`
+        readout.textContent = atDefault(shown) ? options.widestLabel!()! : `${shown.width} px`
     }
     /** Whether the owner sized the target since the drag last did (its hint changed under the drag). */
     const overtaken = ({ saved, wrote }: Drag) => {
@@ -187,6 +259,7 @@ export function attachResizeHandle(view: EditorView, wrap: HTMLElement, target: 
         if (handle.hasPointerCapture(ending.pointerId)) handle.releasePointerCapture(ending.pointerId)
         wrap.classList.remove('cm-md-resizing')
         window.removeEventListener('keydown', onKey, true)
+        ending.unwatch()
     }
     /** End the drag with nothing written. */
     const cancel = () => {
@@ -211,16 +284,22 @@ export function attachResizeHandle(view: EditorView, wrap: HTMLElement, target: 
         // Ours, not the editor's: no caret placed, no markdown revealed, no text selected.
         event.preventDefault()
         event.stopPropagation()
-        const startWidth = target.getBoundingClientRect().width
+        // A press while a drag is still held (its release was never heard) ends that drag first: the
+        // new one begins from the picture as it is written, not from where the lost drag left it.
+        cancel()
+        const scale = screenScale(target)
+        const startWidth = target.getBoundingClientRect().width / scale
         drag = {
             pointerId: event.pointerId,
             startX: event.clientX,
             startWidth,
+            scale,
             limits: options.limits(),
             width: Math.round(startWidth),
             moved: false,
             saved: sizingOf(target),
             wrote: null,
+            unwatch: onDragTakenAway(event, () => cancel()),
         }
         handle.setPointerCapture(event.pointerId)
         wrap.classList.add('cm-md-resizing')
@@ -232,7 +311,7 @@ export function attachResizeHandle(view: EditorView, wrap: HTMLElement, target: 
         drag.moved ||= event.clientX !== drag.startX
         // The pointer resting where it was pressed has sized nothing.
         if (!drag.moved) return
-        drag.width = clampDisplayWidth(drag.startWidth + event.clientX - drag.startX, drag.limits)
+        drag.width = draggedWidth(drag.startWidth, event.clientX - drag.startX, drag.scale, drag.limits)
         show(drag)
     })
     handle.addEventListener('pointerup', (event) => {

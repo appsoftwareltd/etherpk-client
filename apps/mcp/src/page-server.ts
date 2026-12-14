@@ -29,12 +29,23 @@ export async function filesUnder(folder: string): Promise<Map<string, string>> {
     return new Map(files.map((file) => [`/${relative(folder, file).split(sep).join('/')}`, file]))
 }
 
-/** The server: `html` at `/page.html`, and each of `files` at its path. */
-export async function servePage(html: string, files: ReadonlyMap<string, string>): Promise<{ server: Server; origin: string }> {
+/**
+ * The server: `html` at `/page.html`, and each of `files` at its path. `html` may be a function, asked
+ * at each request, for a page built afresh from files that change (`app preview`).
+ */
+export async function servePage(html: string | (() => Promise<string>), files: ReadonlyMap<string, string>): Promise<{ server: Server; origin: string }> {
     const server = createServer((request, response) => {
         const path = new URL(request.url ?? '/', 'http://localhost').pathname
         if (path === '/page.html') {
-            response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html)
+            const page = typeof html === 'string' ? Promise.resolve(html) : html()
+            page.then(
+                (text) => response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(text),
+                (error: unknown) => {
+                    // The reason is for the terminal that runs the server; the page says what to do.
+                    console.error(error)
+                    response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('The page could not be built. The terminal that runs the server says why.')
+                },
+            )
             return
         }
         const file = files.get(path)

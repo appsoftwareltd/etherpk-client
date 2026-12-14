@@ -17,7 +17,7 @@ import { portableFileStem } from '#lib/document/wikilink/index.js'
 import { MARKDOWN_LINK } from '#lib/document/markdown-link-target.js'
 
 import { type AssetPlan, normaliseRef, planAssets, tryDecode } from './assets'
-import { buildFrontmatter, createFenceTracker, dedupeConcept, outsideInlineCode, outsideInlineMaths, scopedConceptName } from './convert-shared'
+import { buildFrontmatter, createFenceTracker, dedupeConcept, outsideInlineCode, outsideInlineMaths, readSourceFrontmatter, scopedConceptName } from './convert-shared'
 import { type LogseqConfig, logseqDateToIso, parseLogseqConfig } from './logseq-dates'
 import { convertDynamicVariables, extractTemplateBlocks, keptVariablesDetail } from './logseq-templates'
 import { parseLogseqTask, orgTimestampDate } from './logseq-tasks'
@@ -64,6 +64,8 @@ interface LogseqDoc {
     fileName: string
     lines: string[]
     props: Record<string, string>
+    /** The keys of the YAML block a [[Mind Map]] page starts with ({@link mindMapSource}), which its frontmatter keeps. */
+    frontmatter?: Record<string, unknown>
     sourcePath: string
     /** A page made from a `template::` block (ADR 0144). `isTemplatePage` also counts a page whose own properties say `template::`. */
     fromTemplateBlock?: boolean
@@ -570,11 +572,32 @@ async function readJournal(file: SourceFile, config: LogseqConfig, report: Repor
     return { kind: 'journal', concept: iso, fileName: `${iso}.md`, lines: body, props, sourcePath: file.path }
 }
 
+/**
+ * The YAML block of a page that is a [[Mind Map]] (`mindmap: true`, ADR 0238) as its keys, and the
+ * text after it, or null for any other page. Logseq writes a page's properties as `key:: value`
+ * lines, so a block that marks a Mind Map is one EtherPK wrote. Its keys are carried into the page's
+ * frontmatter, where the mark is read; left in the body, the page would no longer be a Mind Map. The
+ * written ids that end its bullets and its Mind Map Block come across with the body, which no step
+ * here takes a trailing ` ^w9x3f` from. Any other page's YAML block stays the text it was.
+ */
+function mindMapSource(text: string): { frontmatter: Record<string, unknown>; body: string } | null {
+    const source = readSourceFrontmatter(text)
+    return source.kind === 'yaml' && source.data.mindmap === true ? { frontmatter: source.data, body: source.body } : null
+}
+
 /** A page file, named by its `title::` or its file name. A namespace becomes a scoped concept. */
 async function readPage(file: SourceFile, report: ReportEntry[]): Promise<LogseqDoc> {
     const stem = baseName(file.path).replace(/\.md$/i, '')
-    const lines = (await readText(file)).split('\n')
+    const text = await readText(file)
+    const mindMap = mindMapSource(text)
+    const lines = (mindMap?.body ?? text).split('\n')
     const { props, body } = extractPageProps(lines)
+    if (mindMap) {
+        // The page is named as EtherPK named it: by the block's `title:`, or by its file.
+        const title = mindMap.frontmatter.title
+        const concept = typeof title === 'string' && title.trim() !== '' ? title : pageConcept(stem).concept
+        return { kind: 'page', concept, fileName: `${portableFileStem(concept)}.md`, lines: body, props, frontmatter: mindMap.frontmatter, sourcePath: file.path }
+    }
     const fromTitle = props.title ? pageConcept(props.title) : null
     const fromStem = pageConcept(stem)
     const { concept, namespace } = fromTitle ?? fromStem
@@ -652,6 +675,12 @@ async function indexBlockRefs(docs: readonly LogseqDoc[], control: ImportControl
     return blockRefs
 }
 
+/** The keys a [[Mind Map]] page's own YAML block held, the mark among them. Its name is the concept, as for any page. */
+function writtenKeys(doc: LogseqDoc): Record<string, unknown> {
+    if (!doc.frontmatter) return {}
+    return Object.fromEntries(Object.entries(doc.frontmatter).filter(([key]) => key !== 'title'))
+}
+
 /** One document in EtherPK's form: its body converted, a Template's variables filled in, and its frontmatter rebuilt. */
 function convertDoc(doc: LogseqDoc, ctx: InlineContext, report: ReportEntry[]): ConvertedDocument {
     const template = isTemplatePage(doc)
@@ -683,9 +712,10 @@ function convertDoc(doc: LogseqDoc, ctx: InlineContext, report: ReportEntry[]): 
         }
     }
     const aliasList = splitPropList(doc.props.aliases ?? doc.props.alias ?? '')
+    const written = writtenKeys(doc)
     let frontmatter: Record<string, unknown> = {}
     if (doc.kind === 'page') {
-        frontmatter = { title: doc.concept, ...(aliasList.length ? { aliases: aliasList } : {}), ...custom }
+        frontmatter = { title: doc.concept, ...written, ...(aliasList.length ? { aliases: aliasList } : {}), ...custom }
     } else {
         if (doc.props.title !== undefined) {
             report.push({

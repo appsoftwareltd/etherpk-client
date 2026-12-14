@@ -17,7 +17,7 @@
  * A write that makes a task Done, or unticks it, ticks or unticks the tasks nested under it in the
  * same document (`task-cascade.ts`), and reports each line it changed so an undo can put it back.
  */
-import { bulletLabel } from './index-derive'
+import { bulletLabel, labelWithoutWrittenId } from './index-derive'
 import { fencedBlocks, linesInFencedBlocks } from './fenced-code'
 import { frontmatterLineOffset } from './reveal'
 import { lineWriteChanges, type LineWrite, nestedTaskWrites } from './task-cascade'
@@ -66,9 +66,13 @@ export type TaskWriteOutcome =
      */
     | { ok: false; reason: 'stale' | 'missing' }
 
-/** A task's text with its tag run taken off: what identifies it while its tags change. */
+/**
+ * A task's text with its tag run taken off: what identifies it while its tags change. A written id
+ * a [[Mind Map]] gave the line (` ^k3j9a`, ADR 0238) is no part of it either: the index holds a Mind
+ * Map's task without its id while the line keeps it, and a map can name a task after the index read it.
+ */
 function taskText(label: string): string {
-    return parseTaskTags(label).text.trim()
+    return parseTaskTags(labelWithoutWrittenId(label)).text.trim()
 }
 
 /** The indexes of the lines inside fenced code, whose task-shaped lines are not tasks. */

@@ -9,7 +9,7 @@
  */
 import { conceptKey } from '#lib/document/backlinks/index.js'
 import { TASK_PRIORITY_FILTERS, type TaskDueWindow, type TaskHit, type TaskPriorityFilter, type TaskStatus, type TaskSubtaskCount } from '#lib/document/index-db.js'
-import { bulletLabel, matchesTaskTextFilter, parseTaskTextFilter, type TaskTextFilter } from '#lib/document/index-derive.js'
+import { bulletLabel, labelWithoutWrittenId, matchesTaskTextFilter, parseTaskTextFilter, type TaskTextFilter } from '#lib/document/index-derive.js'
 import { inDueWindow } from '#lib/document/task-due-window.js'
 import { freeTagsIn, parseTaskLine, parseTaskTags, taskDisplay } from '#lib/document/task-tags.js'
 
@@ -492,10 +492,13 @@ export function taskDetailCard(board: BoardSnapshot, last: Pick<BoardCard, 'docu
     const cards = board.lanes.flatMap((lane) => lane.sections.flatMap((section) => section.cards)).filter((card) => card.document.toLowerCase() === document)
     if (shown !== null && parseTaskLine(shown.text) !== null) {
         // The words as the index would record the line (`bulletLabel` is the function it uses),
-        // trimmed on both sides so trailing spaces a tidy has yet to take never decide.
-        const words = cardLabel(bulletLabel(shown.text)).trim()
+        // trimmed on both sides so trailing spaces a tidy has yet to take never decide. A written
+        // id a Mind Map gave the line is left out of both: the index holds a Mind Map's task
+        // without it, and on any other page the card and the line both end with it.
+        const wordsOf = (label: string) => labelWithoutWrittenId(label).trim()
+        const words = wordsOf(cardLabel(bulletLabel(shown.text)))
         const distance = (card: BoardCard) => Math.abs(card.line - shown.line)
-        const nearest = cards.filter((card) => card.label.trim() === words).sort((a, b) => distance(a) - distance(b))[0]
+        const nearest = cards.filter((card) => wordsOf(card.label) === words).sort((a, b) => distance(a) - distance(b))[0]
         if (nearest) return nearest
     }
     return cards.find((card) => card.line === last.line && card.label === last.label) ?? cards.find((card) => card.label === last.label) ?? null

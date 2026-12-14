@@ -68,6 +68,8 @@ COPY --chown=node:node --from=builder /app/deploy/node_modules ./node_modules
 COPY --chown=node:node --from=builder /app/deploy/package.json ./package.json
 # The Elastic License 2.0 travels with the image, so whoever pulls it has the terms it is under.
 COPY --chown=node:node LICENSE ./LICENSE
+# So do the notices of the icon sets a mind map's icons are drawn from.
+COPY --chown=node:node apps/client/THIRD-PARTY-NOTICES.md ./THIRD-PARTY-NOTICES.md
 
 ENV NODE_ENV=production
 ENV PORT=3000

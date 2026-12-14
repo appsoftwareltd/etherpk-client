@@ -14,10 +14,14 @@ import { createContributionRegistry, setActiveContributionRegistry } from '#lib/
 import { editorAnalysis } from './analysis/editor-analysis'
 import { registerInteractiveFence } from './augmentations/interactive-fence-contract'
 import { revealFocus, revealedLines } from './augmentations/reveal-policy'
+import { deleteHeal } from './delete-heal'
 import { editorDocument } from './editor-document'
 import { editorIsOnScreen, setEditorOnScreen } from './editor-on-screen'
 import { localHistoryExtension } from './editor-history'
 import { CELL_FEATURES, cellEditorExtensions, editorExtensions, editorFeatures, type EditorExtensionServices, QUESTION_FEATURES } from './editor-extensions'
+import { fenceGuard } from './fence-guard'
+import { pasteClamp } from './paste-clamp'
+import { nodeEditor } from './testing/node-editor-fixture'
 import { tooltipsOverWindow } from './augmentations/popover-menu'
 import { editorInDialog } from './in-dialog'
 import { startAtEnd } from './end-of-document'
@@ -66,11 +70,13 @@ describe('editor feature stack', () => {
             'find-matches',
             'markdown-format',
             'inline-html',
+            'written-id',
             'template-variables',
             'bullet-marker',
             'task-checkbox',
             'outline-guides',
             'fold-controls',
+            'block-drag',
             'content-clamp',
             'code-scroll',
             'code-copy',
@@ -112,6 +118,7 @@ describe('editor feature stack', () => {
             'edit-refusal',
             'editor-document',
             'in-dialog',
+            'popovers-over-page',
             'on-screen',
             'line-anchor',
             'fold-persistence',
@@ -130,6 +137,25 @@ describe('editor feature stack', () => {
         // fence guards all read the selection an edit leaves. Only the view hooks, which filter
         // nothing, come after it.
         expect(names().at(-2)).toBe('selection-order')
+    })
+
+    it('registers a Node editor’s id guard before the run it shows, so the guard’s caret rule runs after the run’s', () => {
+        // Filters run from the last registered back. The run puts a caret that left it at the run's end,
+        // which is past the written id: the id's own rule must have the last word (`shownPart`).
+        const editor = nodeEditor('- Be|ans ^b2n6d\n\n- Shed')
+        editor.dispatch(editor.state.update({ selection: { anchor: editor.state.doc.length }, userEvent: 'select' }))
+        expect(editor.head()).toBe('- Beans'.length)
+    })
+
+    it('runs a document’s written id rule after the paste rules, wherever the feature stands in the list', () => {
+        // Filters run from the last registered back, and the feature is registered after the paste rules
+        // (`cm-document.ts`), so by its place it would run before them: it would move the id onto the end
+        // of the pasted text's first line, here a code block's opening line, and the paste rules would
+        // then place that. Its filter is `Prec.highest`, so it runs last, on the lines they leave.
+        const doc = '---\nmindmap: true\n---\n- Beans ^b2n6d\n- Shed'
+        const state = EditorState.create({ doc, selection: { anchor: doc.indexOf('\n- Shed') }, extensions: [fenceGuard(), pasteClamp(), deleteHeal(), editorAnalysis(), ...editorExtensions(services)] })
+        const pasted = state.update(state.replaceSelection('```\ncode\n```'), { userEvent: 'input.paste' }).state
+        expect(pasted.doc.toString()).toBe('---\nmindmap: true\n---\n- Beans ^b2n6d\n  ```\n  code\n  ```\n- Shed')
     })
 
     it('shows part of the document only when the host gives the part (the Task Editor, ADR 0170)', () => {
@@ -556,6 +582,7 @@ describe('the plain profile, for a file of a Plain Folder', () => {
         const plain = offIn(editorFeatures(plainServices))
         expect(plain.filter((name) => !graph.includes(name))).toEqual([
             'frontmatter-boundary',
+            'written-id',
             'template-variables',
             'frontmatter',
             'frontmatter-assist',

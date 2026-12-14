@@ -539,6 +539,58 @@ describe("an extension's fence in a published page", () => {
 
 // A Map Block is published as a picture the host draws (ADR 0118), and a map that cannot be drawn
 // stops the publish rather than be left out of a page without a word (ADR 0084's rule).
+// A Mind Map (ADR 0238) publishes as the map drawn as a picture over its outline: its block and its
+// bullets' written ids are the map's own and are never printed.
+describe('a Mind Map in a published page', () => {
+    const page = (concept: string, text: string): PublishDocument => ({ concept, kind: 'page', text, aliases: [] })
+    const garden = ['---', 'public: true', 'publications: [site]', 'mindmap: true', '---', '- Garden', '  - Beans ^b2n6d', '  - Peas', '- Shed ^s2222', '', '```mindmap.map', '- {map: 1, layout: right}', '- {place: s2222, v: 1, px: 400, py: 200}', '- {link: l1abc, v: 1, from: b2n6d, to: s2222, label: carry}', '```', ''].join('\n')
+    const docs = [page('Site', '---\npublication:\n  id: site\n---\n- [[Garden]]\n'), page('Garden', garden)]
+    const site = discoverPublications(docs).publications.find((p) => p.id === 'site')!
+
+    it('leads with the map as a picture, then the outline, with no id, no record and no warning about its block', async () => {
+        const { bundle, report } = await publishPublication({ documents: docs, readAsset: async () => null }, site, environment())
+        expect(report.ok).toBe(true)
+        expect(report.warnings.filter((warning) => warning.code === 'extension-fence-left-out')).toEqual([])
+        const html = bundle.get('garden.html') as string
+        const figure = html.indexOf('<figure class="mind-map"><svg ')
+        expect(figure).toBeGreaterThan(-1)
+        expect(html).toContain('aria-label="Mind map of Garden"')
+        expect(html).toContain('>carry</text>')
+        // The outline follows the picture, as a list.
+        expect(html.indexOf('<li', figure)).toBeGreaterThan(html.indexOf('</figure>', figure))
+        for (const hidden of ['b2n6d', 's2222', 'mindmap.map', 'place:', 'px: 400']) expect(html, hidden).not.toContain(hidden)
+    })
+})
+
+describe('text that looks like a Mind Map’s block, inside a bullet of a published page', () => {
+    const page = (concept: string, text: string): PublishDocument => ({ concept, kind: 'page', text, aliases: [] })
+    // The block at the page's end is the map's. The one under Beans is that bullet's code, as the map reads it.
+    const garden = ['---', 'public: true', 'publications: [site]', 'mindmap: true', '---', '- Garden', '  - Beans ^b2n6d', '    ```mindmap.map', '    - {place: b2n6d, v: 1, px: 111, py: 222}', '    ```', '', '```mindmap.map', '- {map: 1, layout: right}', '- {place: b2n6d, v: 1, px: 400, py: 200}', '```'].join('\n')
+    const docs = [page('Site', '---\npublication:\n  id: site\n---\n- [[Garden]]\n'), page('Garden', garden)]
+    const site = discoverPublications(docs).publications.find((p) => p.id === 'site')!
+
+    it('is printed as the code it is, and the map’s own block is still left out', async () => {
+        const { bundle, report } = await publishPublication({ documents: docs, readAsset: async () => null }, site, environment())
+        expect(report.ok).toBe(true)
+        expect(report.warnings.filter((warning) => warning.code === 'extension-fence-left-out')).toEqual([])
+        const html = bundle.get('garden.html') as string
+        expect(html).toContain('px: 111')
+        expect(html).not.toContain('px: 400')
+    })
+
+    it('is printed as code too when it stands in no bullet and is indented: the map reads its block only with no indent', async () => {
+        // One space before the fence: too little to be inside the bullet above, so it stands at the top level, and the map takes no records from it.
+        const indented = ['---', 'public: true', 'publications: [site]', 'mindmap: true', '---', '- Garden', '  - Beans ^b2n6d', '', ' ```mindmap.map', ' - {place: b2n6d, v: 1, px: 111, py: 222}', ' ```', '', '```mindmap.map', '- {map: 1, layout: right}', '- {place: b2n6d, v: 1, px: 400, py: 200}', '```'].join('\n')
+        const pages = [docs[0], page('Garden', indented)]
+        const { bundle, report } = await publishPublication({ documents: pages, readAsset: async () => null }, discoverPublications(pages).publications.find((p) => p.id === 'site')!, environment())
+        expect(report.ok).toBe(true)
+        expect(report.warnings.filter((warning) => warning.code === 'extension-fence-left-out')).toEqual([])
+        const html = bundle.get('garden.html') as string
+        expect(html).toContain('px: 111')
+        expect(html).not.toContain('px: 400')
+    })
+})
+
 describe('a Map Block in a published page', () => {
     const page = (concept: string, text: string): PublishDocument => ({ concept, kind: 'page', text, aliases: [] })
     const mapDocs = [
@@ -846,6 +898,19 @@ describe('publish contracts', () => {
             const garden = text(bundle.get('garden.html'))
             expect(garden).toContain('<li class="backlink-context">water the beans in <span class="wikilink-whole"><a href="garden.html" class="wikilink">Garden</a></span></li>')
             expect(garden.match(/class="backlink-context"/g)).toHaveLength(1)
+        })
+
+        it('shows a Mind Map’s line in Linked references without its written id, and keeps the same letters of any other page', async () => {
+            const { source: s, publication } = site('', [
+                pageDoc('Garden', '- beds\n'),
+                pageDoc('Garden plan', '- Beans ^k3j9a\n  - [ ] sow them in [[Garden]] ^b2n6d ^w9x3f\n', 'public: true\npublications: [site]\nmindmap: true'),
+                pageDoc('Kitchen', '- herbs from [[Garden]] ^w9x3f\n'),
+            ])
+            const { bundle } = await publishPublication(s, publication, probe())
+            const garden = text(bundle.get('garden.html'))
+            const link = '<span class="wikilink-whole"><a href="garden.html" class="wikilink">Garden</a></span>'
+            expect(garden).toContain(`<li class="backlink-context">sow them in ${link}</li>`)
+            expect(garden).toContain(`<li class="backlink-context">herbs from ${link} ^w9x3f</li>`)
         })
     })
 

@@ -53,8 +53,11 @@ export default defineConfig({
         sourcemap: true,
         minify: false,
         rollupOptions: {
-            input: resolve(here, 'src/main.ts'),
-            output: { entryFileNames: 'main.js', format: 'es' },
+            // Two entries: `etherpk-mcp git` is a process that loads nothing of the account (ADR 0202).
+            // A part of the Client's library that the app fetches when it is first needed, such as the
+            // table of Node icons, is a file of its own in dist, which the package publishes with the rest.
+            input: { main: resolve(here, 'src/main.ts'), 'git-bridge': resolve(here, 'src/git-bridge/main.ts') },
+            output: { entryFileNames: '[name].js', format: 'es' },
             external: headlessExternal({ dependencies: Object.keys(dependencies), bundled: isBundled }),
         },
     },
