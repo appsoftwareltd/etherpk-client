@@ -5,7 +5,7 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
-## Unreleased
+## 1.18.0 - 2026-12-14
 
 - **Extensions that run in frames.** An extension can say `"isolation": "frames"` in its manifest.
   Its code then runs in frames of its own and reaches EtherPK only through the Extension API, and
@@ -102,6 +102,8 @@ starts at 0.9.3.
   importers keep them. The Headless Client tells an
   agent to keep each id and the data block as they are, and `append_document` adds text above the
   data block.
+- **The demo graph has a mind map.** Houseplant Care Map, linked from the top of today's journal
+  and from the Welcome page, has icons, colours, a picture and a connector to try.
 - **PDFs and EBooks open beside the page.** A click on a link to a PDF or an EBook opens the file in
   the pane to the right, so the page that links to it stays in view. The link's menu has **Open in
   pane to the right** and **Open in a new tab**. On a phone the file opens as a tab.
