@@ -364,13 +364,14 @@
     adds, and the button that agrees to it. `stopped` is a release here that left the Extension
     Directory, so nothing of the extension runs until the person agrees.
 -->
-{#snippet asksMore(id: string, name: string, asks: NonNullable<InstalledReport["asks"]>, stopped: boolean)}
+{#snippet asksMore(id: string, name: string, asks: NonNullable<InstalledReport["asks"]>, stopped: "withdrawn" | "refused" | null)}
     {@const listed = listing?.extensions.find((extension) => extension.id === id) ?? null}
     {@const release = listed?.releases.find((candidate) => candidate.version === asks.version) ?? null}
     <div class="mt-2 space-y-2 border-l-2 border-neutral-300 pl-3 dark:border-neutral-700" role="group" aria-labelledby="{uid}-asks-{id}" data-testid="extension-asks">
         <div id="{uid}-asks-{id}" class="space-y-1 text-sm text-neutral-950 dark:text-neutral-100">
             <p>
-                {#if stopped}The release on this device was taken out of the Extension Directory, so {name} stopped.{/if}
+                {#if stopped === "withdrawn"}The release on this device was taken out of the Extension Directory, so {name} stopped.{/if}
+                {#if stopped === "refused"}This EtherPK can't run the release on this device, so {name} stopped.{/if}
                 Version {asks.version} asks for more than you agreed to, so EtherPK has not installed it.
                 It would also:
             </p>
@@ -444,7 +445,7 @@
                         <p class="mt-1 text-sm text-(--gk-text-warning)" role="alert" data-testid="extension-failure">Its newer release couldn't be fetched: {row.report.failure}</p>
                     {/if}
                     {#if row.report.asks}
-                        {@render asksMore(row.id, row.name, row.report.asks, false)}
+                        {@render asksMore(row.id, row.name, row.report.asks, null)}
                     {/if}
                     <div class="mt-2 flex flex-wrap items-center gap-2">
                         <button type="button" class={secondaryButton} aria-disabled={busy[row.id] !== undefined} onclick={() => remove(row.id, row.name)} data-testid="extension-remove">Remove</button>
@@ -502,7 +503,7 @@
                         <li class="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800" data-testid="pending-row" data-extension={item.id}>
                             <p class="text-sm text-neutral-950 dark:text-neutral-100"><span class="font-medium">{item.name}</span>, installed from your account</p>
                             {#if item.report.asks}
-                                {@render asksMore(item.id, item.name, item.report.asks, item.report.withdrawn === true)}
+                                {@render asksMore(item.id, item.name, item.report.asks, item.report.refused ? "refused" : item.report.withdrawn ? "withdrawn" : null)}
                             {:else}
                                 <p class="mt-1 text-sm {item.report.failure ? 'text-(--gk-text-warning)' : 'text-neutral-500 dark:text-neutral-400'}" role={item.report.failure ? "alert" : undefined} data-testid="pending-note">
                                     {note ?? "Installing on this device…"}

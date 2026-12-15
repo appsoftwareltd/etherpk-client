@@ -158,17 +158,10 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
         return { record, entry: admitted.entry, current, ask: askOf(manifest) }
     }
 
-    /**
-     * Hold a release the Client brings in by itself to what the person agreed to: throw when it
-     * asks for more. A person who agreed to everything, as install said of a release in the page
-     * before every Directory release ran in frames, is taken to agree to the release in frames that
-     * replaces it, and later releases are held to what that one asks for.
-     */
+    /** Hold a release the Client brings in by itself to what the person agreed to: throw when it asks for more. */
     function withinAgreement(id: string, version: string, ask: ReleaseAsk): void {
-        const agreement = agreementOf(settings, id)
-        const added = addedBy(ask, agreement)
+        const added = addedBy(ask, agreementOf(settings, id))
         if (added) throw new NeedsAgreement(version, added)
-        if (agreement === 'everything') recordAgreement(settings, id, ask)
     }
 
     function clearStorageOf(id: string) {

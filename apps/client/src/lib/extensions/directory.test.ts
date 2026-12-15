@@ -355,18 +355,34 @@ describe('what a person agrees to when they install', () => {
         expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com', 'https://b.example.com'], permissions: [] })
     })
 
-    it('takes a release in frames in place of one that ran in the page without asking, and holds later releases to what it asks for', async () => {
+    it('asks before a release in frames takes the place of one that ran in the page, whatever that one was agreed under', async () => {
         const { directory, settings, installed, host } = setUp({ [second]: () => Response.json(framed('1.1.0', ['https://a.example.com'], ['documents.read'])) })
-        // Installed when every release ran in the page: the person agreed to everything, and the device still holds
-        // that release, which this Client refused as it started.
+        // Installed when every release ran in the page, on a Client that recorded no agreement or "everything". The
+        // device still holds that release, which this Client refused as it started.
         settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
         installed.put({ id: 'orchard', version: '1.0.0', integrity: integrity('A'), packageJson: pagePackage('1.0.0') })
-        expect(agreementOf(settings, 'orchard')).toBe('everything')
         await host.start(fakeGraphServices().services)
-        await directory.installRelease(orchard, release('1.1.0', 'B'))
-        expect(installed.list().map((kept) => kept.version)).toEqual(['1.1.0'])
+        for (const recorded of [undefined, 'everything']) {
+            if (recorded) settings.set('extensions.agreed.orchard', recorded)
+            const refused = await directory.installRelease(orchard, release('1.1.0', 'B')).then(
+                () => null,
+                (error: unknown) => error,
+            )
+            expect((refused as NeedsAgreement).added).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
+            expect(installed.list().map((kept) => kept.version)).toEqual(['1.0.0'])
+        }
+        // The person agrees, as Update in Settings does: it runs, and what it asks for is what was agreed.
+        await directory.install(orchard, release('1.1.0', 'B'))
         expect(host.status('orchard')).toEqual({ state: 'running' })
         expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
+    })
+
+    it('takes a release in frames that asks for nothing in place of one that ran in the page, without asking', async () => {
+        const { directory, settings, installed } = setUp({ [second]: () => Response.json(framed('1.1.0')) })
+        settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
+        installed.put({ id: 'orchard', version: '1.0.0', integrity: integrity('A'), packageJson: pagePackage('1.0.0') })
+        await directory.installRelease(orchard, release('1.1.0', 'B'))
+        expect(installed.list().map((kept) => kept.version)).toEqual(['1.1.0'])
     })
 
     it('never takes a release in the page in place of one in frames, even when the person agrees', async () => {
@@ -397,6 +413,6 @@ describe('what a person agrees to when they install', () => {
         expect(settings.get('extensions.agreed.orchard')).toBeUndefined()
         // Installed again, it is asked for again: nothing agreed before counts.
         recordAgreement(settings, 'orchard', null)
-        expect(agreementOf(settings, 'orchard')).toBe('everything')
+        expect(agreementOf(settings, 'orchard')).toEqual({ hosts: [], permissions: [] })
     })
 })

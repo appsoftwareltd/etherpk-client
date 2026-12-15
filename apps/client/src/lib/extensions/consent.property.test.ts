@@ -63,10 +63,11 @@ describe('what a person agreed an extension may do', () => {
         )
     })
 
-    it('covers every release when everything was agreed to, as for a release that ran in the page', () => {
+    it('with nothing recorded, covers only a release that asks for nothing', () => {
         fc.assert(
             fc.property(ask, (release) => {
-                expect(addedBy(release, 'everything')).toBeNull()
+                const asksNothing = release.hosts.length === 0 && release.permissions.length === 0
+                expect(addedBy(release, agreementOf(createPersonSettings(() => memoryStorage()), 'orchard')) === null).toBe(asksNothing)
             }),
             { numRuns: RUNS, seed: SEED },
         )

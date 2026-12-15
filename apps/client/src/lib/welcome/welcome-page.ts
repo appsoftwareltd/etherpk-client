@@ -28,20 +28,24 @@ export const WELCOME_PAGE_TITLE = 'Welcome to EtherPK'
  */
 export const WELCOME_TRY_LINES: readonly string[] = [
     '- Press Enter at the end of a block to start the next one.',
-    '  - Press Tab to nest a block under the one above, and Shift+Tab to bring it back out.',
-    '- Click [[Reading List]]. There is no page for it yet, so you get a draft. It becomes a page when you type in it.',
+    '  - Press Tab to nest a block under the one above, and Shift+Tab to move it back.',
+    '- Click this [[Wikilink]]. There is no page for it yet, so you get a draft. It becomes a page when you type in it.',
     '- [ ] Tick this task. The **Tasks** view lists every task in the graph.',
     '- Type `/` on an empty line for the command menu: tables, dates, images and more.',
 ]
 
-const INTRODUCTION = 'This page is for trying things. Your own notes go in the journal entry for today, or on pages you name.'
+/** What the page is for, and how to delete it, in words that are true on a phone too. */
+const INTRODUCTION =
+    "This page is for trying things. You can delete it as soon as you're ready (right-click its tab, or on a phone long-press its name in the top bar, and select **Delete…**)."
+
+const OWN_NOTES = 'Your own notes go in the journal entry for today, or on pages you name.'
 
 /**
- * How to reach today's journal, which is open in the tab to the right of this page. **Today** is
- * the label of the Explorer's button, and a phone has the same Command on its top bar.
+ * How to reach today's journal, which is open in the tab to the right of this page: the calendar
+ * icon is at the centre of the Workspace Toolbar on a desktop and on a phone's top bar, and **Today**
+ * is the label of the Explorer's button.
  */
-const TODAYS_JOURNAL =
-    "To open today's journal entry, select its tab, or select **Today** in the left sidebar. On a phone, tap the calendar icon in the top bar."
+const TODAYS_JOURNAL = "To open today's journal, select the calendar icon in the bar at the top, or **Today** in the Explorer."
 
 /**
  * The lines after the ones to try. The demo is the one this Client serves, at `demoUrl`, or with no
@@ -51,7 +55,6 @@ function whereNext(demoUrl: string | null): string[] {
     return [
         '- [Your First Graph](https://docs.etherpk.com/your-first-graph) is the tutorial in the user docs.',
         demoUrl === null ? '- The demo is a graph full of notes. Open the demo from the Graphs page, with **Try the demo**.' : `- [The demo](${demoUrl}) is a graph full of notes.`,
-        '- To delete this page, right-click its tab, or on a phone long-press its name in the top bar, and select **Delete…**. It does not come back.',
     ]
 }
 
@@ -64,7 +67,24 @@ function whereNext(demoUrl: string | null): string[] {
  * relative address means nothing: a text editor, a published site.
  */
 export function welcomePageBody(demoUrl: string | null): string {
-    return [INTRODUCTION, '', TODAYS_JOURNAL, '', '**Try these**', '', ...WELCOME_TRY_LINES, '', ...whereNext(demoUrl), ''].join('\n')
+    return [
+        `## ${WELCOME_PAGE_TITLE}`,
+        '',
+        INTRODUCTION,
+        '',
+        OWN_NOTES,
+        '',
+        TODAYS_JOURNAL,
+        '',
+        '### A few things to try',
+        '',
+        ...WELCOME_TRY_LINES,
+        '',
+        '### Further reading',
+        '',
+        ...whereNext(demoUrl),
+        '',
+    ].join('\n')
 }
 
 /** The agent instruction files EtherPK and the Agent Skill write into a Graph Folder (ADR 0070). */

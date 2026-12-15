@@ -6,11 +6,8 @@
  * a guarded part of the Extension API only with the permission its manifest names. Install says
  * both before the person agrees. What they agreed to is kept with their settings, so their other
  * devices install the same release without asking, and a release that asks for a host or a
- * permission beyond it waits until they agree again.
- *
- * Every release from the Extension Directory runs in frames. A person who installed an extension when
- * its releases ran in the page agreed to everything, the page's reach being the Client's own: that
- * agreement is still read, and the first release in frames brought in for them is taken as agreed.
+ * permission beyond it waits until they agree again. With nothing recorded, nothing was agreed, so
+ * a release that asks for a host or a permission waits until they agree.
  */
 import { EXTENSION_PERMISSIONS, type ExtensionManifest, type ExtensionPermission } from '@appsoftwareltd/etherpk-extension-api'
 
@@ -23,11 +20,8 @@ export interface ReleaseAsk {
     permissions: ExtensionPermission[]
 }
 
-/**
- * What a person agreed an extension may do: the hosts and permissions of a release in frames, or
- * everything, agreed to for a release that ran in the page.
- */
-export type Agreement = 'everything' | { hosts: string[]; permissions: ExtensionPermission[] }
+/** What a person agreed an extension may do: the hosts and permissions of a release in frames. */
+export type Agreement = { hosts: string[]; permissions: ExtensionPermission[] }
 
 /** The person setting an agreement is kept under, for the extension `id`. */
 export const AGREED_SETTING_PREFIX = 'extensions.agreed.'
@@ -38,11 +32,13 @@ export function askOf(manifest: Pick<ExtensionManifest, 'hosts' | 'permissions'>
     return { hosts: [...(manifest.hosts ?? [])].sort(), permissions: EXTENSION_PERMISSIONS.filter((permission) => asked.has(permission)) }
 }
 
-const NOTHING = { hosts: [], permissions: [] }
+const NOTHING: Agreement = { hosts: [], permissions: [] }
 
-/** What was recorded, read as an agreement, or nothing agreed when it cannot be read. */
+/**
+ * What was recorded, read as an agreement, or nothing agreed when it cannot be read. That includes
+ * `everything`, which an EtherPK before 1.20.0 recorded for a release that ran in the page.
+ */
 function readAgreement(value: string): Agreement {
-    if (value === 'everything') return 'everything'
     try {
         const { hosts, permissions } = JSON.parse(value) as { hosts?: unknown; permissions?: unknown }
         if (!Array.isArray(hosts) || !Array.isArray(permissions) || !hosts.every((host) => typeof host === 'string')) return NOTHING
@@ -53,13 +49,12 @@ function readAgreement(value: string): Agreement {
 }
 
 /**
- * What the person agreed the extension `id` may do. With nothing recorded it is everything: the
- * extension was installed before agreements were kept, when every release ran in the page and
- * install said it could reach whatever EtherPK can.
+ * What the person agreed the extension `id` may do, or nothing with nothing recorded: an extension
+ * installed before agreements were kept, or one whose agreement has not yet reached this device.
  */
 export function agreementOf(settings: Pick<PersonSettings, 'get'>, id: string): Agreement {
     const value = settings.get(`${AGREED_SETTING_PREFIX}${id}`)
-    return value === undefined ? 'everything' : readAgreement(value)
+    return value === undefined ? NOTHING : readAgreement(value)
 }
 
 /** Record that the person agreed to what `ask` asks for, in place of what they agreed before, or with null forget it. */
@@ -102,7 +97,6 @@ export function hostCovered(host: string, agreed: readonly string[]): boolean {
 
 /** What `ask` asks for beyond `agreement`, or null when it asks for nothing more. */
 export function addedBy(ask: ReleaseAsk, agreement: Agreement): ReleaseAsk | null {
-    if (agreement === 'everything') return null
     const hosts = ask.hosts.filter((host) => !hostCovered(host, agreement.hosts))
     const permissions = ask.permissions.filter((permission) => !agreement.permissions.includes(permission))
     return hosts.length === 0 && permissions.length === 0 ? null : { hosts, permissions }

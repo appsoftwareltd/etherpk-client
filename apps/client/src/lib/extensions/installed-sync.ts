@@ -22,7 +22,7 @@
 import type { PersonSettings } from '#lib/person-settings/person-settings.js'
 
 import { compareVersions } from './catalogue'
-import { NeedsAgreement, type ReleaseAsk } from './consent'
+import { AGREED_SETTING_PREFIX, NeedsAgreement, type ReleaseAsk } from './consent'
 import type { ExtensionDirectory } from './directory'
 import { type DirectoryExtension, type DirectoryListing, type DirectoryRelease, newestRelease } from './directory-format'
 import type { InstalledExtensions, InstalledRelease } from './installed'
@@ -142,6 +142,11 @@ export function planInstalled(input: PlanInput): InstalledPlan {
     return plan
 }
 
+/** Whether `runnable` is a release other than the one on this device. */
+function isOther(runnable: DirectoryRelease | null, here: InstalledRelease): runnable is DirectoryRelease {
+    return runnable !== null && runnable.integrity !== here.integrity
+}
+
 /**
  * What becomes of a listed extension whose release `here` is on this device: replaced now, withdrawn,
  * or a newer release staged for the next start. `waiting` notes a newer release this Client cannot run.
@@ -152,7 +157,7 @@ function planHeld(
     waiting: (than: string | null) => void,
 ): void {
     // A release this Client did not start, such as one that runs in the page (ADR 0236): one it can run takes its place now.
-    if (stopped && runnable && runnable.integrity !== here.integrity) {
+    if (stopped && isOther(runnable, here)) {
         plan.replace.push({ extension, release: runnable })
         return
     }
@@ -179,6 +184,8 @@ export interface InstalledReport {
     unlisted?: boolean
     /** Its release was taken out of the list and stopped here. */
     withdrawn?: boolean
+    /** Its release here is one this Client would not start, such as one that runs in the page (ADR 0236). */
+    refused?: boolean
     /** Why installing or updating it failed. */
     failure?: string
     /** A release that was not brought in because it asks for more than the person agreed to, and what it adds. */
@@ -203,7 +210,7 @@ export interface InstalledSync {
 export interface InstalledSyncOptions {
     directory: Pick<ExtensionDirectory, 'load' | 'installRelease' | 'stageRelease' | 'removeFromDevice'>
     installed: Pick<InstalledExtensions, 'list'>
-    settings: Pick<PersonSettings, 'keys' | 'subscribe' | 'set'>
+    settings: Pick<PersonSettings, 'keys' | 'subscribe' | 'set' | 'get'>
     clientVersion: string
     builtIns: readonly string[]
     /** Whether the release of `id` on this device is running: false for one this Client refused as it started. */
@@ -241,29 +248,38 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
         }
     }
 
+    /**
+     * Which extensions the person has, and what they agreed each may do. An agreement made on another
+     * device lets in a release this one held back, so its arrival is a reason to run.
+     */
+    function stateOfInstalls(): string {
+        return installedIds(settings)
+            .sort()
+            .map((id) => `${id}=${settings.get(`${AGREED_SETTING_PREFIX}${id}`) ?? ''}`)
+            .join('\n')
+    }
+
     /** The ids whose release on this device is not running: refused as this Client started. */
     function stoppedOn(device: readonly InstalledRelease[]): string[] {
         const runs = options.runs
         return runs ? device.map((release) => release.id).filter((id) => !runs(id)) : []
     }
 
-    async function once(): Promise<void> {
-        let state: Awaited<ReturnType<typeof directory.load>>
+    /** The Directory's list, or null while it cannot be read. */
+    async function readListing(): Promise<DirectoryListing | null> {
         try {
-            state = await directory.load()
+            const state = await directory.load()
+            return state.state === 'ok' ? state.listing : null
         } catch {
-            state = { state: 'unavailable', error: "The Client's server could not be reached." }
+            return null
         }
-        const listing = state.state === 'ok' ? state.listing : null
-        const device = installed.list()
-        const plan = planInstalled({ intended: installedIds(settings), device, listing, clientVersion: options.clientVersion, builtIns: options.builtIns, stopped: stoppedOn(device) })
-        const next: Record<string, InstalledReport> = {}
-        const report = (id: string, entry: InstalledReport) => (next[id] = { ...next[id], ...entry })
+    }
 
-        takeOff(plan, report)
-        for (const id of plan.unlisted) report(id, { unlisted: true })
-        for (const waiting of plan.waiting) report(waiting.id, { waiting: { version: waiting.version, needs: waiting.needs } })
-
+    /**
+     * Bring in what the plan says: installs, replacements and staged releases. Says why one was not
+     * brought in, and answers the names of the extensions installed from the person's account.
+     */
+    async function bringIn(plan: InstalledPlan, stopped: readonly string[], report: (id: string, entry: InstalledReport) => void): Promise<string[]> {
         /** Say why a release was not brought in: it waits for the person's agreement, or it failed. */
         const notBroughtIn = (id: string, error: unknown): boolean => {
             if (error instanceof NeedsAgreement) report(id, { asks: { version: error.version, added: error.added } })
@@ -283,11 +299,11 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
             try {
                 await directory.installRelease(extension, release)
             } catch (error) {
-                // The release here was taken out of the list, so it stops either way. One that
-                // waits for agreement keeps what it holds, for when the person agrees.
+                // The release here was taken out of the list, or this Client would not start it, so it
+                // stops either way. One that waits for agreement keeps what it holds, for when the person agrees.
                 if (notBroughtIn(extension.id, error)) {
                     directory.removeFromDevice(extension.id, { clearStorage: false })
-                    report(extension.id, { withdrawn: true })
+                    report(extension.id, stopped.includes(extension.id) ? { refused: true } : { withdrawn: true })
                 }
             }
         }
@@ -298,6 +314,21 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
                 notBroughtIn(extension.id, error)
             }
         }
+        return fromAccount
+    }
+
+    async function once(): Promise<void> {
+        const listing = await readListing()
+        const device = installed.list()
+        const stopped = stoppedOn(device)
+        const plan = planInstalled({ intended: installedIds(settings), device, listing, clientVersion: options.clientVersion, builtIns: options.builtIns, stopped })
+        const next: Record<string, InstalledReport> = {}
+        const report = (id: string, entry: InstalledReport) => (next[id] = { ...next[id], ...entry })
+
+        takeOff(plan, report)
+        for (const id of plan.unlisted) report(id, { unlisted: true })
+        for (const waiting of plan.waiting) report(waiting.id, { waiting: { version: waiting.version, needs: waiting.needs } })
+        const fromAccount = await bringIn(plan, stopped, report)
         if (fromAccount.length > 0) options.notify(`Installed from your account: ${names(fromAccount)}.`)
         // What the device now holds of each: a release waiting for the next start, and when the
         // running one last changed.
@@ -333,10 +364,11 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
             return () => void listeners.delete(listener)
         },
         start() {
-            let known = installedIds(settings).sort().join('\n')
+            let known = stateOfInstalls()
             const unsubscribe = settings.subscribe(() => {
-                // Only a change to which extensions the person has: their other settings change too.
-                const now = installedIds(settings).sort().join('\n')
+                // Only a change to which extensions the person has, or to what they agreed one may do: their
+                // other settings change too.
+                const now = stateOfInstalls()
                 if (now === known) return
                 known = now
                 void run()

@@ -27,21 +27,21 @@ describe('what a release asks for', () => {
 })
 
 describe('what a person agreed to', () => {
-    it('is everything while nothing is recorded: the consent a release in the page was installed under', () => {
-        expect(agreementOf(settings(), 'orchard')).toBe('everything')
+    it('is nothing at all while nothing is recorded, so a release that asks for anything is asked about', () => {
+        expect(agreementOf(settings(), 'orchard')).toEqual({ hosts: [], permissions: [] })
     })
 
     it('is what was recorded for the extension, and for no other', () => {
         const person = settings()
         recordAgreement(person, 'orchard', { hosts: ['https://a.example.com'], permissions: ['documents.read'] })
         expect(agreementOf(person, 'orchard')).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
-        expect(agreementOf(person, 'meadow')).toBe('everything')
+        expect(agreementOf(person, 'meadow')).toEqual({ hosts: [], permissions: [] })
     })
 
-    it('is everything when everything was recorded, as install recorded for a release that ran in the page', () => {
+    it('is nothing at all where an older EtherPK recorded everything, for a release that ran in the page', () => {
         const person = settings()
         person.set('extensions.agreed.orchard', 'everything')
-        expect(agreementOf(person, 'orchard')).toBe('everything')
+        expect(agreementOf(person, 'orchard')).toEqual({ hosts: [], permissions: [] })
     })
 
     it('is nothing at all when what is recorded cannot be read, so the person is asked again', () => {
@@ -83,9 +83,6 @@ describe('what a release adds to what was agreed', () => {
         expect(addedBy({ hosts: ['https://a.example.com:8443'], permissions: [] }, agreed)?.hosts).toEqual(['https://a.example.com:8443'])
     })
 
-    it('is nothing for a release in frames when everything was agreed to', () => {
-        expect(addedBy({ hosts: ['https://b.example.com'], permissions: ['location'] }, 'everything')).toBeNull()
-    })
 })
 
 describe('what the person is told a release can do', () => {

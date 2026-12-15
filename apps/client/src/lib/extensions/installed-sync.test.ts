@@ -218,6 +218,13 @@ describe('keeping a device in step', () => {
         expect(notify).not.toHaveBeenCalled()
     })
 
+    it('says a release this Client refused stopped, and what its replacement asks for, when that waits for the person', async () => {
+        const { sync, calls } = setUp({ installs: ['orchard'], device: [onDevice('orchard', '1.0.0', 'A')], stopped: ['orchard'], asking: 'orchard' })
+        await sync.run()
+        expect(calls).toEqual(['stop orchard'])
+        expect(sync.reports()).toEqual({ orchard: { refused: true, asks: { version: '1.1.0', added: ADDED } } })
+    })
+
     it('says which release runs from the next start, and when the running one was updated', async () => {
         const staged = { ...onDevice('orchard', '1.0.0', 'A', { version: '1.1.0', letter: 'B' }), updatedAt: 7_000 }
         const { sync } = setUp({ installs: ['orchard'], device: [staged] })
@@ -270,5 +277,18 @@ describe('keeping a device in step', () => {
         settings.set(installedSettingKey('orchard'), null)
         await new Promise((resolve) => setTimeout(resolve, 10))
         expect(directory.load).toHaveBeenCalledTimes(3)
+    })
+
+    it('runs again when what the person agreed to for one of their extensions arrives, as from their other device', async () => {
+        const { sync, settings, directory } = setUp({ installs: ['orchard'] })
+        const stop = sync.start()
+        await vi.waitFor(() => expect(directory.load).toHaveBeenCalledTimes(1))
+        settings.set('extensions.agreed.orchard', JSON.stringify({ hosts: ['https://b.example.com'], permissions: [] }))
+        await vi.waitFor(() => expect(directory.load).toHaveBeenCalledTimes(2))
+        // An agreement for an extension the person does not have is no reason to run.
+        settings.set('extensions.agreed.pear', JSON.stringify({ hosts: [], permissions: [] }))
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        expect(directory.load).toHaveBeenCalledTimes(2)
+        stop()
     })
 })

@@ -34,7 +34,7 @@ describe('the Welcome page text', () => {
     const lines = welcomePageBody(DEMO).split('\n')
 
     it('is short, and ends with a newline', () => {
-        expect(lines.length).toBeLessThanOrEqual(18)
+        expect(lines.length).toBeLessThanOrEqual(24)
         expect(welcomePageBody(DEMO).endsWith('\n')).toBe(true)
     })
 
@@ -46,7 +46,7 @@ describe('the Welcome page text', () => {
         expect(WELCOME_TRY_LINES.some((line) => /^- (?!\[)/.test(line))).toBe(true)
         expect(WELCOME_TRY_LINES.some((line) => /^ {2}- /.test(line))).toBe(true)
         expect(WELCOME_TRY_LINES.some((line) => line.startsWith('- [ ] '))).toBe(true)
-        expect(wikilinkOccurrencesInSource(WELCOME_TRY_LINES.join('\n')).map((link) => link.concept)).toEqual(['Reading List'])
+        expect(wikilinkOccurrencesInSource(WELCOME_TRY_LINES.join('\n')).map((link) => link.concept)).toEqual(['Wikilink'])
         expect(WELCOME_TRY_LINES.some((line) => line.includes('`/`'))).toBe(true)
     })
 
@@ -65,20 +65,26 @@ describe('the Welcome page text', () => {
     it("links to the user docs and to the demo of the Client that wrote it, and says the page can be deleted", () => {
         expect(welcomePageBody(DEMO)).toContain('(https://docs.etherpk.com/your-first-graph)')
         expect(welcomePageBody(DEMO)).toContain(`[The demo](${DEMO})`)
-        expect(welcomePageBody(DEMO)).toMatch(/delete this page/i)
+        expect(welcomePageBody(DEMO)).toMatch(/You can delete it/)
     })
 
-    it("says how to reach today's journal, by the button's own label, on a desktop and on a phone", () => {
-        const line = lines.find((text) => /journal entry/.test(text) && /\*\*Today\*\*/.test(text)) ?? ''
-        expect(line).toMatch(/its tab/)
-        expect(line).toMatch(/\*\*Today\*\* in the left sidebar/)
-        expect(line).toMatch(/On a phone, tap the calendar icon in the top bar/)
-        // Before the lines to try: it says where a person's own notes go.
-        expect(lines.indexOf(line)).toBeLessThan(lines.indexOf('**Try these**'))
+    it('opens with its own name as a heading, then the two sections in order', () => {
+        expect(lines[0]).toBe(`## ${WELCOME_PAGE_TITLE}`)
+        expect(lines.indexOf('### A few things to try')).toBeLessThan(lines.indexOf('### Further reading'))
+        expect(lines.indexOf(WELCOME_TRY_LINES[0])).toBeGreaterThan(lines.indexOf('### A few things to try'))
+    })
+
+    it("says where a person's own notes go, and how to reach today's journal, before the lines to try", () => {
+        const own = lines.findIndex((text) => /Your own notes go in the journal entry for today/.test(text))
+        // By the controls' own names: the calendar icon on a desktop's and a phone's top bar, and the Explorer's button.
+        const today = lines.findIndex((text) => /To open today's journal, select the calendar icon in the bar at the top, or \*\*Today\*\* in the Explorer/.test(text))
+        expect(own).toBeGreaterThan(0)
+        expect(today).toBeGreaterThan(own)
+        expect(today).toBeLessThan(lines.indexOf('### A few things to try'))
     })
 
     it('says how to delete it in words that are true on a phone too', () => {
-        const line = lines.find((text) => /delete this page/i.test(text)) ?? ''
+        const line = lines.find((text) => /You can delete it/.test(text)) ?? ''
         expect(line).toMatch(/right-click its tab/)
         expect(line).toMatch(/long-press/)
     })

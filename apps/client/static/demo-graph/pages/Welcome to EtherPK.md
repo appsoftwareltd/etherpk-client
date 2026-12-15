@@ -6,8 +6,8 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 **The basics**
 
 - Press Enter at the end of a block to start the next one.
-  - Press Tab to nest a block under the one above, and Shift+Tab to bring it back out.
-- Click [[Reading List]]. There is no page for it yet, so you get a draft. It becomes a page when you type in it.
+  - Press Tab to nest a block under the one above, and Shift+Tab to move it back.
+- Click this [[Wikilink]]. There is no page for it yet, so you get a draft. It becomes a page when you type in it.
 - [ ] Tick this task. The **Tasks** view lists every task in the graph.
 - Type `/` on an empty line for the command menu: tables, dates, images and more.
 

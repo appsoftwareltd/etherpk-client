@@ -5,6 +5,15 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.20.0 - 2026-12-15
+
+- **An extension from before frames asks once.** If you installed Videos or Events for Google Calendar
+  before they ran in frames, EtherPK no longer moves you to the new release without asking. The
+  extension's row in Settings lists what the new release asks for, with a button to update. An
+  agreement you give on one device now reaches your other devices without waiting for the next check.
+- **A new graph's Welcome page is reworded.** It opens with its name as a heading, says how to delete
+  it first, and groups its lines under "A few things to try" and "Further reading".
+
 ## 1.19.0 - 2026-12-15
 
 - **The version you are running, on screen.** A line such as "Version 1.18.0 (99c6936)" names the
