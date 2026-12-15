@@ -5,11 +5,14 @@
 import type { ExtensionModule } from '@appsoftwareltd/etherpk-extension-api'
 import controlsCss from '@appsoftwareltd/etherpk-extension-api/controls.css?raw'
 
-import { isNativeApp } from '#lib/native/bridge.js'
+import { isNativeApp, nativeBridge } from '#lib/native/bridge.js'
+
+import { appReleaseFiles } from '../app-release-files'
 
 import type { ClientServices } from '../services'
 import { clientLook, clientTokens, openFrameElement } from './frame-element'
 import { type FramedEntry, type FramedReport, framedModule } from './framed-extension'
+import { provideFramePage } from './native-frame-pages'
 
 /** The text at an address of the Client's own origin, through the service worker. */
 async function fetchText(url: string): Promise<string> {
@@ -127,13 +130,35 @@ const openFrame: typeof openFrameElement = import.meta.env.DEV
       }
     : openFrameElement
 
+/**
+ * In a Native App, what a directory release's frames need besides the app's own (ADR 0243): its files,
+ * from the device or the Release Store, and its frame page handed to the shell before a frame asks for
+ * it. A Built-in Extension's are files of the Installed Build, so it needs neither. Null in a browser.
+ */
+function inAppRelease(entry: FramedEntry): { fetchText(url: string): Promise<string>; prepared(): Promise<void> } | null {
+    const bridge = nativeBridge()
+    const files = appReleaseFiles()
+    if (!bridge || !files || entry.installed === undefined) return null
+    let ready: Promise<void> | undefined
+    return {
+        fetchText: (url) => files.text(url),
+        // Handed once for every frame of this start, and again after a failure, for Try again.
+        prepared: () =>
+            (ready ??= provideFramePage(bridge, entry, location.origin).catch((error: unknown) => {
+                ready = undefined
+                throw error
+            })),
+    }
+}
+
 export function framedInPage(entry: FramedEntry, client: ClientServices, report: FramedReport): ExtensionModule {
+    const app = inAppRelease(entry)
     return framedModule(
         entry,
         {
             client,
-            fetchText,
-            openFrame,
+            fetchText: app ? app.fetchText : fetchText,
+            openFrame: app ? (options) => openFrame({ ...options, before: app.prepared() }) : openFrame,
             controlsCss,
             tokens: clientTokens,
             look: clientLook,

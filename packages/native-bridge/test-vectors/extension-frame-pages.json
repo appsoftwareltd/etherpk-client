@@ -1,0 +1,208 @@
+{
+    "$comment": "What a shell keeps of extensionFrames.put, and which request paths name a kept frame page (ADR 0243). packages/native-bridge, apps/desktop and apps/android each test against this file.",
+    "put": [
+        {
+            "note": "The Client's own policy for a release",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": true
+        },
+        {
+            "note": "A policy with the forms token left out",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": true
+        },
+        {
+            "note": "A sandbox that gives the frame an origin",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms allow-same-origin; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "A sandbox that lets the frame open popups",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms allow-popups; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "No sandbox at all",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "Framed by any site",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *"
+            },
+            "kept": false
+        },
+        {
+            "note": "Framed by no one named",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'"
+            },
+            "kept": false
+        },
+        {
+            "note": "Everything allowed by default",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src *; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "A second sandbox directive after the first",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-same-origin"
+            },
+            "kept": false
+        },
+        {
+            "note": "A line break that would add a header",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\r\nSet-Cookie: a=b"
+            },
+            "kept": false
+        },
+        {
+            "note": "An empty policy",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": ""
+            },
+            "kept": false
+        },
+        {
+            "note": "A page that is not HTML",
+            "args": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "alert(1)",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "An id that climbs out of the folder",
+            "args": {
+                "id": "..",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "An id with a slash",
+            "args": {
+                "id": "video/../graph-view",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "A key with a space",
+            "args": {
+                "id": "video",
+                "key": "fd0d 6236",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        },
+        {
+            "note": "No key",
+            "args": {
+                "id": "video",
+                "page": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Extension</title><script>start()</script></head><body></body></html>",
+                "policy": "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; style-src 'unsafe-inline'; img-src data: blob: https://www.youtube.com; connect-src https://www.youtube.com; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            },
+            "kept": false
+        }
+    ],
+    "paths": [
+        {
+            "path": "/__etherpk-extension/video/fd0d62364514ff9ba649fdbe08cca87f/frame.html",
+            "release": {
+                "id": "video",
+                "key": "fd0d62364514ff9ba649fdbe08cca87f"
+            }
+        },
+        {
+            "path": "/__etherpk-extension/google-calendar/0.3.0/frame.html",
+            "release": {
+                "id": "google-calendar",
+                "key": "0.3.0"
+            }
+        },
+        {
+            "path": "/__etherpk-extension/video/fd0d62364514ff9ba649fdbe08cca87f/other.html",
+            "release": null
+        },
+        {
+            "path": "/__etherpk-extension/video/frame.html",
+            "release": null
+        },
+        {
+            "path": "/__etherpk-extension/../video/fd0d/frame.html",
+            "release": null
+        },
+        {
+            "path": "/__etherpk-extension/video%2F..%2Fx/fd0d/frame.html",
+            "release": null
+        },
+        {
+            "path": "/extensions/video/fd0d62364514ff9ba649fdbe08cca87f/frame.html",
+            "release": null
+        },
+        {
+            "path": "/__etherpk-extension/video/fd0d/frame.html/",
+            "release": null
+        },
+        {
+            "path": "/__etherpk-extension/%E0%A4%A/fd0d/frame.html",
+            "release": null
+        }
+    ]
+}

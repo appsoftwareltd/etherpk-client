@@ -17,6 +17,9 @@
 </script>
 
 <script lang="ts">
+    import BuildStampLine from "../build-stamp/BuildStampLine.svelte";
+    import type { BuildInfo } from "../build-stamp/build-stamp";
+
     /**
      * The public pages' footer, the same on Corporate, the Sync Server and the Client: one list of
      * destinations in one order. The links carry their own colours, so an app stylesheet that
@@ -26,12 +29,15 @@
         copyrightHolder,
         links,
         operatorNotice = null,
+        buildStamp = null,
     }: {
         /** Who the copyright line names: the operating company on the managed service. */
         copyrightHolder: string;
         links: MarketingFooterLinks;
         /** The managed service's operator statement, under the links. */
         operatorNotice?: string | null;
+        /** The app's Build Stamp, as the footer's last line. */
+        buildStamp?: BuildInfo | null;
     } = $props();
 
     const entries = $derived(
@@ -60,5 +66,8 @@
     </div>
     {#if operatorNotice}
         <p class="mx-auto mt-4 max-w-7xl px-4 text-center text-sm text-neutral-500 sm:px-6 dark:text-neutral-400" data-testid="operator-notice">{operatorNotice}</p>
+    {/if}
+    {#if buildStamp}
+        <BuildStampLine info={buildStamp} class="mx-auto mt-4 max-w-7xl px-4 text-center sm:px-6" testId="footer-build-stamp" />
     {/if}
 </footer>

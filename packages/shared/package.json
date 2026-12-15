@@ -1,6 +1,6 @@
 {
     "name": "@appsoftwareltd/etherpk-shared",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "license": "Elastic-2.0",
     "private": true,
     "type": "module",
@@ -56,6 +56,10 @@
         "./build-stamp": {
             "types": "./src/build-stamp/build-stamp.ts",
             "default": "./src/build-stamp/build-stamp.ts"
+        },
+        "./build-stamp-line": {
+            "svelte": "./src/build-stamp/BuildStampLine.svelte",
+            "default": "./src/build-stamp/BuildStampLine.svelte"
         },
         "./git-bridge": {
             "types": "./src/git-bridge/index.ts",

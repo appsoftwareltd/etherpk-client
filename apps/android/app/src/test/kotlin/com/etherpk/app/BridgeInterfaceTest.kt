@@ -29,7 +29,7 @@ class BridgeInterfaceTest {
         val dir = Files.createTempDirectory("etherpk-interface").toFile()
         val system = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(com.etherpk.app.folders.FolderSystem::class.java)) { _, _, _ -> null } as com.etherpk.app.folders.FolderSystem
         val built = FolderMethods(FolderRegistry(File(dir, "f")), system, { _, _ -> }).handlers.keys + OpenedFiles().handlers.keys + Saves(dir) { _, _ -> CompletableFuture() }.handlers.keys
-        val own = Regex("\"([a-z]+\\.[a-zA-Z]+)\" to \\{").findAll(File(root, "apps/android/app/src/main/kotlin/com/etherpk/app/Shell.kt").readText()).map { it.groupValues[1] }.toSet()
+        val own = Regex("\"([a-z][a-zA-Z]*\\.[a-zA-Z]+)\" to \\{").findAll(File(root, "apps/android/app/src/main/kotlin/com/etherpk/app/Shell.kt").readText()).map { it.groupValues[1] }.toSet()
         dir.deleteRecursively()
         assertEquals(methods, built + own)
         assertTrue(methods.size > 30)

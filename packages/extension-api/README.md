@@ -73,7 +73,7 @@ To ask for one, open an issue on
 | `minClientVersion` | The oldest Client version the extension runs on, as `x.y.z`. An extension in the Extension Directory must give one. |
 | `main` | The main module, an ES module. |
 | `styles` | The extension's stylesheets (see *Styles* below). |
-| `isolation` | `"frames"` to run in frames (see *Running in frames* below), `"shadow"`, the default, or `"page"` (see *Styles* below). |
+| `isolation` | `"frames"` to run in frames (see *Running in frames* below). An extension in the Extension Directory must run in frames. An extension that comes with EtherPK may say `"shadow"`, the default, or `"page"` instead (see *Styles* below). |
 | `hosts` | For an extension in frames: the hosts it connects to, each an https origin such as `"https://api.example.com"` or `"https://*.example.com"`. Its frames reach these and no others. |
 | `permissions` | For an extension in frames: what it asks to do. `"documents.read"` for `documents`, `index` and the names of documents, `"documents.write"` for `editor.insertBlock`, `"sign-in"` for `auth.authorize`, `"clipboard.write"` for `clipboard.writeText`. `"location"` may be named, for a member to come. |
 | `icons` | Icons by name, each the SVG elements of a 16 by 16 picture. A Command Menu row or a View refers to an icon by its name. |
@@ -729,9 +729,10 @@ extension's own tests. An extension in the page may declare its rows the same wa
 
 ## Styles
 
-The manifest's `styles` are the extension's stylesheets. By default, each widget and View the
-extension draws is mounted in a shadow root with them, so the extension's styles and the Client's
-stay apart.
+The manifest's `styles` are the extension's stylesheets. In frames, they style the extension's own
+frames. The rest of this section is for an extension that comes with EtherPK and runs in the page. By
+default, each widget and View such an extension draws is mounted in a shadow root with its styles, so
+the extension's styles and the Client's stay apart.
 
 Some libraries can't run in a shadow root. An extension that uses one can set
 `"isolation": "page"` to mount in the page instead. Then every rule in its stylesheets must style
@@ -823,8 +824,9 @@ Agent Chat is its only user, and becomes Stable when an extension from another P
 To try an extension, build it, and start a development copy of the EtherPK Client with the
 extension's folder named in `ETHERPK_DEV_EXTENSIONS`. Separate several folders with commas. The
 Client loads each one as it loads the extensions it comes with, and one with the same id replaces
-it. An extension loaded this way gets what a Directory release gets, the Stable part alone, unless it
-stands in for one that comes with EtherPK, so a Proposed part it calls fails while you test.
+it. An extension loaded this way gets what a Directory release gets, unless it stands in for one that
+comes with EtherPK: it must run in frames, and it has the Stable part alone, so a Proposed part it
+calls fails while you test.
 
 ```bash
 ETHERPK_DEV_EXTENSIONS=/path/to/my-extension pnpm dev

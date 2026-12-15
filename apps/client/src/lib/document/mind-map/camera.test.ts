@@ -1,7 +1,8 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
-import { fitCamera, revealBox, showsWhole, toMap, toView, zoomAbout } from './camera'
+import { boundsOf, firstCamera, fitCamera, revealBox, showsAny, showsWhole, toMap, toView, zoomAbout } from './camera'
+import type { Box } from './layout'
 
 describe('the Mind Map camera', () => {
     it('zooming about a point keeps that point over the same place on the map', () => {
@@ -45,5 +46,67 @@ describe('the Mind Map camera', () => {
         expect(showsWhole(camera, { x: 100, y: 100, w: 100, h: 40 }, 500, 79)).toBe(false)
         expect(showsWhole(camera, { x: -50, y: 100, w: 100, h: 40 }, 500, 400)).toBe(false)
         expect(showsWhole(camera, { x: 100, y: -30, w: 100, h: 40 }, 500, 400)).toBe(false)
+    })
+})
+
+describe('the view a Mind Map opens with the first time', () => {
+    const W = 1000
+    const H = 800
+    const middleOf = (box: Box) => [box.x + box.w / 2, box.y + box.h / 2]
+
+    it('is the whole map at 100% when it fits the View at that size', () => {
+        const boxes = [{ x: 0, y: 0, w: 120, h: 40 }, { x: 200, y: -60, w: 100, h: 40 }]
+        const camera = firstCamera(boxes, boundsOf(boxes), boxes[0], W, H)
+        expect(camera.zoom).toBe(1)
+        for (const box of boxes) expect(showsWhole(camera, box, W, H)).toBe(true)
+    })
+
+    it('stands the middle of everything drawn in the middle of the View at 100% when the map is larger', () => {
+        // A centre at the left, a tall column of children, and a free-standing Node far below:
+        // the middle of the map is to the right of the centre and below it.
+        const centre = { x: 0, y: 0, w: 200, h: 40 }
+        const boxes = [centre, ...Array.from({ length: 30 }, (_, i) => ({ x: 300, y: -600 + i * 50, w: 400, h: 40 })), { x: 0, y: 1400, w: 150, h: 40 }]
+        const drawn = boundsOf(boxes)!
+        const camera = firstCamera(boxes, drawn, centre, W, H)
+        expect(camera.zoom).toBe(1)
+        const [x, y] = toView(camera, ...(middleOf(drawn) as [number, number]))
+        expect(x).toBeCloseTo(W / 2)
+        expect(y).toBeCloseTo(H / 2)
+    })
+
+    it('counts what is drawn beyond the Nodes, such as a Pen Line, in the middle', () => {
+        const centre = { x: 0, y: 0, w: 200, h: 40 }
+        const boxes = [centre, { x: 900, y: 0, w: 200, h: 40 }]
+        // A long Pen Line above the Nodes, wider than the View: it moves the middle up.
+        const drawn = boundsOf([...boxes, { x: 0, y: -700, w: 2000, h: 10 }])!
+        const camera = firstCamera(boxes, drawn, centre, W, H)
+        const [, y] = toView(camera, 0, drawn.y + drawn.h / 2)
+        expect(y).toBeCloseTo(H / 2)
+    })
+
+    it('stands the centre Node in the middle instead when no Node is near the middle of the map', () => {
+        // Two groups far apart: the middle between them is empty canvas, which would look like an empty map.
+        const centre = { x: 0, y: 0, w: 200, h: 40 }
+        const boxes = [centre, { x: 6000, y: 0, w: 200, h: 40 }]
+        const camera = firstCamera(boxes, boundsOf(boxes), centre, W, H)
+        expect(camera.zoom).toBe(1)
+        const [x, y] = toView(camera, ...(middleOf(centre) as [number, number]))
+        expect(x).toBeCloseTo(W / 2)
+        expect(y).toBeCloseTo(H / 2)
+    })
+
+    it('always opens at 100%, with a Node in view, whatever the map', () => {
+        const box = fc.record({ x: fc.integer({ min: -5000, max: 5000 }), y: fc.integer({ min: -5000, max: 5000 }), w: fc.integer({ min: 20, max: 600 }), h: fc.integer({ min: 20, max: 400 }) })
+        const runs = Number(process.env.EDITOR_FUZZ_RUNS ?? 300)
+        const seed = process.env.EDITOR_FUZZ_SEED === undefined ? 20261215 : Number(process.env.EDITOR_FUZZ_SEED)
+        fc.assert(
+            fc.property(fc.array(box, { minLength: 1, maxLength: 30 }), fc.integer({ min: 300, max: 1600 }), fc.integer({ min: 300, max: 1000 }), (boxes, width, height) => {
+                const camera = firstCamera(boxes, boundsOf(boxes), boxes[0], width, height)
+                // 100% is the size words are read at: a map that does not fit is never shrunk, which Fit does when asked.
+                expect(camera.zoom).toBe(1)
+                expect(showsAny(camera, boxes, width, height)).toBe(true)
+            }),
+            { seed, numRuns: runs },
+        )
     })
 })

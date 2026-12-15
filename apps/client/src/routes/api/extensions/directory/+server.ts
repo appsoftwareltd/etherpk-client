@@ -5,9 +5,14 @@
  * Settings) reads it again first, at most once every half a minute.
  */
 
+import { withInstalledAppAccess } from '#lib/server/extension-directory/installed-app-cors.js'
 import { releaseStore } from '#lib/server/extension-directory/store.js'
 
 import type { RequestHandler } from './$types'
 
-export const GET: RequestHandler = async ({ url }) =>
-    Response.json(await releaseStore().listing({ fresh: url.searchParams.get('fresh') === '1' }), { headers: { 'cache-control': 'no-store' } })
+// The desktop and Android apps read the list from here too, from their own origin (ADR 0243).
+export const GET: RequestHandler = async ({ url, request }) =>
+    withInstalledAppAccess(
+        Response.json(await releaseStore().listing({ fresh: url.searchParams.get('fresh') === '1' }), { headers: { 'cache-control': 'no-store' } }),
+        request.headers.get('origin'),
+    )

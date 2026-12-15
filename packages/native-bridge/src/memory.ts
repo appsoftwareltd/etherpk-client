@@ -15,6 +15,7 @@ import {
     type NativeMethod, type NativePort, type NativeReply, type NativeResult, type ShellFeatures, type ShellInfo, type ShellPlatform,
     type UpdateStatus, type WriteOptions,
 } from './index.ts'
+import { checkedFramePage, checkedRelease, ExtensionFramePages } from './extension-frame-pages.ts'
 import { type DiskDirectory, type DiskFile, MemoryDisk, type MemoryDiskOptions, ShellError, stampOf } from './memory-disk.ts'
 
 export { MemoryDisk } from './memory-disk.ts'
@@ -29,6 +30,8 @@ export interface MemoryNativeOptions extends MemoryDiskOptions {
     passkeyDomain?: string | null
     /** The app store the shell was built for (`ShellInfo.store`). */
     store?: AppStore | null
+    /** The web Client whose Release Store the person set beside `syncServer` (`ShellInfo.releaseStore`). */
+    releaseStore?: string | null
     /** Use this disk, which another port may share. */
     disk?: MemoryDisk
     /** Whether `files.reach` grants a file's folder, as the desktop does. True unless said, as on Android. */
@@ -78,6 +81,8 @@ export interface MemoryNative {
     fail(method: NativeMethod, name: NativeErrorName, options?: { times?: number; when?: (args: never) => boolean }): void
     /** Watch or answer every call. Returns a function that removes the hook. */
     hook(hook: NativeHook): () => void
+    /** The frame pages the shell keeps (`extensionFrames.*`), as it would answer their addresses. */
+    framePages: ExtensionFramePages
 
     session: AccessTokenGrant | null
     /** The Device Passcode's key the shell keeps (`passcode.*`), or null. */
@@ -96,7 +101,7 @@ export interface MemoryNative {
 type FileGrant = { path: string } | { name: string; bytes: Uint8Array<ArrayBuffer>; lastModified: number; type: string }
 type Handlers = { [M in NativeMethod]: (args: NativeArgs<M>) => NativeResult<M> }
 
-const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: true }
+const DEFAULT_FEATURES: ShellFeatures = { watch: true, showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: true, extensionFrames: true }
 const OPENABLE = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 const composed = (name: string) => name.normalize('NFC')
 const lastName = (path: string) => composed(path.split('/').at(-1) ?? '')
@@ -112,7 +117,9 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         ...(options.syncServer !== undefined ? { syncServer: options.syncServer } : {}),
         ...(options.passkeyDomain !== undefined ? { passkeyDomain: options.passkeyDomain } : {}),
         ...(options.store !== undefined ? { store: options.store } : {}),
+        ...(options.releaseStore !== undefined ? { releaseStore: options.releaseStore } : {}),
     }
+    const framePages = new ExtensionFramePages()
     /** `access`: `full` for a folder the person chose, `reach` and `read` for one `files.reach` granted. */
     const folders = new Map<FolderId, { path: string; withdrawn: boolean; access: 'full' | 'reach' | 'read' }>()
     const files = new Map<FileId, FileGrant>()
@@ -268,6 +275,7 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         port: { info, call, on: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } } },
         disk,
         calls: [],
+        framePages,
         answerFolder: (path) => { folderAnswers.push(path) },
         answerSave: (path) => { saveAnswers.push(path) },
         answerFileFolder: (yes) => { fileFolderAnswers.push(yes) },
@@ -506,6 +514,18 @@ export function createMemoryNative(options: MemoryNativeOptions = {}): MemoryNat
         'updates.status': () => native.update,
         'updates.check': () => native.update,
         'updates.install': () => {},
+        'extensionFrames.put': (args) => {
+            if (!info.features.extensionFrames) throw new ShellError('NotSupportedError', 'This shell keeps no frame pages.')
+            const page = checkedFramePage(args)
+            if (!page) throw new ShellError('OperationError', 'That is not a frame page this shell may keep.')
+            framePages.put(page)
+        },
+        'extensionFrames.remove': (args) => {
+            if (!info.features.extensionFrames) throw new ShellError('NotSupportedError', 'This shell keeps no frame pages.')
+            const release = checkedRelease(args)
+            if (!release) throw new ShellError('OperationError', 'That names no release.')
+            framePages.remove(release)
+        },
     }
 
     function perform(method: NativeMethod, args: unknown): NativeReply {

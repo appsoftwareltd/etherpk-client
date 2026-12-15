@@ -340,4 +340,13 @@ describe('an extension installed from the Extension Directory while the Client r
         expect(catalogue.extensions).toEqual([])
         await expect(host.add(orchard())).rejects.toThrow(/already here/)
     })
+
+    it('no longer lists as broken a release of it refused as the Client started, once another release of it starts', async () => {
+        const refused = { where: '@example/etherpk-extension-orchard 0.9.0, from the Extension Directory', errors: ['It runs in the page.'], id: 'orchard' }
+        const other = { where: '@example/etherpk-extension-pear 1.0.0, from the Extension Directory', errors: ['It runs in the page.'], id: 'pear' }
+        const storage = memoryStorage()
+        const host = createExtensionHost({ catalogue: { extensions: [], broken: [refused, other] }, client: fakeClientServices(storage), switches: createExtensionSwitches(storage), importModule: async () => ({ activate: () => {} }) })
+        await host.add(orchard())
+        expect(host.catalogue.broken).toEqual([other])
+    })
 })

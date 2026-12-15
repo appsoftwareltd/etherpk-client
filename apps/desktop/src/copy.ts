@@ -61,6 +61,10 @@ export const COPY = {
     syncServerFileUnreadable: (file: string, instead: string) =>
         `EtherPK could not open ${file}. ${instead} Check the file's permissions, or delete the file.`,
 
+    webClientNotUsedTitle: 'EtherPK did not use the web Client you set',
+    webClientNotUsedDetail: (from: string, value: string) =>
+        `${from} is "${value}", which is not a web Client address. EtherPK started without extensions from the Extension Directory. Set it to your EtherPK web address, such as https://notes.example.com, or remove it.`,
+
     menuEntryTitle: 'Add EtherPK to your applications menu?',
     menuEntryDetail: 'EtherPK will also be listed under “Open with” for Markdown files, will open etherpk: links, and can be started with the etherpk command in a terminal. To remove the entry later, run the AppImage with --remove-menu-entry.',
     menuEntryAdd: 'Add to menu',

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { DEMO_BUNDLE_DIRECTORY, readDemoBundle } from '../../../demo-graph-plugin'
 import { deriveDoc } from '../document/index-derive'
+import { dictionaryFileText, parseDictionaryFile } from '../document/spelling/graph-dictionary'
 import { readMapBody } from '../document/map-text'
 import { onDiskName } from '../document/wikilink/derive'
 import { wikilinkOccurrencesInSource } from '../document/wikilink/source'
@@ -48,6 +49,26 @@ describe('the shipped demo bundle', () => {
         expect(outside).toEqual([])
     })
 
+    it('ships a Graph Dictionary, written as the app writes it, of words the demo uses', async () => {
+        // A visitor's first edit starts the spelling check, and a word the dictionaries lack
+        // ("outliner", "wikilink") would be underlined on the page that explains it.
+        const sources = await readDemoBundle(resolve(__dirname, '../../..', DEMO_BUNDLE_DIRECTORY))
+        const decoder = new TextDecoder()
+        const file = sources.find((source) => source.path === 'etherpk/dictionary.txt')
+        expect(file).toBeDefined()
+        const text = decoder.decode(file!.bytes)
+        const words = parseDictionaryFile(text)
+        expect(dictionaryFileText(words)).toBe(text)
+        expect(words).toEqual(expect.arrayContaining(['outliner', 'wikilink', 'wikilinks', 'backlinks']))
+        // No word kept after the text that used it has gone.
+        const prose = sources
+            .filter((source) => source.path.endsWith('.md'))
+            .map((source) => decoder.decode(source.bytes).toLowerCase())
+            .join('\n')
+        const unused = words.filter((word) => !new RegExp(`(?<![\\p{L}])${word.toLowerCase()}(?![\\p{L}])`, 'u').test(prose))
+        expect(unused).toEqual([])
+    })
+
     /** Each page's file name, its title and its aliases, read the way the scan reads them. */
     async function bundlePages() {
         const sources = await readDemoBundle(resolve(__dirname, '../../..', DEMO_BUNDLE_DIRECTORY))
@@ -82,6 +103,43 @@ describe('the shipped demo bundle', () => {
         const decoder = new TextDecoder()
         return sources.filter((source) => source.path.endsWith('.md')).map((source) => ({ path: source.path, text: decoder.decode(source.bytes) }))
     }
+
+    it("opens today's journal with a list of features, each saying where to see it", async () => {
+        // The welcome is the first thing a visitor reads. Each feature it names ends by saying
+        // where to see the feature, on the same line, and every page it links to is in the demo.
+        const sources = await readDemoBundle(resolve(__dirname, '../../..', DEMO_BUNDLE_DIRECTORY))
+        const { anchor } = buildDemoBundleManifest(sources, assetHash)
+        const today = (await bundleDocuments()).find((doc) => doc.path === `journals/${anchor}.md`)?.text ?? ''
+        const lines = today.split('\n')
+        const start = lines.indexOf('EtherPK also has:')
+        const end = lines.findIndex((line, n) => n > start && line.startsWith('## '))
+        expect(start).toBeGreaterThanOrEqual(0)
+        const list = lines.slice(start + 1, end)
+        const features = list.flatMap((line, n) => (line.startsWith('- ') ? [n] : []))
+        expect(features.length).toBeGreaterThan(5)
+        expect(features.filter((n) => !list[n].includes(' - see ')).map((n) => list[n])).toEqual([])
+        expect(list.filter((line) => line.startsWith('  ')).length).toBe(0)
+
+        const pages = await bundlePages()
+        const names = new Set(pages.flatMap((page) => [page.title, ...page.aliases].map(conceptKey)))
+        const links = wikilinkOccurrencesInSource(list.join('\n')).map((link) => link.concept)
+        expect(links.filter((concept) => !names.has(conceptKey(concept)))).toEqual([])
+
+        // The handbook and the mind map are linked in the welcome, above the tour.
+        const tour = lines.indexOf('## One editor, two behaviours')
+        const firstLine = (text: string) => lines.findIndex((line) => line.includes(text))
+        expect(firstLine('](../assets/houseplant-handbook.')).toBeLessThan(tour)
+        expect(firstLine('[[Houseplant Care Mind Map]]')).toBeLessThan(tour)
+    })
+
+    it("says in today's journal where things are on a phone as well as on a desktop", async () => {
+        const sources = await readDemoBundle(resolve(__dirname, '../../..', DEMO_BUNDLE_DIRECTORY))
+        const { anchor } = buildDemoBundleManifest(sources, assetHash)
+        const today = (await bundleDocuments()).find((doc) => doc.path === `journals/${anchor}.md`)?.text ?? ''
+        expect(today).toContain('the calendar in the left sidebar')
+        expect(today).toContain('On a phone, the buttons at each end of the top bar open the two sidebars.')
+        expect(today).not.toContain('the calendar on the left')
+    })
 
     it('names every page file after its title', async () => {
         const misnamed = (await bundlePages())

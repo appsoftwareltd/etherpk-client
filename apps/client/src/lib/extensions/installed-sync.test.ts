@@ -65,6 +65,16 @@ describe('updating', () => {
         expect(plan({ intended: ['orchard'], device: [onDevice('orchard', '1.0.0', 'A', { version: '1.1.0', letter: 'B' })], listing: listing(orchard) }).stage).toEqual([])
     })
 
+    it('replaces at once a release this Client did not start, such as one that runs in the page, with the newest listed one it can run', () => {
+        const orchard = extension('orchard', [release('1.1.0', 'B'), release('1.0.0', 'A', '0.1.0')])
+        const result = plan({ intended: ['orchard'], device: [onDevice('orchard', '1.0.0', 'A')], listing: listing(orchard), stopped: ['orchard'] })
+        expect(ids(result.replace)).toEqual(['orchard@1.1.0'])
+        expect(result.stage).toEqual([])
+        // Nothing newer to take its place: it stays stopped, and nothing is fetched again.
+        const alone = plan({ intended: ['orchard'], device: [onDevice('orchard', '1.1.0', 'B')], listing: listing(orchard), stopped: ['orchard'] })
+        expect(alone).toMatchObject({ install: [], replace: [], stage: [], withdraw: [] })
+    })
+
     it('replaces a withdrawn release at once with the newest listed one this Client can run', () => {
         const orchard = extension('orchard', [release('1.0.1', 'D'), release('1.0.0', 'A')])
         const result = plan({ intended: ['orchard'], device: [onDevice('orchard', '1.0.0', 'X')], listing: listing(orchard) })
@@ -126,13 +136,13 @@ describe('what a device cannot know or do', () => {
 })
 
 /** What a newer release asks for beyond what the person agreed to. */
-const ADDED = { framed: true, hosts: ['https://b.example.com'], permissions: ['sign-in' as const] }
+const ADDED = { hosts: ['https://b.example.com'], permissions: ['sign-in' as const] }
 
 describe('keeping a device in step', () => {
     const orchard = extension('orchard', [release('1.1.0', 'B'), release('1.0.0', 'A')])
     const pear = extension('pear', [release('2.0.0', 'P')])
 
-    function setUp(options: { state?: DirectoryState; device?: InstalledRelease[]; installs?: string[]; failing?: string; asking?: string; builtIns?: string[] } = {}) {
+    function setUp(options: { state?: DirectoryState; device?: InstalledRelease[]; installs?: string[]; failing?: string; asking?: string; builtIns?: string[]; stopped?: string[] } = {}) {
         const storage = memoryStorage()
         const settings = createPersonSettings(() => storage)
         for (const id of options.installs ?? []) settings.set(installedSettingKey(id), 'installed')
@@ -161,6 +171,7 @@ describe('keeping a device in step', () => {
             settings,
             clientVersion: '0.9.7',
             builtIns: options.builtIns ?? [],
+            runs: (id) => !(options.stopped ?? []).includes(id),
             notify,
             setInterval: (run) => timers.push(run),
             clearInterval: () => {},
@@ -197,6 +208,13 @@ describe('keeping a device in step', () => {
         const { sync, calls, notify } = setUp({ installs: ['orchard', 'pear'], device: [onDevice('orchard', '1.0.0', 'A'), onDevice('pear', '1.0.0', 'X')] })
         await sync.run()
         expect(calls).toEqual(['install pear@2.0.0', 'stage orchard@1.1.0'])
+        expect(notify).not.toHaveBeenCalled()
+    })
+
+    it('puts a release it can run in place of one this Client refused as it started, now rather than at the next start', async () => {
+        const { sync, calls, notify } = setUp({ installs: ['orchard'], device: [onDevice('orchard', '1.0.0', 'A')], stopped: ['orchard'] })
+        await sync.run()
+        expect(calls).toEqual(['install orchard@1.1.0'])
         expect(notify).not.toHaveBeenCalled()
     })
 

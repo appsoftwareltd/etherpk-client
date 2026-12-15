@@ -11,6 +11,7 @@ import { join, relative, sep } from 'node:path'
 import type {
     AccessTokenGrant, DefaultAppState, FileId, FolderId, FolderInfo, Launch, NativeArgs, NativeEventName, NativeEvents, NativeMethod, NativeReply, NativeResult, UpdateStatus,
 } from '@appsoftwareltd/etherpk-native-bridge'
+import { checkedFramePage, checkedRelease, type ExtensionFramePages } from '@appsoftwareltd/etherpk-native-bridge/extension-frame-pages'
 import { failureOf, isFault, NativeFailure } from '../failure.ts'
 import { folderOfFile, mayReach, type OfferedFolder, pathBelow } from '../files/file-folder.ts'
 import { OpenedFiles } from '../files/opened-files.ts'
@@ -65,6 +66,8 @@ export interface Updates {
 
 export interface ShellParts {
     grants: Grants
+    /** The frame pages of extensions installed from the Extension Directory, which the app's host answers with (ADR 0243). */
+    framePages: ExtensionFramePages
     host: Host
     signIn: SignIn
     updates: Updates
@@ -352,5 +355,15 @@ export class NativeShell {
         'updates.status': () => this.parts.updates.status(),
         'updates.check': () => this.parts.updates.check(),
         'updates.install': () => this.parts.updates.install(),
+        'extensionFrames.put': (args) => {
+            const page = checkedFramePage(args)
+            if (!page) throw new NativeFailure('OperationError', 'That is not a frame page this app may keep.')
+            this.parts.framePages.put(page)
+        },
+        'extensionFrames.remove': (args) => {
+            const release = checkedRelease(args)
+            if (!release) throw new NativeFailure('OperationError', 'That names no release of an extension.')
+            this.parts.framePages.remove(release)
+        },
     }
 }

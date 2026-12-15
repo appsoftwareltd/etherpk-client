@@ -9,6 +9,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 // The rules of the folder this serves, which its maker keeps.
 import { installedAnswer, NOT_FOUND_POLICY } from '@appsoftwareltd/etherpk-native-bridge/installed-serving'
+import type { ExtensionFramePages } from '@appsoftwareltd/etherpk-native-bridge/extension-frame-pages'
 
 const TYPES: Record<string, string> = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -69,8 +70,27 @@ export class InstalledBuild {
         return installedAnswer({ method, path, navigation }, (file) => this.files.has(file))
     }
 
-    async answer(request: PageRequest): Promise<Response> {
+    /**
+     * The answer to a request to the app's own host. A file of the build comes first, so a Built-in
+     * Extension's frame page is always the build's. An address the build has no file for may be the frame
+     * page of an extension installed from the Extension Directory, which the page handed the shell
+     * (`framePages`, ADR 0243): answered with the policy it was handed, as a build's page is with its own.
+     */
+    async answer(request: PageRequest, framePages?: ExtensionFramePages): Promise<Response> {
         const answer = this.answerFor(request)
+        const framePage = answer.status === 404 && framePages ? framePages.answerFor({ method: request.method, path: pathOf(request.url) }) : null
+        if (framePage) {
+            return new Response(request.method === 'HEAD' ? null : framePage.page, {
+                headers: {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'X-Content-Type-Options': 'nosniff',
+                    'Referrer-Policy': 'no-referrer',
+                    'Cross-Origin-Resource-Policy': 'same-origin',
+                    'Cache-Control': 'no-cache',
+                    'Content-Security-Policy': framePage.policy,
+                },
+            })
+        }
         if (answer.status !== 200) {
             return new Response(answer.status === 404 ? 'Not found' : 'Method not allowed', {
                 status: answer.status,
@@ -90,5 +110,14 @@ export class InstalledBuild {
         }
         const body = request.method === 'HEAD' ? null : new Uint8Array(await readFile(join(this.root, file)))
         return new Response(body, { headers })
+    }
+}
+
+/** The path of a request's address, still escaped, or an empty one when it is not an address. */
+function pathOf(url: string): string {
+    try {
+        return new URL(url).pathname
+    } catch {
+        return ''
     }
 }

@@ -227,6 +227,8 @@
     import { clearManagedAccessToken, freshManagedBearerToken } from "#lib/auth/managed-token.js";
     import { showNotice } from "#lib/activity/notices.js";
     import AppUpdateStatus from "#lib/native/AppUpdateStatus.svelte";
+    import BuildStampLine from "@appsoftwareltd/etherpk-shared/build-stamp-line";
+    import { RUNNING_BUILD } from "#lib/update/running-build.js";
     import DefaultAppSetting from "#lib/native/DefaultAppSetting.svelte";
     import { isNativeApp } from "#lib/native/bridge.js";
     import { storeRules } from "#lib/native/store-rules.js";
@@ -6040,6 +6042,8 @@
                                 : ""}.
                         </p>
                     {/if}
+                    <!-- The build this tab runs, the same line as at the foot of the menus: in a browser and in an app. -->
+                    <BuildStampLine info={RUNNING_BUILD} testId="this-device-build-stamp" />
                 </section>
             {/if}
         </div>

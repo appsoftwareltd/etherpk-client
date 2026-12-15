@@ -65,6 +65,26 @@ export function fitCamera(bounds: Box | null, width: number, height: number, mar
     return { zoom, left: (width - bounds.w * zoom) / 2 - bounds.x * zoom, top: (height - bounds.h * zoom) / 2 - bounds.y * zoom }
 }
 
+/**
+ * The camera a map opens with the first time on a device, always at 100%, where words are at a size
+ * to read, on a phone as on a desk:
+ *
+ * - the whole map, when it fits the View at that size;
+ * - else the middle of everything drawn (`drawn`: the Nodes and what is drawn beyond them) in the
+ *   middle of the View, so a large map shows its middle rather than running off one side;
+ * - else, when that middle shows no Node (two groups far apart, with empty canvas between them,
+ *   which would look like an empty map), the `centre` Node in the middle of the View.
+ *
+ * Fit shrinks a large map to show it whole when the person asks.
+ */
+export function firstCamera(boxes: readonly Box[], drawn: Box | null, centre: Box | undefined, width: number, height: number): Camera {
+    const whole = fitCamera(drawn, width, height)
+    if (whole.zoom === 1 || !drawn) return whole
+    const middle = cameraAbout(drawn.x + drawn.w / 2, drawn.y + drawn.h / 2, 1, width, height)
+    if (!centre || showsAny(middle, boxes, width, height)) return middle
+    return cameraAbout(centre.x + centre.w / 2, centre.y + centre.h / 2, 1, width, height)
+}
+
 /** The camera moved as little as it takes to show `box` whole, `margin` px inside a View `width` by `height`. */
 export function revealBox(camera: Camera, box: Box, width: number, height: number, margin = 24): Camera {
     const [x1, y1] = toView(camera, box.x, box.y)

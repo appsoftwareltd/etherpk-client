@@ -5,6 +5,30 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.19.0 - 2026-12-15
+
+- **The version you are running, on screen.** A line such as "Version 1.18.0 (99c6936)" names the
+  build your tab runs and the commit it was made from, so a fault report can say which build it was.
+  It is the last line of the account menu, the phone's Navigate drawer, the Activity Bar's menu in a
+  graph, the public pages' footer and the This Device tab. Hovering it shows the whole commit and
+  when the build was made.
+- **A mind map opens about its middle.** The first time you open a map too large to show whole at
+  100%, its middle is in the middle of the view, rather than its centre node.
+- **The demo opens with a welcome.** Today's journal in the demo graph starts by saying what EtherPK
+  is and listing its features, each with where to see it, and a new Wikilinks page explains links and
+  scoped concepts. Words the demo uses, such as "outliner" and "wikilink", are in its graph
+  dictionary, so they are not underlined as misspelt.
+- **Extensions from the Extension Directory in the desktop and Android apps.** The apps install them
+  from EtherPK's web address and keep them on the device, so they run offline. An app pointed at an
+  organisation's own Sync Server installs them from the organisation's web address, set as `webClient`
+  in `settings.json` or `ETHERPK_WEB_CLIENT`. An extension that signs you in to another service, such
+  as Events for Google Calendar, works only in a browser for now, and the app says so.
+- **Every extension from the Extension Directory runs in frames.** A release that runs in EtherPK's
+  page is no longer installed or started, even one already installed. A device that still holds one
+  installs the extension's newest release in frames in its place as EtherPK starts, without asking
+  again. An extension loaded with `ETHERPK_DEV_EXTENSIONS` must run in frames too, unless it stands in
+  for one that comes with EtherPK.
+
 ## 1.18.0 - 2026-12-14
 
 - **Extensions that run in frames.** An extension can say `"isolation": "frames"` in its manifest.

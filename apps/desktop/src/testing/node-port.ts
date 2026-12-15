@@ -1,4 +1,5 @@
 /** The real shell over a scratch directory, with the person's part played by a test. */
+import { ExtensionFramePages } from '@appsoftwareltd/etherpk-native-bridge/extension-frame-pages'
 import { noPasscodeStore } from '../auth/passcode-store.ts'
 import { watch } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -57,6 +58,7 @@ export async function createNodePort(): Promise<NodePort> {
     const grants = await Grants.open(join(data, 'grants.json'), (message) => logged.push(message))
     const shell = new NativeShell({
         grants,
+        framePages: new ExtensionFramePages(),
         host: {
             pickFolder: async () => folderAnswers.shift() ?? null,
             pickSave: async () => saveAnswers.shift() ?? null,
@@ -86,7 +88,7 @@ export async function createNodePort(): Promise<NodePort> {
         port: {
             info: {
                 bridgeVersion: NATIVE_BRIDGE_VERSION, platform, appVersion: '0.0.0',
-                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: true },
+                features: { watch: canWatch(disk), showInFileManager: true, print: false, signIn: false, updates: false, rememberPasscode: false, passkeys: false, defaultApp: true, extensionFrames: true },
             },
             // Through a structured clone both ways, as Electron's messages go.
             call: async (method, args) => structuredClone(await shell.call(CALLER, method, structuredClone(args))),

@@ -95,6 +95,12 @@ export function releaseBase(id: string, integrity: string): string {
     return `/extensions/${id}/${releaseKey(integrity)}/`
 }
 
+/** The key of the release whose files are under `base` (`/extensions/<id>/<key>/`), or null for any other address. */
+export function releaseKeyOfBase(base: string): string | null {
+    const match = /^\/extensions\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/$/.exec(base)
+    return match ? match[1] : null
+}
+
 /** The listed release with this key, and its extension, or null. */
 export function findRelease(listing: DirectoryListing, id: string, key: string): { extension: DirectoryExtension; release: DirectoryRelease } | null {
     const extension = listing.extensions.find((candidate) => candidate.id === id)

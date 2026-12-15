@@ -4,7 +4,7 @@ import { createPersonSettings } from '#lib/person-settings/person-settings.js'
 
 import type { CatalogueEntry } from './catalogue'
 import { agreementOf, recordAgreement } from './consent'
-import { NeedsAgreement, createExtensionDirectory } from './directory'
+import { NeedsAgreement, NeedsBrowser, createExtensionDirectory } from './directory'
 import { type DirectoryExtension, type DirectoryRelease, releaseBase } from './directory-format'
 import { createExtensionHost } from './host'
 import { createInstalledExtensions } from './installed'
@@ -73,16 +73,76 @@ function setUp(answers: Record<string, () => Response> = {}, builtIns: Catalogue
 }
 
 describe('the Extension Directory in a Native App', () => {
-    it('is off, and asks no server for a list', async () => {
+    const STORE = 'https://app.example.test'
+
+    /** A directory as a Native App has it: releases from a Release Store on another origin, in frames only, with no sign-in. */
+    function inApp(answers: Record<string, () => Response> = {}, extra: { forgetRelease?: (id: string, key: string) => void } = {}) {
+        const base = setUp()
+        const requests: string[] = []
+        const fakeFetch = (async (input: RequestInfo | URL) => {
+            const url = String(input)
+            requests.push(url)
+            const answer = answers[url]
+            if (answer) return answer()
+            if (url === `${STORE}/api/extensions/directory`) return Response.json({ state: 'ok', listing: { version: 1, extensions: [orchard] } })
+            if (url === `${STORE}${releaseBase('orchard', integrity('A'))}package.json`) return Response.json(packageJson('1.0.0'))
+            if (url === `${STORE}${releaseBase('orchard', integrity('B'))}package.json`) return Response.json(packageJson('1.1.0'))
+            return new Response('missing', { status: 404 })
+        }) as typeof fetch
+        const directory = createExtensionDirectory({
+            host: base.host, installed: base.installed, settings: base.settings, clientVersion: '0.9.6', fetch: fakeFetch, storage: base.storage,
+            releaseStore: STORE, nativeApp: true, ...extra,
+        })
+        return { ...base, directory, requests }
+    }
+
+    it('is off with no Release Store, and asks no server for a list', async () => {
         const { host, installed, settings, requests } = setUp()
         const fetchNothing = (async (input: RequestInfo | URL) => {
             requests.push(String(input))
             return new Response(null, { status: 404 })
         }) as typeof fetch
-        const directory = createExtensionDirectory({ host, installed, settings, clientVersion: '0.9.6', fetch: fetchNothing, serverless: true })
+        const directory = createExtensionDirectory({ host, installed, settings, clientVersion: '0.9.6', fetch: fetchNothing, releaseStore: null, nativeApp: true })
         expect(await directory.load()).toEqual({ state: 'off' })
         expect(await directory.load(undefined, { fresh: true })).toEqual({ state: 'off' })
         expect(requests).toEqual([])
+    })
+
+    it('reads the list and a release from its deployment\u2019s Release Store', async () => {
+        const { directory, requests, installed, activate, host } = inApp()
+        await host.start(fakeGraphServices().services)
+        expect(await directory.load()).toEqual({ state: 'ok', listing: { version: 1, extensions: [orchard] } })
+        await directory.install(orchard, release('1.0.0'))
+        expect(requests).toEqual([`${STORE}/api/extensions/directory`, `${STORE}${releaseBase('orchard', integrity('A'))}package.json`])
+        expect(installed.list().map((kept) => kept.version)).toEqual(['1.0.0'])
+        expect(activate).toHaveBeenCalledTimes(1)
+    })
+
+    it('says the Release Store could not be reached when the app is offline', async () => {
+        const { directory, host, installed, settings } = inApp()
+        const offline = createExtensionDirectory({ host, installed, settings, clientVersion: '0.9.6', fetch: (async () => { throw new TypeError('Failed to fetch') }) as unknown as typeof fetch, releaseStore: STORE, nativeApp: true })
+        await expect(offline.install(orchard, release('1.0.0'))).rejects.toThrow(/could not be reached/)
+        expect(directory).toBeDefined()
+    })
+
+    it('refuses a release that asks to sign in to another service, saying it needs EtherPK in a browser', async () => {
+        const first = `${STORE}${releaseBase('orchard', integrity('A'))}package.json`
+        const signsIn = { ...packageJson('1.0.0'), etherpk: { ...packageJson('1.0.0').etherpk, permissions: ['sign-in'], hosts: ['https://accounts.example.com'] } }
+        const { directory, installed } = inApp({ [first]: () => Response.json(signsIn) })
+        await expect(directory.asks(orchard, release('1.0.0'))).rejects.toThrow('Orchard signs in to another service, which the EtherPK apps can\u2019t do yet. Use it in EtherPK in a browser.')
+        await expect(directory.install(orchard, release('1.0.0'))).rejects.toThrow(NeedsBrowser)
+        expect(installed.list()).toEqual([])
+    })
+
+    it('forgets the files of a release it replaces or removes, and no other', async () => {
+        const forgotten: string[] = []
+        const { directory } = inApp({}, { forgetRelease: (id, key) => forgotten.push(`${id}/${key}`) })
+        await directory.install(orchard, release('1.0.0'))
+        expect(forgotten).toEqual([])
+        await directory.installRelease(orchard, release('1.1.0', 'B'))
+        expect(forgotten).toEqual([`orchard/${releaseBase('orchard', integrity('A')).split('/')[3]}`])
+        directory.remove('orchard')
+        expect(forgotten).toEqual([`orchard/${releaseBase('orchard', integrity('A')).split('/')[3]}`, `orchard/${releaseBase('orchard', integrity('B')).split('/')[3]}`])
     })
 })
 
@@ -223,14 +283,14 @@ describe('what a person agrees to when they install', () => {
 
     it('says what a listed release asks for, before anything of it is installed', async () => {
         const { directory, installed, settings } = setUp({ [first]: () => Response.json(framed('1.0.0', ['https://a.example.com'], ['documents.read'])) })
-        expect(await directory.asks(orchard, release('1.0.0'))).toEqual({ framed: true, hosts: ['https://a.example.com'], permissions: ['documents.read'] })
+        expect(await directory.asks(orchard, release('1.0.0'))).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
         expect(installed.list()).toEqual([])
         expect(installedIds(settings)).toEqual([])
-        // A release that runs in the page cannot be a first install, and asks for everything of a person who holds the extension.
+        // A release that runs in the page asks for nothing it could be given, whoever holds the extension.
         const inPage = setUp({ [first]: () => Response.json(pagePackage('1.0.0')) })
         await expect(inPage.directory.asks(orchard, release('1.0.0'))).rejects.toThrow('must run in frames')
         inPage.settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
-        expect(await inPage.directory.asks(orchard, release('1.0.0'))).toEqual({ framed: false, hosts: [], permissions: [] })
+        await expect(inPage.directory.asks(orchard, release('1.0.0'))).rejects.toThrow('must run in frames')
     })
 
     it('says why, when what a release asks for cannot be read', async () => {
@@ -276,7 +336,7 @@ describe('what a person agrees to when they install', () => {
             )
             expect(refused).toBeInstanceOf(NeedsAgreement)
             expect((refused as NeedsAgreement).version).toBe('1.1.0')
-            expect((refused as NeedsAgreement).added).toEqual({ framed: true, hosts: ['https://b.example.com'], permissions: ['sign-in'] })
+            expect((refused as NeedsAgreement).added).toEqual({ hosts: ['https://b.example.com'], permissions: ['sign-in'] })
         }
         expect(installed.list()).toMatchObject([{ version: '1.0.0' }])
         expect(installed.list()[0].next).toBeUndefined()
@@ -296,12 +356,16 @@ describe('what a person agrees to when they install', () => {
     })
 
     it('takes a release in frames in place of one that ran in the page without asking, and holds later releases to what it asks for', async () => {
-        const { directory, settings } = setUp({ [first]: () => Response.json(pagePackage('1.0.0')), [second]: () => Response.json(framed('1.1.0', ['https://a.example.com'], ['documents.read'])) })
-        // Installed when every release ran in the page, on another device: the person agreed to everything.
+        const { directory, settings, installed, host } = setUp({ [second]: () => Response.json(framed('1.1.0', ['https://a.example.com'], ['documents.read'])) })
+        // Installed when every release ran in the page: the person agreed to everything, and the device still holds
+        // that release, which this Client refused as it started.
         settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
-        await directory.install(orchard, release('1.0.0'))
+        installed.put({ id: 'orchard', version: '1.0.0', integrity: integrity('A'), packageJson: pagePackage('1.0.0') })
         expect(agreementOf(settings, 'orchard')).toBe('everything')
+        await host.start(fakeGraphServices().services)
         await directory.installRelease(orchard, release('1.1.0', 'B'))
+        expect(installed.list().map((kept) => kept.version)).toEqual(['1.1.0'])
+        expect(host.status('orchard')).toEqual({ state: 'running' })
         expect(agreementOf(settings, 'orchard')).toEqual({ hosts: ['https://a.example.com'], permissions: ['documents.read'] })
     })
 
@@ -314,18 +378,16 @@ describe('what a person agrees to when they install', () => {
         expect(installed.list().map((kept) => kept.version)).toEqual(['1.0.0'])
     })
 
-    it('installs no release that runs in the page for a person who does not hold the extension', async () => {
+    it('installs no release that runs in the page, for a person who does not hold the extension or one who does', async () => {
         const { directory, installed, settings } = setUp({ [first]: () => Response.json(pagePackage('1.0.0')) })
-        await expect(directory.install(orchard, release('1.0.0'))).rejects.toThrow('an extension from the Extension Directory must run in frames')
+        await expect(directory.install(orchard, release('1.0.0'))).rejects.toThrow('an extension that does not come with EtherPK must run in frames')
         expect(installed.list()).toEqual([])
         expect(installedIds(settings)).toEqual([])
-    })
-
-    it('brings in a release that runs in the page for a person who installed it on another device, while such releases still start', async () => {
-        const { directory, installed, settings } = setUp({ [first]: () => Response.json(pagePackage('1.0.0')) })
+        // Installed on another device when its releases ran in the page: this device does not bring that release in.
         settings.set(installedSettingKey('orchard'), INSTALLED_SETTING_VALUE)
-        await directory.installRelease(orchard, release('1.0.0'))
-        expect(installed.list().map((kept) => kept.version)).toEqual(['1.0.0'])
+        await expect(directory.installRelease(orchard, release('1.0.0'))).rejects.toThrow('must run in frames')
+        await expect(directory.stageRelease(orchard, release('1.0.0'))).rejects.toThrow('must run in frames')
+        expect(installed.list()).toEqual([])
     })
 
     it('forgets what was agreed when the person removes the extension', async () => {

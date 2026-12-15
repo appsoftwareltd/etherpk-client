@@ -1,6 +1,6 @@
 {
     "name": "@appsoftwareltd/etherpk-native-bridge",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "license": "Elastic-2.0",
     "private": true,
     "type": "module",
@@ -9,7 +9,8 @@
         ".": "./src/index.ts",
         "./memory": "./src/memory.ts",
         "./contract": "./src/contract.ts",
-        "./installed-serving": "./src/installed-serving.ts"
+        "./installed-serving": "./src/installed-serving.ts",
+        "./extension-frame-pages": "./src/extension-frame-pages.ts"
     },
     "scripts": {
         "check": "tsc --noEmit",

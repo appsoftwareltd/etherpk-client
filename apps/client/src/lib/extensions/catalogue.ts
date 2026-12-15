@@ -32,6 +32,13 @@ export const RESERVED_SEGMENTS: readonly string[] = ['d', 'a', 't', 'x', 'mindma
  */
 export const CLIENT_FENCE_WORDS: readonly string[] = ['app', 'map', 'math', 'mermaid', 'etherpk-cipher', 'mindmap']
 
+/**
+ * Why an extension that does not come with EtherPK is refused when it does not run in frames: every
+ * release from the Extension Directory runs in frames (ADR 0236), and only a Built-in Extension may run
+ * in the page.
+ */
+const RUNS_IN_THE_PAGE = 'It runs in the page, and an extension that does not come with EtherPK must run in frames. Its publisher needs to release a version that does.'
+
 /** One extension the catalogue accepted. */
 export type CatalogueEntry =
     | { id: string; package: ExtensionPackage; source: 'compiled-in'; module: ExtensionModule; installed?: never }
@@ -61,6 +68,11 @@ export interface BrokenExtension {
     /** The folder or package it came from: what someone fixing it looks for. */
     where: string
     errors: string[]
+    /**
+     * The extension a release installed from the Extension Directory is of, so the entry goes when
+     * another release of it starts in its place (`ExtensionHost.add`).
+     */
+    id?: string
 }
 
 export interface Catalogue {
@@ -135,6 +147,8 @@ export function buildCatalogue(input: CatalogueInput): Catalogue {
             if (compareVersions(minimum, input.clientVersion) > 0) {
                 return [`It needs Client ${minimum} or later, and this Client is ${input.clientVersion}.`]
             }
+            // A dev folder that is not a Built-in Extension is held to what a Directory release is (ADR 0236).
+            if (!builtIn && extension.manifest.isolation !== 'frames') return [RUNS_IN_THE_PAGE]
             return { id: extension.manifest.id, package: extension, source: 'loaded', base, builtIn }
         })
     }
@@ -148,14 +162,6 @@ export function buildCatalogue(input: CatalogueInput): Catalogue {
 export function reservedIds(catalogue: Catalogue): string[] {
     return [...catalogue.extensions.filter(comesWithEtherpk).map((entry) => entry.id), ...(catalogue.leftOut ?? [])]
 }
-
-/**
- * Whether a release from the Extension Directory that runs in the page is still admitted. Every
- * such extension must run in frames (ADR 0236). For the one release in which their publishers
- * replace them, a release that runs in the page still starts. `MAINTENANCE.md` says when this
- * becomes `refused`.
- */
-export const DIRECTORY_RELEASES_IN_THE_PAGE: 'admitted' | 'refused' = 'admitted'
 
 /** A release installed from the Extension Directory, as the device keeps it (installed.ts). */
 export interface InstalledPackage {
@@ -180,13 +186,11 @@ function notTheRelease(catalogue: Catalogue, installed: InstalledPackage, extens
 }
 
 /** Why a release from the Extension Directory cannot run in this Client, or null when it can. */
-function cannotRunHere(manifest: ExtensionPackage['manifest'], clientVersion: string, inThePage: 'admitted' | 'refused'): string | null {
+function cannotRunHere(manifest: ExtensionPackage['manifest'], clientVersion: string): string | null {
     const minimum = manifest.minClientVersion
     if (minimum === undefined) return 'An extension from the Extension Directory must name its minClientVersion.'
     if (compareVersions(minimum, clientVersion) > 0) return `It needs Client ${minimum} or later, and this Client is ${clientVersion}.`
-    if (inThePage === 'refused' && manifest.isolation !== 'frames') {
-        return 'It runs in the page, and an extension from the Extension Directory must run in frames. Its publisher needs to release a version that does.'
-    }
+    if (manifest.isolation !== 'frames') return RUNS_IN_THE_PAGE
     return null
 }
 
@@ -195,18 +199,13 @@ function cannotRunHere(manifest: ExtensionPackage['manifest'], clientVersion: st
  * holds, read and checked as a loaded built-in is, or say why it cannot run here: its package is
  * not the release that was installed, it needs a newer Client, or its id is taken. Its View
  * addresses are under `/x/<id>/` (ADR 0123, amended 2026-10-12), so no segment it declares can take
- * another's. `inThePage` says whether a release that does not run in frames is still admitted.
+ * another's. A release that does not run in frames is refused (ADR 0236).
  */
-export function admitInstalled(
-    catalogue: Catalogue,
-    installed: InstalledPackage,
-    clientVersion: string,
-    inThePage: 'admitted' | 'refused' = DIRECTORY_RELEASES_IN_THE_PAGE,
-): { ok: true; entry: CatalogueEntry } | { ok: false; errors: string[] } {
+export function admitInstalled(catalogue: Catalogue, installed: InstalledPackage, clientVersion: string): { ok: true; entry: CatalogueEntry } | { ok: false; errors: string[] } {
     const read = readExtensionPackage(installed.packageJson)
     if (!read.ok) return { ok: false, errors: read.errors }
     const { manifest } = read.extension
-    const problem = notTheRelease(catalogue, installed, read.extension) ?? cannotRunHere(manifest, clientVersion, inThePage)
+    const problem = notTheRelease(catalogue, installed, read.extension) ?? cannotRunHere(manifest, clientVersion)
     if (problem) return { ok: false, errors: [problem] }
     const entry: CatalogueEntry = { id: manifest.id, package: read.extension, source: 'loaded', base: installed.base, installed: { version: installed.version, integrity: installed.integrity } }
     if (catalogue.extensions.some((existing) => existing.id === entry.id)) return { ok: false, errors: [`The id "${entry.id}" is taken by another extension.`] }
@@ -223,7 +222,7 @@ export function withInstalled(catalogue: Catalogue, installed: readonly Installe
     for (const release of installed) {
         const admitted = admitInstalled(result, release, clientVersion)
         if (admitted.ok) result.extensions.push(admitted.entry)
-        else result.broken.push({ where: `${packageName(release.packageJson)} ${release.version}, from the Extension Directory`, errors: admitted.errors })
+        else result.broken.push({ where: `${packageName(release.packageJson)} ${release.version}, from the Extension Directory`, errors: admitted.errors, id: release.id })
     }
     return result
 }

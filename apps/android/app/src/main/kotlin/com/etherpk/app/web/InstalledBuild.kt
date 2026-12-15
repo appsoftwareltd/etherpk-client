@@ -14,11 +14,19 @@ class Served(val status: Int, val reason: String, val mime: String, val charset:
 class InstalledBuild(private val open: (path: String) -> InputStream?) {
     private val shellPolicy: String by lazy { text("csp.txt") ?: throw IllegalStateException("The Installed Build has no csp.txt.") }
 
-    /** [path] is the address's path as it was sent, and [navigation] whether a document is being loaded. */
-    fun serve(method: String, path: String, navigation: Boolean): Served {
+    /**
+     * [path] is the address's path as it was sent, and [navigation] whether a document is being loaded. A
+     * file of the build comes first, so a Built-in Extension's frame page is always the build's. An address
+     * the build has no file for may be the frame page of an extension installed from the Extension
+     * Directory, which the page handed the shell ([framePages], ADR 0243), answered with its own policy.
+     */
+    fun serve(method: String, path: String, navigation: Boolean, framePages: ExtensionFramePages? = null): Served {
         if (method != "GET" && method != "HEAD") return plain(405, "Method Not Allowed")
         val file = decoded(path) ?: return plain(404, "Not Found")
         if (isFileName(file)) open(file)?.let { return found(file, it) }
+        framePages?.answerFor(method, path)?.let { page ->
+            return Served(200, "OK", "text/html", "utf-8", COMMON + mapOf("Content-Security-Policy" to page.policy, "Cache-Control" to "no-cache", "Referrer-Policy" to "no-referrer"), page.page.byteInputStream())
+        }
         if (!navigation || !isPageAddress(path)) return plain(404, "Not Found")
         return served("text/html", shellPolicy, "no-store", open(SHELL) ?: throw IllegalStateException("The Installed Build has no $SHELL."))
     }
@@ -38,36 +46,7 @@ class InstalledBuild(private val open: (path: String) -> InputStream?) {
     private fun plain(status: Int, reason: String) =
         Served(status, reason, "text/plain", "utf-8", COMMON + mapOf("Content-Security-Policy" to "default-src 'none'", "Cache-Control" to "no-store"), reason.byteInputStream())
 
-    /**
-     * The path with its escapes undone, or null for one that is not escaped right. Bytes that are not
-     * UTF-8 are refused, as the Client's `decodeURIComponent` refuses them, where `URLDecoder` would put
-     * a replacement character in their place and the path would be taken for an address of the app.
-     */
-    private fun decoded(path: String): String? {
-        val bytes = java.io.ByteArrayOutputStream()
-        var at = 0
-        while (at < path.length) {
-            val char = path[at]
-            if (char == '%') {
-                if (at + 2 >= path.length) return null
-                val byte = path.substring(at + 1, at + 3).toIntOrNull(16) ?: return null
-                bytes.write(byte)
-                at += 3
-            } else {
-                // A plus sign in a path is a plus sign.
-                bytes.write(char.toString().toByteArray(Charsets.UTF_8))
-                at += 1
-            }
-        }
-        val decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-        return try {
-            decoder.decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString().removePrefix("/")
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            null
-        }
-    }
+    private fun decoded(path: String): String? = Companion.decoded(path)
 
     /** Whether a path may be looked for among the build's files. The policies are not files of the app. */
     private fun isFileName(path: String) =
@@ -76,6 +55,38 @@ class InstalledBuild(private val open: (path: String) -> InputStream?) {
     private fun text(path: String): String? = open(path)?.use { it.readBytes().toString(Charsets.UTF_8).trim() }
 
     companion object {
+        /**
+         * The path with its escapes undone and its first slash taken off, or null for one that is not escaped
+         * right. Bytes that are not UTF-8 are refused, as the Client's `decodeURIComponent` refuses them, where
+         * `URLDecoder` would put a replacement character in their place and the path would be taken for an
+         * address of the app.
+         */
+        fun decoded(path: String): String? {
+            val bytes = java.io.ByteArrayOutputStream()
+            var at = 0
+            while (at < path.length) {
+                val char = path[at]
+                if (char == '%') {
+                    if (at + 2 >= path.length) return null
+                    val byte = path.substring(at + 1, at + 3).toIntOrNull(16) ?: return null
+                    bytes.write(byte)
+                    at += 3
+                } else {
+                    // A plus sign in a path is a plus sign.
+                    bytes.write(char.toString().toByteArray(Charsets.UTF_8))
+                    at += 1
+                }
+            }
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            return try {
+                decoder.decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString().removePrefix("/")
+            } catch (_: java.nio.charset.CharacterCodingException) {
+                null
+            }
+        }
+
         private const val SHELL = "index.html"
         private val NOT_PAGES = Regex("^/(?:api|auth|_app|extensions|demo-graph|__native|__etherpk-[a-z]+)(?:/|$)")
         private val WORKSPACE = Regex("^/(?:graph|folder|g)/")

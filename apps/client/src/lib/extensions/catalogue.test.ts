@@ -64,6 +64,22 @@ describe('buildCatalogue', () => {
         ])
     })
 
+    it('refuses a development folder that is not a Built-in Extension unless it runs in frames, as a Directory release is', () => {
+        const loaded = (id: string, isolation: string | undefined, builtIn: boolean) => ({ packageJson: packageJson(id, { main: './dist/main.js', minClientVersion: '0.8.0', isolation }), base: `/extensions/${id}/1.0.0/`, builtIn })
+        const catalogue = buildCatalogue({
+            clientVersion: '0.8.54',
+            compiledIn: [],
+            loaded: [loaded('garden', undefined, false), loaded('weeds', 'page', false), loaded('meadow', 'frames', false), loaded('graph-view', 'page', true)],
+        })
+        expect(catalogue.extensions.map((entry) => entry.id)).toEqual(['meadow', 'graph-view'])
+        expect(catalogue.broken).toEqual(
+            ['garden', 'weeds'].map((id) => ({
+                where: `@appsoftwareltd/etherpk-extension-${id}`,
+                errors: ['It runs in the page, and an extension that does not come with EtherPK must run in frames. Its publisher needs to release a version that does.'],
+            })),
+        )
+    })
+
     it('compares versions by number, not as text', () => {
         const catalogue = buildCatalogue({
             clientVersion: '0.10.0',

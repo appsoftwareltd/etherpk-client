@@ -13,6 +13,8 @@ const LONGEST_TEXT = 8_192
 const MOST_ITEMS = 100_000
 
 const text: Check = (value) => typeof value === 'string' && value.length <= LONGEST_TEXT
+/** An extension's frame page: the Frame Runtime and an empty body, which `checkedFramePage` checks again in full. */
+const framePage: Check = (value) => typeof value === 'string' && value.length <= 2_000_000
 const flag: Check = (value) => typeof value === 'boolean'
 const whole: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 0
 const bytes: Check = (value) => value instanceof Uint8Array
@@ -77,6 +79,8 @@ const SHAPES: Record<NativeMethod, Shape> = {
     'updates.status': {},
     'updates.check': {},
     'updates.install': {},
+    'extensionFrames.put': { id: text, key: text, page: framePage, policy: text },
+    'extensionFrames.remove': { id: text, key: text },
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

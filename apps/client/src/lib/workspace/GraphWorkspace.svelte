@@ -476,6 +476,8 @@
     import ExtensionView from "#lib/extensions/ExtensionView.svelte";
     import { createDialogs } from "#lib/extensions/dialogs.js";
     import { createExtensionDirectory } from "#lib/extensions/directory.js";
+    import { releaseStoreOrigin } from "#lib/extensions/release-store.js";
+    import { forgetAppRelease } from "#lib/extensions/app-release-files.js";
     import { releaseBase } from "#lib/extensions/directory-format.js";
     import { createExtensionHost } from "#lib/extensions/host.js";
     import { browserSignIn } from "#lib/extensions/sign-in.js";
@@ -4027,7 +4029,11 @@
         settings: personSettings(),
         clientVersion: RELEASE_VERSION,
         storage: typeof localStorage === "undefined" ? undefined : localStorage,
-        serverless: isNativeApp(),
+        // Where the list and releases come from: this server in a browser, the deployment's Release Store
+        // in a Native App, or none (ADR 0243). An app keeps its releases on the device to run offline.
+        releaseStore: releaseStoreOrigin(),
+        nativeApp: isNativeApp(),
+        forgetRelease: isNativeApp() ? forgetAppRelease : undefined,
     });
     // The person's Extension Directory extensions, kept in step on this device: installed as they
     // arrive from the account, removed when the person removes them elsewhere or the account ends
@@ -4040,6 +4046,8 @@
         clientVersion: RELEASE_VERSION,
         // With the ids of the built-ins this app leaves out, which no release may take either.
         builtIns: reservedIds(builtInCatalogue),
+        // A release kept here that this Client refused as it started, as one that runs in the page.
+        runs: (id) => extensionHost.catalogue.extensions.some((entry) => entry.id === id),
         notify: (text) => notify(text),
     });
     onMount(() => installedSync.start());

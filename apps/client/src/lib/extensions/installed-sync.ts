@@ -13,8 +13,8 @@
  * Client can run. Updates are automatic, being how a fix reaches every device. The directory's list
  * is read as the Client starts and every hour. A newer release is fetched and checked then, and runs
  * from the next start, so nothing being drawn is torn down. A release taken out of the list stops at
- * once, and the newest listed one takes its place. One that needs a newer Client waits, and
- * Settings says which.
+ * once, and the newest listed one takes its place. So does a release this Client would not start, such
+ * as one that runs in the page (ADR 0236). One that needs a newer Client waits, and Settings says which.
  *
  * `planInstalled` decides, purely, so every rule is tested in Node. `createInstalledSync` reads the
  * list, carries the plan out and says what it could not do.
@@ -88,6 +88,11 @@ export interface PlanInput {
     clientVersion: string
     /** The ids the Client's own extensions have, which no directory extension takes. */
     builtIns: readonly string[]
+    /**
+     * The ids whose release on this device this Client did not start, such as one that runs in the page
+     * (ADR 0236). A newer listed release it can run takes its place now, rather than from the next start.
+     */
+    stopped?: readonly string[]
 }
 
 /** The listed release with the highest version, whatever Client it needs. */
@@ -132,21 +137,38 @@ export function planInstalled(input: PlanInput): InstalledPlan {
             else waiting(null)
             continue
         }
-        const stillListed = extension.releases.some((release) => release.integrity === here.integrity)
-        if (!stillListed) {
-            if (runnable) plan.replace.push({ extension, release: runnable })
-            else {
-                plan.withdraw.push(id)
-                waiting(null)
-            }
-            continue
-        }
-        if (runnable && runnable.integrity !== here.integrity && compareVersions(runnable.version, here.version) > 0 && here.next?.integrity !== runnable.integrity) {
-            plan.stage.push({ extension, release: runnable })
-        }
-        waiting(runnable?.version ?? here.version)
+        planHeld(plan, { extension, here, runnable, stopped: input.stopped?.includes(id) === true }, waiting)
     }
     return plan
+}
+
+/**
+ * What becomes of a listed extension whose release `here` is on this device: replaced now, withdrawn,
+ * or a newer release staged for the next start. `waiting` notes a newer release this Client cannot run.
+ */
+function planHeld(
+    plan: InstalledPlan,
+    { extension, here, runnable, stopped }: { extension: DirectoryExtension; here: InstalledRelease; runnable: DirectoryRelease | null; stopped: boolean },
+    waiting: (than: string | null) => void,
+): void {
+    // A release this Client did not start, such as one that runs in the page (ADR 0236): one it can run takes its place now.
+    if (stopped && runnable && runnable.integrity !== here.integrity) {
+        plan.replace.push({ extension, release: runnable })
+        return
+    }
+    const stillListed = extension.releases.some((release) => release.integrity === here.integrity)
+    if (!stillListed) {
+        if (runnable) plan.replace.push({ extension, release: runnable })
+        else {
+            plan.withdraw.push(extension.id)
+            waiting(null)
+        }
+        return
+    }
+    if (runnable && runnable.integrity !== here.integrity && compareVersions(runnable.version, here.version) > 0 && here.next?.integrity !== runnable.integrity) {
+        plan.stage.push({ extension, release: runnable })
+    }
+    waiting(runnable?.version ?? here.version)
 }
 
 /** What could not be done for an extension, for its row in Settings. */
@@ -184,6 +206,8 @@ export interface InstalledSyncOptions {
     settings: Pick<PersonSettings, 'keys' | 'subscribe' | 'set'>
     clientVersion: string
     builtIns: readonly string[]
+    /** Whether the release of `id` on this device is running: false for one this Client refused as it started. */
+    runs?: (id: string) => boolean
     /** Say, once, which extensions were installed from the person's account. */
     notify(text: string): void
     /** How often the list is read again while the Client runs. */
@@ -217,6 +241,12 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
         }
     }
 
+    /** The ids whose release on this device is not running: refused as this Client started. */
+    function stoppedOn(device: readonly InstalledRelease[]): string[] {
+        const runs = options.runs
+        return runs ? device.map((release) => release.id).filter((id) => !runs(id)) : []
+    }
+
     async function once(): Promise<void> {
         let state: Awaited<ReturnType<typeof directory.load>>
         try {
@@ -225,7 +255,8 @@ export function createInstalledSync(options: InstalledSyncOptions): InstalledSyn
             state = { state: 'unavailable', error: "The Client's server could not be reached." }
         }
         const listing = state.state === 'ok' ? state.listing : null
-        const plan = planInstalled({ intended: installedIds(settings), device: installed.list(), listing, clientVersion: options.clientVersion, builtIns: options.builtIns })
+        const device = installed.list()
+        const plan = planInstalled({ intended: installedIds(settings), device, listing, clientVersion: options.clientVersion, builtIns: options.builtIns, stopped: stoppedOn(device) })
         const next: Record<string, InstalledReport> = {}
         const report = (id: string, entry: InstalledReport) => (next[id] = { ...next[id], ...entry })
 

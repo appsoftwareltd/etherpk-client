@@ -17,6 +17,8 @@
     import { storeRules } from "#lib/native/store-rules.js";
     import InstallEntry from "#lib/install/InstallEntry.svelte";
     import { clientAccount } from "./client-account.svelte.js";
+    import BuildStampLine from "@appsoftwareltd/etherpk-shared/build-stamp-line";
+    import { RUNNING_BUILD as BUILD } from "#lib/update/running-build.js";
 
     interface Props {
         managedSessionAvailable?: boolean;
@@ -194,6 +196,9 @@
 
             <div class="gk-menu absolute right-0 z-40 mt-2 w-64 overflow-hidden">
                 {@render authenticatedMenu()}
+                <!-- The build this tab runs, last, under its own rule: a line to read out, not an item. -->
+                <hr class="gk-menu-separator" />
+                <BuildStampLine info={BUILD} class="px-3 py-2" testId="account-menu-build-stamp" />
             </div>
         </details>
     {/if}
@@ -228,6 +233,8 @@
 
             <div class="gk-menu absolute right-0 z-40 mt-2 w-64 overflow-hidden">
                 {@render unavailableMenu()}
+                <hr class="gk-menu-separator" />
+                <BuildStampLine info={BUILD} class="px-3 py-2" testId="account-menu-build-stamp" />
             </div>
         </details>
     {/if}

@@ -480,6 +480,8 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
         async add(entry) {
             if (catalogue.extensions.some((existing) => existing.id === entry.id)) throw new Error(`The extension "${entry.id}" is already here.`)
             catalogue.extensions.push(entry)
+            // A release of it this Client refused at start (`withInstalled`) is no longer what runs.
+            catalogue.broken = catalogue.broken.filter((broken) => broken.id !== entry.id)
             const { views, icons: addedIcons } = declare(entry)
             if (views.length > 0 || Object.keys(addedIcons).length > 0) {
                 for (const listener of declaredListeners) listener(views, addedIcons)

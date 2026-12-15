@@ -19,6 +19,8 @@
 
     import { closeContextMenu, getContextMenuState, subscribeContextMenu, type ContextMenuState } from "../context-menu-store";
     import { placeMenu, visibleArea } from "../menu-placement";
+    import BuildStampLine from "@appsoftwareltd/etherpk-shared/build-stamp-line";
+    import { RUNNING_BUILD } from "#lib/update/running-build.js";
 
     let menu = $state<ContextMenuState>(getContextMenuState());
     $effect(() => subscribeContextMenu((s) => (menu = s)));
@@ -168,5 +170,14 @@
                 {#if withIcons}<span class="grid size-4 shrink-0 place-items-center text-neutral-500 dark:text-neutral-400" aria-hidden="true" data-icon={row.icon}>{#if row.icon}{@html iconSvg(row.icon)}{/if}</span>{/if}<span>{row.label}</span>
             </button>
         {/each}
+        {#if menu.target?.kind === "activity-bar"}
+            <!-- The Activity Bar's own menu ends with the build this tab runs: in a graph, where no
+                 account menu shows, the one place it can be read. A line, not a row: the arrow keys
+                 move over the rows above it. -->
+            <div class="gk-menu-separator" role="separator"></div>
+            <div role="none">
+                <BuildStampLine info={RUNNING_BUILD} class="px-3 py-2" testId="activity-bar-build-stamp" />
+            </div>
+        {/if}
     </div>
 {/if}

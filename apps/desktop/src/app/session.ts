@@ -2,6 +2,7 @@
 import type { Session } from 'electron'
 import { DESKTOP_APP_ORIGIN } from '@appsoftwareltd/etherpk-native-bridge'
 import { InstalledBuild } from '../web/installed-build.ts'
+import type { ExtensionFramePages } from '@appsoftwareltd/etherpk-native-bridge/extension-frame-pages'
 import { PresentedOrigin } from '../web/origin.ts'
 import { isAllowed } from '../web/rules.ts'
 
@@ -24,11 +25,11 @@ function isNavigation(request: Request): boolean {
     return request.headers.get('accept')?.startsWith('text/html,application/xhtml+xml') ?? false
 }
 
-export function serveInstalledBuild(session: Session, build: InstalledBuild): void {
+export function serveInstalledBuild(session: Session, build: InstalledBuild, framePages: ExtensionFramePages): void {
     session.protocol.handle(SCHEME, (request) => {
         const url = new URL(request.url)
         if (url.host !== HOST) return new Response('Not found', { status: 404 })
-        return build.answer({ method: request.method, url: request.url, navigation: isNavigation(request) })
+        return build.answer({ method: request.method, url: request.url, navigation: isNavigation(request) }, framePages)
     })
 }
 

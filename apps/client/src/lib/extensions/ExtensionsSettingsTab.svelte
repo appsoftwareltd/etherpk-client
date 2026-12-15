@@ -34,6 +34,8 @@
     import ExtensionSettingField from "./ExtensionSettingField.svelte";
     import ExtensionSettingsSections from "./ExtensionSettingsSections.svelte";
     import { consentLines } from "./consent";
+    import { directoryOffWords } from "./directory-off-words";
+    import { isNativeApp } from "#lib/native/bridge.js";
     import InstallConsent from "./InstallConsent.svelte";
     import type { ExtensionHost, ExtensionStatus } from "./host";
     import { installedIds, type InstalledReport, type InstalledSync } from "./installed-sync";
@@ -147,7 +149,7 @@
     /** What a report says about an extension that is not running here, or null while it is being installed. */
     function pendingNote(report: InstalledReport): string | null {
         // Nothing is installed while the list cannot be read, so say that rather than "Installing".
-        if (directoryState?.state === "off") return "This EtherPK has no Extension Directory, so it can't be installed here.";
+        if (directoryState?.state === "off") return directoryOffWords(isNativeApp()).pending;
         if (directoryState?.state === "unavailable") return "It installs here once the Extension Directory can be read.";
         if (report.failure) return `It couldn't be installed on this device: ${report.failure}`;
         if (report.unlisted) return "It is no longer in the Extension Directory, so it can't run.";
@@ -370,7 +372,7 @@
             <p>
                 {#if stopped}The release on this device was taken out of the Extension Directory, so {name} stopped.{/if}
                 Version {asks.version} asks for more than you agreed to, so EtherPK has not installed it.
-                {asks.added.framed ? "It would also:" : "It would run in EtherPK's own page, and could:"}
+                It would also:
             </p>
             <ul class="list-disc space-y-0.5 pl-5" data-testid="extension-asks-lines">
                 {#each consentLines(asks.added, { own: false }) as line (line)}
@@ -522,7 +524,7 @@
                     <p class="mt-3 text-sm text-neutral-500 dark:text-neutral-400" role="status" data-testid="extension-directory-loading">Loading the Extension Directory…</p>
                 {/if}
             {:else if directoryState.state === "off"}
-                <p class="mt-3 text-sm text-neutral-500 dark:text-neutral-400" data-testid="extension-directory-off">This EtherPK has no Extension Directory, so there are no other extensions to install.</p>
+                <p class="mt-3 text-sm text-neutral-500 dark:text-neutral-400" data-testid="extension-directory-off">{directoryOffWords(isNativeApp()).listing}</p>
             {:else if directoryState.state === "unavailable"}
                 <div class="mt-3 space-y-2" role="alert" data-testid="extension-directory-unavailable">
                     <p class="text-sm text-(--gk-text-warning)">The Extension Directory couldn't be read: {directoryState.error}</p>

@@ -121,7 +121,7 @@ class WebHost(private val view: WebView, private val shell: Shell, private val o
         if (path.startsWith(Port.STREAM_PATH) && request.method == "GET" && !request.isForMainFrame) {
             shell.port.takeStream(path.removePrefix(Port.STREAM_PATH))?.let { return response(it) }
         }
-        return response(build.serve(request.method, path, request.isForMainFrame))
+        return response(build.serve(request.method, path, request.isForMainFrame, shell.framePages))
     }
 
     private fun response(served: Served) = WebResourceResponse(served.mime, served.charset, served.status, served.reason, served.headers, served.body)

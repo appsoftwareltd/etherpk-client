@@ -144,6 +144,42 @@ export const nativePortContract: Suite = (runner, makeHarness) => {
             const { syncServer } = port.info
             expect(syncServer === undefined || syncServer === null || isSyncServerOrigin(syncServer)).toBe(true)
         })
+
+        test('a Release Store it hands the page is an origin the page may reach, or nothing', async ({ port }) => {
+            const { releaseStore } = port.info
+            expect(releaseStore === undefined || releaseStore === null || isSyncServerOrigin(releaseStore)).toBe(true)
+        })
+    })
+
+    describe('extension frame pages', () => {
+        const policy = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-AAAA' blob:; connect-src https://www.youtube.com; frame-ancestors 'self'"
+        const page = { id: 'video', key: 'fd0d62364514ff9ba649fdbe08cca87f', page: '<!doctype html><title>Extension</title>', policy }
+
+        test('a frame page in the Client\u2019s own form is kept, and removed again', async ({ call, port, refusal }) => {
+            if (!port.info.features.extensionFrames) {
+                expect(await refusal('extensionFrames.put', page)).toBe('NotSupportedError')
+                return
+            }
+            await call('extensionFrames.put', page)
+            await call('extensionFrames.remove', { id: page.id, key: page.key })
+            // Forgetting a release that has no page kept is no fault.
+            await call('extensionFrames.remove', { id: page.id, key: page.key })
+        })
+
+        test('a page whose policy would let its frame out, or whose address could leave its place, is refused', async ({ port, refusal }) => {
+            if (!port.info.features.extensionFrames) return
+            for (const args of [
+                { ...page, policy: policy.replace('allow-forms', 'allow-forms allow-same-origin') },
+                { ...page, policy: policy.replace("frame-ancestors 'self'", 'frame-ancestors *') },
+                { ...page, policy: `${policy}\r\nSet-Cookie: a=b` },
+                { ...page, page: 'alert(1)' },
+                { ...page, id: '..' },
+                { ...page, key: 'a/b' },
+            ]) {
+                expect(await refusal('extensionFrames.put', args)).toBe('OperationError')
+            }
+            expect(await refusal('extensionFrames.remove', { id: '..', key: page.key })).toBe('OperationError')
+        })
     })
 
     describe('folders', () => {

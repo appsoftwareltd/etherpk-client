@@ -93,3 +93,56 @@ describe('the Installed Build, as every shell answers it', async () => {
         expect(answer.headers.get('content-security-policy')).toBe(request.policy)
     })
 })
+
+/** A directory extension's frame page, which the page hands the shell, answered from the app's host (ADR 0243). */
+describe('the frame pages of directory extensions', async () => {
+    const { ExtensionFramePages, checkedFramePage } = await import('@appsoftwareltd/etherpk-native-bridge/extension-frame-pages')
+    const vectors = (await import('../../../../packages/native-bridge/test-vectors/extension-frame-pages.json', { with: { type: 'json' } })).default as {
+        put: { args: Record<string, unknown>; kept: boolean }[]
+        paths: { path: string; release: { id: string; key: string } | null }[]
+    }
+    let built: InstalledBuild
+    let builtDir: string
+    beforeAll(async () => {
+        builtDir = await mkdtemp(join(tmpdir(), 'etherpk-frame-pages-'))
+        await writeFile(join(builtDir, 'index.html'), '<!doctype html><title>EtherPK</title>')
+        await writeFile(join(builtDir, 'csp.txt'), "default-src 'self'")
+        // A Built-in Extension's frame page, a file of the build with its policy beside it.
+        await mkdir(join(builtDir, '__etherpk-extension/graph-view/1.18.0'), { recursive: true })
+        await writeFile(join(builtDir, '__etherpk-extension/graph-view/1.18.0/frame.html'), '<!doctype html><title>Built in</title>')
+        await writeFile(join(builtDir, '__etherpk-extension/graph-view/1.18.0/frame.html.csp.txt'), "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'")
+        built = await InstalledBuild.open(builtDir)
+    })
+    afterAll(() => rm(builtDir, { recursive: true, force: true }))
+
+    const kept = checkedFramePage(vectors.put.find((vector) => vector.kept)!.args)!
+    const address = `app://etherpk/__etherpk-extension/${kept.id}/${kept.key}/frame.html`
+
+    it('answers a kept page with the policy it was handed, and a 404 before and after', async () => {
+        const pages = new ExtensionFramePages()
+        expect((await built.answer({ method: 'GET', url: address, navigation: false }, pages)).status).toBe(404)
+        pages.put(kept)
+        const answer = await built.answer({ method: 'GET', url: address, navigation: false }, pages)
+        expect(answer.status).toBe(200)
+        expect(answer.headers.get('content-security-policy')).toBe(kept.policy)
+        expect(answer.headers.get('content-type')).toBe('text/html; charset=utf-8')
+        expect(await answer.text()).toBe(kept.page)
+        pages.remove(kept)
+        expect((await built.answer({ method: 'GET', url: address, navigation: false }, pages)).status).toBe(404)
+    })
+
+    it('answers a Built-in Extension’s page from the build, whatever is put under its address', async () => {
+        const pages = new ExtensionFramePages()
+        pages.put({ ...kept, id: 'graph-view', key: '1.18.0', page: '<!doctype html><title>Put</title>' })
+        const answer = await built.answer({ method: 'GET', url: 'app://etherpk/__etherpk-extension/graph-view/1.18.0/frame.html', navigation: false }, pages)
+        expect(await answer.text()).toBe('<!doctype html><title>Built in</title>')
+        expect(answer.headers.get('content-security-policy')).toBe("sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'")
+    })
+
+    it.each(vectors.paths.map((vector) => [vector.path, vector] as const))('%s', async (_name, vector) => {
+        const pages = new ExtensionFramePages()
+        if (vector.release) pages.put({ ...kept, ...vector.release })
+        const answer = await built.answer({ method: 'GET', url: `app://etherpk${vector.path}`, navigation: false }, pages)
+        expect(answer.status).toBe(vector.release ? 200 : 404)
+    })
+})

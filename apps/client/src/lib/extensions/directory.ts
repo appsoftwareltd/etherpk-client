@@ -12,10 +12,12 @@
  * follow them to their other devices (installed-sync.ts). What the device does to keep in step with
  * those settings (`installRelease`, `stageRelease`, `removeFromDevice`) touches this device alone.
  */
+import type { ExtensionManifest } from '@appsoftwareltd/etherpk-extension-api'
+
 import { extensionDataKey, type PersonSettings } from '#lib/person-settings/person-settings.js'
 
-import { type Catalogue, type CatalogueEntry, DIRECTORY_RELEASES_IN_THE_PAGE, admitInstalled } from './catalogue'
-import { type DirectoryExtension, type DirectoryListing, type DirectoryRelease, releaseBase } from './directory-format'
+import { type Catalogue, admitInstalled } from './catalogue'
+import { type DirectoryExtension, type DirectoryListing, type DirectoryRelease, releaseBase, releaseKey } from './directory-format'
 import type { ExtensionHost } from './host'
 import { NeedsAgreement, type ReleaseAsk, addedBy, agreementOf, askOf, recordAgreement } from './consent'
 import type { InstalledExtensions, ReleaseRecord } from './installed'
@@ -23,6 +25,14 @@ import { INSTALLED_SETTING_VALUE, installedSettingKey } from './installed-sync'
 import { installedStoragePrefix } from './scoped-context'
 
 export { NeedsAgreement }
+
+/**
+ * A release this Native App cannot run yet, though a browser can: one that signs in to another service
+ * (ADR 0243, decision 7). It says so, and there is nothing to try again.
+ */
+export class NeedsBrowser extends Error {
+    override readonly name = 'NeedsBrowser'
+}
 
 export type DirectoryState = { state: 'off' } | { state: 'ok'; listing: DirectoryListing } | { state: 'unavailable'; error: string }
 
@@ -70,8 +80,16 @@ export interface ExtensionDirectoryOptions {
     /** Where installed extensions keep their values (`etherpk-<id>:<key>`), cleared on removal. */
     storage?: Storage
     now?: () => number
-    /** Whether this Client has no server to fetch releases, as a Native App has none. */
-    serverless?: boolean
+    /**
+     * The origin of the Release Store the list and releases come from (`release-store.ts`): `''`, the
+     * default, for the page's own server, or null where this Client has none, as a Native App with no
+     * web Client set (ADR 0243).
+     */
+    releaseStore?: string | null
+    /** A Native App: no release that asks to sign in to another service, which the app cannot finish yet (ADR 0243). */
+    nativeApp?: boolean
+    /** A release's files are no longer needed on this device: kept by a Native App, which forgets them. */
+    forgetRelease?: (id: string, key: string) => void
 }
 
 /** The message a refusing response carries (`{ message }`), or its status. */
@@ -89,55 +107,68 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
     const { host, installed, clientVersion, settings } = options
     const fetcher = options.fetch ?? ((input, init) => fetch(input, init))
     const now = options.now ?? Date.now
+    const origin = options.releaseStore === undefined ? '' : options.releaseStore
+    const nativeApp = options.nativeApp === true
 
-    /** A listed release's package.json from the Client's server, read and checked as this Client would run it. */
-    async function fetchRelease(extension: DirectoryExtension, release: DirectoryRelease) {
-        const base = releaseBase(extension.id, release.integrity)
+    /** Forget the files of the release of `id` this device holds, when a Native App keeps them. */
+    function forgetHeld(id: string) {
+        const held = installed.list().find((kept) => kept.id === id)
+        if (held && options.forgetRelease) options.forgetRelease(id, releaseKey(held.integrity))
+    }
+
+    /** The package.json at a release's address, from the Release Store, or why it cannot be had. */
+    async function readPackageJson(base: string): Promise<unknown> {
         let response: Response
         try {
-            response = await fetcher(`${base}package.json`, { cache: 'no-cache' })
+            response = await fetcher(`${origin ?? ''}${base}package.json`, { cache: 'no-cache' })
         } catch {
-            throw new Error("The Client's server could not be reached. Check your connection and try again.")
+            throw new Error(nativeApp ? 'The Release Store could not be reached. Check your connection and try again.' : "The Client's server could not be reached. Check your connection and try again.")
         }
         if (!response.ok) throw new Error(await refusal(response))
-        let packageJson: unknown
         try {
-            packageJson = await response.json()
+            return await response.json()
         } catch {
             throw new Error('Its package.json could not be read.')
         }
+    }
+
+    /**
+     * A sign-in window returns to the deployment's own page, which in an app has nothing to come back
+     * into yet: an extension that needs one is for a browser for now (ADR 0243, decision 7).
+     */
+    function refuseWhatAnAppCannotRun(manifest: ExtensionManifest): void {
+        if (nativeApp && (manifest.permissions ?? []).includes('sign-in')) {
+            throw new NeedsBrowser(`${manifest.displayName} signs in to another service, which the EtherPK apps can\u2019t do yet. Use it in EtherPK in a browser.`)
+        }
+    }
+
+    /** A listed release's package.json from the Release Store, read and checked as this Client would run it. */
+    async function fetchRelease(extension: DirectoryExtension, release: DirectoryRelease) {
+        const base = releaseBase(extension.id, release.integrity)
+        const packageJson = await readPackageJson(base)
         const record: ReleaseRecord & { id: string } = { id: extension.id, version: release.version, integrity: release.integrity, packageJson }
         const current = host.catalogue.extensions.find((entry) => entry.id === extension.id)
         if (current && !current.installed) throw new Error(`An extension that comes with EtherPK has the id "${extension.id}".`)
         // An update is checked against the other extensions, as the release it replaces would be.
         const others: Catalogue = { extensions: host.catalogue.extensions.filter((entry) => entry.id !== extension.id), broken: [], leftOut: host.catalogue.leftOut ?? [] }
-        const admitted = admitInstalled(others, { ...record, base }, clientVersion, inThePageFor(extension.id, current))
+        const admitted = admitInstalled(others, { ...record, base }, clientVersion)
         if (!admitted.ok) throw new Error(admitted.errors.join(' '))
-        return { record, entry: admitted.entry, current, ask: askOf(admitted.entry.package.manifest) }
-    }
-
-    /**
-     * Whether a release that runs in the page may be brought in for `id`. Only while such releases are
-     * still admitted, for an extension the person already holds (on this device, or installed from
-     * their account on another), and never in place of a release that runs in frames. A first install
-     * is always held to frames.
-     */
-    function inThePageFor(id: string, current: CatalogueEntry | undefined): 'admitted' | 'refused' {
-        const held = current?.installed !== undefined || settings.get(installedSettingKey(id)) === INSTALLED_SETTING_VALUE
-        const framedNow = current !== undefined && current.package.manifest.isolation === 'frames'
-        return held && !framedNow ? DIRECTORY_RELEASES_IN_THE_PAGE : 'refused'
+        const manifest = admitted.entry.package.manifest
+        refuseWhatAnAppCannotRun(manifest)
+        return { record, entry: admitted.entry, current, ask: askOf(manifest) }
     }
 
     /**
      * Hold a release the Client brings in by itself to what the person agreed to: throw when it
-     * asks for more. A person who agreed to everything, as install said of a release in the page,
-     * is taken to agree to a release in frames, and later releases are held to what that one asks for.
+     * asks for more. A person who agreed to everything, as install said of a release in the page
+     * before every Directory release ran in frames, is taken to agree to the release in frames that
+     * replaces it, and later releases are held to what that one asks for.
      */
     function withinAgreement(id: string, version: string, ask: ReleaseAsk): void {
         const agreement = agreementOf(settings, id)
         const added = addedBy(ask, agreement)
         if (added) throw new NeedsAgreement(version, added)
-        if (agreement === 'everything' && ask.framed) recordAgreement(settings, id, ask)
+        if (agreement === 'everything') recordAgreement(settings, id, ask)
     }
 
     function clearStorageOf(id: string) {
@@ -158,6 +189,7 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
     /** Keep a fetched release on this device and start it, in place of any other release of the extension. */
     async function put(id: string, { record, entry, current }: Awaited<ReturnType<typeof fetchRelease>>): Promise<void> {
         const before = installed.list().find((kept) => kept.id === id)
+        if (before && before.integrity !== record.integrity) forgetHeld(id)
         if (current) host.remove(id)
         installed.put({ ...record, ...(before && before.integrity !== record.integrity ? { updatedAt: now() } : {}) })
         await host.add(entry)
@@ -166,9 +198,9 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
     const directory: ExtensionDirectory = {
         clientVersion,
         async load(signal, { fresh = false } = {}) {
-            // The Directory's releases come from the Client's server, which a Native App has none of.
-            if (options.serverless) return { state: 'off' }
-            const response = await fetcher(fresh ? '/api/extensions/directory?fresh=1' : '/api/extensions/directory', { signal, cache: 'no-store' })
+            // A Native App with no Release Store to read from has no Directory.
+            if (origin === null) return { state: 'off' }
+            const response = await fetcher(`${origin}${fresh ? '/api/extensions/directory?fresh=1' : '/api/extensions/directory'}`, { signal, cache: 'no-store' })
             if (!response.ok) return { state: 'unavailable', error: await refusal(response) }
             return (await response.json()) as DirectoryState
         },
@@ -202,6 +234,7 @@ export function createExtensionDirectory(options: ExtensionDirectoryOptions): Ex
             installed.stage(extension.id, { version: record.version, integrity: record.integrity, packageJson: record.packageJson })
         },
         removeFromDevice(id, { clearStorage }) {
+            forgetHeld(id)
             installed.remove(id)
             // A release whose id is now one of the Client's own extensions (one the Directory once
             // listed, since built in) is only forgotten: the built-in under that id keeps running,

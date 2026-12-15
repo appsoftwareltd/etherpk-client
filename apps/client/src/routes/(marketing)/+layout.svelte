@@ -6,6 +6,7 @@
     import ApplicationHeader from "@appsoftwareltd/etherpk-shared/application-header";
     import { linkOpening } from "#lib/native/links.js";
     import MarketingFooter from "@appsoftwareltd/etherpk-shared/marketing-footer";
+    import { RUNNING_BUILD } from "#lib/update/running-build.js";
     import { MANAGED_SERVICE_OPERATOR, MANAGED_SERVICE_OPERATOR_NOTICE } from "@appsoftwareltd/etherpk-shared/legal";
 
     let { children, data } = $props();
@@ -56,6 +57,7 @@
         {mobileUtilities}
         brandHref={data.deploymentHomeUrl}
         linkOpening={linkOpening("same-tab")}
+        buildStamp={RUNNING_BUILD}
         testId="marketing-header"
     />
 
@@ -67,6 +69,7 @@
          is the same landing page as Corporate's, so it offers Pricing and Contact where EtherPK
          runs it. -->
     <MarketingFooter
+        buildStamp={RUNNING_BUILD}
         copyrightHolder={data.managedService ? MANAGED_SERVICE_OPERATOR.name : "EtherPK"}
         operatorNotice={data.managedService ? MANAGED_SERVICE_OPERATOR_NOTICE : null}
         links={{

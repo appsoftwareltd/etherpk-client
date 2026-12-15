@@ -59,6 +59,11 @@ export interface FrameElementOptions {
     onLoadedAgain?(): void
     /** The frame cannot be used: its page did not load, or it loaded with an origin. */
     onUnusable(reason: 'not-ready' | 'has-origin', detail: string): void
+    /**
+     * What must be done before the frame's page is asked for. In a Native App the shell is handed a
+     * directory extension's frame page first (ADR 0243). A failure here is the frame not being ready.
+     */
+    before?: Promise<void>
 }
 
 export interface FrameElement {
@@ -138,7 +143,18 @@ export function openFrameElement(options: FrameElementOptions): FrameElement {
     }
     window.addEventListener('message', onMessage)
 
-    element.src = options.path
+    if (options.before) {
+        options.before.then(
+            () => {
+                if (live) element.src = options.path
+            },
+            (error: unknown) => {
+                if (live) options.onUnusable('not-ready', `The page at ${options.path} could not be prepared: ${error instanceof Error ? error.message : String(error)}`)
+            },
+        )
+    } else {
+        element.src = options.path
+    }
     ;(options.into ?? document.body).append(element)
 
     return {

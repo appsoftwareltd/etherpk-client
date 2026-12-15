@@ -8,31 +8,34 @@
  * devices install the same release without asking, and a release that asks for a host or a
  * permission beyond it waits until they agree again.
  *
- * A release that runs in the page asks for everything: the page's reach is the Client's own.
+ * Every release from the Extension Directory runs in frames. A person who installed an extension when
+ * its releases ran in the page agreed to everything, the page's reach being the Client's own: that
+ * agreement is still read, and the first release in frames brought in for them is taken as agreed.
  */
 import { EXTENSION_PERMISSIONS, type ExtensionManifest, type ExtensionPermission } from '@appsoftwareltd/etherpk-extension-api'
 
 import type { PersonSettings } from '#lib/person-settings/person-settings.js'
 
-/** What one release asks for. `framed: false` is a release that runs in the page, which asks for everything. */
+/** What one release in frames asks for. */
 export interface ReleaseAsk {
-    framed: boolean
     /** The hosts it may reach, as its manifest names them, in order. */
     hosts: string[]
     permissions: ExtensionPermission[]
 }
 
-/** What a person agreed an extension may do: the hosts and permissions of a release in frames, or everything. */
+/**
+ * What a person agreed an extension may do: the hosts and permissions of a release in frames, or
+ * everything, agreed to for a release that ran in the page.
+ */
 export type Agreement = 'everything' | { hosts: string[]; permissions: ExtensionPermission[] }
 
 /** The person setting an agreement is kept under, for the extension `id`. */
 export const AGREED_SETTING_PREFIX = 'extensions.agreed.'
 
 /** What a release's manifest asks for. */
-export function askOf(manifest: Pick<ExtensionManifest, 'isolation' | 'hosts' | 'permissions'>): ReleaseAsk {
-    if (manifest.isolation !== 'frames') return { framed: false, hosts: [], permissions: [] }
+export function askOf(manifest: Pick<ExtensionManifest, 'hosts' | 'permissions'>): ReleaseAsk {
     const asked = new Set(manifest.permissions ?? [])
-    return { framed: true, hosts: [...(manifest.hosts ?? [])].sort(), permissions: EXTENSION_PERMISSIONS.filter((permission) => asked.has(permission)) }
+    return { hosts: [...(manifest.hosts ?? [])].sort(), permissions: EXTENSION_PERMISSIONS.filter((permission) => asked.has(permission)) }
 }
 
 const NOTHING = { hosts: [], permissions: [] }
@@ -63,7 +66,7 @@ export function agreementOf(settings: Pick<PersonSettings, 'get'>, id: string): 
 export function recordAgreement(settings: Pick<PersonSettings, 'set'>, id: string, ask: ReleaseAsk | null): void {
     const key = `${AGREED_SETTING_PREFIX}${id}`
     if (ask === null) settings.set(key, null)
-    else settings.set(key, ask.framed ? JSON.stringify({ hosts: ask.hosts, permissions: ask.permissions }) : 'everything')
+    else settings.set(key, JSON.stringify({ hosts: ask.hosts, permissions: ask.permissions }))
 }
 
 /**
@@ -97,16 +100,12 @@ export function hostCovered(host: string, agreed: readonly string[]): boolean {
     return agreed.some((entry) => nameOf(entry).startsWith('*.') && name.endsWith(nameOf(entry).slice(1)))
 }
 
-/**
- * What `ask` asks for beyond `agreement`, or null when it asks for nothing more. A release that
- * runs in the page adds everything, unless everything was agreed to.
- */
+/** What `ask` asks for beyond `agreement`, or null when it asks for nothing more. */
 export function addedBy(ask: ReleaseAsk, agreement: Agreement): ReleaseAsk | null {
     if (agreement === 'everything') return null
-    if (!ask.framed) return ask
     const hosts = ask.hosts.filter((host) => !hostCovered(host, agreement.hosts))
     const permissions = ask.permissions.filter((permission) => !agreement.permissions.includes(permission))
-    return hosts.length === 0 && permissions.length === 0 ? null : { framed: true, hosts, permissions }
+    return hosts.length === 0 && permissions.length === 0 ? null : { hosts, permissions }
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -137,15 +136,11 @@ const PERMISSION_LINES: Record<Exclude<ExtensionPermission, 'documents.read' | '
     location: 'Ask where you are',
 }
 
-/** What a release in the page can do: the page's reach, which includes the Git Bridge while the person runs it (ADR 0202). */
-const PAGE_LINES = ['Read and change the documents in the graphs you open, protected ones included', "Read every extension's settings, keys included", 'Send what it reads to other websites', 'Run Git as you, in the folders you gave the Git Bridge, while the Git Bridge is running']
-
 /**
  * What a release can do, one line for each thing, as install and an update's review list them.
  * `own` is left out of an update's review, which lists only what a release adds.
  */
 export function consentLines(ask: ReleaseAsk, { own = true }: { own?: boolean } = {}): string[] {
-    if (!ask.framed) return [...PAGE_LINES]
     const documents = documentsLine(ask.permissions)
     const reads = ask.permissions.includes('documents.read')
     return [

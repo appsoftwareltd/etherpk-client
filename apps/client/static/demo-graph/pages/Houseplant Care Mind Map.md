@@ -1,5 +1,5 @@
 ---
-title: Houseplant Care Map
+title: Houseplant Care Mind Map
 mindmap: true
 ---
 - Keeping a houseplant alive ^c3ntr

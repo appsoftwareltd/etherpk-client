@@ -72,6 +72,12 @@ export interface ShellFeatures {
      * person chooses **Always** as a file opens.
      */
     defaultApp: boolean
+    /**
+     * `extensionFrames.*` keeps the frame pages of extensions installed from the Extension Directory,
+     * and the shell answers their addresses with them (ADR 0243). Without it the app offers no
+     * directory extension.
+     */
+    extensionFrames: boolean
 }
 
 export interface ShellInfo {
@@ -99,6 +105,13 @@ export interface ShellInfo {
      * Billing page. Absent or null: an app downloaded directly, or a shell with no store build.
      */
     store?: AppStore | null
+    /**
+     * The web Client whose Release Store the app installs Extension Directory releases from, set beside
+     * `syncServer` by an organisation with servers of its own (ADR 0243), as an origin. Absent or null
+     * with `syncServer` set: the app offers no directory extension. Without `syncServer` the app uses
+     * the web Client it was built with.
+     */
+    releaseStore?: string | null
 }
 
 /** An app store a shell can be built for. */
@@ -408,6 +421,18 @@ export interface NativeCalls {
     'updates.status': (args: Record<string, never>) => UpdateStatus
     'updates.check': (args: Record<string, never>) => UpdateStatus
     'updates.install': (args: Record<string, never>) => void
+
+    /**
+     * Keep the frame page of a release installed from the Extension Directory, and answer
+     * `/__etherpk-extension/<id>/<key>/frame.html` with it while the shell runs (ADR 0243). The page
+     * writes it with the app's own Frame Runtime and the policy the release's manifest gives. A page or
+     * policy the shell may not keep (`checkedFramePage`) is `OperationError`, and a shell without
+     * `extensionFrames` answers `NotSupportedError`. A Built-in Extension's page, a file of the build,
+     * is answered from the build whatever is put.
+     */
+    'extensionFrames.put': (args: { id: string; key: string; page: string; policy: string }) => void
+    /** Forget a release's frame page. A release with none kept is no fault. */
+    'extensionFrames.remove': (args: { id: string; key: string }) => void
 }
 
 export type NativeMethod = keyof NativeCalls
@@ -481,6 +506,7 @@ const METHOD_TABLE = {
     'launches.take': 1, 'auth.signIn': 1, 'auth.accessToken': 1, 'auth.signedIn': 1, 'auth.signOut': 1,
     'passcode.remember': 1, 'passcode.recall': 1, 'passcode.forget': 1, 'passkeys.create': 1, 'passkeys.get': 1,
     'updates.status': 1, 'updates.check': 1, 'updates.install': 1,
+    'extensionFrames.put': 1, 'extensionFrames.remove': 1,
 } satisfies Record<NativeMethod, 1>
 export const NATIVE_METHODS = Object.keys(METHOD_TABLE) as NativeMethod[]
 

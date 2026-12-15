@@ -13,7 +13,7 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 
 **What to try**
 
-- Open [[Houseplant Care Map]], a page drawn as a mind map. Add nodes, drag them about and join two with a connector. Every change is a change to the page's outline.
+- Open [[Houseplant Care Mind Map]], a page drawn as a map. Add nodes, drag them about and join two with a connector. Every change is a change to the page's outline.
 - Read [The Houseplant Handbook](../assets/houseplant-handbook.14b9fb60.pdf), a PDF, in a tab of its own. Highlight it, draw on it, fill in its form and sign it. [[Houseplant Handbook]] has more links into it.
 - Read [The Plant Sitter's Guide](../assets/plant-sitters-guide.aca2cf4e.epub), an EBook, in a tab of its own. Make the text bigger, select a line and highlight it, and press the footnote in the Water chapter.
 - Click a link like [[Plant]] and follow the trail. Every `[[double bracket]]` is a concept, and **Backlinks**, in the right sidebar, shows everything that mentions the one you're on. On a phone, the buttons at each end of the top bar open the two sidebars.
@@ -37,7 +37,7 @@ This is the demo graph. It's about houseplants, because everyone has killed at l
 - [[Watering]] - more nuanced than "pour water on it"
 - [[Repotting]] - because roots need space too
 - [[Season Guide]] - what to do and when
-- [[Houseplant Care Map]] - the care basics, as a mind map
+- [[Houseplant Care Mind Map]] - the care basics, drawn as a map
 - [[Houseplant Handbook]] - 14 pages of the above, as a PDF to read and mark up
 - [[Where to Learn About Plants]] - gardens worth a visit, gathered onto one map
 - [[Interactive Apps]] - small apps that run inside a page

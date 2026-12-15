@@ -9,6 +9,8 @@
     import { ACCOUNT_IN_DRAWER_QUERY, type AccountPlacement } from "./account-menu";
     import { announceMenuOpened, onOtherMenuOpened } from "./dismissible-menu";
     import { releaseStageBadge } from "./release-stage";
+    import BuildStampLine from "../build-stamp/BuildStampLine.svelte";
+    import type { BuildInfo } from "../build-stamp/build-stamp";
 
     export interface ApplicationNavigationItem {
         href: string;
@@ -39,6 +41,11 @@
         sections?: Snippet<[() => void]>;
         mobileUtilities?: Snippet;
         /**
+         * The app's Build Stamp, as the last line of the phone drawer: the one place a phone shows
+         * it whether or not anyone is signed in. The Client passes the build its tab is running.
+         */
+        buildStamp?: BuildInfo;
+        /**
          * The app's account control: the signed-in account's menu, or the way to sign in. Drawn
          * in the bar from `sm` up, and at the top of the drawer below it, where an email address
          * beside the menu button pushed into it. Given its placement, so the control can draw a
@@ -64,6 +71,7 @@
         itemMenu,
         sections,
         mobileUtilities,
+        buildStamp,
         account,
         brandHref = "/home",
         brandAside,
@@ -319,11 +327,14 @@
             {/if}
         </div>
 
-        {#if mobileUtilities}
+        {#if mobileUtilities || buildStamp}
             <!-- A column with a gap, so whatever a layout puts here (a button, the theme switch)
                  is never drawn against the thing above it. -->
             <div class="flex shrink-0 flex-col gap-3 border-t border-neutral-950/8 p-4 dark:border-white/10">
-                {@render mobileUtilities()}
+                {@render mobileUtilities?.()}
+                {#if buildStamp}
+                    <BuildStampLine info={buildStamp} class="text-center" testId="drawer-build-stamp" />
+                {/if}
             </div>
         {/if}
     </div>

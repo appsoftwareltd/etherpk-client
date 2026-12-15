@@ -52,3 +52,32 @@ const DOCTYPE = '<!doctype html>'
 export function decorateHtmlWithBuildStamp(html: string, stamp: string): string {
     return html.replace(DOCTYPE, `${DOCTYPE}\n${stamp}`)
 }
+
+/** A commit id as git writes one: 7 to 64 hexadecimal characters. Anything else is not shown. */
+const COMMIT_ID = /^[0-9a-f]{7,64}$/i
+
+/** The version with only the characters a version has. */
+function shownVersion(info: BuildInfo): string {
+    return info.version.replace(/[^A-Za-z0-9.+-]/g, '') || 'unknown'
+}
+
+/** The commit, when the build reported a real one. */
+function shownCommit(info: BuildInfo): string | null {
+    return COMMIT_ID.test(info.commit) ? info.commit.toLowerCase() : null
+}
+
+/**
+ * The Build Stamp as a person sees it, at the foot of an app's menus and footer:
+ * `Version 1.18.0 (99c6936)`, short enough to read out in a bug report. A build that reported no
+ * commit (a dev server outside git) shows the version alone.
+ */
+export function buildStampLabel(info: BuildInfo): string {
+    const commit = shownCommit(info)
+    return `Version ${shownVersion(info)}${commit ? ` (${commit.slice(0, 7)})` : ''}`
+}
+
+/** The whole Build Stamp, for the line's tooltip: the full commit and when the build was made. */
+export function buildStampDetail(info: BuildInfo): string {
+    const commit = shownCommit(info)
+    return [`Version ${shownVersion(info)}`, commit && `commit ${commit}`, `built ${commentSafe(info.builtAt)}`].filter(Boolean).join(', ')
+}

@@ -19,7 +19,9 @@
  * In development, `ETHERPK_DEV_EXTENSIONS` names more extension folders, separated by commas,
  * absolute or relative to apps/client. They are loaded like built-in ones, and one with the id of
  * a built-in replaces it: how an extension in its own repository is developed against a Client.
- * Nothing reads the variable in a build.
+ * One that is not a Built-in Extension must run in frames, as a Directory release must (ADR 0236).
+ * `ETHERPK_DEV_BUILT_IN_EXTENSIONS` names folders loaded as Built-in Extensions instead, as EtherPK's
+ * own browser specs load a test extension that runs in the page. Nothing reads either in a build.
  */
 import { createReadStream, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
@@ -60,8 +62,11 @@ export interface LoadedExtension {
     builtIn: boolean
 }
 
-/** Read the loaded extensions: the ones the Client's package.json names, then the dev folders. */
-export function readLoadedExtensions(clientRoot: string, devFolders: readonly string[] = []): LoadedExtension[] {
+/**
+ * Read the loaded extensions: the ones the Client's package.json names, then the dev folders, then the
+ * dev folders loaded as Built-in Extensions.
+ */
+export function readLoadedExtensions(clientRoot: string, devFolders: readonly string[] = [], devBuiltIns: readonly string[] = []): LoadedExtension[] {
     const clientPackage = readJson(join(clientRoot, 'package.json'))
     const named = (clientPackage.etherpk as { builtInExtensions?: unknown } | undefined)?.builtInExtensions
     const builtIn = Array.isArray(named) ? named.filter((name): name is string => typeof name === 'string') : []
@@ -84,6 +89,7 @@ export function readLoadedExtensions(clientRoot: string, devFolders: readonly st
         read(directory, true)
     }
     for (const folder of devFolders) read(resolve(clientRoot, folder), false)
+    for (const folder of devBuiltIns) read(resolve(clientRoot, folder), true)
     return [...byId.values()]
 }
 
@@ -174,8 +180,8 @@ export function extensionsPlugin(): Plugin {
         },
         configResolved(config) {
             // The dev server only: `vite preview` serves a build, and says `serve` too.
-            const devFolders = config.command === 'serve' && !preview ? (process.env.ETHERPK_DEV_EXTENSIONS ?? '').split(',').map((folder) => folder.trim()).filter(Boolean) : []
-            extensions = readLoadedExtensions(config.root, devFolders)
+            const folders = (name: string) => (config.command === 'serve' && !preview ? (process.env[name] ?? '').split(',').map((folder) => folder.trim()).filter(Boolean) : [])
+            extensions = readLoadedExtensions(config.root, folders('ETHERPK_DEV_EXTENSIONS'), folders('ETHERPK_DEV_BUILT_IN_EXTENSIONS'))
             serverSide = Boolean(config.build.ssr)
         },
         resolveId(id) {

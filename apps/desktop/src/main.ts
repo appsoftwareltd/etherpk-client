@@ -34,6 +34,8 @@ import { NativeShell } from './port/shell.ts'
 import { type AppLife, installedAs, installerFor } from './update/installers.ts'
 import { AppUpdates } from './update/updates.ts'
 import { InstalledBuild } from './web/installed-build.ts'
+import { ExtensionFramePages } from '@appsoftwareltd/etherpk-native-bridge/extension-frame-pages'
+import { readWebClientSetting } from './app/web-client-setting.ts'
 import { isAppUrl } from './web/rules.ts'
 import { parseWindowState } from './window/window-state.ts'
 
@@ -297,8 +299,13 @@ async function start(): Promise<void> {
     // A Sync Server the person set takes the place of Managed Sync, and with it the sign-in (ADR 0214).
     const syncSetting = await readSyncServerSetting({ env: process.env, file: join(data, SETTINGS_FILE), log })
     const config: AppConfig = syncSetting.server === null ? built : { ...built, signIn: null }
+    // Beside a Sync Server of its own, an organisation names the web Client whose Release Store the app
+    // installs directory extensions from (ADR 0243). Read only then: otherwise the build's web Client is used.
+    const webClient = syncSetting.server === null ? { origin: null, problem: null } : await readWebClientSetting({ env: process.env, file: join(data, SETTINGS_FILE), log })
+    // The frame pages of directory extensions, which the page hands over as they start.
+    const framePages = new ExtensionFramePages()
     const own = session.defaultSession
-    serveInstalledBuild(own, build)
+    serveInstalledBuild(own, build, framePages)
     presentOrigin(own)
     limitPermissions(own, log)
     setMenu(packaged)
@@ -312,8 +319,10 @@ async function start(): Promise<void> {
         features: {
             watch: true, showInFileManager: true, print: false, signIn: config.signIn !== null, updates: false, rememberPasscode: false, passkeys: false,
             defaultApp: process.platform === 'linux' || process.platform === 'win32',
+            extensionFrames: true,
         },
         syncServer: syncSetting.server,
+        ...(syncSetting.server === null ? {} : { releaseStore: webClient.origin }),
     }
     const passcode = passcodeStore()
     info.features.rememberPasscode = passcode.available
@@ -333,6 +342,7 @@ async function start(): Promise<void> {
     const { windows } = parts
     parts.native = new NativeShell({
         grants: await starting('data', () => Grants.open(join(data, 'grants.json'), log)),
+        framePages,
         signIn, updates, passcode,
         host: {
             pickFolder: (caller, title) => pickFolder({ windows }, caller, title),
@@ -377,7 +387,7 @@ async function start(): Promise<void> {
     }
     // Questions wait until the person has the window in front of them.
     const notUsed = syncSetting.problem && { problem: syncSetting.problem, managed: built.signIn !== null }
-    first.webContents.once('did-finish-load', () => setTimeout(() => afterStart(updates, icon, notUsed), QUESTIONS_AFTER_MS))
+    first.webContents.once('did-finish-load', () => setTimeout(() => afterStart(updates, icon, notUsed, webClient.problem), QUESTIONS_AFTER_MS))
 }
 
 function showInFileManager(path: string): void {
@@ -388,13 +398,14 @@ function showInFileManager(path: string): void {
 }
 
 /** Questions and checks that can wait until the window is there. */
-function afterStart(updates: AppUpdates, icon: string, notUsed: { problem: SyncServerProblem; managed: boolean } | null): void {
+function afterStart(updates: AppUpdates, icon: string, notUsed: { problem: SyncServerProblem; managed: boolean } | null, webClientNotUsed: { from: string; value: string } | null): void {
     if (updates.status().state !== 'off') {
         setTimeout(() => void updates.check(), FIRST_CHECK_AFTER_MS)
         setInterval(() => void updates.check(), CHECK_EVERY_MS)
     }
     // Told at every start, since the setting is passed over at every start until it is put right.
     if (notUsed) tell('warning', COPY.syncServerNotUsedTitle, syncServerProblemDetail(notUsed.problem, notUsed.managed))
+    if (webClientNotUsed) tell('warning', COPY.webClientNotUsedTitle, COPY.webClientNotUsedDetail(webClientNotUsed.from, webClientNotUsed.value))
     if (process.platform !== 'linux') return
     void Told.open(join(data, 'told.json')).then(async (told) => {
         if (withoutNamespaces) await sayNoSandbox(told, log)

@@ -36,6 +36,7 @@ import com.etherpk.app.update.UpdateParts
 import com.etherpk.app.update.UpdateSchedule
 import com.etherpk.app.update.answered
 import com.etherpk.app.update.appUpdates
+import com.etherpk.app.web.ExtensionFramePages
 import com.etherpk.app.web.openableUrl
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -58,6 +59,9 @@ class Shell(private val context: Context) {
 
     /** For work that must not run on the main thread. */
     val background: java.util.concurrent.Executor get() = slow
+
+    /** The frame pages of directory extensions, which the page hands over as they start (ADR 0243). */
+    val framePages = ExtensionFramePages()
     private val http = UrlConnectionHttp()
 
     /** The activity on the screen, on the main thread. */
@@ -142,7 +146,8 @@ class Shell(private val context: Context) {
                 .put("rememberPasscode", true)
                 .put("passkeys", com.etherpk.app.web.Passkeys.domain() != null)
                 // Android has no default app to set: the person chooses Always as a file opens.
-                .put("defaultApp", false),
+                .put("defaultApp", false)
+                .put("extensionFrames", true),
         )
         .apply { com.etherpk.app.web.Passkeys.domain()?.let { put("passkeyDomain", it) } }
         .apply { shellStore()?.let { put("store", it) } }
@@ -176,6 +181,19 @@ class Shell(private val context: Context) {
         "updates.status" to { _ -> updates.status() },
         "updates.check" to { _ -> slowly { updates.check() } },
         "updates.install" to { _ -> slowly { updates.install() } },
+        // The frame pages of extensions installed from the Extension Directory, which the app's own host
+        // answers with while the shell runs (ADR 0243).
+        "extensionFrames.put" to { args ->
+            val page = ExtensionFramePages.checked(args.text("id"), args.text("key"), args.text("page"), args.text("policy"))
+                ?: throw BridgeFailure(Failure.OPERATION, "That is not a frame page this app may keep.")
+            framePages.put(page)
+        },
+        "extensionFrames.remove" to { args ->
+            val id = args.text("id")
+            val key = args.text("key")
+            if (!ExtensionFramePages.isSegment(id) || !ExtensionFramePages.isSegment(key)) throw BridgeFailure(Failure.OPERATION, "That names no release of an extension.")
+            framePages.remove(id, key)
+        },
     )
 
     private fun theme(args: Arguments): CompletableFuture<Unit> {

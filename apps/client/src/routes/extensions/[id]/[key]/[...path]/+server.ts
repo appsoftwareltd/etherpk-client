@@ -15,7 +15,7 @@
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 
-
+import { withInstalledAppAccess } from '#lib/server/extension-directory/installed-app-cors.js'
 import { releaseStore } from '#lib/server/extension-directory/store.js'
 
 import type { RequestHandler } from './$types'
@@ -59,5 +59,7 @@ async function serve(params: { id: string; key: string; path: string }, request:
     return new Response(new Uint8Array(await readFile(found.file)), { headers })
 }
 
-export const GET: RequestHandler = ({ params, request }) => serve(params, request, true)
-export const HEAD: RequestHandler = ({ params, request }) => serve(params, request, false)
+// The desktop and Android apps fetch a release's files from here too, from their own origin, and
+// keep them to run offline (ADR 0243). A refusal is readable to them as well, so they can say why.
+export const GET: RequestHandler = async ({ params, request }) => withInstalledAppAccess(await serve(params, request, true), request.headers.get('origin'))
+export const HEAD: RequestHandler = async ({ params, request }) => withInstalledAppAccess(await serve(params, request, false), request.headers.get('origin'))

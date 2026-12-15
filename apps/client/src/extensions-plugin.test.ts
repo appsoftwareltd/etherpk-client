@@ -63,6 +63,15 @@ describe('reading the loaded extensions', () => {
         ])
     })
 
+    it("loads a development folder named as a built-in as a Built-in Extension, as EtherPK's own tests load one that runs in the page", () => {
+        const client = setUp([], {})
+        const local = join(scratch, 'my-garden')
+        mkdirSync(join(local, 'dist'), { recursive: true })
+        writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'etherpk-extension-garden', version: '0.1.0', etherpk: { id: 'garden', main: './dist/main.js' } }))
+        const extensions = readLoadedExtensions(client, [], ['../my-garden'])
+        expect(extensions.map((extension) => [extension.base, extension.builtIn])).toEqual([['/extensions/garden/0.1.0/', true]])
+    })
+
     it('says plainly when a named package is not installed', () => {
         const client = setUp(['@appsoftwareltd/etherpk-extension-missing'], {})
         expect(() => readLoadedExtensions(client)).toThrow(

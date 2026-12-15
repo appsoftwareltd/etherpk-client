@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { DIRECTORY_RELEASES_IN_THE_PAGE, admitInstalled, buildCatalogue, type InstalledPackage, withInstalled } from './catalogue'
+import { admitInstalled, buildCatalogue, type InstalledPackage, withInstalled } from './catalogue'
 import { createInstalledExtensions, INSTALLED_EXTENSIONS_KEY } from './installed'
 
 /** A Storage over a plain map, as localStorage behaves. */
@@ -24,7 +24,7 @@ function orchard(etherpk: Record<string, unknown> = {}, version = '1.0.0') {
     return {
         name: '@example/etherpk-extension-orchard',
         version,
-        etherpk: { id: 'orchard', displayName: 'Orchard', publisher: 'example', minClientVersion: '0.9.0', main: './dist/main.js', ...etherpk },
+        etherpk: { id: 'orchard', displayName: 'Orchard', publisher: 'example', minClientVersion: '0.9.0', main: './dist/main.js', isolation: 'frames', ...etherpk },
     }
 }
 
@@ -79,18 +79,14 @@ describe('an installed release in the catalogue', () => {
         expect(builtIns.extensions.map((entry) => entry.id)).toEqual(['kanban'])
     })
 
-    it('still admits a release that runs in the page, for the one release in which a release in frames replaces it', () => {
-        expect(DIRECTORY_RELEASES_IN_THE_PAGE).toBe('admitted')
-        expect(admitInstalled(builtIns, installed(), '0.9.6')).toMatchObject({ ok: true })
-    })
-
-    it('refuses a release that runs in the page once those are refused, and admits one that runs in frames', () => {
-        expect(admitInstalled(builtIns, installed(), '0.9.6', 'refused')).toEqual({
+    it.each([undefined, 'shadow', 'page'])('refuses a release that runs in the page (isolation %s), and lists it as broken under its id', (isolation) => {
+        const release = installed(orchard({ isolation }))
+        expect(admitInstalled(builtIns, release, '0.9.6')).toEqual({
             ok: false,
-            errors: ['It runs in the page, and an extension from the Extension Directory must run in frames. Its publisher needs to release a version that does.'],
+            errors: ['It runs in the page, and an extension that does not come with EtherPK must run in frames. Its publisher needs to release a version that does.'],
         })
-        expect(admitInstalled(builtIns, installed(orchard({ isolation: 'page' })), '0.9.6', 'refused')).toMatchObject({ ok: false })
-        expect(admitInstalled(builtIns, installed(orchard({ isolation: 'frames' })), '0.9.6', 'refused')).toMatchObject({ ok: true })
+        expect(withInstalled(builtIns, [release], '0.9.6').broken).toEqual([{ where: '@example/etherpk-extension-orchard 1.0.0, from the Extension Directory', errors: [expect.stringMatching(/runs in the page/)], id: 'orchard' }])
+        expect(admitInstalled(builtIns, installed(orchard({ isolation: 'frames' })), '0.9.6')).toMatchObject({ ok: true })
     })
 
     it.each([
@@ -107,7 +103,7 @@ describe('an installed release in the catalogue', () => {
     ])('is refused for %s, and listed as broken with why', (_case, release, reason) => {
         expect(admitInstalled(builtIns, release, '0.9.6')).toMatchObject({ ok: false, errors: [expect.stringMatching(reason)] })
         const catalogue = withInstalled(builtIns, [release], '0.9.6')
-        expect(catalogue.broken).toEqual([{ where: expect.stringMatching(/from the Extension Directory$/), errors: [expect.stringMatching(reason)] }])
+        expect(catalogue.broken).toEqual([{ where: expect.stringMatching(/from the Extension Directory$/), errors: [expect.stringMatching(reason)], id: release.id }])
     })
 
     it('is refused for the id of a built-in this app leaves out, which no other extension may take', () => {
@@ -117,7 +113,7 @@ describe('an installed release in the catalogue', () => {
         const catalogue = withInstalled(store, [installed()], '0.9.6')
         expect(catalogue.extensions).toEqual([])
         expect(catalogue.leftOut).toEqual(['orchard'])
-        expect(catalogue.broken).toEqual([{ where: expect.stringMatching(/from the Extension Directory$/), errors: [expect.stringMatching(/leaves out the extension "orchard"/)] }])
+        expect(catalogue.broken).toEqual([{ where: expect.stringMatching(/from the Extension Directory$/), errors: [expect.stringMatching(/leaves out the extension "orchard"/)], id: 'orchard' }])
     })
 
     it('may declare View addresses, under its own id, whatever segments the built-ins or the Client use', () => {

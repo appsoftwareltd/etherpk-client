@@ -19,6 +19,7 @@
     import HeaderGraphStatus from "#lib/workspace/HeaderGraphStatus.svelte";
     import { startUsageStatistics } from "#lib/telemetry/usage-statistics-device.js";
     import { isDemoPath } from "#lib/telemetry/workspace-usage.js";
+    import { RUNNING_BUILD } from "#lib/update/running-build.js";
 
     let { data, children } = $props();
 
@@ -100,7 +101,8 @@
             itemMenu={{ label: "Graphs", panel: graphsMenu }}
             {mobileUtilities}
             brandHref={data.deploymentHomeUrl}
-        linkOpening={linkOpening("same-tab")}
+            linkOpening={linkOpening("same-tab")}
+            buildStamp={RUNNING_BUILD}
             brandAside={graphStatusDot}
             testId="app-navbar"
             mobileToggleTestId="mobile-nav-toggle"

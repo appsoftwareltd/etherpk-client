@@ -13,6 +13,7 @@
 import { readFile } from 'node:fs/promises'
 import { syncServerOriginOf } from '@appsoftwareltd/etherpk-native-bridge'
 import { COPY } from '../copy.ts'
+import { WEB_CLIENT_KEY } from './web-client-setting.ts'
 
 export const SYNC_SERVER_VARIABLE = 'ETHERPK_SYNC_SERVER'
 /** The settings file's name, in the app's data folder (`app.getPath('userData')`). */
@@ -67,7 +68,8 @@ export async function readSyncServerSetting({ env, file, log }: Reading): Promis
         log(`${file} holds no object of settings. The app starts as it was built.`)
         return { server: null, problem: { kind: 'not-json', from: 'file', file } }
     }
-    const others = Object.keys(settings).filter((key) => key !== SYNC_SERVER_KEY)
+    // The web Client is read beside it (`web-client-setting.ts`).
+    const others = Object.keys(settings).filter((key) => key !== SYNC_SERVER_KEY && key !== WEB_CLIENT_KEY)
     if (others.length > 0) log(`${file} has settings this app does not know, which it leaves alone: ${others.join(', ')}.`)
     if (!(SYNC_SERVER_KEY in settings)) return unset
     const written = (settings as Record<string, unknown>)[SYNC_SERVER_KEY]

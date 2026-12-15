@@ -3,10 +3,13 @@ import { fileURLToPath } from 'url'
 import { resolve } from 'path'
 
 import { compiledInExtensionFolders } from './compiled-in-extensions'
+import { extensionFramePlugin } from './extension-frame-plugin'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
+    // The Frame Runtime as the build has it, for the code that writes a Native App's frame pages.
+    plugins: [extensionFramePlugin()],
     define: {
         // SvelteKit build-time constants — needed by error() helper in @sveltejs/kit
         __SVELTEKIT_DEV__: false,

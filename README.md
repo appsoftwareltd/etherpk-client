@@ -264,7 +264,8 @@ Copy `apps/client/.env.example` to `apps/client/.env` to change the development 
 
 To develop an extension against the Client, build it and start the development server with its
 folder named in `ETHERPK_DEV_EXTENSIONS` (several are separated by commas). It is loaded like an
-extension the Client ships, and one with the same id replaces it:
+extension the Client ships, and one with the same id replaces it. Any other must run in frames, as an
+extension in the Extension Directory must:
 
 ```bash
 ETHERPK_DEV_EXTENSIONS=/path/to/my-extension pnpm dev

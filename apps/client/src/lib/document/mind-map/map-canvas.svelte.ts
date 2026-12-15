@@ -9,7 +9,7 @@ import { boundsOf as penBounds } from '../pen/pen-geometry'
 import { wheelZoomFactor } from '../view/viewers/pdf/pdf-pinch'
 import { nodeOnTop } from './stacking'
 import { branchLinePaths } from './branch-lines'
-import { boundsOf, type Camera, cameraAbout, fitCamera, panBy, revealBox, showsAny, showsWhole, toMap, toView, viewMiddle, zoomAbout } from './camera'
+import { boundsOf, type Camera, cameraAbout, firstCamera, fitCamera, panBy, revealBox, showsAny, showsWhole, toMap, toView, viewMiddle, zoomAbout } from './camera'
 import { clearSpot } from './clear-spot'
 import { type Box, EMPTY_CENTRE, EMPTY_NODE, layoutMap, NEW_NODE, offsetSubtree, type Size } from './layout'
 import type { MapFolds } from './map-folds.svelte'
@@ -191,9 +191,9 @@ export class MapCanvas {
      * - where the person left it (`kept`: the zoom, and the point of the map in the middle of the
      *   View), when a Node still shows there. A view kept before the map changed elsewhere can show no
      *   Node at all, which would look like an empty map;
-     * - else, as the first time, the whole map at 100% when it fits the View at that size;
-     * - else at 100% with the centre Node in the middle of the View, and the Fit button for the whole
-     *   map.
+     * - else as the first time (`firstCamera`): the whole map at 100% when it fits the View at that
+     *   size, else at 100% with the middle of everything drawn in the middle of the View, and the Fit
+     *   button for the whole map.
      */
     openView(kept: KeptView | null): void {
         this.opened = true
@@ -202,9 +202,9 @@ export class MapCanvas {
             this.camera = left
             return
         }
-        const whole = this.fitted()
-        const box = this.boxes.get(this.page.tree.roots[0]?.line ?? -1)
-        this.camera = whole.zoom === 1 || !box ? whole : cameraAbout(box.x + box.w / 2, box.y + box.h / 2, 1, this.width, this.height)
+        const boxes = [...this.boxes.values()]
+        const centre = this.boxes.get(this.page.tree.roots[0]?.line ?? -1)
+        this.camera = firstCamera(boxes, boundsOf([...boxes, ...this.drawnOutside()]), centre, this.width, this.height)
     }
 
     /**
