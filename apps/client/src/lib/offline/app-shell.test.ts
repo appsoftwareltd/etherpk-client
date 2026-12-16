@@ -16,7 +16,7 @@ import {
 
 describe('isAppPagePath', () => {
     it('names the pages a person opens to work, which a cold start offline must reach', () => {
-        for (const path of ['/', '/graphs', '/share', '/graph/sync/0d4c', '/graph/sync/0d4c/d/Garden', '/graph/sync/0d4c/d/Garden/Beans', '/graph/sync/0d4c/a/7f3e', '/graph/sync/0d4c/t/dark', '/graph/folder/Garden%20Notes', '/graph/folder/reports/d/Beans', '/graph/browser/demo-graph/k/Board']) {
+        for (const path of ['/', '/dashboard', '/share', '/graph/sync/0d4c', '/graph/sync/0d4c/d/Garden', '/graph/sync/0d4c/d/Garden/Beans', '/graph/sync/0d4c/a/7f3e', '/graph/sync/0d4c/t/dark', '/graph/folder/Garden%20Notes', '/graph/folder/reports/d/Beans', '/graph/browser/demo-graph/k/Board']) {
             expect(isAppPagePath(path), path).toBe(true)
         }
     })

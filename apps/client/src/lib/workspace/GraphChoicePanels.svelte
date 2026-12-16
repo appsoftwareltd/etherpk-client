@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * The Graphs page for a browser that holds no graph of its own: one sentence saying what a
+     * The Dashboard for a browser that holds no graph of its own: one sentence saying what a
      * graph is, a panel for each kind of graph, and a line beneath for people who came with notes
      * or only to look. What each panel says and does is decided in `graph-choice-panels.ts`; this
      * component draws that answer and hands a pressed button's action back to the page.

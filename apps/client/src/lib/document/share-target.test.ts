@@ -216,7 +216,7 @@ describe('orderShareTargets: the picker list', () => {
 
     it('lists the last-opened graph first, the rest in the order given, and the demo last', () => {
         // The registry already lists in creation order; the picker takes that order as given, so
-        // it cannot drift from the Graphs page.
+        // it cannot drift from the Dashboard.
         const graphs = [graph('demo', 1), graph('a', 2), graph('b', 3), graph('c', 4)]
         const ordered = orderShareTargets(graphs, { lastGraphId: 'c', isDemo: (id) => id === 'demo' })
         expect(ordered.map((g) => g.id)).toEqual(['c', 'a', 'b', 'demo'])

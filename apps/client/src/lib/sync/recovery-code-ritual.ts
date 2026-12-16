@@ -1,5 +1,5 @@
 /**
- * The Recovery Code ritual for keys created outside the Graphs page: a workspace that opens a
+ * The Recovery Code ritual for keys created outside the Dashboard: a workspace that opens a
  * synced graph on an account with no keys creates them, and the person must be given the code, or
  * the choice to have the Sync Server store it (ADR 0237), before anything is written (ADR 0029).
  *
@@ -10,7 +10,7 @@ import type { SyncAccountSummary } from '@appsoftwareltd/etherpk-shared'
 import { promptRecoveryCode } from './recovery-code-prompt'
 import { recoveryCodeStorageOffer, type RecoveryCodeStorage } from './stored-recovery-code'
 import type { SyncApi } from './sync-api'
-import { serverHost } from './sync-connections'
+import { syncServerName } from './sync-connection'
 
 /**
  * Show a first Recovery Code for the account on `serverOrigin`, and run `commit` once the person
@@ -39,7 +39,7 @@ export async function runFirstRecoveryCodeRitual(
             arrival: 'first',
             serverOrigin,
             account: account?.principal.email ?? null,
-            storage: recoveryCodeStorageOffer(account, serverHost(serverOrigin), false),
+            storage: recoveryCodeStorageOffer(account, syncServerName(serverOrigin), false),
             commit,
             then: (error) => (error ? reject(error) : resolve()),
         })

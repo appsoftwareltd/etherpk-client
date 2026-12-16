@@ -128,7 +128,7 @@ describe('persistenceStep', () => {
         expect(await persistenceStep({ storage: notYet, userAgent: FIREFOX, explained: false })).toBe('explain')
     })
 
-    it('explains once: after that only the Graphs page asks again', async () => {
+    it('explains once: after that only the Dashboard asks again', async () => {
         expect(await persistenceStep({ storage: notYet, permissions: permission('prompt'), userAgent: FIREFOX, explained: true })).toBe('none')
     })
 

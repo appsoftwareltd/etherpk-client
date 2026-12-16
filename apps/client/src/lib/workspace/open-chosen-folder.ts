@@ -1,6 +1,6 @@
 /**
  * Register a folder the person chose as a [[Folder Graph]], or find the graph it already is.
- * Shared by the Graphs page's **Choose a folder** and by a `/graph/folder/<name>` address in a
+ * Shared by the Dashboard's **Choose a folder** and by a `/graph/folder/<name>` address in a
  * browser that does not hold the folder (ADR 0192), so both refuse and register alike. The
  * decision, and why registrations are taken one at a time, is `register-chosen-folder.ts`; this
  * gives it the browser.

@@ -20,7 +20,7 @@ folder instead.
 <https://docs.etherpk.com/etherpk-format>: journal entries in `journals/`, pages in `pages/`,
 attachments in `assets/`, and the app's own files in `etherpk/`.
 
-**An editable copy is made by import.** In EtherPK, **Import** on the Graphs page copies this folder
+**An editable copy is made by import.** In EtherPK, **Import** on the Dashboard copies this folder
 into a new graph, which the person can then edit. The import leaves this folder as it is.
 
 While `etherpk/mirror.json` is in this folder, treat the folder as read only. When the person stops

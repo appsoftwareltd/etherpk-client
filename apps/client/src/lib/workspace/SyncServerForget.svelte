@@ -4,10 +4,10 @@
      * Forgetting one Sync Server on this device (ADR 0111): the button, then the question in place
      * with what forgetting does, since it locks the server's Encryption Keys here. On a server's
      * sub-tab of the Sync tab, and behind the disclosure of the Sync tab's sign-in, where a device
-     * holds Managed Sync signed out. The Graphs page owns the action.
+     * holds Managed Sync signed out. The Dashboard owns the action.
      */
     let {
-        host,
+        name,
         managed,
         confirming,
         forgetting,
@@ -15,7 +15,8 @@
         oncancel,
         onforget,
     }: {
-        host: string;
+        /** The server as copy names it (`syncServerName`). */
+        name: string;
         managed: boolean;
         /** The question is showing. */
         confirming: boolean;
@@ -32,7 +33,7 @@
 <div class="flex flex-wrap items-center gap-2">
     {#if confirming}
         <span class="text-sm text-neutral-700 dark:text-neutral-300"
-            >Forget {host} on this device?</span
+            >Forget {name} on this device?</span
         >
         <button
             type="button"

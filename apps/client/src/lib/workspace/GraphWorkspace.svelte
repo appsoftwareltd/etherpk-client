@@ -763,7 +763,7 @@
         managedSyncOrigin,
         primarySyncConnection,
         resolveSyncedGraphConnection,
-        serverHost,
+        syncServerName,
         setSyncAccount,
         syncApiFor,
         syncConnectionFor,
@@ -1260,9 +1260,9 @@
         if (syncRetryOffered(syncActivity)) {
             actions.push({ id: "sync-state-retry", label: "Try again now", run: retrySyncNow });
         }
-        // The new key arrived signed with the owner's new keys: they are compared on the Graphs page.
+        // The new key arrived signed with the owner's new keys: they are compared on the Dashboard.
         if (syncActivity.waitingForKey !== null && keyWaitOutcome?.kind === "owner-key-changed") {
-            actions.push({ id: "sync-state-verify-owner", label: "Compare fingerprints", run: () => void queueHistoryWrite(() => goto("/graphs")) });
+            actions.push({ id: "sync-state-verify-owner", label: "Compare fingerprints", run: () => void queueHistoryWrite(() => goto("/dashboard")) });
         }
         const unsent = syncIndicator?.unsent ?? 0;
         if (unsent > 0 && syncIndicator?.state !== "sending" && syncIndicator?.state !== "synced") {
@@ -3714,7 +3714,7 @@
     }
 
     /**
-     * Share this graph: open the invite dialog the Graphs page opens, over the workspace. The
+     * Share this graph: open the invite dialog the Dashboard opens, over the workspace. The
      * invite is sealed and pinned with the vault key, opened here with the key this device holds
      * for the graph's server. Without that key (Encryption Keys locked since the graph opened)
      * the notice says where to unlock them, and nothing is sent.
@@ -3726,7 +3726,7 @@
         if (!api || !access || !origin || shareStarting || shareDialog) return;
         const wrapKey = getVaultWrapKey(origin);
         if (!wrapKey) {
-            notify("Could not start the invite: your Encryption Keys are locked on this device. Unlock them on the Graphs page, then share again.");
+            notify("Could not start the invite: your Encryption Keys are locked on this device. Unlock them on the Dashboard, then share again.");
             return;
         }
         const sharedGraphId = graphId;
@@ -4112,11 +4112,11 @@
         if (commandRegistry?.has(command)) void commandRegistry.execute(command, args);
     }
     /**
-     * The Activity Bar's shortcuts: the buttons extensions add to the Explorer, in its order and
-     * under its names, so the two never differ. An extension adds one through the one Contribution
-     * Point for both, and the list is read again as one is added or taken back. The Explorer's own
-     * two, Search and Today, are not among them: on a desktop they are at the toolbar's centre, and
-     * on a phone on the top bar, so the bar would only repeat them (ADR 0198, amended 2026-12-07).
+     * The Activity Bar's shortcuts: Quick note, then those extensions add, with Mind maps and the
+     * Library among them, read again as one is added or taken back. The Explorer has Search and
+     * Today alone, so the bar and the Command Menu are the ways in to these (ADR 0198, amended
+     * 2026-12-16). Search and Today are not shortcuts: on a desktop they are at the toolbar's
+     * centre, and on a phone on the top bar (amended 2026-12-07).
      */
     const watchShortcuts = createSubscriber((update) => contributions.subscribe(GRAPH_SIDEBAR_BUTTON_KIND, update));
     function activityShortcuts(): Omit<ActivityShortcut, "chord">[] {
@@ -4493,7 +4493,7 @@
         const connection = resolveSyncedGraphConnection(graphId, serverOrigin);
         if (!connection)
             throw new Error(
-                `This device is not connected to ${serverHost(serverOrigin)}, the Sync Server that stores this graph. Connect to it in Sync settings.`,
+                `This device is not connected to ${syncServerName(serverOrigin)}, the Sync Server that stores this graph. Connect to it in Sync settings.`,
             );
         const stored = syncConnectionFor(serverOrigin);
         connectionAtOpen = stored;
@@ -4529,7 +4529,7 @@
                 readSyncAccount(serverOrigin)?.principalId,
             );
         // Opening a registry graph on an account with no keys creates them here (the usual place
-        // is the create-graph flow on /graphs). The person is given the code, or the choice to
+        // is the create-graph flow on /dashboard). The person is given the code, or the choice to
         // have the Sync Server store it, before anything is written (ADR 0029, ADR 0237), through
         // the prompt the app shell hosts. The graph opens once the keys are written.
         if (result.recoveryCodeJustGenerated) {
@@ -4603,7 +4603,7 @@
 
     /**
      * An owner opening a graph that is due a new Graph Key epoch (a member left, was removed or
-     * reset their account) starts it, in the background (ADR 0127). The Graphs page does the same
+     * reset their account) starts it, in the background (ADR 0127). The Dashboard does the same
      * for every owned graph; whichever runs first does it, and the other finds nothing due.
      */
     async function rotateIfDue(
@@ -4625,7 +4625,7 @@
                     text: told.text,
                 });
         } catch (error) {
-            // Still due: the Graphs page, or the next open, tries again.
+            // Still due: the Dashboard, or the next open, tries again.
             console.warn("[sync] could not change the graph's key", error);
         }
     }
@@ -4663,6 +4663,14 @@
                 // The managed sign-in makes the code. A custom server's access token may not
                 // (ADR 0132), so its tab points at the server's Access tokens page instead.
                 createSetupCode: connection.kind === "managed" ? () => syncApiFor(connection).createAgentSetupCode() : null,
+                // The same rule: a token may not list or revoke tokens, so a custom server's own page does.
+                agentTokens:
+                    connection.kind === "managed"
+                        ? {
+                              list: () => syncApiFor(connection).listAccessTokens(),
+                              revoke: (id) => syncApiFor(connection).revokeAccessToken(id),
+                          }
+                        : null,
             };
         }
         if (fsFolderName === undefined) return { kind: "browser" };
@@ -4721,7 +4729,7 @@
     /**
      * Graph Name + shared Graph Settings live in the root doc's `meta` map (ADR 0031).
      * The local registry record is only a CACHE of the synced name — it lets the keyless
-     * /graphs picker label the graph — refreshed here on open and on every remote change.
+     * /dashboard picker label the graph — refreshed here on open and on every remote change.
      * A graph from before names synced has no meta name yet; seed it from the cached name
      * once the root doc has caught up (or after a short grace when offline), so a fresh
      * device never clobbers a real name with its stale copy.
@@ -5209,7 +5217,7 @@
             const fsRegistry = createIdbGraphRegistry();
             const fsRecord = await attempt.wait(fsRegistry.getGraph(graphId));
             graphDisplayName = fsRecord?.name ?? graphId;
-            // Import to Sync+ copies a graph the registry holds: the Graphs page finds it there.
+            // Import to Sync+ copies a graph the registry holds: the Dashboard finds it there.
             folderGraphRegistered = fsRecord !== undefined;
             // The record caches the toolbar colour for the header's Graphs menu, which lists
             // graphs that are not open and so cannot read their settings.json.
@@ -7260,7 +7268,7 @@
                 heldCopyUnsent = { unsent: outcome.unsent, downloaded: false };
                 return;
             }
-            await queueHistoryWrite(() => goto("/graphs"));
+            await queueHistoryWrite(() => goto("/dashboard"));
         } catch (err) {
             removeHeldCopyError = describeSyncFailure(err, "remove this graph from this device");
         } finally {
@@ -7393,14 +7401,14 @@
      * this says why, in place of the workspace. Unsent changes stay in the Local Cache: after a
      * sign-out or a refused token they sync once the person is back in, and after a lost
      * membership they are counted, offered as a download, and never sent (accepting a later
-     * invite clears them; see the Graphs page).
+     * invite clears them; see the Dashboard).
      */
     async function accessEnded(loss: SyncAccessLoss): Promise<void> {
         if (accessLoss) return;
         let unsentDocuments = 0;
         if (loss.kind === "membership" && serverCache) {
             // One item per pending document, the root counted as "quick notes and graph
-            // settings": the same list the download and the Graphs page's invite check read.
+            // settings": the same list the download and the Dashboard's invite check read.
             unsentDocuments = (
                 await serverCache.pendingDocIds().catch(() => [] as string[])
             ).length;
@@ -7527,7 +7535,7 @@
         if (offerPasscodeAfterUnlock && devicePasscode.state() === "off") {
             offerPasscodeAfterUnlock = false;
             passcodeOffer = {
-                intro: "Your Encryption Keys are unlocked again. Set a new passcode for this device, or leave it off. You can set one later on the This Device tab of the Graphs page.",
+                intro: "Your Encryption Keys are unlocked again. Set a new passcode for this device, or leave it off. You can set one later on the This Device tab of the Dashboard.",
                 dismissLabel: "Leave it off",
             };
         }
@@ -7544,7 +7552,7 @@
         offerPasscodeAfterUnlock = true;
         if (graphServerOrigin && !syncConnectionFor(graphServerOrigin)) {
             phase = "error";
-            message = `The access token for ${serverHost(graphServerOrigin)} was removed with the passcode. Connect to it again with a new token on the graph list, then open the graph.`;
+            message = `The access token for ${syncServerName(graphServerOrigin)} was removed with the passcode. Connect to it again with a new token on the graph list, then open the graph.`;
             return;
         }
         unlockWith = "account";
@@ -7562,7 +7570,7 @@
             tone: "info",
             dismissal: "manual",
             title: "Your Encryption Keys are stored on this device",
-            text: `The Encryption Keys that open your synced graphs are kept in ${THIS_PLACE} without encryption. A passcode keeps them encrypted, and you enter it once each time you ${OPEN_HERE}. You can also set one later on the This Device tab of the Graphs page.`,
+            text: `The Encryption Keys that open your synced graphs are kept in ${THIS_PLACE} without encryption. A passcode keeps them encrypted, and you enter it once each time you ${OPEN_HERE}. You can also set one later on the This Device tab of the Dashboard.`,
             actions: [
                 {
                     label: "Set a passcode",
@@ -9347,7 +9355,7 @@
     /**
      * A write to this workspace's own history entry. Writes wait their turn (history-writes.ts),
      * and one can come up after the workspace has closed, when the entry in front belongs to the
-     * page opened since: the Graphs page, or another graph. Such a write is dropped, as is one
+     * page opened since: the Dashboard, or another graph. Such a write is dropped, as is one
      * that comes up on an entry of the other folder with this graph's address. It would put this
      * graph's address and state on that entry.
      */
@@ -9407,7 +9415,7 @@
         fsAdapter = undefined;
         fsFolderName = undefined;
         folderPathPrompt = null;
-        // Nothing said about this graph may outlive it on the Graphs page or in the next one. The
+        // Nothing said about this graph may outlive it on the Dashboard or in the next one. The
         // bookmark notices go too: a removal's Undo offered over another graph would restore this
         // graph's bookmarks there (the restore refuses after the close as well).
         for (const id of [
@@ -9657,7 +9665,7 @@
     ondownload={() => void downloadUnsentChanges()}
     {folderLost}
     ongrant={() => void (folderLost ? rechooseFolder() : grantAccess())}
-    onback={() => void queueHistoryWrite(() => goto("/graphs"))}
+    onback={() => void queueHistoryWrite(() => goto("/dashboard"))}
     onretry={() => void retryOpen()}
     onsetup={() => void setUpHere()}
     {returnPath}
@@ -9675,11 +9683,11 @@
         <DevicePasscodeDialog
             mode="unlock"
             ondone={afterUnlock}
-            onclose={() => queueHistoryWrite(() => goto("/graphs"))}
+            onclose={() => queueHistoryWrite(() => goto("/dashboard"))}
             onforgotten={afterPasscodeForgotten}
         />
     {:else}
-        <UnlockDialog serverOrigin={graphServerOrigin} onunlocked={afterUnlock} onclose={() => queueHistoryWrite(() => goto("/graphs"))} />
+        <UnlockDialog serverOrigin={graphServerOrigin} onunlocked={afterUnlock} onclose={() => queueHistoryWrite(() => goto("/dashboard"))} />
     {/if}
 {:else if passcodeOffer}
     <DevicePasscodeDialog

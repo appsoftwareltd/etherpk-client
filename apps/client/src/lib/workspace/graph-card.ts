@@ -1,5 +1,5 @@
 /**
- * What a graph's card on the Graphs page is drawn with. A card is a neutral surface with a band at
+ * What a graph's card on the Dashboard is drawn with. A card is a neutral surface with a band at
  * the top holding the graph's name and main controls. A graph with a toolbar colour (ADR 0071) paints
  * its band in that colour.
  *

@@ -8,7 +8,7 @@
 <!-- A self-hosted Client (no Corporate) offers its team's Sync Server in place of Sync+, and
      leaves support to the people who run it. -->
 <MarketingHomePage
-    appHref="/graphs"
+    appHref="/dashboard"
     demoHref="/demo"
     pricingHref={data.corporatePricingUrl}
     canonicalUrl={data.corporateHomeUrl}

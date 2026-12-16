@@ -102,7 +102,7 @@ const SEEN = `(async () => ({
     unknownMethod: (await globalThis.etherpkNative?.call('fs.exec', {}))?.name ?? null,
     agent: navigator.userAgent,
 }))()`
-const DRAWN = `[...document.querySelectorAll('h1, h2')].some((one) => one.textContent.trim() === 'Graphs' && one.getClientRects().length > 0)`
+const DRAWN = `[...document.querySelectorAll('h1, h2')].some((one) => one.textContent.trim() === 'Dashboard' && one.getClientRects().length > 0)`
 
 function expectations(seen, errors, family) {
     const lines = family.map((one) => one.line)
@@ -141,7 +141,7 @@ try {
         return targets.find((one) => one.type === 'page' && one.url.startsWith('app://etherpk/'))
     })
     const page = await connect(target.webSocketDebuggerUrl)
-    await until('the Graphs page', () => page.evaluate(DRAWN))
+    await until('the Dashboard', () => page.evaluate(DRAWN))
     const drawn = Math.round(performance.now() - started)
     // Long enough for what runs just after the first page to fail in.
     await wait(3000)

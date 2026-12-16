@@ -20,7 +20,7 @@ const connection = {
 const synced: GraphRecord = { id: 'g1', name: 'Synced', backend: 'server', createdAt: 1, handle: { rootDocId: 'root-1' } }
 const folder: GraphRecord = { id: 'f1', name: 'Folder', backend: 'filesystem', createdAt: 1, handle: {} }
 const direct: DirectShareRoute = { kind: 'direct', graphId: 'g1', rootDocId: 'root-1', keyring, connection }
-/** A synced record that names the account it belongs to, as every record from the Graphs page does. */
+/** A synced record that names the account it belongs to, as every record from the Dashboard does. */
 const scoped: GraphRecord = { ...synced, serverScope: { serverOrigin: 'https://sync.example.com', principalId: 'member-1' } }
 
 /** Where a session wrote the note. */

@@ -44,7 +44,7 @@
         [
             { label: "Account", href: links.accountUrl },
             { label: "Sync Server", href: links.syncServerUrl },
-            { label: "Graphs", href: links.graphsUrl },
+            { label: "Dashboard", href: links.graphsUrl },
             { label: "Pricing", href: links.pricingUrl },
             { label: "Docs", href: links.docsUrl },
             { label: "Contact", href: links.contactUrl },

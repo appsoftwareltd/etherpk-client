@@ -10,7 +10,7 @@
 import { showNotice } from '#lib/activity/notices.js'
 import { ForeignIdentityError, ensureAccountIdentity } from '../account-identity'
 import type { SyncApi } from '../sync-api'
-import { serverHost } from '../sync-connections'
+import { syncServerName } from '../sync-connection'
 
 /** The accounts checked since this page loaded, as `origin|account`. */
 const checked = new Set<string>()
@@ -44,22 +44,22 @@ export async function checkAccountIdentity(
 
 /** The server was publishing a key for the account that is not in its vault, and now publishes the vault's. */
 export function reportIdentityRepair(origin: string): void {
-    const host = serverHost(origin)
+    const serverName = syncServerName(origin)
     showNotice({
         id: `identity-repaired:${origin}`,
         tone: 'error',
-        title: `Your security key was replaced on ${host}`,
-        text: `${host} was publishing a security key for your account that does not match your Encryption Keys. EtherPK has published your own key again. If someone invited you, or accepted an invite from you, since you last used EtherPK, compare security fingerprints with them again.`,
+        title: `Your security key was replaced on ${serverName}`,
+        text: `${serverName} was publishing a security key for your account that does not match your Encryption Keys. EtherPK has published your own key again. If someone invited you, or accepted an invite from you, since you last used EtherPK, compare security fingerprints with them again.`,
     })
 }
 
 function reportForeignIdentity(origin: string): void {
-    const host = serverHost(origin)
+    const serverName = syncServerName(origin)
     showNotice({
         id: `identity-foreign:${origin}`,
         tone: 'error',
-        title: `${host} publishes a security key that is not yours`,
-        text: `It refused to publish your own key in its place. Do not send or accept invites on ${host} until whoever runs it has looked into it.`,
+        title: `${serverName} publishes a security key that is not yours`,
+        text: `It refused to publish your own key in its place. Do not send or accept invites on ${serverName} until whoever runs it has looked into it.`,
         footnote: 'Troubleshooting in the EtherPK user docs says what they need to do.',
     })
 }

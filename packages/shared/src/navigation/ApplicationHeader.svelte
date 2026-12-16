@@ -299,23 +299,27 @@
             {/if}
             <nav aria-label="Mobile primary" class="flex shrink-0 flex-col gap-1 p-3">
                 {#each items as item (item.href + item.label)}
-                    <a
-                        href={item.href}
-                        aria-current={item.current ? "page" : undefined}
-                        aria-describedby={opensAnotherSite(item.href, page.url.href) ? externalNoteId : undefined}
-                        class="rounded-lg px-3 py-2.5 text-sm font-medium transition-colors {item.current ? 'bg-neutral-100 text-neutral-950 dark:bg-white/10 dark:text-white' : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-white/5 dark:hover:text-white'}"
-                        onclick={closeMobile}
-                    >
-                        {item.label}{#if opensAnotherSite(item.href, page.url.href)}<ExternalLinkMark />{/if}
-                    </a>
                     {#if itemMenu && item.label === itemMenu.label}
                         <!-- No nested disclosure at this size: the menu is simply part of the
-                             list, indented under the item it belongs to. Its guide line stands
-                             1rem clear of the item above and the item below (0.75rem here and the
-                             list's 0.25rem gap), as far as the menu's rows stand from the line. -->
-                        <div data-drawer-submenu class="my-3 ml-3 border-l border-neutral-950/8 pl-2 dark:border-white/10">
+                             list, under its name. The name is words, not a link, as the header's
+                             control is a button that only opens the menu: the page the item would
+                             open is offered inside the menu. The guide line stands 1rem clear of
+                             the item below (0.75rem here and the list's 0.25rem gap), as far as
+                             the menu's rows stand from the line. -->
+                        <p id="{itemMenuId}-drawer-label" class="px-3 pt-2.5 text-sm font-medium text-neutral-700 dark:text-neutral-300">{item.label}</p>
+                        <div data-drawer-submenu role="group" aria-labelledby="{itemMenuId}-drawer-label" class="mb-3 ml-3 border-l border-neutral-950/8 pl-2 dark:border-white/10">
                             {@render itemMenu.panel()}
                         </div>
+                    {:else}
+                        <a
+                            href={item.href}
+                            aria-current={item.current ? "page" : undefined}
+                            aria-describedby={opensAnotherSite(item.href, page.url.href) ? externalNoteId : undefined}
+                            class="rounded-lg px-3 py-2.5 text-sm font-medium transition-colors {item.current ? 'bg-neutral-100 text-neutral-950 dark:bg-white/10 dark:text-white' : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-white/5 dark:hover:text-white'}"
+                            onclick={closeMobile}
+                        >
+                            {item.label}{#if opensAnotherSite(item.href, page.url.href)}<ExternalLinkMark />{/if}
+                        </a>
                     {/if}
                 {/each}
             </nav>

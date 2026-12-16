@@ -20,7 +20,7 @@
     </p>
     <span class="actions">
         <a href="/demo?reset=1" data-testid="demo-bar-reset">Reset demo</a>
-        <a href="/graphs" data-testid="demo-bar-own">Start your own graph</a>
+        <a href="/dashboard" data-testid="demo-bar-own">Start your own graph</a>
     </span>
 </div>
 

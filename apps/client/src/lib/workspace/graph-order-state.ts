@@ -1,6 +1,6 @@
 /**
  * This device's Graph Order store (storage/graph-order.ts) wired to the person's settings, to the
- * connections it holds and to the page: a reactive read for the Graphs page, and the groups every
+ * connections it holds and to the page: a reactive read for the Dashboard, and the groups every
  * list of graphs shows.
  */
 import { createSubscriber } from 'svelte/reactivity'

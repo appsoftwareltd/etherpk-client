@@ -71,7 +71,7 @@ describe('markedMirrorRefusal', () => {
 
     it('names the graph, says what happens to changes, and points to Import', () => {
         expect(markedMirrorRefusal('Garden Mirror', same)).toBe(
-            '“Garden Mirror” is a mirror of the synced graph “Garden”, and EtherPK overwrites changes made in that folder each time the mirror runs. To edit a copy of these notes, import the folder into a new graph from the Graphs page.',
+            '“Garden Mirror” is a mirror of the synced graph “Garden”, and EtherPK overwrites changes made in that folder each time the mirror runs. To edit a copy of these notes, import the folder into a new graph from the Dashboard.',
         )
     })
 

@@ -11,7 +11,9 @@ import {
     rememberNewGraphServer,
     removeStoredSyncConnection,
     serverHost,
+    serverName,
     storeSyncConnection,
+    syncPanelKey,
 } from './sync-connections'
 
 const MANAGED_ORIGIN = 'https://sync.etherpk.example'
@@ -50,6 +52,34 @@ describe('serverHost', () => {
         expect(serverHost('https://sync.etherpk.com')).toBe('sync.etherpk.com')
         expect(serverHost('http://localhost:5173')).toBe('localhost:5173')
         expect(serverHost('not a url')).toBe('not a url')
+    })
+})
+
+describe('serverName', () => {
+    it('names the deployment\'s Managed Sync "Sync+", however its address is written', () => {
+        expect(serverName(MANAGED_ORIGIN, MANAGED_ORIGIN)).toBe('Sync+')
+        expect(serverName('https://SYNC.etherpk.example/', MANAGED_ORIGIN)).toBe('Sync+')
+        expect(serverName(MANAGED_ORIGIN, `${MANAGED_ORIGIN}/`)).toBe('Sync+')
+    })
+
+    it('names any other server by its host', () => {
+        expect(serverName('https://sync.example.com', MANAGED_ORIGIN)).toBe('sync.example.com')
+        expect(serverName('http://localhost:5174', MANAGED_ORIGIN)).toBe('localhost:5174')
+        // The same host on another port is another server.
+        expect(serverName('https://sync.etherpk.example:8443', MANAGED_ORIGIN)).toBe('sync.etherpk.example:8443')
+    })
+
+    it('names every server by its host on a deployment with no Managed Sync', () => {
+        expect(serverName(MANAGED_ORIGIN, null)).toBe('sync.etherpk.example')
+        expect(serverName('not a url', null)).toBe('not a url')
+        expect(serverName('not a url', MANAGED_ORIGIN)).toBe('not a url')
+    })
+})
+
+describe('syncPanelKey', () => {
+    it("is the server's host, so a saved link to its sub-tab keeps working", () => {
+        expect(syncPanelKey(MANAGED_ORIGIN)).toBe('sync.etherpk.example')
+        expect(syncPanelKey('http://localhost:5174')).toBe('localhost:5174')
     })
 })
 

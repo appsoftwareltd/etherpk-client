@@ -1,5 +1,5 @@
 /**
- * Graph Order: the sequence a person chooses for the graphs in one group of the Graphs page. Each
+ * Graph Order: the sequence a person chooses for the graphs in one group of the Dashboard. Each
  * group has its own: the graphs on one Sync Server, or the Folder Graphs on this device.
  *
  * What is saved is a list of graph ids, so it never has to match what a device holds. A device

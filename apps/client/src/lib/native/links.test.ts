@@ -16,11 +16,11 @@ describe('which addresses a Native App hands to the system', () => {
     })
 
     it.each(ORIGINS)('on %s, none of the app’s own pages', (origin) => {
-        for (const href of ['/graphs', `${origin}/graphs`, origin, '#heading', '?a=1', 'graph/sync/x']) expect(externalAddress(href, origin)).toBeNull()
+        for (const href of ['/dashboard', `${origin}/dashboard`, origin, '#heading', '?a=1', 'graph/sync/x']) expect(externalAddress(href, origin)).toBeNull()
     })
 
     it.each(ORIGINS)('on %s, nothing that runs or reads here', (origin) => {
-        for (const href of ['javascript:alert(1)', 'data:text/html,x', 'blob:https://example.com/1', 'file:///etc/hosts', 'etherpk:/graphs', 'about:blank', '', 'https://']) {
+        for (const href of ['javascript:alert(1)', 'data:text/html,x', 'blob:https://example.com/1', 'file:///etc/hosts', 'etherpk:/dashboard', 'about:blank', '', 'https://']) {
             expect(externalAddress(href, origin)).toBeNull()
         }
     })

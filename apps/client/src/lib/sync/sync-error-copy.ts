@@ -12,7 +12,7 @@ import { THIS_PLACE_START } from '#lib/native/place.js'
 import { isNativeApp } from '#lib/native/bridge.js'
 import { storeRules } from '#lib/native/store-rules.js'
 import { GET_LATEST, START_AGAIN } from '#lib/native/place.js'
-import type { QuotaErrorCode } from '@appsoftwareltd/etherpk-shared'
+import { ACCESS_TOKENS_NOT_USED_CODE, type QuotaErrorCode } from '@appsoftwareltd/etherpk-shared'
 import { ManagedTokenError } from '#lib/auth/managed-token.js'
 import { EnvelopeError, KeyringConflictError, RecoveryCodeError } from '#lib/crypto/index.js'
 import { NoVaultError } from './recovery-unlock'
@@ -22,6 +22,7 @@ import { ApprovalTamperedError } from './device-approval'
 import { MissingGraphKeyError } from './keys'
 import { SyncProtocolMismatchError } from './messages'
 import { SyncApiError } from './sync-api'
+import { syncTabName } from './sync-connection'
 import { DevicePasscodeLockedError } from './device-passcode'
 import { VaultLockedError } from './vault-session'
 
@@ -62,6 +63,9 @@ const STORAGE_CONNECTION_LOST = isNativeApp()
     : 'This tab lost its connection to the browser’s storage. Reload the page - work already saved on this device is still here.'
 
 const REFUSAL_COPY: Record<string, string> = {
+    // A server that signs people in through an account service takes no access token (ADR 0245).
+    [ACCESS_TOKENS_NOT_USED_CODE]:
+        'This Sync Server takes no access token, so this device cannot use the server with one. Forget the server in Sync settings.',
     invite_self: INVITE_SELF_COPY,
     invite_already_member: 'They are already a Player in this graph.',
     ownership_changed: 'The graph changed hands while this ran. Refresh the page to see who owns it now.',
@@ -245,7 +249,7 @@ export function describeSyncFailure(error: unknown, action: string): string {
         // nothing were unlocked correctly and have since gone stale: the account's keys were reset
         // on another device. Saying so stops a person retyping the same code; unlocking with the
         // code replaces the key held here.
-        return `${opening} Your Encryption Keys were replaced or reset on another device, so the Encryption Keys unlocked here no longer open your account’s data. Unlock this device again: on the Sync tab, select Unlock Encryption Keys, then approve it from another device or use your new Recovery Code.`
+        return `${opening} Your Encryption Keys were replaced or reset on another device, so the Encryption Keys unlocked here no longer open your account’s data. Unlock this device again: on the ${syncTabName()} tab, select Unlock Encryption Keys, then approve it from another device or use your new Recovery Code.`
     }
     if (error instanceof NoVaultError) {
         return `${opening} This account has no Encryption Keys yet. They are created with your first synced graph.`

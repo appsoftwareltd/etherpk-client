@@ -63,7 +63,7 @@ export function browserAsksBeforePersisting(userAgent: string): boolean {
  * What to do about persistent storage as a graph opens:
  *
  * - `none`: nothing. The browser has no API, has already agreed, has been told no, or EtherPK
- *   has explained it once and the person chose Not now (the Graphs page can ask again).
+ *   has explained it once and the person chose Not now (the Dashboard can ask again).
  * - `request`: call `ensurePersistentStorage()` straight away. The browser decides without
  *   asking anyone, so there is nothing to explain.
  * - `explain`: show EtherPK's own dialog first. Firefox's prompt hangs off the address bar,
@@ -130,7 +130,7 @@ export function markPersistenceExplained(store: Pick<Storage, 'setItem'> | undef
 }
 
 /**
- * What this device's storage looks like, for the Graphs page to say out loud. `persisted` and
+ * What this device's storage looks like, for the Dashboard to say out loud. `persisted` and
  * the estimate are separate questions and either can be unanswerable, so each is `null` when
  * it is, rather than a guess.
  */

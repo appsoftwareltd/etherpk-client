@@ -1,7 +1,7 @@
 <script lang="ts">
     /**
      * The MCP Server part of the Agents tab: how an agent outside EtherPK reaches one graph (ADR
-     * 0070, ADR 0072). A graph's Settings shows it for the open graph, and the Graphs page's Agents
+     * 0070, ADR 0072). A graph's Settings shows it for the open graph, and the Dashboard's Agents
      * tab shows it for the graph chosen in its picker (ADR 0147), so the two never say different
      * things. What it is about comes in `agents` (agents-tab.ts):
      *
@@ -9,9 +9,9 @@
      *   take the graph, or every graph, away from the agent again;
      * - a folder on disk: its AGENTS.md, and the optional MCP server over the folder and its removal;
      * - a graph kept in the browser: why no agent can reach it;
-     * - on the Graphs page only, a synced graph whose commands would not work yet (its keys are
+     * - on the Dashboard only, a synced graph whose commands would not work yet (its keys are
      *   locked here, or its server is signed out), with the reason and the step that changes it;
-     * - on the Graphs page only, no graph at all: logging an agent in, and the Agent Skill.
+     * - on the Dashboard only, no graph at all: logging an agent in, and the Agent Skill.
      *
      * Nothing here is a setting. The one secret is the Agent Setup Code, which lives in
      * `HeadlessClientSignIn` and nowhere else.
@@ -40,8 +40,10 @@
         tokensPageUrl,
         unregisterStep,
     } from "./agents-tab";
+    import type { AgentTokensAccess } from "./connected-agents";
+    import ConnectedAgents from "./ConnectedAgents.svelte";
     import HeadlessClientSignIn from "./HeadlessClientSignIn.svelte";
-    import { storeRules } from "#lib/native/store-rules.js";
+    import { syncServerName } from "#lib/sync/sync-connection.js";
 
     const {
         agents,
@@ -51,10 +53,10 @@
         agents: AgentsTabProps;
         /**
          * Shown inside the open graph's Settings, where the General tab is beside this one. False
-         * on the Graphs page, which says to open the graph first.
+         * on the Dashboard, which says to open the graph first.
          */
         inGraph?: boolean;
-        /** The Graphs page's graph picker, drawn under the heading. */
+        /** The Dashboard's graph picker, drawn under the heading. */
         picker?: Snippet;
     } = $props();
 
@@ -248,21 +250,27 @@
                 </li>
             {/if}
         </ul>
-        {#if synced}
+        <!-- A server this device is signed in to lists its agents below (`agentsList`). One held
+             with an access token cannot be asked, so its own page is where a token is revoked. -->
+        {#if synced && !synced.agentTokens}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
                 To cut off a device you cannot reach, revoke its token on
-                <!-- An app from a store names the page rather than linking it: Managed Sync's pages
-                     list Billing in their menu, and the store forbids leading anyone to pay
-                     elsewhere (store-rules.ts). -->
-                {#if storeRules()}
-                    the Sync Server's Access tokens page, {tokensPageUrl(synced.serverBaseUrl)}
-                {:else}
-                    <a href={tokensPageUrl(synced.serverBaseUrl)} target="_blank" rel="noreferrer" class={LINK} data-testid="agents-tokens-link"
-                        >the Sync Server's Access tokens page</a
-                    >{/if}, where each agent's token is listed as "Agent on" its device's name.
+                <a href={tokensPageUrl(synced.serverBaseUrl)} target="_blank" rel="noreferrer" class={LINK} data-testid="agents-tokens-link"
+                    >the Sync Server's Access tokens page</a
+                >, where each agent's token is listed as "Agent on" its device's name.
             </p>
         {/if}
     </div>
+{/snippet}
+
+<!-- The agents signed in to a server this device is signed in to, each with Revoke. -->
+{#snippet agentsList(server: { serverBaseUrl: string; agentTokens: AgentTokensAccess | null })}
+    {#if server.agentTokens}
+        <!-- One list for each server: a list read from one is never shown for another. -->
+        {#key server.serverBaseUrl}
+            <ConnectedAgents access={server.agentTokens} serverName={syncServerName(server.serverBaseUrl)} />
+        {/key}
+    {/if}
 {/snippet}
 
 <!-- Why there are no commands, and the one step that changes it. -->
@@ -291,7 +299,7 @@
         <p class="text-sm text-neutral-950 dark:text-neutral-100">
             To work with an agent, open a folder graph, which is a folder of plain files an agent can open like any other project, or a synced graph, which an
             agent reaches through the EtherPK Headless Client. You can do either from the
-            <a href="/graphs" class={LINK}>Graphs page</a>.
+            <a href="/dashboard" class={LINK}>Dashboard</a>.
         </p>
         {@render optional(null)}
     </div>
@@ -411,13 +419,14 @@
         </ol>
         {@render optional(agents)}
         {@render removeAccess(agents.graphName, agents)}
+        {@render agentsList(agents)}
         <p class="text-sm text-neutral-600 dark:text-neutral-400">
             This graph's id is <code class="font-mono" data-testid="agents-graph-id">{agents.graphId}</code>.
             <a href={GUIDE_URL} target="_blank" rel="noreferrer" class={LINK}>Read the guide</a>.
         </p>
     </div>
 {:else if agents.kind === "blocked"}
-    <!-- A synced graph on the Graphs page whose commands would not work yet. -->
+    <!-- A synced graph on the Dashboard whose commands would not work yet. -->
     <div class="space-y-4" data-testid="agents-tab-blocked">
         {@render heading()}
         {@render intro("this graph")}
@@ -428,7 +437,7 @@
         </p>
     </div>
 {:else}
-    <!-- No graph yet, on the Graphs page: what belongs to the account and not to one graph. -->
+    <!-- No graph yet, on the Dashboard: what belongs to the account and not to one graph. -->
     <div class="space-y-4" data-testid="agents-tab-none">
         {@render heading()}
         {@render intro("your notes")}
@@ -449,6 +458,9 @@
             The steps for a graph show here once you have one.
         </p>
         {@render optional(null)}
+        {#if agents.signIn}
+            {@render agentsList(agents.signIn)}
+        {/if}
         <p class="text-sm text-neutral-600 dark:text-neutral-400">
             <a href={GUIDE_URL} target="_blank" rel="noreferrer" class={LINK}>Read the guide</a>.
         </p>

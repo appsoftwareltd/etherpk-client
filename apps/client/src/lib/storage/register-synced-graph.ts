@@ -2,7 +2,7 @@
  * Register a Server Backend graph on this device: the one write that makes a graph the
  * Sync Server lists visible in the local registry, and therefore openable here.
  *
- * Shared by the Graphs page, which registers the graphs a Sync Server lists
+ * Shared by the Dashboard, which registers the graphs a Sync Server lists
  * (synced-graphs-on-device.ts), and by "Set it up here" on a workspace that found no usable record
  * (see graph-availability.ts). Because `insertGraph` replaces on id,
  * this is also the repair for a record stranded under a previous account scope: the new

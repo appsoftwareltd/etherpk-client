@@ -8,7 +8,7 @@
  * from a graph. A switched-on extension compiled into the Client has its sections drawn with or
  * without a graph open, since its module is loaded with the Client. Any other extension's module is
  * imported as it starts in a graph, so its sections are drawn in that graph's settings while it
- * runs there (`loadedModule`), and not on the Graphs page.
+ * runs there (`loadedModule`), and not on the Dashboard.
  */
 import type { ExtensionModule, SettingsSection, SettingsSectionContext, SettingsSectionTab } from '@appsoftwareltd/etherpk-extension-api'
 

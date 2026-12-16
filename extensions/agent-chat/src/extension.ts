@@ -7,7 +7,7 @@
  * through the Extension API, its Proposed part included, and imports nothing of the Client's. The
  * AI SDK is loaded the first time a chat sends, so none of it is in the Client's first download.
  *
- * `settingsSections` adds the Model Connections to the Agents settings, on the Graphs page and in a
+ * `settingsSections` adds the Model Connections to the Agents settings, on the Dashboard and in a
  * graph's settings, where they can be set up with no graph open.
  */
 import type { ExtensionContext, SettingsSection } from '@appsoftwareltd/etherpk-extension-api'

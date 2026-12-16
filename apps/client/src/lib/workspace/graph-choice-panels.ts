@@ -1,5 +1,5 @@
 /**
- * What the Graphs page offers a browser that holds no graph of its own: two choice panels, a Folder
+ * What the Dashboard offers a browser that holds no graph of its own: two choice panels, a Folder
  * Graph and a Synced Graph. Everything the panels decide is here, apart from the markup
  * (`GraphChoicePanels.svelte`): which panel comes first, what each button says and does, and whether
  * the synced panel talks about a plan. The page passes in what it knows and acts on the answer.
@@ -103,7 +103,7 @@ export const FOLDER_GRAPHS_NEED =
     'Folder graphs are available on browsers with the File System Access API (e.g. Chrome or Edge on desktop, or Chrome on Android).'
 
 /**
- * The Graphs page's notice for a browser that cannot open a folder. A plain statement in a neutral
+ * The Dashboard's notice for a browser that cannot open a folder. A plain statement in a neutral
  * box, not a warning: nothing is wrong, and a synced graph works here.
  */
 export const FOLDER_UNAVAILABLE_NOTICE = `${FOLDER_GRAPHS_NEED} Synced graphs work on any browser.`
@@ -298,7 +298,7 @@ export function graphChoicePanels(input: GraphChoiceInput): GraphChoicePanels {
 }
 
 /**
- * What the Graphs page does when its address asks for a new synced graph (`?new=synced`), as the
+ * What the Dashboard does when its address asks for a new synced graph (`?new=synced`), as the
  * account site's Billing page does once Sync+ is active:
  *
  * - `sign-in`: this device is not signed in to Managed Sync, so start the sign-in, which comes back

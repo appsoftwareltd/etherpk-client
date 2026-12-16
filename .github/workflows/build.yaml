@@ -911,13 +911,13 @@ jobs:
           server_pid=$!
           trap 'kill $server_pid 2>/dev/null || true' EXIT
           for _ in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://127.0.0.1:3000/graphs; then
-              echo "Bundle serves /graphs"
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/dashboard; then
+              echo "Bundle serves /dashboard"
               exit 0
             fi
             sleep 1
           done
-          echo "Bundle failed to serve /graphs within 30s" >&2
+          echo "Bundle failed to serve /dashboard within 30s" >&2
           exit 1
 
       # Model the whole path a Windows user ends up with: an ordinary destination such as

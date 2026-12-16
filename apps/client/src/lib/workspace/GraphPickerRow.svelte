@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * A folder graph's card on the Graphs page: a folder on this computer, or the demo. Open
+     * A folder graph's card on the Dashboard: a folder on this computer, or the demo. Open
      * is its one primary action; the name beside it is a label, not a second way in. Synced graphs
      * have a card of their own (SyncedGraphRow). A coloured graph's band takes its colour (graph-card.ts).
      */

@@ -38,7 +38,7 @@ export function workspaceAccessLoss(
 export interface AccessLossNotice {
     title: string
     body: string
-    /** The way back in, when there is one; "Back to graphs" is always offered beside it. */
+    /** The way back in, when there is one; "Back to Dashboard" is always offered beside it. */
     primary?: { label: string; href: string; signIn?: boolean }
     /** Offer to download the changes that will not be sent. */
     canDownload: boolean

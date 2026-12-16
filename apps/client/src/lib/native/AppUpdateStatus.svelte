@@ -1,5 +1,5 @@
 <script lang="ts">
-    /** The Native App's version and its updates, on the Graphs page's This Device tab. */
+    /** The Native App's version and its updates, on the Dashboard's This Device tab. */
     import { nativeAppVersion } from "./bridge.js";
     import { updateWords } from "./update-words.js";
     import { appUpdates } from "./updates.svelte.js";

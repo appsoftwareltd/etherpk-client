@@ -1,18 +1,20 @@
 /**
- * The Graphs page's Agents tab (ADR 0147): which graphs its picker lists, which one it starts on,
+ * The Dashboard's Agents tab (ADR 0147): which graphs its picker lists, which one it starts on,
  * and what the shared Agents tab (`AgentsMcpTab.svelte`) is given for the graph chosen. The tab a
  * graph's own Settings shows is the same component, so the page only decides what it is about.
  *
  * Plain data in and out. The page gathers what its servers and its registry know, and passes the
  * actions (sign in, unlock) as callbacks named by the server they act on.
  */
+import type { AccessTokenRecord } from '#lib/sync/sync-api.js'
 import type { AgentsBlocked, AgentsSignIn, AgentsTabProps } from '#lib/sync/ui/agents-tab.js'
 import type { ServerAuthState } from './graph-picker-helpers'
 
 /** One Sync Server the device holds, with its graphs as the Graphs tab lists them. */
 export interface AgentsPickerServer {
     origin: string
-    host: string
+    /** The server as copy names it (`syncServerName`). */
+    name: string
     kind: 'managed' | 'custom'
     /** The address the Headless Client's commands name. */
     serverBaseUrl: string
@@ -55,7 +57,7 @@ const SERVER_PREFIX = 'server:'
 export function agentsGraphChoices(servers: readonly AgentsPickerServer[], locals: readonly AgentsPickerLocal[]): AgentsGraphChoice[] {
     return [
         ...servers.flatMap((server) => {
-            const group = `Synced Graphs on ${server.host}`
+            const group = `Synced Graphs on ${server.name}`
             if (server.authState === 'signed-out') return [{ value: `${SERVER_PREFIX}${server.origin}`, label: 'Signed out', group }]
             return server.rows.map((row) => ({ value: row.id, label: row.label, group }))
         }),
@@ -120,6 +122,10 @@ export interface AgentsTabContext {
         connect(): void
         /** Ask a managed server for an Agent Setup Code. */
         createSetupCode(origin: string): Promise<{ code: string; expiresAt: string }>
+        /** Ask a managed server for the account's tokens that still work. */
+        listAccessTokens(origin: string): Promise<AccessTokenRecord[]>
+        /** Revoke one of them on a managed server. */
+        revokeAccessToken(origin: string, id: string): Promise<void>
     }
 }
 
@@ -129,6 +135,13 @@ function signInTo(server: AgentsPickerServer, context: AgentsTabContext): Agents
         headlessClient: context.headlessClient,
         // The managed sign-in makes the code. A custom server's access token may not (ADR 0132).
         createSetupCode: server.kind === 'managed' ? () => context.actions.createSetupCode(server.origin) : null,
+        // The same rule: a token may not list or revoke tokens, so a custom server's own page does.
+        agentTokens: server.kind === 'managed'
+            ? {
+                  list: () => context.actions.listAccessTokens(server.origin),
+                  revoke: (id) => context.actions.revokeAccessToken(server.origin, id),
+              }
+            : null,
     }
 }
 
@@ -152,8 +165,8 @@ export function agentsTabPropsFor(value: string, context: AgentsTabContext): Age
             kind: 'blocked',
             reason:
                 server.kind === 'managed'
-                    ? `You are signed out of ${server.host}, so its synced graphs are hidden. Sign in to see the commands for them.`
-                    : `${server.host} did not accept this device's access token, so its synced graphs are hidden. Add a new token to see the commands for them.`,
+                    ? `You are signed out of ${server.name}, so its synced graphs are hidden. Sign in to see the commands for them.`
+                    : `${server.name} did not accept this device's access token, so its synced graphs are hidden. Add a new token to see the commands for them.`,
             step: signedOutStep(server, context),
         }
     }
@@ -163,7 +176,7 @@ export function agentsTabPropsFor(value: string, context: AgentsTabContext): Age
         if (server.keysLocked) {
             return {
                 kind: 'blocked',
-                reason: `Encryption Keys for ${server.host} are locked on this device. Unlock them to see the commands for this graph.`,
+                reason: `Encryption Keys for ${server.name} are locked on this device. Unlock them to see the commands for this graph.`,
                 step: { label: 'Unlock Encryption Keys', run: () => context.actions.unlock(server.origin) },
             }
         }
@@ -199,8 +212,8 @@ export function agentsTabPropsWithoutGraph(server: AgentsPickerServer | null, co
             blocked: {
                 reason:
                     server.kind === 'managed'
-                        ? `You are signed out of ${server.host}. Sign in to log an agent in to it.`
-                        : `${server.host} did not accept this device's access token. Add a new token to log an agent in to it.`,
+                        ? `You are signed out of ${server.name}. Sign in to log an agent in to it.`
+                        : `${server.name} did not accept this device's access token. Add a new token to log an agent in to it.`,
                 step: signedOutStep(server, context),
             },
         }

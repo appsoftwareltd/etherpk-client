@@ -1,5 +1,5 @@
 /**
- * What the Graphs page knows about one Sync Server this device holds a connection to
+ * What the Dashboard knows about one Sync Server this device holds a connection to
  * (ADR 0111): the account signed in there, its plan, whether its vault exists and is unlocked here,
  * its graphs and its pending invites. The page keeps one per connection and shows them all at
  * once, the Graphs tab as a group per server and the Sync tab as a sub-tab per server, so nothing
@@ -24,7 +24,8 @@ import { SyncApiError, type OwnedStorageTotals, type SyncApi } from '#lib/sync/s
 import { clearSyncAccount, setSyncAccount } from '#lib/sync/account-scope.js'
 import { DevicePasscodeLockedError } from '#lib/sync/device-passcode.js'
 import { syncApiFor, type ResolvedSyncConnection } from '#lib/sync/sync-connection.js'
-import { serverHost } from '#lib/sync/sync-connections.js'
+import { syncServerName } from '#lib/sync/sync-connection.js'
+import { syncPanelKey } from '#lib/sync/sync-connections.js'
 import { getVaultWrapKey, lockVault, setVaultWrapKey, unlockWithStoredRecoveryCode, type StoredUnlockOutcome } from '#lib/sync/vault-session.js'
 import { storeRules } from '#lib/native/store-rules.js'
 import { serverPlanGate, type ServerAuthState, type SyncedGraphView } from './graph-picker-helpers'
@@ -42,7 +43,10 @@ export function refusedCredential(error: unknown): boolean {
 export class SyncServerView {
     readonly connection: ResolvedSyncConnection
     readonly origin: string
-    readonly host: string
+    /** The server as copy names it: "Sync+" for Managed Sync, its host for any other. */
+    readonly name: string
+    /** The server's sub-tab in the Sync tab's address (`&server=`). */
+    readonly panelKey: string
     readonly api: SyncApi
 
     authState = $state<ServerAuthState>('checking')
@@ -113,7 +117,7 @@ export class SyncServerView {
         serverPlanGate({
             authState: this.authState,
             kind: this.connection.kind,
-            host: this.host,
+            name: this.name,
             account: this.account,
             planNotice: this.planNotice,
             shownPlanNotice: this.shownPlanNotice,
@@ -132,7 +136,8 @@ export class SyncServerView {
     constructor(connection: ResolvedSyncConnection, api: SyncApi = syncApiFor(connection)) {
         this.connection = connection
         this.origin = connection.origin
-        this.host = serverHost(connection.origin)
+        this.name = syncServerName(connection.origin)
+        this.panelKey = syncPanelKey(connection.origin)
         this.api = api
         this.vaultUnlocked = getVaultWrapKey(this.origin) !== null
     }

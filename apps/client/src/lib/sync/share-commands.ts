@@ -1,6 +1,6 @@
 /**
  * **Share this graph**: the [[Owner]] of a synced graph invites a [[Player]] from inside it, as
- * well as from the graph's card on the Graphs page. A Command, a row of every tab's menu and a
+ * well as from the graph's card on the Dashboard. A Command, a row of every tab's menu and a
  * row of the Command Menu, all opening the same invite dialog.
  *
  * The rows are left out, not greyed, for anybody who cannot share: a graph in a folder has

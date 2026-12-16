@@ -1,6 +1,6 @@
 /**
  * The files the device handed to EtherPK to show on their own, as [[Single File]]s: from the file
- * manager (the manifest's `file_handlers`, or a Native App's launch), or dropped on the Graphs page.
+ * manager (the manifest's `file_handlers`, or a Native App's launch), or dropped on the Dashboard.
  * Kept from the moment they arrive until `/open-file` takes them, and while it shows them. Files
  * opened together are its tabs (ADR 0234).
  *

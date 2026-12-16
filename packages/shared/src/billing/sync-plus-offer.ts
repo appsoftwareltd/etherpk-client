@@ -1,6 +1,6 @@
 /**
  * The offer a Free account sees wherever it meets Sync+: the Sync Server's dashboard, the
- * Client's Graphs page (the Synced graphs group and the Sync tab) and Corporate's Billing page.
+ * Client's Dashboard (the Synced graphs group and the Sync tab) and Corporate's Billing page.
  * One sentence and one look on every origin. `SyncPlusOffer.svelte` renders it. The dashboard
  * keeps its own notice box, a live region that stays in place from "Confirming your plan" to the
  * answer so the answer is read out once, and styles it with this same panel class. The offer's

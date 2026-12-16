@@ -26,7 +26,7 @@ export const load: PageServerLoad = ({ url, setHeaders }) => {
     setHeaders({ 'cache-control': 'no-store' })
     const reason = url.searchParams.get('reason') ?? ''
     // The return path came through the address bar, so it is validated like any other: a path on
-    // this Client, or the Graphs page.
+    // this Client, or the Dashboard.
     const returnPath = sanitiseClientReturnPath(url.searchParams.get('redirect'), 'interactive')
     return {
         title: 'Sign-in did not finish',

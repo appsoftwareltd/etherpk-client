@@ -142,7 +142,7 @@ describe('sign-in transactions', () => {
         state: `state-${n}`,
         nonce: 'nonce',
         codeVerifier: 'verifier',
-        returnPath: '/graphs',
+        returnPath: '/dashboard',
         createdAt: Date.now() - (10 - n) * 1000,
         interaction: 'interactive',
     })

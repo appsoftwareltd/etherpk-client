@@ -2,7 +2,7 @@
     /**
      * The sections switched-on extensions add to one of the Client's settings tabs (ADR 0134,
      * amended 2026-10-15 and 2026-10-17), each mounted into an element of its own with a context
-     * that belongs to the person. Used with no graph open (the Graphs page) and inside a graph's
+     * that belongs to the person. Used with no graph open (the Dashboard) and inside a graph's
      * settings alike: given the open graph's extension host, it draws the sections of the loaded
      * extensions running there as well as the compiled-in ones'. With `extensionId`, it draws one
      * extension's sections, under that extension's entry in Extensions. Draws nothing when no

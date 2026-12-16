@@ -32,12 +32,12 @@ class InstalledBuildTest {
         for (path in listOf("/", "/_app/env.js", "/nowhere", "/__etherpk-ebook/reader.html")) {
             assertTrue(path, serve(path, navigation = true).headers["Content-Security-Policy"]!!.startsWith("default-src"))
         }
-        assertEquals("default-src 'self'", serve("/graphs", navigation = true).headers["Content-Security-Policy"])
+        assertEquals("default-src 'self'", serve("/dashboard", navigation = true).headers["Content-Security-Policy"])
         assertEquals("default-src 'none'", serve("/__etherpk-ebook/reader.html", navigation = true).headers["Content-Security-Policy"])
     }
 
     @Test fun aNavigationToAnAppAddressGetsTheShell() {
-        for (path in listOf("/", "/graphs", "/graph/folder/Notes/d/Garden", "/graph/folder/Notes/d/Release%201.2", "/graph/folder/a/d/100%25", "/share", "/extension-sign-in", "//")) {
+        for (path in listOf("/", "/dashboard", "/graph/folder/Notes/d/Garden", "/graph/folder/Notes/d/Release%201.2", "/graph/folder/a/d/100%25", "/share", "/extension-sign-in", "//")) {
             val served = serve(path, navigation = true)
             assertEquals(path, 200, served.status)
             assertEquals("<p>shell</p>", body(served))
@@ -76,7 +76,7 @@ class InstalledBuildTest {
     }
 
     @Test fun whatIsNotThereIsA404AndNeverTheShell() {
-        for (path in listOf("/graphs", "/missing.js", "/api/v1/x")) assertEquals(path, 404, serve(path).status)
+        for (path in listOf("/dashboard", "/missing.js", "/api/v1/x")) assertEquals(path, 404, serve(path).status)
         for (path in listOf("/_app/missing.js", "/api/v1/x", "/auth/login", "/extensions/a/b.js", "/__native/bytes/x", "/demo-graph/x.md", "/favicon.png", "/%zz")) {
             assertEquals(path, 404, serve(path, navigation = true).status)
         }
@@ -102,7 +102,7 @@ class InstalledBuildTest {
     }
 
     @Test fun addressesOfTheAppAndOfOthers() {
-        assertTrue(isAppUrl("https://installed.app.etherpk.com/graphs?a=[b]#c d"))
+        assertTrue(isAppUrl("https://installed.app.etherpk.com/dashboard?a=[b]#c d"))
         for (url in listOf("http://installed.app.etherpk.com/", "https://installed.app.etherpk.com:8443/", "https://installed.app.etherpk.com.example/", "https://a@installed.app.etherpk.com/", "https://example.com/", "javascript:1", "")) assertFalse(url, isAppUrl(url))
         assertEquals("/graph/a?b#c", addressWithin("https://installed.app.etherpk.com/graph/a?b#c"))
         assertEquals("/", addressWithin("https://installed.app.etherpk.com"))

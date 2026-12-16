@@ -42,7 +42,7 @@ describe('an etherpk: link', () => {
     ])('%s opens %s', (link, address) => expect(linkAddress(link)).toBe(address))
 
     it.each([
-        'etherpk:', 'etherpk:/', 'etherpk:/graphs', 'etherpk:/share?text=x', 'etherpk:/open-file', 'etherpk:/auth/login', 'etherpk:/demo',
+        'etherpk:', 'etherpk:/', 'etherpk:/dashboard', 'etherpk:/share?text=x', 'etherpk:/open-file', 'etherpk:/auth/login', 'etherpk:/demo',
         'etherpk:/extension-sign-in?code=x', 'etherpk:/graph', 'etherpk:////example.com/graph/sync/abc', 'etherpk:/graph/sync/../../auth/login',
         'etherpk:\\\\example.com/graph/sync/a', 'https://example.com/graph/sync/abc', 'javascript:alert(1)', 'notetherpk:/graph/sync/abc',
     ])('%s opens nothing', (link) => expect(linkAddress(link)).toBeNull())
@@ -156,7 +156,7 @@ describe('launches', () => {
         native.launch({ kind: 'folder', folder: native.grantFolder('Notes') })
         native.launch({ kind: 'link', url: 'etherpk:/graph/sync/abc' })
         expect(await listenForLaunches(bridge, handlers).first).toBe(true)
-        expect(did).toEqual(['say That folder could not be opened. Use New / Open Folder Graph or Open Plain Folder on the Graphs page.', 'goto /graph/sync/abc'])
+        expect(did).toEqual(['say That folder could not be opened. Use the Folder button on the Dashboard instead.', 'goto /graph/sync/abc'])
         vi.restoreAllMocks()
     })
 })

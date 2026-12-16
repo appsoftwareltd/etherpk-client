@@ -13,7 +13,7 @@
 <script lang="ts">
     /**
      * The graphs on this device, listed under the header's Graphs link, in the groups and the Graph
-     * Order the Graphs page shows them in, each group under a label.
+     * Order the Dashboard shows them in, each group under a label.
      *
      * Only the Client can render this: the registry is IndexedDB on this origin, so no other
      * application could enumerate it however the header is shared. `listGraphs` already hides
@@ -56,7 +56,7 @@
     import { plainSession } from "#lib/plain/plain-session.svelte.js";
     import { createIdbGraphRegistry, type GraphGroup, type GraphRecord } from "#lib/storage/index.js";
     import { iconSvg } from "#lib/surface/icons.js";
-    import { serverHost } from "#lib/sync/sync-connections.js";
+    import { syncServerName } from "#lib/sync/sync-connection.js";
     import { chosenGraphState } from "#lib/workspace/chosen-graph.js";
     import { graphAccentFor } from "#lib/workspace/graph-accent.svelte.js";
     import { graphGroups } from "#lib/workspace/graph-order-state.js";
@@ -128,7 +128,7 @@
     function labelOf(group: GraphGroup): string {
         if (group.origin === null) return "Folder Graphs";
         const servers = groups.filter((other) => other.origin !== null).length;
-        return servers > 1 ? `Synced Graphs on ${serverHost(group.origin)}` : "Synced Graphs";
+        return servers > 1 ? `Synced Graphs on ${syncServerName(group.origin)}` : "Synced Graphs";
     }
 
     onMount(() => {
@@ -233,7 +233,7 @@
     {/if}
 </div>
 <hr class="gk-menu-separator separator separator--above-row" />
-<a href="/graphs" class="gk-menu-item">All Graphs</a>
+<a href="/dashboard" class="gk-menu-item">All Graphs</a>
 {/if}
 
 <style>

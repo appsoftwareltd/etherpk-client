@@ -24,7 +24,7 @@ describe('blockLinkAddress in a Native App', () => {
 
     it('is still none outside a graph', () => {
         state.installed = true
-        expect(blockLinkAddress(link, { origin: 'app://etherpk', pathname: '/graphs' })).toBeNull()
+        expect(blockLinkAddress(link, { origin: 'app://etherpk', pathname: '/dashboard' })).toBeNull()
     })
 })
 
@@ -34,6 +34,6 @@ describe('blockLinkAddress in a browser', () => {
         expect(blockLinkAddress(link, { origin: 'https://client.example', pathname: '/graph/sync/abc/d/Kitchen' })).toBe(
             'https://client.example/graph/sync/abc/d/Garden#block=2-abcdef012345',
         )
-        expect(blockLinkAddress(link, { origin: 'https://client.example', pathname: '/graphs' })).toBeNull()
+        expect(blockLinkAddress(link, { origin: 'https://client.example', pathname: '/dashboard' })).toBeNull()
     })
 })

@@ -22,7 +22,7 @@ const NEXT_STEP = 'Try again, and reload the page if it keeps happening.'
 export function describeFolderOpenFailure(error: unknown, installed = isNativeApp()): string {
     return describeOpenFailure(error, installed, {
         opening: OPENING,
-        notFound: 'Its folder could not be found on disk: it may have been moved, renamed, or deleted. Forget the graph on the Graphs page (your files are untouched) and use New / Open Folder Graph to pick it again.',
+        notFound: 'Its folder could not be found on disk: it may have been moved, renamed, or deleted. Forget the graph on the Dashboard (your files are untouched) and use New / Open Folder Graph to pick it again.',
         refused: installed ? NO_PERMISSION_INSTALLED : NO_PERMISSION,
         next: NEXT_STEP,
     })

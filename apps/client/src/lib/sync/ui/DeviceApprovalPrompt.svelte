@@ -24,7 +24,7 @@
         listSyncConnections,
         readApproverExchange,
         rejectDeviceApproval,
-        serverHost,
+        syncServerName,
         setVaultWrapKey,
         SyncApiError,
         SYNC_CONNECTIONS_CHANGED_EVENT,
@@ -245,7 +245,7 @@
         // Untracked: the tick reads the prompt's state, which must not restart this timer.
         untrack(() => void tick());
         const timer = setInterval(() => void tick(), ACTIVE_POLL_MS);
-        // Same-tab connection changes (the Graphs page saving a new token) end a refusal too.
+        // Same-tab connection changes (the Dashboard saving a new token) end a refusal too.
         window.addEventListener(SYNC_CONNECTIONS_CHANGED_EVENT, connectionChanged);
         return () => {
             clearInterval(timer);
@@ -320,13 +320,13 @@
                 {#if stage.kind === "taken"}
                     <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="device-approval-taken">
                         A device signed in to your account on
-                        <span class="font-medium text-neutral-950 dark:text-neutral-100">{serverHost(current?.origin ?? "")}</span>
+                        <span class="font-medium text-neutral-950 dark:text-neutral-100">{syncServerName(current?.origin ?? "")}</span>
                         asked for your Encryption Keys, and another of your devices is already handling the request.
                     </p>
                 {:else}
                     <p class="text-sm text-neutral-600 dark:text-neutral-400">
                         A device signed in to your account on
-                        <span class="font-medium text-neutral-950 dark:text-neutral-100" data-testid="device-approval-server">{serverHost(current?.origin ?? "")}</span>
+                        <span class="font-medium text-neutral-950 dark:text-neutral-100" data-testid="device-approval-server">{syncServerName(current?.origin ?? "")}</span>
                         is asking for your Encryption Keys there.
                         {#if stage.kind === "offered"}
                             If you are setting that device up right now, select <strong>Show the code</strong>

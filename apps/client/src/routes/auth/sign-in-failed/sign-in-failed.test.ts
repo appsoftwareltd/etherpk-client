@@ -31,9 +31,9 @@ describe('/auth/sign-in-failed', () => {
 
     it('never sends the user off the Client, whatever the link carries', () => {
         expect(visit('?reason=busy&redirect=%2F%2Fevil.example%2F').data.signInHref)
-            .toBe('/auth/login?redirect=%2Fgraphs%3Fmanaged%3Dconnected')
+            .toBe('/auth/login?redirect=%2Fdashboard%3Fmanaged%3Dconnected')
         expect(visit('?reason=busy&redirect=https%3A%2F%2Fevil.example').data.signInHref)
-            .toBe('/auth/login?redirect=%2Fgraphs%3Fmanaged%3Dconnected')
+            .toBe('/auth/login?redirect=%2Fdashboard%3Fmanaged%3Dconnected')
     })
 
     it('still helps for a reason it does not know, and is never cached', () => {

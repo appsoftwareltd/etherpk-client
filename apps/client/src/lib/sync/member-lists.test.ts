@@ -212,7 +212,7 @@ describe('refusingBookmarksPersist: bookmarks on a synced graph opened without a
         setBookmarks([], refusingBookmarksPersist(BOOKMARKS_NEED_MEMBER_KEY))
         await expect(addBookmark('Garden', { line: 0, text: 'water the beans' })).rejects.toThrow(BOOKMARKS_NEED_MEMBER_KEY)
         expect(BOOKMARKS_NEED_MEMBER_KEY).toBe(
-            'Bookmarks need this device to know your account on the sync server. Sign in again from the Graphs page.',
+            'Bookmarks need this device to know your account on the sync server. Sign in again from the Dashboard.',
         )
         resetBookmarks()
     })

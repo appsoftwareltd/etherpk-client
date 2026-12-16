@@ -274,7 +274,7 @@ describe('the Graph Kanban', () => {
         expect(listCommandMenuItems(setup(false).contributions, editing).map((item) => item.title)).toContain('Graph Kanban')
     })
 
-    it('is an Explorer button with help text, before the Graph Map, on either layout', async () => {
+    it('is an Activity Bar shortcut, before the Graph Map, on either layout', async () => {
         // Read from the registry as the Sidebar reads it, `when` and all.
         const sidebarButtons = (contributions: ReturnType<typeof setup>['contributions']) =>
             contributions

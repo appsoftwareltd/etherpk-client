@@ -1,5 +1,5 @@
 /**
- * What the Plain Folders section of the Graphs page shows (`ui/PlainFoldersSection.svelte`).
+ * What the Plain Folders section of the Dashboard shows (`ui/PlainFoldersSection.svelte`).
  *
  * The section is there before a folder has been opened, so a person can learn that EtherPK opens
  * one. It is left out only where it could offer nothing: the browser cannot open a folder and holds

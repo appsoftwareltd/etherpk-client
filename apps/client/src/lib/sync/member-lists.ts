@@ -139,7 +139,7 @@ export function ownerRoleFromListing(
 
 /** Why a synced graph opened without a member key cannot keep bookmarks. */
 export const BOOKMARKS_NEED_MEMBER_KEY =
-    'Bookmarks need this device to know your account on the sync server. Sign in again from the Graphs page.'
+    'Bookmarks need this device to know your account on the sync server. Sign in again from the Dashboard.'
 
 /**
  * A bookmarks persist that refuses every write with `reason`. `bookmarks.ts` then rolls the

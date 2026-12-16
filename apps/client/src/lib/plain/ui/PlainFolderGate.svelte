@@ -143,7 +143,7 @@
                 <button type="button" class="gk-button gk-button--primary" data-testid="plain-folder-grant" aria-disabled={granting} aria-busy={granting} onclick={() => grant(folder)}>
                     {granting ? 'Waiting for the browser…' : 'Grant access'}
                 </button>
-                <a class="gk-button" href="/graphs">Back to graphs</a>
+                <a class="gk-button" href="/dashboard">Back to Dashboard</a>
             </div>
         {:else if gate.kind === 'lost'}
             {@const folder = gate.folder}
@@ -156,7 +156,7 @@
                 <button type="button" class="gk-button gk-button--primary" data-testid="plain-folder-rechoose" aria-disabled={granting} aria-busy={granting} onclick={() => rechoose(folder)}>
                     {granting ? 'Waiting for the folder…' : 'Choose folder…'}
                 </button>
-                <a class="gk-button" href="/graphs">Back to graphs</a>
+                <a class="gk-button" href="/dashboard">Back to Dashboard</a>
             </div>
         {:else if gate.kind === 'choose'}
             <!-- As many folders as are listed, each by when it was added: all that tells apart folders with one name. -->
@@ -169,11 +169,11 @@
                 {/each}
             </div>
         {:else if gate.kind === 'not-held'}
-            <p data-testid="plain-folder-not-held">{THIS_PLACE_START} has no Plain Folder named “{name}”. Open the folder from the Graphs page to add it.</p>
-            <div class="actions"><a class="gk-button gk-button--primary" href="/graphs">Go to graphs</a></div>
+            <p data-testid="plain-folder-not-held">{THIS_PLACE_START} has no Plain Folder named “{name}”. Open the folder from the Dashboard to add it.</p>
+            <div class="actions"><a class="gk-button gk-button--primary" href="/dashboard">Go to Dashboard</a></div>
         {:else}
             <p role="alert">Could not read this device’s folders: {gate.message}</p>
-            <div class="actions"><a class="gk-button" href="/graphs">Back to graphs</a></div>
+            <div class="actions"><a class="gk-button" href="/dashboard">Back to Dashboard</a></div>
         {/if}
     </div>
 {/if}

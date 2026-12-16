@@ -1,6 +1,6 @@
 /**
  * Where a sign-in started from the header ends (`signInReturnPath`), over any address on the
- * Client: the home page, which only says what EtherPK is, goes on to the Graphs page, and every other
+ * Client: the home page, which only says what EtherPK is, goes on to the Dashboard, and every other
  * page comes back to itself, query included, so a document someone was about to open is not lost.
  *
  * Fixed seeds keep the suite deterministic in CI. To hunt for new counterexamples, run with
@@ -29,17 +29,17 @@ describe('where a sign-in from the header ends', () => {
             fc.property(path, query, (pathname, search) => {
                 const here = new URL(`https://app.example.com${pathname}${search}`)
                 const end = signInReturnPath(here)
-                if (SIGNED_OUT_PAGES.includes(here.pathname.replace(/\/$/, ''))) expect(end).toBe('/graphs?managed=connected')
+                if (SIGNED_OUT_PAGES.includes(here.pathname.replace(/\/$/, ''))) expect(end).toBe('/dashboard?managed=connected')
                 else expect(end).toBe(currentReturnPath(here))
             }),
             fuzz(500),
         )
     })
 
-    it('ends on the Graphs page from the home page, whatever its query', () => {
+    it('ends on the Dashboard from the home page, whatever its query', () => {
         fc.assert(
             fc.property(fc.constantFrom(...SIGNED_OUT_PAGES), query, (pathname, search) => {
-                expect(signInReturnPath(new URL(`https://app.example.com${pathname}${search}`))).toBe('/graphs?managed=connected')
+                expect(signInReturnPath(new URL(`https://app.example.com${pathname}${search}`))).toBe('/dashboard?managed=connected')
             }),
             fuzz(100),
         )

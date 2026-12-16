@@ -39,7 +39,7 @@ describe('the Installed Build', () => {
         expect(await header('/_app/env.js', 'cache-control')).toBe('no-cache')
     })
     it('answers a navigation to the Client’s addresses with the shell and its policy', async () => {
-        for (const path of ['/', '/graphs', '/graph/folder/Notes/d/My%20Page', '/share?text=x', '/graph/sync/1/d/v1.2', '/folder/Recipes/f/soup.md', '/g/1/d/a.js']) {
+        for (const path of ['/', '/dashboard', '/graph/folder/Notes/d/My%20Page', '/share?text=x', '/graph/sync/1/d/v1.2', '/folder/Recipes/f/soup.md', '/g/1/d/a.js']) {
             const answer = await ask(path, true)
             expect([path, answer.status, await answer.text()]).toEqual([path, 200, '<p>shell'])
             expect(answer.headers.get('content-security-policy')).toBe("default-src 'self'")
@@ -49,11 +49,11 @@ describe('the Installed Build', () => {
         expect(await header('/__etherpk-ebook/reader.html', 'content-security-policy', true)).toBe("default-src 'none'")
     })
     it('answers 404 to what is not there, and never with the shell', async () => {
-        for (const [path, navigation] of [['/graphs', false], ['/missing.js', false], ['/_app/missing.js', true], ['/api/extensions/directory', true], ['/auth/login', true], ['/__etherpk-preview/1/', true], ['/_app/immutable/a.js.map', false], ['/csp.txt', false], ['/__etherpk-ebook/reader.html.csp.txt', false], ['/%E0%A4', true]] as const) {
+        for (const [path, navigation] of [['/dashboard', false], ['/missing.js', false], ['/_app/missing.js', true], ['/api/extensions/directory', true], ['/auth/login', true], ['/__etherpk-preview/1/', true], ['/_app/immutable/a.js.map', false], ['/csp.txt', false], ['/__etherpk-ebook/reader.html.csp.txt', false], ['/%E0%A4', true]] as const) {
             expect([path, (await ask(path, navigation)).status]).toEqual([path, 404])
         }
         // A method that writes is refused as Android refuses it, with the answer every shell gives (installedAnswer).
-        expect((await ask('/graphs', true, 'POST')).status).toBe(405)
+        expect((await ask('/dashboard', true, 'POST')).status).toBe(405)
     })
     it('property: nothing outside the build is ever answered', async () => {
         const part = fc.constantFrom('..', '%2e%2e', '%2E.', '/', '%2f', '%5c', '\\', 'etherpk-outside.txt', 'sub', 'index.html', '%00', '.')

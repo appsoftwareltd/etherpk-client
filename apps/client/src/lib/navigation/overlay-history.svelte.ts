@@ -1,7 +1,7 @@
 /**
  * `overlay-history.ts` wired to the browser: the shared dialog stack, SvelteKit's shallow entries
  * and the Client's queue of history writes. Called once, from the root layout, so Back closes the
- * overlay on top on every page of the Client: a graph, a Plain Folder, the Graphs page.
+ * overlay on top on every page of the Client: a graph, a Plain Folder, the Dashboard.
  */
 import { beforeNavigate, goto } from '$app/navigation'
 import { page } from '$app/state'

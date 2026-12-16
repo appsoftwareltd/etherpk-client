@@ -229,7 +229,7 @@ export interface FramedCommandMenuItem extends Omit<CommandMenuItem, 'detail' | 
 }
 
 /**
- * An Explorer button of an extension in frames: its condition is declared as text.
+ * An Activity Bar shortcut of an extension in frames: its condition is declared as text.
  *
  * @public
  */

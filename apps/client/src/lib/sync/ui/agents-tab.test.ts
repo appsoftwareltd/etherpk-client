@@ -122,7 +122,7 @@ describe('a pinned Headless Client', () => {
         expect(registerFolderCommand('codex', '/n', pinned, 'n')).toBe('codex mcp add etherpk-n -- npx @appsoftwareltd/etherpk-mcp@0.8.1 serve --folder /n')
         expect(semanticSetupCommand(pinned)).toBe('npx @appsoftwareltd/etherpk-mcp@0.8.1 semantic setup')
         expect(diagramsSetupCommand(pinned)).toBe('npx @appsoftwareltd/etherpk-mcp@0.8.1 diagrams setup')
-        expect(publishCommand({ kind: 'synced', graphId: 'g-1', graphName: null, serverBaseUrl: 'https://s', headlessClient: pinned, createSetupCode: noSetupCode }))
+        expect(publishCommand({ kind: 'synced', graphId: 'g-1', graphName: null, serverBaseUrl: 'https://s', headlessClient: pinned, createSetupCode: noSetupCode, agentTokens: null }))
             .toBe('npx @appsoftwareltd/etherpk-mcp@0.8.1 publish --sync-server https://s --graph g-1 --publication <publication> --out <folder>')
     })
 })
@@ -131,7 +131,7 @@ describe('the optional setups and the publish command', () => {
     it('spell the setups once per computer and the publish command for this graph', () => {
         expect(semanticSetupCommand(LATEST)).toBe('npx @appsoftwareltd/etherpk-mcp semantic setup')
         expect(diagramsSetupCommand(LATEST)).toBe('npx @appsoftwareltd/etherpk-mcp diagrams setup')
-        expect(publishCommand({ kind: 'synced', graphId: 'g-1', graphName: null, serverBaseUrl: 'https://sync.example.com/', headlessClient: LATEST, createSetupCode: noSetupCode })).toBe(
+        expect(publishCommand({ kind: 'synced', graphId: 'g-1', graphName: null, serverBaseUrl: 'https://sync.example.com/', headlessClient: LATEST, createSetupCode: noSetupCode, agentTokens: null })).toBe(
             'npx @appsoftwareltd/etherpk-mcp publish --sync-server https://sync.example.com --graph g-1 --publication <publication> --out <folder>',
         )
         expect(publishCommand({ kind: 'folder', folderName: 'Notes', folderPath: '/home/me/My Notes', headlessClient: LATEST })).toBe(
@@ -180,7 +180,7 @@ describe('removing an agent\'s access', () => {
 // options set on the command line to this graph. A Client pinned to its own release offers none:
 // the plugin always runs the Headless Client npm has as latest.
 describe('the Claude Code plugin', () => {
-    const synced = { kind: 'synced', graphId: 'g-1', graphName: 'Home', serverBaseUrl: 'https://sync.example.test/', headlessClient: LATEST, createSetupCode: noSetupCode } as const
+    const synced = { kind: 'synced', graphId: 'g-1', graphName: 'Home', serverBaseUrl: 'https://sync.example.test/', headlessClient: LATEST, createSetupCode: noSetupCode, agentTokens: null } as const
     const folder = { kind: 'folder', folderName: 'Field Notes', folderPath: '/home/me/Field Notes', headlessClient: LATEST } as const
 
     it('installs with this synced graph and its Sync Server set', () => {

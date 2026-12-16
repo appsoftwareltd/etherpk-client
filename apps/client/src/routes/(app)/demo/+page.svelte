@@ -111,14 +111,14 @@
         </p>
         <div class="flex flex-wrap justify-center gap-2">
             <button type="button" data-testid="demo-retry" onclick={() => void run(phase.kind === "held" && phase.reset)} class="gk-button gk-button--primary">Try again</button>
-            <a href="/graphs" class="gk-button">Go to graphs</a>
+            <a href="/dashboard" class="gk-button">Go to Dashboard</a>
         </div>
     {:else}
         <h1 class="text-lg font-semibold text-neutral-950 dark:text-white">The demo could not be prepared</h1>
         <p class="max-w-md text-sm text-red-600" data-testid="demo-error">{phase.message}</p>
         <div class="flex flex-wrap justify-center gap-2">
             <button type="button" data-testid="demo-retry" onclick={() => void run(phase.kind === "error" && phase.reset)} class="gk-button gk-button--primary">Try again</button>
-            <a href="/graphs" class="gk-button">Go to graphs</a>
+            <a href="/dashboard" class="gk-button">Go to Dashboard</a>
         </div>
     {/if}
 </div>

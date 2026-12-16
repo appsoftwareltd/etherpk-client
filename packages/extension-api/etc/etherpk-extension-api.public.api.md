@@ -764,6 +764,7 @@ export interface FrameOptions {
 export interface GraphSidebarButton {
     args?: unknown;
     command: string;
+    // @deprecated
     description?: string;
     icon?: string;
     id: string;

@@ -70,7 +70,7 @@ class ClientAccount {
     async refresh(options: { announce?: boolean } = {}): Promise<void> {
         const generation = ++this.#generation
         const wasAuthenticated = this.state === 'authenticated'
-        // An unreadable stored connection never resolves, so it reads as none: the Graphs page's
+        // An unreadable stored connection never resolves, so it reads as none: the Dashboard's
         // Sync tab replaces it with a validated server and credential.
         const connection = primarySyncConnection()
         this.#showConnections(connection)
@@ -154,7 +154,7 @@ class ClientAccount {
         this.connectionMode = null
         this.serverBaseUrl = null
         this.state = 'disconnected'
-        window.location.href = '/graphs?sync=disconnected'
+        window.location.href = '/dashboard?sync=disconnected'
     }
 
     prepareManagedSignOut(): void {

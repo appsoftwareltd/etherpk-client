@@ -81,7 +81,7 @@ describe('isDemoPath', () => {
         expect(isDemoPath('/demo')).toBe(true)
         expect(isDemoPath(`/graph/browser/${DEMO_GRAPH_ID}`)).toBe(true)
         expect(isDemoPath(`/graph/browser/${DEMO_GRAPH_ID}/d/Garden`)).toBe(true)
-        expect(isDemoPath('/graphs')).toBe(false)
+        expect(isDemoPath('/dashboard')).toBe(false)
         expect(isDemoPath('/graph/browser/other-graph')).toBe(false)
     })
 })

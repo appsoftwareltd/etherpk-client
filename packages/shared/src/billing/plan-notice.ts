@@ -2,7 +2,7 @@ import type { SyncAccountSummary } from '../managed-service'
 import { PLAN_PENDING, PLAN_UNCONFIRMED } from './plan-display'
 
 /**
- * What the Client's Graphs page and the Sync portal's dashboard say about a managed account's plan,
+ * What the Client's Dashboard and the Sync portal's dashboard say about a managed account's plan,
  * beside the plan line:
  *
  * - `payment_failed`: a payment failed and Stripe is retrying; the owner can still write.
@@ -38,7 +38,7 @@ export function syncPlanNotice(account: SyncAccountSummary): SyncPlanNotice {
 }
 
 /**
- * What each plan notice says, in the same sentences on the Client's Graphs page and the Sync
+ * What each plan notice says, in the same sentences on the Client's Dashboard and the Sync
  * portal's dashboard. The offer to a Free account is `SYNC_PLUS_OFFER_TEXT`, one sentence on every
  * origin, Corporate's Billing page included.
  */

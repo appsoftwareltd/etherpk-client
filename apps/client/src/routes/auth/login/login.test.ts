@@ -60,8 +60,8 @@ describe('GET /auth/login', () => {
             '__Host-etherpk-client-sso-checked': '1',
             '__Host-etherpk-client-sso-suppressed': '1',
         }
-        const silent = await login('?redirect=%2Fgraphs&prompt=none', present)
-        const interactive = await login('?redirect=%2Fgraphs', present)
+        const silent = await login('?redirect=%2Fdashboard&prompt=none', present)
+        const interactive = await login('?redirect=%2Fdashboard', present)
 
         expect(silent.values.has('__Host-etherpk-client-sso-checked')).toBe(true)
         expect(interactive.values.has('__Host-etherpk-client-sso-checked')).toBe(false)

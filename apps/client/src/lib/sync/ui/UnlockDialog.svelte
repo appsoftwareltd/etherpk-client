@@ -16,7 +16,7 @@
     import {
         beginDeviceApproval,
         createSyncApiFor,
-        serverHost,
+        syncServerName,
         pollDeviceApproval,
         rejectDeviceApproval,
         setVaultWrapKey,
@@ -55,7 +55,7 @@
     // new dialog. Approve-from-another-device is only offered while the connection is held.
     // svelte-ignore state_referenced_locally
     const origin = serverOrigin;
-    const host = serverHost(origin);
+    const serverName = syncServerName(origin);
     const api = createSyncApiFor(origin);
     // This dialog opens once the Recovery Code the server stores has been tried, where there is
     // one (ADR 0237). When it failed to unlock the device, one line says so, since the person
@@ -198,7 +198,7 @@
         // The code is checked against this account's vault before anything is cached, so the
         // device must be able to reach its Sync Server to fetch it.
         if (!api) {
-            error = `This device is not connected to ${host}, so the Recovery Code cannot be checked. Connect to it in Sync settings, then try again.`;
+            error = `This device is not connected to ${serverName}, so the Recovery Code cannot be checked. Connect to it in Sync settings, then try again.`;
             return;
         }
         busy = true;
@@ -219,11 +219,11 @@
     }
 </script>
 
-<Modal {open} title={`Unlock your Encryption Keys on ${host}`} busy={busy} busyReason="Unlocking…" onclose={close} onsubmit={submit}>
+<Modal {open} title={`Unlock your Encryption Keys on ${serverName}`} busy={busy} busyReason="Unlocking…" onclose={close} onsubmit={submit}>
     {#snippet body()}
         {#if storedCodeProblem}
             <p data-testid="unlock-stored-code-problem" class="text-sm text-neutral-700 dark:text-neutral-200">
-                {storedCodeProblemCopy(storedCodeProblem, host)}
+                {storedCodeProblemCopy(storedCodeProblem, serverName)}
             </p>
         {/if}
         {#if approval || startingApproval}
@@ -273,7 +273,7 @@
             </p>
         {:else}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                Enter the Recovery Code you saved for <span class="font-medium text-neutral-950 dark:text-neutral-100">{host}</span>
+                Enter the Recovery Code you saved for <span class="font-medium text-neutral-950 dark:text-neutral-100">{serverName}</span>
                 to unlock your Encryption Keys on this device. A Recovery Code for another Sync Server does not
                 open them. It never leaves this device and the sync server never sees it.
             </p>

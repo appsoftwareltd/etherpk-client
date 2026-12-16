@@ -2,7 +2,7 @@
     import ClientAccountNavigationMenu from "#lib/components/ClientAccountNavigationMenu.svelte";
     import GraphNavigationMenu from "#lib/components/GraphNavigationMenu.svelte";
     import ThemeToggle from "@appsoftwareltd/etherpk-shared/theme-toggle";
-    import { PUBLIC_DOCS_URL, buildApplicationNavigation, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
+    import { PUBLIC_DOCS_URL, GRAPHS_MENU_LABEL, buildApplicationNavigation, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
     import ApplicationHeader from "@appsoftwareltd/etherpk-shared/application-header";
     import { linkOpening } from "#lib/native/links.js";
     import MarketingFooter from "@appsoftwareltd/etherpk-shared/marketing-footer";
@@ -16,7 +16,8 @@
         signedIn: data.managedSessionAvailable,
         syncServerUrl: data.serverPortalUrl,
         pricingUrl: data.corporatePricingUrl,
-        graphsUrl: "/graphs",
+        graphsUrl: "/dashboard",
+        graphsMenu: true,
     }));
 </script>
 
@@ -53,7 +54,7 @@
         items={navItems}
         actions={headerActions}
         {account}
-        itemMenu={{ label: "Graphs", panel: graphsMenu }}
+        itemMenu={{ label: GRAPHS_MENU_LABEL, panel: graphsMenu }}
         {mobileUtilities}
         brandHref={data.deploymentHomeUrl}
         linkOpening={linkOpening("same-tab")}
@@ -74,8 +75,9 @@
         operatorNotice={data.managedService ? MANAGED_SERVICE_OPERATOR_NOTICE : null}
         links={{
             accountUrl: data.managedSessionAvailable ? data.corporateAccountUrl : null,
-            syncServerUrl: data.serverPortalUrl,
-            graphsUrl: "/graphs",
+            // The managed Sync Server has no pages for a person, so the footer links none.
+            syncServerUrl: data.managedService ? null : data.serverPortalUrl,
+            graphsUrl: "/dashboard",
             pricingUrl: data.corporatePricingUrl,
             docsUrl: PUBLIC_DOCS_URL,
             contactUrl: data.legalLinks.contactUrl,

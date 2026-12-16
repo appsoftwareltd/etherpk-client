@@ -22,7 +22,7 @@
     import { saveBlob } from "#lib/native/save-file.js";
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";
     import { recoveryCodeFileName, recoveryCodeFileText } from "../recovery-code-file";
-    import { serverHost } from "../sync-connections";
+    import { syncServerName } from "../sync-connection";
 
     let {
         code,
@@ -73,12 +73,12 @@
 
     // Both replace a code that still works, so both say "new" and offer a way out.
     const replacing = $derived(arrival !== "first");
-    const host = $derived(serverHost(serverOrigin));
+    const serverName = $derived(syncServerName(serverOrigin));
     const title = $derived(replacing ? "Save your new Recovery Code" : "Save your Recovery Code");
     const acknowledgement = $derived(
         replacing
-            ? `I have saved my new Recovery Code for ${host} somewhere safe.`
-            : `I have saved my Recovery Code for ${host} somewhere safe.`,
+            ? `I have saved my new Recovery Code for ${serverName} somewhere safe.`
+            : `I have saved my Recovery Code for ${serverName} somewhere safe.`,
     );
     // The confirm names the destructive half first: it is the moment the current code (and, on a
     // replace, the current keys) stop working, and a plain "Continue" would hide that.
@@ -132,7 +132,7 @@
     {#snippet body()}
         {#if otherServerHeld}
             <p data-testid="recovery-server" class="text-sm text-neutral-700 dark:text-neutral-200">
-                For your account on <span class="font-semibold text-neutral-950 dark:text-white">{host}</span
+                For your account on <span class="font-semibold text-neutral-950 dark:text-white">{serverName}</span
                 >{#if account}&nbsp;({account}){/if}. It unlocks your Encryption Keys on this Sync Server only. A Recovery Code you
                 saved for another Sync Server stays valid and is not replaced by this one: keep each one.
             </p>

@@ -117,7 +117,7 @@ export async function forgetSyncedState(
 }
 
 /**
- * Forgetting for a Folder graph that is not open, whose settings are open on the Graphs page: its
+ * Forgetting for a Folder graph that is not open, whose settings are open on the Dashboard: its
  * bookmark lists are files. Its Favourites are in the settings the dialog is editing and stay, and
  * one that opens nothing says so.
  */

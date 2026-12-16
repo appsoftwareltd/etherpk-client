@@ -142,12 +142,13 @@ export interface ExtensionCommandBar {
 }
 
 /**
- * Adding buttons to the Explorer's group of action buttons, after Search and today's date.
+ * Adding shortcuts to the Activity Bar, under its Views' icons. Earlier Clients showed them as
+ * buttons in the Explorer too, and the name is kept so that existing extensions work unchanged.
  *
  * @public
  */
 export interface ExtensionGraphSidebar {
-    /** Add a button, its id under the extension's id. */
+    /** Add a shortcut, its id under the extension's id. */
     register(button: GraphSidebarButton): () => void
 }
 
@@ -476,7 +477,7 @@ export interface ExtensionContext {
     readonly contextMenu: ExtensionContextMenu
     /** Adding Command Menu rows. */
     readonly commandMenu: ExtensionCommandMenu
-    /** Adding buttons to the Explorer. */
+    /** Adding shortcuts to the Activity Bar. */
     readonly graphSidebar: ExtensionGraphSidebar
     /**
      * Adding buttons to the phone's Command Bar.
@@ -609,7 +610,7 @@ export interface ExtensionModule {
     /**
      * Sections the extension adds to the Client's settings, which the Client mounts while the
      * extension is switched on: in a graph's Settings and Extensions, and, for an extension that
-     * comes with EtherPK, on the Graphs page with no graph open (see {@link SettingsSection}).
+     * comes with EtherPK, on the Dashboard with no graph open (see {@link SettingsSection}).
      */
     settingsSections?: readonly SettingsSection[]
 }

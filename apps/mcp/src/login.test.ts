@@ -170,7 +170,7 @@ describe('unlockByDeviceApproval', () => {
             createDeviceApproval: async () => ({ id: 'appr-7' }),
             pollDeviceApproval: async () => ({ status: 'rejected' }),
         } as unknown as SyncApi
-        const hint = 'Your Sync Server stores your Recovery Code. To see it, open EtherPK, go to the Sync tab of the Graphs page and select Show Recovery Code.'
+        const hint = 'Your Sync Server stores your Recovery Code. To see it, open EtherPK, open Sync settings and select Show Recovery Code.'
         const saidWith = async (io: { offersRecoveryCode: boolean; recoveryCodeStored: boolean }) => {
             const said: string[] = []
             await expect(unlockByDeviceApproval(api, { say: (l: string) => said.push(l), sleep: async () => {}, codesMatch: () => false, ...io })).rejects.toThrow('rejected')

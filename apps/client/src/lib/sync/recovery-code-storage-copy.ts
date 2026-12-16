@@ -3,7 +3,7 @@
  * screen, Sync settings and the dialog that shows a stored code all say the same thing the same way.
  *
  * `keeper` is who stores the code (`recoveryCodeKeeper`): EtherPK on Managed Sync, the server's
- * host anywhere else. The app says little here on purpose. The user docs page behind
+ * name anywhere else. The app says little here on purpose. The user docs page behind
  * `STORED_RECOVERY_CODE_URL` has the rest.
  */
 import type { RecoveryCodeStorage } from './stored-recovery-code'
@@ -47,8 +47,8 @@ export function storedCodeReadCopy(lastReadAt: string | null, locale?: string): 
 }
 
 /** Why the stored code did not unlock this device, for the unlock dialog that opens instead. */
-export function storedCodeProblemCopy(problem: 'out-of-date' | 'unavailable', host: string): string {
+export function storedCodeProblemCopy(problem: 'out-of-date' | 'unavailable', serverName: string): string {
     return problem === 'out-of-date'
-        ? `The Recovery Code that ${host} stores no longer unlocks your Encryption Keys. Unlock from another device, or with the Recovery Code you saved last.`
-        : `${host} cannot open the Recovery Code it stores. Unlock from another device, or with a Recovery Code you saved.`
+        ? `The Recovery Code that ${serverName} stores no longer unlocks your Encryption Keys. Unlock from another device, or with the Recovery Code you saved last.`
+        : `${serverName} cannot open the Recovery Code it stores. Unlock from another device, or with a Recovery Code you saved.`
 }

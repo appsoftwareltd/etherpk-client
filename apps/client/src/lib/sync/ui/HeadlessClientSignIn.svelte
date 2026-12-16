@@ -2,7 +2,7 @@
     /**
      * Signing in the agent's device, the one its Headless Client runs on, to one Sync Server,
      * once (ADR 0072, ADR 0132): an Agent Setup Code, and the `login` command that carries it. Shown
-     * in a graph's Agents tab, as its first step, and on the Graphs page's Agents tab, where no
+     * in a graph's Agents tab, as its first step, and on the Dashboard's Agents tab, where no
      * graph is open (ADR 0147): signing in belongs to the account, not to one graph. A browser
      * signed in to a custom server holds a Personal Access Token, which cannot ask for a code, so
      * there the code is created on the Sync Server's own Access tokens page.

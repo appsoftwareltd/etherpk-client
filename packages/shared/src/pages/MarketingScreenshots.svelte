@@ -22,7 +22,7 @@
 
     type Screenshot = {
         id: string;
-        /** The tab's label. Short: on a phone the tabs wrap onto two rows, and longer ones make three. */
+        /** The tab's label. Short: on a phone the tabs wrap onto three rows, and longer ones make four. */
         label: string;
         src: string;
         alt: string;
@@ -78,12 +78,28 @@
                 "The PDF reader: highlight, draw and leave notes on a PDF in your graph. EBooks open in a reader of their own.",
         },
         {
+            id: "spaced-repetition",
+            label: "Spaced Repetition",
+            src: "/marketing/flashcards-dark.webp",
+            alt: 'The EtherPK Client in the dark theme, showing a Flashcard Review of the demo graph: the question What is the white "flower" of a peace lily? with its two-line answer under the question, above the buttons Again, Hard, Good and Easy and the time each would bring the Flashcard back in. The Flashcards side bar on the left counts 6 Flashcards to review and charts the week ahead.',
+            caption:
+                "Flashcards are blocks in your notes. EtherPK brings each one back for review on a schedule set by how well you remembered it.",
+        },
+        {
             id: "drawing",
             label: "Drawing",
             src: "/marketing/drawing-dark.webp",
             alt: "The EtherPK Client in the dark theme, showing an Excalidraw drawing open in a tab of its own: a hand-drawn windowsill plan with an east window, three plants in ovals, arrows for the morning sun and a shelf below, under Excalidraw's toolbar.",
             caption:
                 "Excalidraw drawings, kept in the page they belong to and opened in a tab of their own to edit.",
+        },
+        {
+            id: "mind-maps",
+            label: "Mind Maps",
+            src: "/marketing/mind-map-dark.webp",
+            alt: "The EtherPK Client in the dark theme, showing the demo graph's Houseplant Care Mind Map: a central node, Keeping a houseplant alive, with five branches for Light, Water, Pots and soil, Feeding and Trouble, each with a coloured icon and notes that hold wikilinks, a picture of Monstera leaves and a task. A dashed connector joins two of the branches, under the map's toolbar of drawing tools.",
+            caption:
+                "A Mind Map: a page of your notes drawn as a map. A change to the map is a change to the page's Markdown.",
         },
         {
             id: "maps",

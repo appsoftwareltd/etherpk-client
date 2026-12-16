@@ -78,7 +78,7 @@ export function extensionsLeftOut(): readonly string[] {
 
 /**
  * What a store build says in place of each offer the web makes. One wording for each state, used
- * wherever that state is shown: the Graphs page, the Sync tab, the Import to Sync+ dialog and a
+ * wherever that state is shown: the Dashboard, the Sync tab, the Import to Sync+ dialog and a
  * graph's sync status.
  */
 export const STORE_PLAN_TEXT = {
@@ -94,7 +94,7 @@ export const STORE_PLAN_TEXT = {
     restart: (site: string) => `You can restart Sync+ at ${site}.`,
     /** Under the notice that others cannot share a graph with an address not yet verified. */
     verifyEmail: (site: string) => `You can verify the address at ${site}.`,
-    /** The Graphs page's short line under a failed payment. */
+    /** The Dashboard's short line under a failed payment. */
     fixPayment: (site: string) => `You can fix the payment at ${site}.`,
     payment_failed: (site: string) =>
         `Your last Sync+ payment failed. Fix the payment at ${site} to keep syncing: if it is not paid, the graphs you own become read-only.`,

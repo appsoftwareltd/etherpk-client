@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * The [[Plain Folder]]s of this device on the Graphs page, in a section of their own (ADR 0194).
+     * The [[Plain Folder]]s of this device on the Dashboard, in a section of their own (ADR 0194).
      *
      * They are listed apart from the graphs because they are not graphs: the section says so in a
      * sentence, so nobody expects wikilinks, backlinks or a journal from one. A card is drawn as a

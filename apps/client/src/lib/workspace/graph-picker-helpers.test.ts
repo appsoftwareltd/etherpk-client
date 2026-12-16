@@ -331,7 +331,7 @@ describe('member trust (ADR 0126)', () => {
     })
 })
 
-describe('Graph Key epochs on the Graphs page (ADR 0127)', () => {
+describe('Graph Key epochs on the Dashboard (ADR 0127)', () => {
     it('carries the server’s word that an owned graph is due a new key', async () => {
         const api = {
             graphsOverview: vi.fn(async () => ({
@@ -364,7 +364,7 @@ describe('Graph Key epochs on the Graphs page (ADR 0127)', () => {
 })
 
 describe('the gate on a new synced graph, per Sync Server', () => {
-    const host = 'sync.example.com'
+    const name = 'sync.example.com'
     function account(plan: string, ownedGraphs: number, mode: 'managed' | 'standalone' = 'managed'): SyncAccountSummary {
         return {
             principal: { id: 'p1', email: 'you@example.com', name: null, image: null },
@@ -377,7 +377,7 @@ describe('the gate on a new synced graph, per Sync Server', () => {
             },
         } as SyncAccountSummary
     }
-    const signedIn = { authState: 'authenticated' as const, kind: 'managed' as const, host, store: null }
+    const signedIn = { authState: 'authenticated' as const, kind: 'managed' as const, name, store: null }
 
     it('lets a Sync+ account, and any self-hosted one, create', () => {
         expect(serverPlanGate({ ...signedIn, account: account('sync_plus', 25), planNotice: null, shownPlanNotice: null }))
@@ -415,21 +415,22 @@ describe('the gate on a new synced graph, per Sync Server', () => {
 
     it('names the server that is signed out, refusing, or not answering', () => {
         const base = { account: null, planNotice: null, shownPlanNotice: null, store: null }
-        expect(serverPlanGate({ ...base, authState: 'signed-out', kind: 'managed', host }).createBlockedReason)
-            .toBe('You are signed out of sync.example.com. Sign in to create a synced graph there.')
-        expect(serverPlanGate({ ...base, authState: 'signed-out', kind: 'custom', host }).createBlockedReason)
+        // Managed Sync is named "Sync+" (`syncServerName`), and any other server by its host.
+        expect(serverPlanGate({ ...base, authState: 'signed-out', kind: 'managed', name: 'Sync+' }).createBlockedReason)
+            .toBe('You are signed out of Sync+. Sign in to create a synced graph there.')
+        expect(serverPlanGate({ ...base, authState: 'signed-out', kind: 'custom', name }).createBlockedReason)
             .toBe("sync.example.com did not accept this device's access token. Add a new one to create a synced graph there.")
-        expect(serverPlanGate({ ...base, authState: 'unavailable', kind: 'custom', host }).createBlockedReason)
+        expect(serverPlanGate({ ...base, authState: 'unavailable', kind: 'custom', name }).createBlockedReason)
             .toBe('sync.example.com could not be reached. Try again when it answers.')
     })
 
     it('asks for the Device Passcode when the access token is protected by it (ADR 0129)', () => {
-        expect(serverPlanGate({ account: null, planNotice: null, shownPlanNotice: null, store: null, authState: 'locked', kind: 'custom', host }).createBlockedReason)
+        expect(serverPlanGate({ account: null, planNotice: null, shownPlanNotice: null, store: null, authState: 'locked', kind: 'custom', name }).createBlockedReason)
             .toBe("Enter this device's passcode to create a synced graph on sync.example.com.")
     })
 
     it('blocks nothing while the account check is still in flight', () => {
-        expect(serverPlanGate({ account: null, planNotice: null, shownPlanNotice: null, store: null, authState: 'checking', kind: 'managed', host }))
+        expect(serverPlanGate({ account: null, planNotice: null, shownPlanNotice: null, store: null, authState: 'checking', kind: 'managed', name }))
             .toEqual({ syncPlusRequired: false, createBlockedReason: null })
     })
 })

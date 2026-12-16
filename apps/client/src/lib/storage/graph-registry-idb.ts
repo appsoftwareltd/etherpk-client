@@ -35,7 +35,7 @@ let opened: IDBPDatabase | undefined
  * Drop the memoised connection so the next call opens a fresh one. The connection used to be
  * memoised for the page's lifetime, so once the browser closed it (a version change from
  * another tab, storage eviction, a discarded tab restored) every registry read threw
- * InvalidStateError until a reload; `/graphs` then rendered an empty list (2026-09-01).
+ * InvalidStateError until a reload; `/dashboard` then rendered an empty list (2026-09-01).
  */
 function forgetConnection(): void {
     dbPromise = undefined
@@ -44,7 +44,7 @@ function forgetConnection(): void {
 
 /**
  * The stored database is NEWER than this build asks for. IndexedDB refuses that open outright,
- * and the refusal is fatal in the wrong way: `/graphs` renders empty and every graph the person
+ * and the refusal is fatal in the wrong way: `/dashboard` renders empty and every graph the person
  * has looks deleted, when nothing has been touched.
  *
  * It happens whenever a browser has run a later client than the one now serving it - a rollback,

@@ -8,13 +8,13 @@
     import { linkOpening } from "#lib/native/links.js";
     import {
         saveManagedSyncConnection,
-        serverHost,
+        syncPanelKey,
+        syncServerName,
         STANDALONE_DEVICE_DISCONNECT_HELP,
     } from "#lib/sync/index.js";
     import { buildAccountMenu, dismissibleMenu, truncateNavigationEmail, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
     import AccountDrawerSection from "@appsoftwareltd/etherpk-shared/account-drawer-section";
     import AccountMenuLinks from "@appsoftwareltd/etherpk-shared/account-menu-links";
-    import { storeRules } from "#lib/native/store-rules.js";
     import InstallEntry from "#lib/install/InstallEntry.svelte";
     import { clientAccount } from "./client-account.svelte.js";
     import BuildStampLine from "@appsoftwareltd/etherpk-shared/build-stamp-line";
@@ -57,18 +57,16 @@
               ? `${serverBaseUrl}/account`
               : null,
     );
-    // The same menu as Corporate's and the Sync Server's. Graphs is in the top navigation, and the
-    // Client has no administration pages. Access tokens are the primary connection's server's, managed
-    // or custom: a Personal Access Token for the Headless Client is minted there (ADR 0072).
+    // The same menu as Corporate's and the Sync Server's. The Dashboard is in the top navigation, and
+    // the Client has no administration pages. Access tokens are a custom server's own page. Managed
+    // Sync has none: an agent's token is listed on the Dashboard's Agents tab.
     const menu = $derived(buildAccountMenu({
         accountUrl,
         billingUrl: connectionMode === "managed" ? managedBillingUrl : null,
         deleteAccountUrl: connectionMode === "managed" ? managedDeleteAccountUrl : null,
-        // Managed Sync's Access tokens page lists Billing in its own menu, so an app from a store,
-        // which may not lead anyone to pay elsewhere, leaves it out (store-rules.ts).
-        accessTokensUrl: serverBaseUrl && !(connectionMode === "managed" && storeRules()) ? `${serverBaseUrl}/account/tokens` : null,
+        accessTokensUrl: serverBaseUrl && connectionMode !== "managed" ? `${serverBaseUrl}/account/tokens` : null,
     }));
-    const syncSettingsHref = $derived(syncConnectHref(page.url.pathname === "/graphs" ? null : currentReturnPath(page.url)));
+    const syncSettingsHref = $derived(syncConnectHref(page.url.pathname === "/dashboard" ? null : currentReturnPath(page.url)));
 
     function connectManagedSync(): void {
         // Added beside any custom server this device holds, and the header's account from then on.
@@ -117,7 +115,7 @@
             {/if}
             {#if otherServers.length > 0 && serverBaseUrl}
                 <p data-testid="client-user-menu-server" class="break-all text-sm text-(--gk-text-muted)">
-                    on {serverHost(serverBaseUrl)}
+                    on {syncServerName(serverBaseUrl)}
                 </p>
             {/if}
         </div>
@@ -129,9 +127,9 @@
             <p class="px-3 py-1.5 text-sm text-(--gk-text-muted)">Also connected to</p>
             {#each otherServers as origin (origin)}
                 <a
-                    href={`/graphs?tab=sync&server=${encodeURIComponent(serverHost(origin))}`}
+                    href={`/dashboard?tab=sync&server=${encodeURIComponent(syncPanelKey(origin))}`}
                     class="gk-menu-item break-all"
-                    >{serverHost(origin)}</a
+                    >{syncServerName(origin)}</a
                 >
             {/each}
         </div>
@@ -205,10 +203,10 @@
 {:else if accountState === "checking"}
     <span data-testid="client-auth-status" class={inDrawer ? "px-3 py-2 text-sm text-(--gk-text-muted)" : "hidden text-sm font-medium text-neutral-500 sm:inline dark:text-neutral-400"}>Checking Sync…</span>
 {:else if accountState === "locked"}
-    <!-- The Graphs page asks for the passcode as it loads; on it, the This Device tab's Device
+    <!-- The Dashboard asks for the passcode as it loads; on it, the This Device tab's Device
          Passcode section asks. -->
     <a
-        href={page.url.pathname === "/graphs" ? "/graphs?tab=device" : "/graphs"}
+        href={page.url.pathname === "/dashboard" ? "/dashboard?tab=device" : "/dashboard"}
         data-testid="client-auth-passcode"
         class={["gk-button", inDrawer && "w-full"]}
     >

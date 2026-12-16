@@ -1,5 +1,5 @@
 <script lang="ts" module>
-    /** What one server's sub-tab asks the Graphs page to do; the page owns every action. */
+    /** What one server's sub-tab asks the Dashboard to do; the page owns every action. */
     export interface SyncServerSettingsActions {
         signIn(): void;
         /** A custom server refused its token: open the form to give it a new one. */
@@ -33,6 +33,7 @@
      * h4 and the parts of a card h5, each a size or weight apart from the text beneath it.
      */
     import { THIS_PLACE } from '#lib/native/place.js'
+    import { graphAllowanceLine } from "./account-allowance";
     import {
         PLAN_NOTICE_TEXT,
         UNLIMITED_ALLOWANCE,
@@ -91,7 +92,7 @@
             : null,
     );
     const codeStored = $derived(codeStorage?.stored === true);
-    const codeKeeper = $derived(account ? recoveryCodeKeeper(account, server.host) : server.host);
+    const codeKeeper = $derived(account ? recoveryCodeKeeper(account, server.name) : server.name);
     /**
      * In an app from a store that forbids sending people to pay elsewhere, the account site named in
      * place of an offer or a Billing link (`store-rules.ts`). Managed Sync only: a person's own Sync
@@ -150,6 +151,8 @@
         return `${graphs} · ${storage}`;
     }
 
+    const graphAllowance = $derived(account ? graphAllowanceLine(account.entitlement.limits) : null);
+
     // Replacing the keys asks first, in place: it signs out every other device, so the sentence
     // says so before the new Recovery Code is shown.
     let confirmingReplace = $state(false);
@@ -207,7 +210,7 @@
             <h3
                 class="flex items-center gap-2 text-base font-semibold text-neutral-950 dark:text-white"
             >
-                <span class="min-w-0 truncate">{server.host}</span>
+                <span class="min-w-0 truncate">{server.name}</span>
                 <svg
                     class="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
                     viewBox="0 0 24 24"
@@ -232,7 +235,7 @@
             </p>
         </div>
         <SyncServerForget
-            host={server.host}
+            name={server.name}
             {managed}
             confirming={confirmingForget}
             {forgetting}
@@ -251,7 +254,7 @@
             id="sync-account-heading"
             class="mb-3 text-base font-semibold text-neutral-950 dark:text-white"
         >
-            Account on {server.host}
+            Account on {server.name}
         </h4>
         {#if account}
             <div class="flex flex-wrap items-start justify-between gap-3">
@@ -310,6 +313,15 @@
                 >
                     {ownedUsageLine(account.entitlement)}
                 </p>
+                <!-- What the plan allows each graph the account owns (account-allowance.ts). -->
+                {#if graphAllowance}
+                    <p
+                        data-testid="sync-allowance-line"
+                        class="mt-1 text-sm text-neutral-500 dark:text-neutral-400"
+                    >
+                        {graphAllowance}
+                    </p>
+                {/if}
                 {#if notice === "payment_failed" || notice === "payment_overdue"}
                     <div
                         role="status"
@@ -431,7 +443,7 @@
                         >Forget this server</span
                     >
                     above. The access token keeps working until you revoke it on
-                    {server.host}.
+                    {server.name}.
                 </p>
             {/if}
         {:else if server.authState === "checking"}
@@ -457,13 +469,13 @@
                         d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4z"
                     />
                 </svg>
-                Checking your account on {server.host}…
+                Checking your account on {server.name}…
             </p>
         {:else if server.authState === "signed-out"}
             <p class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
                 {managed
                     ? "You are signed out of EtherPK on this device."
-                    : `${server.host} did not accept this device's access token.`}
+                    : `${server.name} did not accept this device's access token.`}
             </p>
             <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                 {managed
@@ -488,7 +500,7 @@
             {/if}
         {:else if server.authState === "locked"}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                This device's access token for {server.host} is protected by the
+                This device's access token for {server.name} is protected by the
                 device's passcode, so your account there is checked once the passcode
                 is entered.
             </p>
@@ -500,7 +512,7 @@
             >
         {:else}
             <p class="text-sm font-medium text-amber-800 dark:text-amber-200">
-                Could not confirm your account on {server.host}.
+                Could not confirm your account on {server.name}.
             </p>
             <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                 Synced graphs already open in a tab keep working, and your edits
@@ -515,7 +527,7 @@
             id="sync-keys-heading"
             class="text-base font-semibold text-neutral-950 dark:text-white"
         >
-            Encryption Keys for {server.host}
+            Encryption Keys for {server.name}
         </h4>
         {#if !account}
             <!-- Every key action needs the account, so none is offered before it answers. -->
@@ -523,7 +535,7 @@
                 data-testid="keys-after-connecting"
                 class="text-sm text-neutral-500 dark:text-neutral-400"
             >
-                Your Encryption Keys and Recovery Code for {server.host} show here
+                Your Encryption Keys and Recovery Code for {server.name} show here
                 once {managed
                     ? "you sign in"
                     : "the server accepts this device"}.
@@ -536,7 +548,7 @@
                     data-testid="regenerate-code-none"
                     class="text-sm text-neutral-500 dark:text-neutral-400"
                 >
-                    No Encryption Keys yet. Your first synced graph on {server.host}
+                    No Encryption Keys yet. Your first synced graph on {server.name}
                     creates them, or you can create them now. Nobody can share a
                     graph with you until you have Encryption Keys, and creating them
                     gives you your Recovery Code.
@@ -558,11 +570,11 @@
             >
                 {#if codeStored}
                     <!-- With the Recovery Code stored there, "cannot read them" would be untrue. -->
-                    Your account on {server.host} has its own Encryption Keys. The server
+                    Your account on {server.name} has its own Encryption Keys. The server
                     stores them sealed, and stores the Recovery Code that unlocks them. A
                     device you sign in on unlocks them with that Recovery Code.
                 {:else}
-                    Your account on {server.host} has its own Encryption Keys. The server
+                    Your account on {server.name} has its own Encryption Keys. The server
                     stores them sealed and cannot read them. They can be unlocked by
                     approval on another unlocked device, or with a Recovery Code.
                 {/if}
@@ -572,7 +584,7 @@
                 <p class="text-sm mt-1 text-neutral-500 dark:text-neutral-400">
                     Your Recovery Code unlocks your Encryption Keys on a device
                     when no other device of yours is unlocked to approve it. One
-                    Recovery Code covers every synced graph on {server.host}, including
+                    Recovery Code covers every synced graph on {server.name}, including
                     graphs you join later.
                 </p>
                 {#if codeStored}
@@ -664,7 +676,7 @@
                         class="mt-2 space-y-2 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-400/10"
                     >
                         <p class="text-sm text-amber-900 dark:text-amber-100">
-                            Replace your Encryption Keys on {server.host}? Your
+                            Replace your Encryption Keys on {server.name}? Your
                             other devices must be unlocked again, with the new
                             Recovery Code or by approval, and anyone who copied
                             your old Recovery Code or Encryption Keys is cut off. Invites
@@ -721,7 +733,7 @@
                     data-testid="keys-help"
                     class="mt-1 text-sm text-neutral-500 dark:text-neutral-400"
                 >
-                    Your synced graphs on {server.host} open in {THIS_PLACE} only
+                    Your synced graphs on {server.name} open in {THIS_PLACE} only
                     while your Encryption Keys are unlocked here. They stay unlocked
                     until you sign out, forget the server, remove its synced graphs
                     from {THIS_PLACE}, or clear {THIS_PLACE}'s data. If your Encryption
@@ -787,12 +799,12 @@
             <p class="text-sm text-neutral-500 dark:text-neutral-400">
                 Reset only if you cannot unlock your Encryption Keys anywhere,
                 because you have lost your Recovery Code and no device of yours
-                is still unlocked. A reset deletes your Encryption Keys on {server.host},
+                is still unlocked. A reset deletes your Encryption Keys on {server.name},
                 and creating new ones afterwards gives you a new Recovery Code.
             </p>
             <p class="text-sm text-neutral-500 dark:text-neutral-400">
                 <strong class="font-semibold text-neutral-700 dark:text-neutral-200"
-                    >Graphs you own on {server.host} will be deleted PERMANENTLY,
+                    >Graphs you own on {server.name} will be deleted PERMANENTLY,
                     and you leave the graphs other people own that are shared with
                     you.</strong
                 >

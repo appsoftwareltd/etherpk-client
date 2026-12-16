@@ -27,11 +27,11 @@ export const STORED_RECOVERY_CODE_URL = `${PUBLIC_DOCS_URL}/stored-recovery-code
 export const STORED_RECOVERY_CODE_LINK = 'How storing the Recovery Code works'
 
 /**
- * Who stores the code, as the interface names them: EtherPK on Managed Sync, and the server's
- * host anywhere else, where EtherPK the service holds nothing.
+ * Who stores the code, as the interface names them: EtherPK on Managed Sync, and the server by
+ * its name (`syncServerName`) anywhere else, where EtherPK the service holds nothing.
  */
-export function recoveryCodeKeeper(account: Pick<SyncAccountSummary, 'authentication'>, host: string): string {
-    return account.authentication.mode === 'managed' ? 'EtherPK' : host
+export function recoveryCodeKeeper(account: Pick<SyncAccountSummary, 'authentication'>, serverName: string): string {
+    return account.authentication.mode === 'managed' ? 'EtherPK' : serverName
 }
 
 /** The choice a person is offered when a Recovery Code is issued on a server that stores codes. */
@@ -49,12 +49,12 @@ export interface RecoveryCodeStorageOffer {
  */
 export function recoveryCodeStorageOffer(
     account: Pick<SyncAccountSummary, 'authentication' | 'recoveryCodeStorage'> | null,
-    host: string,
+    serverName: string,
     hasCode: boolean,
 ): RecoveryCodeStorageOffer | undefined {
     const storage = account?.recoveryCodeStorage
     if (!account || !storage?.available) return undefined
-    return { keeper: recoveryCodeKeeper(account, host), current: hasCode ? (storage.stored ? 'stored' : 'saved') : null }
+    return { keeper: recoveryCodeKeeper(account, serverName), current: hasCode ? (storage.stored ? 'stored' : 'saved') : null }
 }
 
 /** What a key write asks the server to do with the stored code: store this one, delete it, or nothing. */

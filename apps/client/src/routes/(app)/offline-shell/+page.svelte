@@ -7,7 +7,7 @@
      * it hydrates as itself at whatever address it was served for. It then hands that address to
      * the router, which loads the real route in the browser. Those layouts' data depends on
      * nothing in the address, so the router does not ask the server for it again. Opened at its
-     * own address, it goes to the Graphs page.
+     * own address, it goes to the Dashboard.
      */
     import { onMount } from 'svelte'
 
@@ -18,7 +18,7 @@
     let failed = $state(false)
 
     onMount(() => {
-        const target = location.pathname === SHELL_PATH ? '/graphs' : location.href
+        const target = location.pathname === SHELL_PATH ? '/dashboard' : location.href
         goto(target, { replace: true }).catch((err: unknown) => {
             console.error('[shell] the address could not be opened', err)
             failed = true
@@ -31,7 +31,7 @@
 {#if failed}
     <div class="notice" data-testid="offline-shell-error" role="alert">
         <p>EtherPK could not open this page. The address may be wrong, or the page may have moved.</p>
-        <button class="gk-button justify-self-center" onclick={() => goto('/graphs')}>Go to graphs</button>
+        <button class="gk-button justify-self-center" onclick={() => goto('/dashboard')}>Go to Dashboard</button>
     </div>
 {:else}
     <OpeningNotice testid="offline-shell" />

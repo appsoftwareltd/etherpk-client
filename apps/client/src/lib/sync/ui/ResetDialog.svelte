@@ -11,7 +11,7 @@
      */
     import { onDestroy } from "svelte";
     import { delayedFlag } from "@appsoftwareltd/etherpk-shared/delayed";
-    import { createSyncApiFor, serverHost, syncConnectionFor, type SyncApi } from "#lib/sync/index.js";
+    import { createSyncApiFor, syncServerName, syncConnectionFor, type SyncApi } from "#lib/sync/index.js";
     import { describeSyncFailure } from "#lib/sync/sync-error-copy.js";
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";
     import TransferOwnershipDialog from "./TransferOwnershipDialog.svelte";
@@ -67,7 +67,7 @@
 
     // Fixed for the dialog's life: resetting is about one server's account from start to finish.
     // svelte-ignore state_referenced_locally
-    const host = serverHost(serverOrigin);
+    const serverName = syncServerName(serverOrigin);
     // svelte-ignore state_referenced_locally
     const api: SyncApi | null = createSyncApiFor(serverOrigin);
     // svelte-ignore state_referenced_locally
@@ -94,7 +94,7 @@
 
     async function load() {
         if (!api) {
-            error = `This device is not connected to ${host}.`;
+            error = `This device is not connected to ${serverName}.`;
             previewFailed = true;
             loading = false;
             return;
@@ -204,7 +204,7 @@
 
 <Modal
     {open}
-    title={`Reset Encryption Keys on ${host}`}
+    title={`Reset Encryption Keys on ${serverName}`}
     {busy}
     busyReason="Resetting…"
     onclose={() => close()}
@@ -325,7 +325,7 @@
             </div>
         {:else if step === "portal"}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                {host} needs you to sign in to it again before a reset, so the last
+                {serverName} needs you to sign in to it again before a reset, so the last
                 step is on its own page. Open it, sign in if it asks, and type the
                 phrase it shows.
             </p>
@@ -335,7 +335,7 @@
                 rel="noopener"
                 data-testid="reset-open-portal"
                 class="gk-button gk-button--danger"
-                >Open the reset page on {host}</a
+                >Open the reset page on {serverName}</a
             >
             {#if portalWatchesVault}
                 <p role="status" class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="reset-portal-waiting">
@@ -343,7 +343,7 @@
                 </p>
             {:else}
                 <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                    This account has no Encryption Keys on {host} yet, so this dialog
+                    This account has no Encryption Keys on {serverName} yet, so this dialog
                     cannot tell when the reset is done. Close it when you have finished.
                 </p>
             {/if}
@@ -361,7 +361,7 @@
                         signed out.
                     {/if}
                 {:else}
-                    Your Encryption Keys on {host} have been reset.
+                    Your Encryption Keys on {serverName} have been reset.
                 {/if}
                 Create a new synced graph to start fresh with a new Recovery Code.
             </p>

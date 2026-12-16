@@ -4,7 +4,7 @@
  *
  * A folder graph's address is its folder's name (ADR 0192), and two folders can have one name.
  * A link from outside EtherPK then has to ask which is meant. A row of the Graphs menu, Open on
- * the Graphs page and the resume at `/` already know: they hold the graph's record. So each
+ * the Dashboard and the resume at `/` already know: they hold the graph's record. So each
  * passes this as the `state` of its `goto`, and the gate before the workspace opens that graph
  * without asking (graph-address-gate.ts).
  *

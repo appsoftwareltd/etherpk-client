@@ -40,15 +40,15 @@ afterEach(() => { vi.restoreAllMocks() })
 describe('signing in to EtherPK in a browser', () => {
     it('leaves for the Client’s sign-in route, which comes back', async () => {
         native.installed = false
-        await expect(signInToEtherPK('/graphs?tab=sync', { navigate })).resolves.toBe('leaving')
-        expect(navigated).toEqual(['/auth/login?redirect=%2Fgraphs%3Ftab%3Dsync'])
+        await expect(signInToEtherPK('/dashboard?tab=sync', { navigate })).resolves.toBe('leaving')
+        expect(navigated).toEqual(['/auth/login?redirect=%2Fdashboard%3Ftab%3Dsync'])
         expect(native.signIn).not.toHaveBeenCalled()
     })
 
     it('lets a sign-in link be followed', () => {
         native.installed = false
         const event = { preventDefault: vi.fn() }
-        managedSignInOnClick('/graphs', { navigate })(event as unknown as MouseEvent)
+        managedSignInOnClick('/dashboard', { navigate })(event as unknown as MouseEvent)
         expect(event.preventDefault).not.toHaveBeenCalled()
         expect(navigated).toEqual([])
     })
@@ -63,7 +63,7 @@ describe('signing in to EtherPK in an installed app', () => {
         expect(getNotices()).toEqual([])
     })
 
-    it.each(['/graphs', '/graphs?tab=sync', '/graph/sync/018f47a0/d/Garden'])('loads %s again, which was drawn signed out', async (path) => {
+    it.each(['/dashboard', '/dashboard?tab=sync', '/graph/sync/018f47a0/d/Garden'])('loads %s again, which was drawn signed out', async (path) => {
         native.signIn.mockResolvedValue(grant())
         await expect(signInToEtherPK(path, on(path))).resolves.toBe('signed-in')
         expect(navigated).toEqual([path])
@@ -72,7 +72,7 @@ describe('signing in to EtherPK in an installed app', () => {
 
     it('goes on to the page that sent the person to sign in', async () => {
         native.signIn.mockResolvedValue(grant())
-        await signInToEtherPK('/graph/folder/garden', on('/graphs?tab=sync'))
+        await signInToEtherPK('/graph/folder/garden', on('/dashboard?tab=sync'))
         expect(navigated).toEqual(['/graph/folder/garden'])
     })
 
@@ -82,7 +82,7 @@ describe('signing in to EtherPK in an installed app', () => {
 
     it('never goes to an address outside the app', async () => {
         native.signIn.mockResolvedValue(grant())
-        for (const path of ['https://garden.example/graphs', '//garden.example', 'javascript:alert(1)']) await signInToEtherPK(path, on('/graphs'))
+        for (const path of ['https://garden.example/dashboard', '//garden.example', 'javascript:alert(1)']) await signInToEtherPK(path, on('/dashboard'))
         expect(navigated).toEqual([])
     })
 
@@ -98,7 +98,7 @@ describe('signing in to EtherPK in an installed app', () => {
 
     it('says nothing when the person gives up', async () => {
         native.signIn.mockRejectedValue(failure('AbortError'))
-        await expect(signInToEtherPK('/graphs', on('/graphs'))).resolves.toBe('not-signed-in')
+        await expect(signInToEtherPK('/dashboard', on('/dashboard'))).resolves.toBe('not-signed-in')
         expect(getNotices()).toEqual([])
         expect(navigated).toEqual([])
     })
@@ -110,7 +110,7 @@ describe('signing in to EtherPK in an installed app', () => {
     ])('tells the person in words when it fails with %s', async (name, words) => {
         vi.spyOn(console, 'error').mockImplementation(() => {})
         native.signIn.mockRejectedValue(failure(name))
-        await expect(signInToEtherPK('/graphs', on('/graphs'))).resolves.toBe('not-signed-in')
+        await expect(signInToEtherPK('/dashboard', on('/dashboard'))).resolves.toBe('not-signed-in')
         const [notice] = getNotices()
         expect(notice).toMatchObject({ tone: 'error' })
         expect(notice.text).toContain(words)
@@ -139,7 +139,7 @@ describe('signing in to EtherPK in an installed app', () => {
 
     it('is refused in words by a shell with no sign-in', async () => {
         native.available = false
-        await expect(signInToEtherPK('/graphs', on('/graphs'))).resolves.toBe('not-signed-in')
+        await expect(signInToEtherPK('/dashboard', on('/dashboard'))).resolves.toBe('not-signed-in')
         expect(native.signIn).not.toHaveBeenCalled()
         expect(getNotices()[0].text).toContain('does not sign in')
     })

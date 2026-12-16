@@ -5,8 +5,7 @@
  *   the one the link names,
  * - the Command Menu's Open Map View row, for the concept the caret's block answers to, or the
  *   choice at the caret when it answers to several, as `/kanban` offers a board,
- * - the Command Menu's Graph Map row, and the Explorer's Graph Map button after Search and
- *   today's date,
+ * - the Command Menu's Graph Map row, and the Graph Map shortcut on the Activity Bar,
  * - Open page on a concept's Map View tab, for the document it is about.
  *
  * Opening a map writes nothing, so none of the rows asks whether the page can be edited. All of it
@@ -22,7 +21,7 @@ import { parseViewKey } from '#lib/layout/view-ref.js'
 
 import { MAP_VIEW_KIND, MAP_WHOLE, MAPS_OPEN_AT_CARET, MAPS_OPEN_FOR, MAPS_OPEN_FROM_MENU, MAPS_OPEN_PAGE, MAPS_OPEN_WHOLE, mapViewOf } from './identity'
 
-/** The whole graph's Map View, by its name: its tab, its Command Menu row and its Explorer button. */
+/** The whole graph's Map View, by its name: its tab, its Command Menu row and its Activity Bar shortcut. */
 const GRAPH_MAP = 'Graph Map'
 
 /** The concept of the Map View a tab holds, or null for any other tab or target. */

@@ -29,7 +29,7 @@ describe('launchTarget', () => {
     })
 
     it('leaves the person where they are for a page that is no place in a graph', () => {
-        expect(launchTarget('https://app.test/graphs', origin, opened)).toBeNull()
+        expect(launchTarget('https://app.test/dashboard', origin, opened)).toBeNull()
         expect(launchTarget('https://app.test/home', origin, opened)).toBeNull()
     })
 

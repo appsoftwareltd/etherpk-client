@@ -19,7 +19,7 @@
     import { devicePasscode, PasscodeNotKeptError, WrongDevicePasscodeError } from "../device-passcode";
     import { nativePlatform } from "#lib/native/bridge.js";
     import { listSyncConnections } from "../sync-connection";
-    import { serverHost } from "../sync-connections";
+    import { syncServerName } from "../sync-connection";
     import { NOT_KEPT_MESSAGE, newPasscodeErrors, passcodeAdvice, rememberHelp } from "./device-passcode-copy";
 
     let {
@@ -105,7 +105,7 @@
         forgetting
             ? listSyncConnections()
                   .filter((connection) => connection.kind === "custom")
-                  .map((connection) => serverHost(connection.origin))
+                  .map((connection) => syncServerName(connection.origin))
             : [],
     );
 

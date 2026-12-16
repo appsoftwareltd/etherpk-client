@@ -1,6 +1,6 @@
 /**
  * Property tests for an app from a store (`store-rules.ts`): whatever state the device's Sync Servers
- * and accounts are in, nothing the Graphs page, the Import to Sync+ dialog or a refused write offers
+ * and accounts are in, nothing the Dashboard, the Import to Sync+ dialog or a refused write offers
  * leads to Billing, pricing or a trial. Google Play's Payments policy rejects a build that does.
  */
 
@@ -42,7 +42,7 @@ function account(plan: string, ownedGraphs: number, mode: 'managed' | 'standalon
     } as SyncAccountSummary
 }
 
-/** One Sync Server the device holds, as the Graphs page sees it in a store build. */
+/** One Sync Server the device holds, as the Dashboard sees it in a store build. */
 const serverArb = fc
     .record({
         kind: fc.constantFrom('managed' as const, 'custom' as const),
@@ -56,7 +56,7 @@ const serverArb = fc
         const gate = serverPlanGate({
             authState: server.authState,
             kind: server.kind,
-            host: 'sync.example.test',
+            name: 'sync.example.test',
             account: account(server.plan, server.ownedGraphs, server.kind === 'managed' ? 'managed' : 'standalone'),
             planNotice: server.planNotice,
             shownPlanNotice: server.shownPlanNotice,
@@ -71,7 +71,7 @@ const serverArb = fc
         }
     })
 
-describe('a store build of the Graphs page', () => {
+describe('a store build of the Dashboard', () => {
     it('offers no link, pricing or trial in the synced panel or the Import to Sync+ dialog, whatever the servers say', () => {
         fc.assert(
             fc.property(fc.boolean(), fc.boolean(), fc.array(serverArb, { maxLength: 3 }), (folderSupported, managedOffered, servers) => {

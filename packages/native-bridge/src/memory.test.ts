@@ -80,7 +80,7 @@ describe('the in-memory port', () => {
 
     it('gives each launch once, oldest first', async () => {
         const native = createMemoryNative()
-        native.launch({ kind: 'link', url: 'etherpk:/graphs' })
+        native.launch({ kind: 'link', url: 'etherpk:/dashboard' })
         native.launch({ kind: 'share', title: '', text: 'hello', url: '', files: [native.shareFile('a.txt', 'a')] })
         const taken = await native.port.call('launches.take', {})
         expect(taken).toMatchObject({ ok: true, value: [{ kind: 'link' }, { kind: 'share' }] })

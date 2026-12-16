@@ -71,8 +71,10 @@ const KEPT_ADDRESSES: readonly RegExp[] = [/running-etherpk-on-your-own-computer
  * not here: scripts/repository-rules.test.mjs refuses it in all tracked text.
  */
 export const RETIRED_TERMS: readonly { pattern: RegExp; now: string }[] = [
-    // A capital P only: "the Graphs page marks them" is plain English.
+    // A capital P only: "this page marks them" is plain English.
     { pattern: /\bPage [Mm]arks?\b/g, now: 'PDF Bookmarks' },
+    // The page that lists a person's graphs. Its first tab is still "Graphs"; the header's link to it is "Dashboard".
+    { pattern: /\bGraphs page\b/gi, now: 'Dashboard' },
     { pattern: /\bcopy task reference\b/gi, now: 'Copy agent instruction' },
     { pattern: /\bgraph sidebar\b/gi, now: 'Explorer' },
     { pattern: /(?<![a-z])book bookmarks\b/gi, now: 'EBook Bookmarks' },

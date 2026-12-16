@@ -24,7 +24,7 @@ export type GraphGate<Graph extends AddressedGraph> =
 
 /**
  * `chosenId` is the graph a person chose in EtherPK on the way to this address (a row of the
- * Graphs menu, Open on the Graphs page, the choice below), which the history entry carries
+ * Graphs menu, Open on the Dashboard, the choice below), which the history entry carries
  * (`chosenGraphState`). It only ever settles which of several folders with one name is meant: an
  * address that names one graph opens that graph whatever was chosen, and a choice the address
  * does not name is ignored. A link opened from outside EtherPK carries none, and asks.

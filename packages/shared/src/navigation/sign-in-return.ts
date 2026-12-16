@@ -3,7 +3,7 @@
  * so a person who signs in from Pricing is still on Pricing afterwards. A page that only makes
  * sense signed out (the landing page, the sign-in and registration pages, a "you are signed out"
  * notice) returns to what the app passes instead: the Sync Server's /dashboard, or nothing on
- * Corporate, where a sign-in that names no page goes on to the Client's Graphs page. Every app
+ * Corporate, where a sign-in that names no page goes on to the Client's Dashboard. Every app
  * still passes the result through `safeReturnPath` when it reads it back.
  */
 

@@ -6,7 +6,10 @@
  * caught while the form is still open. The server refuses a token it does not accept, and a token
  * limited to some graphs, with the same 401.
  */
+import { ACCESS_TOKENS_NOT_USED_CODE } from '@appsoftwareltd/etherpk-shared'
+
 import { SyncApiError } from './sync-api'
+import { MANAGED_SYNC_NAME } from './sync-connections'
 import { describeSyncFailure } from './sync-error-copy'
 
 export interface ConnectionCheckFailure {
@@ -16,11 +19,33 @@ export interface ConnectionCheckFailure {
     tokensUrl?: string
 }
 
+/**
+ * The address typed for a person's own Sync Server is Managed Sync's. Managed Sync takes no access
+ * token, so no token would make the connection work: the field says so before anything is sent,
+ * with the way to use it. Null for any other address, and on a Client that offers no Managed Sync.
+ */
+export function managedSyncAddressError(url: string, managedBaseUrl: string | null): string | null {
+    const typed = originOf(url)
+    if (typed === null || typed !== originOf(managedBaseUrl ?? '')) return null
+    return `This address is ${MANAGED_SYNC_NAME}, which takes no access token. Sign in to EtherPK to use ${MANAGED_SYNC_NAME}.`
+}
+
+function originOf(url: string): string | null {
+    try {
+        return new URL(url.trim()).origin
+    } catch {
+        return null
+    }
+}
+
+const NO_ACCESS_TOKENS = 'This Sync Server takes no access token, so it cannot be added here. People use it by signing in to the EtherPK app the server belongs to.'
 const NOT_A_SYNC_SERVER = "That address is not an EtherPK Sync Server. Use the server's address, not the app's."
 
 export function describeConnectionCheckFailure(err: unknown, serverBaseUrl: string): ConnectionCheckFailure {
     const server = serverBaseUrl.trim().replace(/\/+$/, '')
     if (err instanceof SyncApiError) {
+        // A server that signs people in through an account service: no token would be accepted.
+        if (err.code === ACCESS_TOKENS_NOT_USED_CODE) return { field: 'url', message: NO_ACCESS_TOKENS }
         if (err.status === 401) {
             return {
                 field: 'token',

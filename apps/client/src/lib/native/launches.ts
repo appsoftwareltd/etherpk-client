@@ -125,6 +125,6 @@ export function listenForLaunches(bridge: NativeBridge, handlers: LaunchHandlers
 const COULD_NOT_OPEN: Record<Launch['kind'], string> = {
     link: 'That link could not be opened. Try it again in a moment.',
     share: 'What you shared did not arrive. Share it to EtherPK again.',
-    file: 'That file could not be opened. Open it again, or open its folder from the Graphs page.',
-    folder: 'That folder could not be opened. Use New / Open Folder Graph or Open Plain Folder on the Graphs page.',
+    file: 'That file could not be opened. Open it again, or open its folder from the Dashboard.',
+    folder: 'That folder could not be opened. Use the Folder button on the Dashboard instead.',
 }

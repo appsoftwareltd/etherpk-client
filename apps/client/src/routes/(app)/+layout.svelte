@@ -10,7 +10,7 @@
     import ThemeToggle from "@appsoftwareltd/etherpk-shared/theme-toggle";
     import DeviceApprovalPrompt from "#lib/sync/ui/DeviceApprovalPrompt.svelte";
     import RecoveryCodeHost from "#lib/sync/ui/RecoveryCodeHost.svelte";
-    import { buildApplicationNavigation, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
+    import { GRAPHS_MENU_LABEL, buildApplicationNavigation, type AccountPlacement } from "@appsoftwareltd/etherpk-shared";
     import ApplicationHeader from "@appsoftwareltd/etherpk-shared/application-header";
     import { linkOpening } from "#lib/native/links.js";
     import { suppressBrowserChords } from "#lib/surface/index.js";
@@ -44,9 +44,10 @@
         signedIn: clientAccount.managedSession ?? data.managedSessionAvailable,
         syncServerUrl: data.serverPortalUrl,
         pricingUrl: data.corporatePricingUrl,
-        graphsUrl: "/graphs",
-        current: page.url.pathname === "/graphs" || page.url.pathname.startsWith("/graphs/")
-            ? "graphs"
+        graphsUrl: "/dashboard",
+        graphsMenu: true,
+        current: page.url.pathname === "/dashboard" || page.url.pathname.startsWith("/dashboard/")
+            ? "dashboard"
             : null,
     }));
 </script>
@@ -98,7 +99,7 @@
             items={navItems}
             actions={headerActions}
             {account}
-            itemMenu={{ label: "Graphs", panel: graphsMenu }}
+            itemMenu={{ label: GRAPHS_MENU_LABEL, panel: graphsMenu }}
             {mobileUtilities}
             brandHref={data.deploymentHomeUrl}
             linkOpening={linkOpening("same-tab")}

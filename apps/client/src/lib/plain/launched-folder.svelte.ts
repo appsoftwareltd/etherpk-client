@@ -1,6 +1,6 @@
 /**
  * A folder the operating system handed to a Native App, from the moment the shell gives it until
- * the Graphs page takes it. That page opens it as it opens a folder the person chooses there, and asks
+ * the Dashboard takes it. That page opens it as it opens a folder the person chooses there, and asks
  * what to do with one it does not know.
  */
 import type { FolderHandle } from '../native/folder-ref'

@@ -146,14 +146,16 @@ directory, once per device.
 `login` adds this device to your account.
 
 - **The token.** `--code` trades an Agent Setup Code for an Agent Token. Create the code in
-  EtherPK's Agents settings (the Graphs page's **Agents** tab, or a synced graph's **Settings →
-  Agents**), or on the Sync Server's **Access tokens** page, where the token is then listed as
-  "Agent on <device name>". An agent token can read and write your graphs. It
+  EtherPK's Agents settings (the Dashboard's **Agents** tab, or a synced graph's **Settings →
+  Agents**), or on your own Sync Server's **Access tokens** page. The token is then listed as
+  "Agent on <device name>": on the Dashboard's **Agents** tab for Sync+, and on your own Sync
+  Server's **Access tokens** page. An agent token can read and write your graphs. It
   cannot reset or replace your Encryption Keys, make tokens, invite people or delete graphs. It
   stops working after 30 days unused, when you revoke it, and when you reset your Encryption Keys.
-- **For a script**, `--pat` or `ETHERPK_PAT` gives an account-wide access token instead. `login`
-  unlocks with it, then swaps it for an Agent Token and revokes it. If the swap fails, `login`
-  fails and keeps nothing.
+- **For a script on your own Sync Server**, `--pat` or `ETHERPK_PAT` gives an account-wide access
+  token instead. `login` unlocks with it, then swaps it for an Agent Token and revokes it. If the
+  swap fails, `login` fails and keeps nothing. Sync+ takes no access token, so `login` there needs
+  `--code`.
 - **The keys** are unlocked by Device Approval. Open EtherPK in a browser where the account's
   Encryption Keys are unlocked. When the browser and the terminal show the same short code, select
   **Approve** in the browser and press `y` in the terminal. Press `n` if the codes differ.
@@ -297,7 +299,7 @@ While the Git Bridge runs, EtherPK can run Git as you in those folders, with you
 | --- | --- | --- |
 | `--sync-server <url>` | `login`, `graphs`, `serve --graph`, `publish --graph`, `stop --graph`, `logout` | Which Sync Server the command means. Required for `login`, and elsewhere optional while only one server is signed in. `serve` and `logout` refuse to guess between several. |
 | `--code <Agent Setup Code>` | `login` | The one-time Agent Setup Code. It works once, within 10 minutes. |
-| `--pat <token>` | `login` | An account-wide access token instead of an Agent Setup Code. `login` swaps it for an agent token and revokes it. |
+| `--pat <token>` | `login` | An account-wide access token from your own Sync Server instead of an Agent Setup Code. `login` swaps it for an agent token and revokes it. Sync+ takes none. |
 | `--recovery-code` | `login` | Unlock with your Recovery Code instead of Device Approval. Pressing `r` while `login` waits does the same. |
 | `--graph <id or name>` | `serve`, `publish`, `stop` | The synced graph. Not with `--folder`. |
 | `--folder <path>` | `serve`, `publish`, `stop` | The graph folder. Not with `--graph` or `--sync-server`. |
@@ -354,7 +356,8 @@ because the agent starts `serve` with its own environment.
 On Windows the login file and the cache are under `C:\Users\<you>\.config\etherpk\` and
 `C:\Users\<you>\.cache\etherpk\`.
 
-To cut an agent off, revoke its agent token on the Sync Server's **Access tokens** page. `logout`
+To cut an agent off, revoke its agent token: on the **Agents** tab of the Dashboard for Sync+, or on
+your own Sync Server's **Access tokens** page. `logout`
 revokes the token itself and deletes the keys and cached graphs on this device. If the device
 or its login file may have been copied, also select **Replace Encryption Keys** in
 EtherPK, so the keys saved there no longer open your account.

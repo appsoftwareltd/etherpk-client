@@ -52,7 +52,7 @@ export function loginSummary(outcome: LoginOutcome): string[] {
  */
 export function agentSetupLine(clientUrl: string | null): string | null {
     if (!clientUrl) return null
-    return `Full instructions for setting up agents: ${new URL('/graphs?tab=agents', clientUrl).href}`
+    return `Full instructions for setting up agents: ${new URL('/dashboard?tab=agents', clientUrl).href}`
 }
 
 /** Printed when the person presses r during Device Approval: their choice, not a failure. */

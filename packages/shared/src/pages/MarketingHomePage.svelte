@@ -59,7 +59,7 @@
      * list. Nothing here should say more than the docs do.
      */
     let {
-        appHref = "/graphs",
+        appHref = "/dashboard",
         demoHref = null,
         pricingHref = "/pricing",
         docsHref = "https://docs.etherpk.com",

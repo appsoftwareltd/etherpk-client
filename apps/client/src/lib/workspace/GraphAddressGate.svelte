@@ -7,7 +7,7 @@
      *   after the folder is chosen and registered, opens what the address names.
      * - Two registered folders with one name are offered as a choice, each time a link from
      *   outside EtherPK names them. A graph the person chose in EtherPK on the way here (the
-     *   Graphs menu, the Graphs page) opens without the question: the history entry says which
+     *   Graphs menu, the Dashboard) opens without the question: the history entry says which
      *   (chosen-graph.ts). The same holds for Back and Forward between the two.
      * - A `/graph/browser/<id>` address for a graph that is not here says so. Development makes
      *   the graph instead, which is how the test suite opens a graph without the folder picker.
@@ -144,7 +144,7 @@
         if (gate.kind === 'open') return setOpenGraphId(gate.graphId)
     })
 
-    /** Choose folder…: the picker, the name check, then the registration the Graphs page does. */
+    /** Choose folder…: the picker, the name check, then the registration the Dashboard does. */
     async function chooseFolder() {
         // Guarded here and not only by the button: a second press must not open a second picker.
         if (choosing) return
@@ -219,12 +219,12 @@
                 <button class="gk-button gk-button--primary" data-testid="graph-choose-folder-button" onclick={chooseFolder} aria-disabled={choosing} aria-busy={choosing}>
                     {choosing ? 'Waiting for the folder…' : 'Choose folder…'}
                 </button>
-                <button class="gk-button" data-testid="graph-choose-folder-back" onclick={() => goto('/graphs')}>Back to graphs</button>
+                <button class="gk-button" data-testid="graph-choose-folder-back" onclick={() => goto('/dashboard')}>Back to Dashboard</button>
             </div>
         {:else}
             <p data-testid="graph-choose-folder-unsupported">{FOLDER_GRAPHS_NEED}</p>
             <div class="notice__actions">
-                <button class="gk-button" data-testid="graph-choose-folder-back" onclick={() => goto('/graphs')}>Back to graphs</button>
+                <button class="gk-button" data-testid="graph-choose-folder-back" onclick={() => goto('/dashboard')}>Back to Dashboard</button>
             </div>
         {/if}
     </div>
@@ -249,7 +249,7 @@
         </ul>
         <p class="notice__hint" data-testid="graph-choose-graph-hint">To tell them apart, give a graph its own name or colour in its settings.</p>
         <div class="notice__actions">
-            <button class="gk-button" data-testid="graph-choose-graph-back" onclick={() => goto('/graphs')}>Back to graphs</button>
+            <button class="gk-button" data-testid="graph-choose-graph-back" onclick={() => goto('/dashboard')}>Back to Dashboard</button>
         </div>
     </div>
 {:else}
@@ -271,7 +271,7 @@
             {#if gate.kind === 'unreadable'}
                 <button class="gk-button" data-testid="graph-address-retry" onclick={read}>Try again</button>
             {/if}
-            <button class="gk-button" data-testid="graph-not-in-browser-back" onclick={() => goto('/graphs')}>Back to graphs</button>
+            <button class="gk-button" data-testid="graph-not-in-browser-back" onclick={() => goto('/dashboard')}>Back to Dashboard</button>
         </div>
     </div>
 {/if}

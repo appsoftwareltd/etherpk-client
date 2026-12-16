@@ -3,8 +3,8 @@ import { safeReturnPath } from './safe-return-path'
 import { buildClientNewSyncedGraphUrl, buildSyncPlusSignUpUrl, NEW_GRAPH_PARAM, NEW_GRAPH_SYNCED } from './new-synced-graph'
 
 describe('the addresses between the Synced Graph panel and the naming dialog', () => {
-    it("opens the naming dialog on the Client's Graphs page", () => {
-        expect(buildClientNewSyncedGraphUrl('https://app.example.com')).toBe('https://app.example.com/graphs?new=synced')
+    it("opens the naming dialog on the Client's Dashboard", () => {
+        expect(buildClientNewSyncedGraphUrl('https://app.example.com')).toBe('https://app.example.com/dashboard?new=synced')
         expect([NEW_GRAPH_PARAM, NEW_GRAPH_SYNCED]).toEqual(['new', 'synced'])
     })
 

@@ -2,7 +2,7 @@
  * The Client's shallow history writes, one after another.
  *
  * Since SvelteKit 3 a shallow `goto` changes the address only after it has resolved the route, a
- * microtask or more after the call. The workspace and the Graphs page build each address from the
+ * microtask or more after the call. The workspace and the Dashboard build each address from the
  * window's (`location.pathname`, `location.search`) and each state from `page.state`, so a write
  * that started before the one ahead of it finished would build on the old address and undo it.
  * A write passed here runs once every write queued before it has finished, and reads the address

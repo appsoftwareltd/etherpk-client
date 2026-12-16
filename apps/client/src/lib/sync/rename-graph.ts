@@ -1,6 +1,6 @@
 /**
  * Short-lived meta-map sessions for a synced graph, used from OUTSIDE an open workspace
- * (the /graphs picker): connect, read the canonical [[Graph Name]] + shared settings
+ * (the /dashboard picker): connect, read the canonical [[Graph Name]] + shared settings
  * (ADR 0031), optionally write them back, flush, disconnect.
  */
 import type { GraphKeyring } from '#lib/crypto/index.js'
@@ -21,7 +21,7 @@ export interface SyncedMetaSessionDeps {
     /**
      * How long to wait for the relay to open the socket. `connected()` alone never settles
      * when the relay is unreachable, which left a rename, and the name read before a graph is
-     * opened from the Graphs page, waiting forever. Default 6 seconds.
+     * opened from the Dashboard, waiting forever. Default 6 seconds.
      */
     connectTimeoutMs?: number
 }

@@ -3,11 +3,11 @@ import { isAllowed, isAppUrl, openedWindow } from './rules.ts'
 
 describe('addresses', () => {
     it('the app’s own are exactly its origin', () => {
-        for (const url of ['app://etherpk/', 'app://etherpk/graphs?a#b']) expect(isAppUrl(url)).toBe(true)
+        for (const url of ['app://etherpk/', 'app://etherpk/dashboard?a#b']) expect(isAppUrl(url)).toBe(true)
         for (const url of ['app://etherpk.evil/', 'app://evil/etherpk', 'app://a@etherpk/', 'https://etherpk/', 'about:blank', 'app:etherpk', 'x']) expect([url, isAppUrl(url)]).toEqual([url, false])
     })
     it('open a window, the system’s program, or nothing', () => {
-        expect(openedWindow('app://etherpk/graphs')).toEqual({ kind: 'app', url: 'app://etherpk/graphs' })
+        expect(openedWindow('app://etherpk/dashboard')).toEqual({ kind: 'app', url: 'app://etherpk/dashboard' })
         expect(openedWindow('https://example.com/a')).toEqual({ kind: 'external', url: 'https://example.com/a' })
         expect(openedWindow('mailto:a@example.com')).toEqual({ kind: 'external', url: 'mailto:a@example.com' })
         for (const url of ['about:blank', 'javascript:alert(1)', 'file:///etc/hosts', 'data:text/html,x', 'blob:app://etherpk/1', 'app://elsewhere/', 'app://etherpk/__etherpk-preview/1/', 'smb://host/', 'ms-settings:', '']) expect([url, openedWindow(url)]).toEqual([url, { kind: 'refused' }])

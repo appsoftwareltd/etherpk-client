@@ -26,7 +26,7 @@
         const next = legacyGraphAddress(location.pathname, location.search, graphs)
         // The id found the graph, which its new address may not do alone: two folders can have one name (chosen-graph.ts).
         const held = graphs.find((graph) => graph.id === page.params.graphId)
-        await goto(next === null ? '/graphs' : `${next}${location.hash}`, { replace: true, state: held ? chosenGraphState(held) : {} })
+        await goto(next === null ? '/dashboard' : `${next}${location.hash}`, { replace: true, state: held ? chosenGraphState(held) : {} })
     })
 </script>
 

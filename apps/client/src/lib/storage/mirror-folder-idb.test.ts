@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 /**
  * The remembered mirror folder, over `fake-indexeddb`. What is pinned is that it lives in its own
  * database: a second store in `etherpk` would have meant a version bump, which is how every graph
- * on this machine vanished from `/graphs` for a while on 2026-09-09.
+ * on this machine vanished from `/dashboard` for a while on 2026-09-09.
  */
 async function api() {
     vi.resetModules()

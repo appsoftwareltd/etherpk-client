@@ -11,7 +11,7 @@
  *   Welcome page (`static/demo-graph/pages/Welcome to EtherPK.md`). A unit test fails when the two
  *   differ.
  * - what counts as a folder created empty ({@link isFolderCreatedEmpty}).
- * - the claim ({@link WelcomeClaims}). The Graphs page leaves one when it creates a graph, and the
+ * - the claim ({@link WelcomeClaims}). The Dashboard leaves one when it creates a graph, and the
  *   first open of that graph takes it and writes the page through the graph's own document store,
  *   so a synced graph's copy is encrypted and synced like any page. Nothing else leaves a claim:
  *   an import, another device, a Member joining and the Demo Graph never write the page.
@@ -54,7 +54,7 @@ const TODAYS_JOURNAL = "To open today's journal, select the calendar icon in the
 function whereNext(demoUrl: string | null): string[] {
     return [
         '- [Your First Graph](https://docs.etherpk.com/your-first-graph) is the tutorial in the user docs.',
-        demoUrl === null ? '- The demo is a graph full of notes. Open the demo from the Graphs page, with **Try the demo**.' : `- [The demo](${demoUrl}) is a graph full of notes.`,
+        demoUrl === null ? '- The demo is a graph full of notes. Open the demo from the Dashboard, with **Try the demo**.' : `- [The demo](${demoUrl}) is a graph full of notes.`,
     ]
 }
 

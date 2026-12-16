@@ -9,7 +9,7 @@ import { buildSyncServerUrl } from '@appsoftwareltd/etherpk-shared'
 import { showNotice } from '#lib/activity/notices.js'
 
 import { isNativeApp } from './bridge.js'
-import { GRAPHS_PATH } from './installed-pages.js'
+import { DASHBOARD_PATH } from '#lib/navigation/dashboard-address.js'
 import { nativeSessionAvailable } from './session.js'
 import { storeRules } from './store-rules.js'
 import { shellSyncServer } from './sync-server.js'
@@ -62,7 +62,7 @@ export async function installedLayoutData(): Promise<
         // The shell keeps no sign-in to Managed Sync while another server takes its place.
         managedSessionAvailable: own === null ? await signedIn() : false,
         signedInElsewhereCheck: null,
-        deploymentHomeUrl: GRAPHS_PATH,
+        deploymentHomeUrl: DASHBOARD_PATH,
     }
     if (own === null) return storeRules() === null ? data : { ...data, ...STORE_LAYOUT_DATA }
     return {

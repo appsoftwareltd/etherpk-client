@@ -39,7 +39,7 @@ describe('parseGraphAddressPath', () => {
     })
 
     it('reads nothing from another path, an unknown place or a malformed escape', () => {
-        expect(parseGraphAddressPath('/graphs')).toBeNull()
+        expect(parseGraphAddressPath('/dashboard')).toBeNull()
         expect(parseGraphAddressPath('/graph/cloud/abc')).toBeNull()
         expect(parseGraphAddressPath('/graph/folder/')).toBeNull()
         expect(parseGraphAddressPath('/graph/folder/%E0%A4%A')).toBeNull()
@@ -112,7 +112,7 @@ describe('legacyGraphAddress', () => {
     })
 
     it('answers null for a path that is no old address', () => {
-        expect(legacyGraphAddress('/graphs', '', graphs)).toBeNull()
+        expect(legacyGraphAddress('/dashboard', '', graphs)).toBeNull()
         expect(legacyGraphAddress('/g/', '', graphs)).toBeNull()
     })
 })

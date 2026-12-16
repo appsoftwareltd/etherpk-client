@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * The two icons after the name of a graph or a folder: on its Graphs page card, and on the
+     * The two icons after the name of a graph or a folder: on its Dashboard card, and on the
      * workspace toolbar while it is open (workspace-heading.ts).
      *
      * The first says what kind of thing it is: three linked nodes for a graph, a folder for a

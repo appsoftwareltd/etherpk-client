@@ -17,7 +17,7 @@ import { chosenGraphState } from '#lib/workspace/chosen-graph.js'
 
 import { closePrompt } from './close-guard.svelte.js'
 import { nativeFolderRef } from './folder-ref.js'
-import { GRAPHS_PATH } from './installed-pages.js'
+import { DASHBOARD_PATH } from '#lib/navigation/dashboard-address.js'
 import { listenForLaunches } from './launches.js'
 import { showOpenedFile } from './opened-file.js'
 import { watchExternalLinks } from './links.js'
@@ -69,7 +69,7 @@ export function startInstalledApp(bridge: NativeBridge): { first: Promise<boolea
             }),
         async openFolder(folder) {
             launchedFolder.set(nativeFolderRef(folder))
-            await goto(GRAPHS_PATH)
+            await goto(DASHBOARD_PATH)
         },
     })
     const stops = [launches.stop, watchExternalLinks(), watchDownloads(), watchTheme(), closePrompt.listen(bridge), appUpdates.follow(bridge)]

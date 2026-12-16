@@ -19,7 +19,7 @@ describe('managed Client automatic SSO', () => {
         arrivedFromAnotherOrigin: false,
     }
 
-    it.each(['/', '/home', '/graphs'])(
+    it.each(['/', '/home', '/dashboard'])(
         'checks Corporate SSO for an anonymous document request to %s',
         (pathname) => {
             expect(shouldAttemptManagedClientSso({ ...documentRequest, pathname })).toBe(true)
@@ -73,8 +73,8 @@ describe('managed Client automatic SSO', () => {
     })
 
     it('preserves the requested Client page in a silent login hand-off', () => {
-        expect(buildManagedClientSsoCheckUrl(new URL('https://app.example.com/graphs?view=shared')))
-            .toBe('/auth/login?redirect=%2Fgraphs%3Fview%3Dshared&prompt=none')
+        expect(buildManagedClientSsoCheckUrl(new URL('https://app.example.com/dashboard?view=shared')))
+            .toBe('/auth/login?redirect=%2Fdashboard%3Fview%3Dshared&prompt=none')
     })
 
     it.each([
@@ -99,7 +99,7 @@ describe('asking the account site whether the browser has signed in there since'
     const missedRecently = {
         configured: true,
         method: 'GET',
-        pathname: '/graphs',
+        pathname: '/dashboard',
         acceptsHtml: true,
         sessionAvailable: false,
         suppressed: false,

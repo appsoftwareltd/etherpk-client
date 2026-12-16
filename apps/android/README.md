@@ -33,7 +33,7 @@ Without Nix: a JDK 21, and an Android SDK with platform 37 and build-tools 37.0.
 
 A published APK opens with Managed Sync. The Android app has no run-time setting for another Sync
 Server, as the desktop app has (`ETHERPK_SYNC_SERVER`, ADR 0214): Android apps have no environment. A
-person adds their organisation's server on the Graphs page's **Sync** tab, with the address and access
+person adds their organisation's server on the Dashboard's **Sync** tab, with the address and access
 token the organisation gives them: **Use your own Sync Server** on a device with no Sync Server yet, or
 **Add a Sync Server**, then **Custom server**, beside Managed Sync. Android Enterprise managed
 configuration could carry the same setting later, for organisations that manage their phones.

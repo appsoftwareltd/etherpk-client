@@ -220,7 +220,7 @@ export function persistableGraphRecord(record: GraphRecord, name: string): Graph
  */
 export type ServerAuthState = 'checking' | 'authenticated' | 'signed-out' | 'unavailable' | 'locked'
 
-/** What one server's account and plan allow a new synced graph, as the Graphs page gates it. */
+/** What one server's account and plan allow a new synced graph, as the Dashboard gates it. */
 export interface ServerPlanGate {
     /**
      * A managed account on Free: its Entitlement allows no owned graphs (ADR 0068), so creating or
@@ -241,7 +241,8 @@ export interface ServerPlanGate {
 export function serverPlanGate(state: {
     authState: ServerAuthState
     kind: 'managed' | 'custom'
-    host: string
+    /** The server as copy names it (`syncServerName`). */
+    name: string
     account: SyncAccountSummary | null
     planNotice: SyncPlanNotice
     shownPlanNotice: SyncPlanNotice
@@ -257,11 +258,11 @@ export function serverPlanGate(state: {
     const reason = (): string | null => {
         if (state.authState === 'signed-out') {
             return state.kind === 'managed'
-                ? `You are signed out of ${state.host}. Sign in to create a synced graph there.`
-                : `${state.host} did not accept this device's access token. Add a new one to create a synced graph there.`
+                ? `You are signed out of ${state.name}. Sign in to create a synced graph there.`
+                : `${state.name} did not accept this device's access token. Add a new one to create a synced graph there.`
         }
-        if (state.authState === 'unavailable') return `${state.host} could not be reached. Try again when it answers.`
-        if (state.authState === 'locked') return `Enter this device's passcode to create a synced graph on ${state.host}.`
+        if (state.authState === 'unavailable') return `${state.name} could not be reached. Try again when it answers.`
+        if (state.authState === 'locked') return `Enter this device's passcode to create a synced graph on ${state.name}.`
         if (syncPlusRequired) return syncPlusRequiredReason(state.planNotice === 'ended', state.store)
         if (state.shownPlanNotice === 'pending') {
             return 'EtherPK is still confirming your plan, so a synced graph can be created in a moment.'

@@ -97,7 +97,7 @@ describe('the Welcome page text', () => {
 describe('the Welcome page with no demo address to give', () => {
     it('names the button that opens the demo, and writes no address', () => {
         const body = welcomePageBody(null)
-        expect(body).toContain('Open the demo from the Graphs page, with **Try the demo**.')
+        expect(body).toContain('Open the demo from the Dashboard, with **Try the demo**.')
         expect(body).not.toMatch(/\]\((?!https:\/\/docs\.etherpk\.com)[^)]*\)/)
         expect(body).not.toContain('null')
     })

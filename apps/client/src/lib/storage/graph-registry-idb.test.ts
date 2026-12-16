@@ -9,7 +9,7 @@ import type { GraphRecord } from './graph-registry'
  * the pure registry is pinned here: which database this build is willing to attach to.
  *
  * A browser that has run a LATER client holds a later database version, and IndexedDB refuses an
- * open that asks for an older one. The refusal is silent in the worst way - `/graphs` renders
+ * open that asks for an older one. The refusal is silent in the worst way - `/dashboard` renders
  * empty and every graph looks deleted - and it is reachable by a rollback, a dev branch, or two
  * builds on one origin. It happened for real on 2026-09-09.
  */

@@ -27,7 +27,7 @@ describe('importDestinations', () => {
             notice: `The new graph will be a synced graph. A local folder ${FOLDER_NEEDS}`,
             none: null,
         })
-        // The same words as the Graphs page's Folder panel, so the two never disagree.
+        // The same words as the Dashboard's Folder panel, so the two never disagree.
         expect(FOLDER_NEEDS).toBe('needs the File System Access API: Chrome or Edge on desktop, or Chrome on Android.')
         expect(`N${FOLDER_NEEDS.slice(1)}`).toBe(FOLDER_UNAVAILABLE_REASON)
     })

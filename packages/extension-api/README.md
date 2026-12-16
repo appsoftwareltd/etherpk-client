@@ -223,23 +223,22 @@ never for the older days shown beneath it. A panel is as tall as what it draws, 
 nothing takes no space, and it draws its own heading and spacing. It mounts in a shadow root with the
 extension's stylesheets, as a View does.
 
-### Explorer buttons
+### Activity Bar shortcuts
 
-A button in the Explorer, below Search and today's date, runs a Command:
-`context.graphSidebar.register({ id, title, description, icon, order, when, command })`. These rules
-keep the buttons readable together:
+A shortcut on the Activity Bar, under the icons of its Views, runs a Command:
+`context.graphSidebar.register({ id, title, icon, order, when, command })`. Use one for a way in to
+what the extension shows for the whole graph, such as the Graph Map.
 
-- **`title`** is short. Two buttons sit side by side in the sidebar at its default width of 304
-  pixels, and "Graph Kanban", with its icon, is about the widest that fits.
-- **`description`** says what the button does, such as "Open a map of every place and route in this
-  graph". The Client shows it as the button's help text. Don't write a keyboard shortcut in it: the
-  Client adds the key chords bound to the button's Command itself.
-- **`icon`** is clear on its own. On a phone the buttons show their icons only, and the Activity Bar
-  shows every button as a shortcut, its icon with `title` as the tooltip.
-- **`when`** hides the button where it does not apply. A button for the desktop alone passes
-  `when: () => context.layout.isDesktop()`. A `when` that throws hides the button too.
-- **`order`** places the button among those of other installed extensions. The buttons of the
+- **`icon`** is clear on its own: the shortcut is its icon alone.
+- **`title`** names the shortcut, for its tooltip and a screen reader.
+- **`when`** hides the shortcut where it does not apply. A shortcut for the desktop alone passes
+  `when: () => context.layout.isDesktop()`. A `when` that throws hides the shortcut too.
+- **`order`** places the shortcut among those of other installed extensions. The shortcuts of the
   extensions that come with EtherPK (Graph Kanban, Graph Map) are always first.
+
+Earlier Clients showed these as buttons in the Explorer as well, under Search and Today. The
+Explorer now has those two alone. The call is unchanged, so an extension written for an earlier Client
+needs no change. `description` is no longer shown.
 
 ### Opening documents, the theme and Events
 
@@ -448,7 +447,7 @@ export const settingsSections: SettingsSection[] = [{ id: 'hello.accounts', tab:
 `tab: 'extension'` draws the section under the extension's own entry in Settings and Extensions,
 beside its declared settings, and `tab: 'agents'` in the Agents tab. The Client draws an extension's
 sections in a graph's settings while the extension runs there. An extension's code is loaded only
-once a graph opens, so its sections are not drawn on the Graphs page.
+once a graph opens, so its sections are not drawn on the Dashboard.
 
 ### Dialogs
 

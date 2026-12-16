@@ -1,5 +1,5 @@
 /**
- * What the Graphs page does with a folder a person chose, given which button they pressed.
+ * What the Dashboard does with a folder a person chose, given which button they pressed.
  *
  * The page has a button for each thing a folder can be opened as: **New / Open Folder Graph** and
  * **Open Plain Folder**. The button says what the person wants, so a folder that fits it opens with

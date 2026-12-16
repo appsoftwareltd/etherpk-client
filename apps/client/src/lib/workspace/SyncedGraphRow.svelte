@@ -1,11 +1,11 @@
 <script lang="ts">
     /**
-     * One synced graph on the Graphs page: what the server says about it (the role, the members,
+     * One synced graph on the Dashboard: what the server says about it (the role, the members,
      * the storage) and what this device holds of it, in one row. The two used to be separate lists,
      * "Graphs on this device" and "Synced graphs", so a graph on this device appeared twice, with
      * Open and Rename on one row and Invite and Delete on the other.
      *
-     * The row renders what it is given and reports clicks; the Graphs page owns every action. A row
+     * The row renders what it is given and reports clicks; the Dashboard owns every action. A row
      * the server has not listed (offline, or the list failed) has no role and offers only what this
      * device can do on its own.
      *
@@ -18,6 +18,7 @@
     import GraphGrip, { type GraphGripProps } from './GraphGrip.svelte'
     import KindIcons from './KindIcons.svelte'
     import { KINDS } from './workspace-heading'
+    import { menuStep } from './menu-step'
     import { tick } from 'svelte'
     import { BADGE_ON_COLOUR, CARD_ICONS, CARD_WORDS, GRAPH_CARD_UNCLIPPED, ICON_ON_COLOUR, OPEN_ON_COLOUR } from './graph-card'
     import type { SyncedMember } from './graph-picker-helpers'
@@ -178,19 +179,6 @@
         if (!returnFocus) return
         await tick()
         menuTrigger?.focus()
-    }
-
-    /**
-     * Where the focus goes from item `at` of `count` on `key`, or null for a key that moves nothing.
-     * `at` is -1 while the focus is on the menu's button or on the menu itself: Down then goes to
-     * the first item and Up to the last.
-     */
-    function menuStep(key: string, at: number, count: number): number | null {
-        if (key === 'ArrowDown') return (at + 1) % count
-        if (key === 'ArrowUp') return at <= 0 ? count - 1 : at - 1
-        if (key === 'Home') return 0
-        if (key === 'End') return count - 1
-        return null
     }
 
     function menuKeydown(event: KeyboardEvent) {

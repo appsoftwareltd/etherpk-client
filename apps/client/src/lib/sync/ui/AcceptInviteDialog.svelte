@@ -6,7 +6,7 @@
      * An invite with no signature, or one that does not check out, is explained and cannot be
      * accepted.
      *
-     * The dialog only confirms. The Graphs page runs the accept itself, with its own checks for
+     * The dialog only confirms. The Dashboard runs the accept itself, with its own checks for
      * a copy of the graph this browser still holds.
      */
     import type { InviteCheck } from "#lib/sync/index.js";

@@ -35,6 +35,11 @@
             openAppsKeepAccessMinutes: number | null;
             /** The Sync Server, whose Access tokens page lists what a sign-out leaves active. */
             syncServerUrl: string;
+            /**
+             * The Agents tab of the Client's Dashboard, on a deployment whose Sync Server has no
+             * Access tokens page: an agent's token is all a sign-out leaves active there.
+             */
+            clientAgentsUrl?: string | null;
             /** Whether this deployment sends email; unset means it does. */
             mailEnabled?: boolean;
             /** The signed-in account: the layout above this page redirects a visitor who has none. */
@@ -775,7 +780,11 @@
 {#snippet othersSignedOutNote()}
     <AlertBanner variant="success" dismissible ondismiss={() => (othersSignedOutIn = null)}>
         Other devices are signed out{#if data.openAppsKeepAccessMinutes}, and EtherPK apps already open on them lose access within {data.openAppsKeepAccessMinutes} minutes{/if}.
-        Access tokens stay active: revoke any you no longer trust on the <a href={accessTokensUrl} class="font-medium underline">Access tokens</a> page.
+        {#if data.clientAgentsUrl}
+            Agent Tokens stay active: revoke any you no longer trust on the <a href={data.clientAgentsUrl} class="font-medium underline">Agents</a> tab of the Dashboard.
+        {:else}
+            Access tokens stay active: revoke any you no longer trust on the <a href={accessTokensUrl} class="font-medium underline">Access tokens</a> page.
+        {/if}
     </AlertBanner>
 {/snippet}
 

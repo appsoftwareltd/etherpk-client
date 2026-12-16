@@ -18,8 +18,21 @@ describe('describeConnectionFailure', () => {
 
     it('says a refused token was refused, and how to sign in again', () => {
         expect(describeConnectionFailure(new SyncApiError('Unauthorized', 401), SERVER)).toBe(
-            'https://sync.example.com did not accept the token: it may have been revoked, mistyped, or left unused for 30 days. Create an Agent Setup Code in EtherPK (the Graphs page\'s Agents tab, or a synced graph\'s Settings > Agents) and run login again.',
+            'https://sync.example.com did not accept the token: it may have been revoked, mistyped, or left unused for 30 days. Create an Agent Setup Code in EtherPK (the Dashboard\'s Agents tab, or a synced graph\'s Settings > Agents) and run login again.',
         )
+    })
+
+    // A Sync Server that signs people in through an account service refuses a standard access
+    // token with this code, whichever request brings it.
+    it('says a server that uses no access tokens takes an Agent Setup Code', () => {
+        const refused = new SyncApiError('This Sync Server does not use access tokens.', 403, 'access_tokens_not_used')
+        expect(describeConnectionFailure(refused, SERVER)).toBe(
+            'https://sync.example.com does not use access tokens. Create an Agent Setup Code in EtherPK (the Dashboard\'s Agents tab, or a synced graph\'s Settings > Agents) and run login again with --code <Agent Setup Code>.',
+        )
+    })
+
+    it('reads any other 403 as it is', () => {
+        expect(describeConnectionFailure(new SyncApiError('An agent token can only do what the Headless Client does.', 403, 'agent_token_refused'), SERVER)).toBeNull()
     })
 
     it.each([

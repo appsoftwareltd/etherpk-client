@@ -4,7 +4,7 @@
  *
  * A graph is "on this device" when the registry holds a record of it (register-synced-graph.ts).
  * The record is a name and two ids: nothing is downloaded until the graph is opened, so there is
- * no reason to make a person ask for each one. The Graphs page calls {@link addListedGraphs} with
+ * no reason to make a person ask for each one. The Dashboard calls {@link addListedGraphs} with
  * each list a server answers with, and the graphs then show in the page, the header's Graphs menu
  * and everywhere else that reads the registry.
  *

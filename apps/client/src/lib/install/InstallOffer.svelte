@@ -1,7 +1,7 @@
 <script lang="ts">
     /**
      * An offer to install, inline in the place the person is already looking (the folder access
-     * screen, Quick notes, the Graphs page on an iPhone). It shows only where installing would
+     * screen, Quick notes, the Dashboard on an iPhone). It shows only where installing would
      * help on this platform and only under the once-only rules in `install-offers.ts`: claimed
      * when it is first drawn, kept for the session, gone once dismissed.
      */

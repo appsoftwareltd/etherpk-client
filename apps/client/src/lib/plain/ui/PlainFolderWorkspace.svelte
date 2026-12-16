@@ -1471,7 +1471,7 @@
 {#if openError}
     <div class="notice" role="alert" data-testid="plain-folder-error">
         <p>Could not open the folder “{folderName}”: {openError}</p>
-        <a class="gk-button" href="/graphs">Back to graphs</a>
+        <a class="gk-button" href="/dashboard">Back to Dashboard</a>
     </div>
 {:else if !ready}
     <div class="notice" role="status" data-testid="plain-folder-loading">

@@ -594,7 +594,7 @@ export function createFakeSyncServer(options: FakeSyncServerOptions = {}) {
         apiFor,
         /** The identity the directory publishes for `principalId` now. */
         published: latest,
-        /** Register a graph owned by `ownerId`, as `POST /graphs` would. */
+        /** Register a graph owned by `ownerId`, as `POST /api/v1/sync/graphs` would. */
         addGraph(graphId: string, ownerId: string) {
             graphs.set(graphId, new Map([[ownerId, { role: 'owner', status: 'active' }]]))
         },

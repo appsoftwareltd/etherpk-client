@@ -214,7 +214,7 @@ nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "etherpk";
 the version and checksum of the release it was last tested against.
 
 The apps check a feed signed by App Software for newer versions, and offer a version some time after
-its release. The Graphs page's **This Device** tab says when there is one. In the Windows app and the
+its release. The Dashboard's **This Device** tab says when there is one. In the Windows app and the
 AppImage, select **Update**, then **Restart and update** once it has downloaded. The `.deb` and the
 Android app open the release page for you to download it. The Nix package leaves updates to Nix.
 

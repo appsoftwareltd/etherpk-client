@@ -57,7 +57,7 @@ export interface OrphanScan {
         unreadableDocuments: number
         /**
          * Whether the scan had the graph's protection session to read with, so that unlocking and
-         * scanning again can help. False where none is open, such as the Graphs page's settings.
+         * scanning again can help. False where none is open, such as the Dashboard's settings.
          */
         unlockable: boolean
     }

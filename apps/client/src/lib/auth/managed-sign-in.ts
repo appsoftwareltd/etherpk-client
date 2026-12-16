@@ -32,7 +32,7 @@ const go = (path: string) => window.location.assign(path)
  * synced graph that could not open or stopped. A folder graph goes on as it is.
  */
 export function loadsAgainAfterSignIn(path: string): boolean {
-    return /^\/graphs(?:[/?#]|$)/.test(path) || path.startsWith('/graph/sync/')
+    return /^\/dashboard(?:[/?#]|$)/.test(path) || path.startsWith('/graph/sync/')
 }
 
 /** The newest sign-in. A sign-in begun while another waits replaces it, and the replaced one says nothing more. */

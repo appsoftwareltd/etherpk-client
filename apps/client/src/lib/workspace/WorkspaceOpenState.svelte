@@ -7,7 +7,7 @@
     import { isNativeApp } from '#lib/native/bridge.js'
 
     import type { AccessLossNotice } from '#lib/sync/access-loss.js'
-    import { serverHost } from '#lib/sync/sync-connections.js'
+    import { syncServerName } from '#lib/sync/sync-connection.js'
 
     import type { MissingGraphDiagnosis } from './graph-availability'
     import { LOST_GRAPH_FOLDER, LOST_GRAPH_FOLDER_NEXT } from './lost-folder-copy'
@@ -105,7 +105,7 @@
     } = $props()
 
     /** Where the graph's server is, for copy that names it. */
-    const hostOf = serverHost
+    const nameOf = syncServerName
 
     /**
      * The notice replaces an editor the person may have been typing in, so focus moves to its
@@ -183,7 +183,7 @@
                 <button class="gk-button gk-button--primary" data-testid="graph-setup-here" onclick={onsetup} disabled={settingUp}>
                     {settingUp ? 'Setting up…' : 'Set it up here'}
                 </button>
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {:else if missing?.kind === 'signed-out'}
             <h2>Sign in to open this graph</h2>
@@ -197,10 +197,10 @@
                 <a class="gk-button gk-button--primary" data-testid="graph-missing-sign-in" href={managedSignInHref(returnPath)} onclick={managedSignInOnClick(returnPath)} data-sveltekit-reload>
                     Sign in
                 </a>
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {:else if missing?.kind === 'token-rejected'}
-            <h2>{hostOf(missing.serverOrigin)} did not accept this device's access token</h2>
+            <h2>{nameOf(missing.serverOrigin)} did not accept this device's access token</h2>
             <p>
                 It may have been revoked or have expired. Create a new token under Access tokens on
                 the server, then add it in Sync settings, and this graph opens again.
@@ -210,26 +210,26 @@
                     Sync settings
                 </a>
                 <a class="gk-link self-center" href={`${missing.serverOrigin}/account/tokens`} rel="noopener">Access tokens</a>
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {:else if missing?.kind === 'not-connected'}
-            <h2>This device is not connected to {hostOf(missing.serverOrigin)}</h2>
+            <h2>This device is not connected to {nameOf(missing.serverOrigin)}</h2>
             <p>
-                This graph syncs through {hostOf(missing.serverOrigin)}. Connect this device to it in
+                This graph syncs through {nameOf(missing.serverOrigin)}. Connect this device to it in
                 Sync settings, and the graph opens again with everything {THIS_PLACE} holds.
             </p>
             <div class="notice__actions">
                 <a class="gk-button gk-button--primary" data-testid="graph-missing-connect" href={syncConnectHref(returnPath)} data-sveltekit-reload>
                     Connect
                 </a>
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {:else if missing?.kind === 'no-longer-member'}
             <h2>You no longer have access to this graph</h2>
             <p>
                 Its owner deleted it, or you left it or were removed. {THIS_PLACE_START} still holds a
                 copy - remove it to free the space. If you are invited again, accept the invite on
-                the Graphs page.
+                the Dashboard.
             </p>
             {#if heldCopyUnsent}
                 <p role="alert" class="notice__error" data-testid="graph-missing-unsent">
@@ -252,7 +252,7 @@
                     <button class="gk-button" data-testid="graph-missing-remove" onclick={onremoveheldcopy} disabled={removingHeldCopy} aria-busy={removingHeldCopy}>
                         {removingHeldCopy ? 'Removing…' : 'Remove from this device'}
                     </button>
-                    <button class="gk-button" onclick={onback}>Back to graphs</button>
+                    <button class="gk-button" onclick={onback}>Back to Dashboard</button>
                 {/if}
             </div>
         {:else if missing?.kind === 'other-account'}
@@ -261,14 +261,14 @@
                 The account signed in now is not a member of it. Sign in as the account that set
                 it up, or ask the graph's owner to invite this one.
             </p>
-            <button class="gk-button justify-self-center" onclick={onback}>Back to graphs</button>
+            <button class="gk-button justify-self-center" onclick={onback}>Back to Dashboard</button>
         {:else if missing?.kind === 'not-a-member'}
             <h2>That graph is not in {THIS_PLACE}.</h2>
             <p>
                 Your sync account is not a member of it either. If someone shared it with you,
-                accept their invite on the Graphs page.
+                accept their invite on the Dashboard.
             </p>
-            <button class="gk-button justify-self-center" onclick={onback}>Back to graphs</button>
+            <button class="gk-button justify-self-center" onclick={onback}>Back to Dashboard</button>
         {:else if missing?.kind === 'unknown' && missing.reason === 'server-unreachable'}
             <h2>That graph is not in {THIS_PLACE}.</h2>
             <p>
@@ -279,7 +279,7 @@
                 {#if onretry}
                     <button class="gk-button" data-testid="graph-missing-retry" onclick={onretry}>Try again</button>
                 {/if}
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {:else if missing?.kind === 'ready'}
             <!-- The open makes a ready record visible and carries on, so this shows only if the
@@ -289,7 +289,7 @@
                 {#if onretry}
                     <button class="gk-button" data-testid="graph-missing-retry" onclick={onretry}>Open it</button>
                 {/if}
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {:else}
             <h2>That graph is not in {THIS_PLACE}.</h2>
@@ -299,7 +299,7 @@
             </p>
             <div class="notice__actions">
                 <a class="gk-button gk-button--primary" href={syncConnectHref(returnPath)} data-sveltekit-reload>Sync settings</a>
-                <button class="gk-button" onclick={onback}>Back to graphs</button>
+                <button class="gk-button" onclick={onback}>Back to Dashboard</button>
             </div>
         {/if}
         {@render shareStranded()}
@@ -326,7 +326,7 @@
                 {/if}
             </button>
             <!-- The notice covers the whole workspace, and a person who refused needs a way out. -->
-            <button class="gk-button" data-testid="graph-grant-back" onclick={onback}>Back to graphs</button>
+            <button class="gk-button" data-testid="graph-grant-back" onclick={onback}>Back to Dashboard</button>
         </div>
         <!-- Chrome and Edge on a computer keep an installed app's folder access between visits,
              so this question stops coming back; the offer shows only there. -->
@@ -360,7 +360,7 @@
                     {downloading ? 'Preparing the download…' : 'Download unsent changes'}
                 </button>
             {/if}
-            <button class="gk-button" data-testid="graph-access-lost-back" onclick={onback}>Back to graphs</button>
+            <button class="gk-button" data-testid="graph-access-lost-back" onclick={onback}>Back to Dashboard</button>
         </div>
     </div>
 {:else if phase === 'error'}
@@ -376,7 +376,7 @@
             {#if onretry}
                 <button class="gk-button" data-testid="graph-error-retry" onclick={onretry}>Try again</button>
             {/if}
-            <button class="gk-button" data-testid="graph-error-back" onclick={onback}>Back to graphs</button>
+            <button class="gk-button" data-testid="graph-error-back" onclick={onback}>Back to Dashboard</button>
         </div>
         {@render shareStranded()}
     </div>

@@ -12,7 +12,8 @@
     import CloseDialog from "#lib/native/CloseDialog.svelte";
     import { nativePlatform } from "#lib/native/bridge.js";
     import { startedInstalledApp } from "#lib/native/first-launch.js";
-    import { GRAPHS_PATH, leadsToAbsentPage } from "#lib/native/installed-pages.js";
+    import { leadsToAbsentPage } from "#lib/native/installed-pages.js";
+    import { DASHBOARD_PATH } from "#lib/navigation/dashboard-address.js";
     import InstallAppDialog from "#lib/install/InstallAppDialog.svelte";
     import TooltipHost from "#lib/surface/ui/TooltipHost.svelte";
     import { welcomeInstalledApp } from "#lib/install/install-notices.js";
@@ -65,7 +66,7 @@
         if (willUnload || !to?.url) return;
         if (leadsToAbsentPage(to.url)) {
             cancel();
-            if (location.pathname !== GRAPHS_PATH) void goto(GRAPHS_PATH);
+            if (location.pathname !== DASHBOARD_PATH) void goto(DASHBOARD_PATH);
         } else if (updated.current) {
             markUpdateReload(() => sessionStorage, RUNNING_BUILD);
             location.href = to.url.href;

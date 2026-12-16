@@ -98,6 +98,20 @@ export class SyncApiError extends Error {
     }
 }
 
+/** One of an account's tokens, as `GET /api/v1/sync/tokens` lists it. The token itself is never sent again. */
+export interface AccessTokenRecord {
+    id: string
+    /** "Agent on" and the device's name, for an Agent Token. */
+    name: string
+    /** The token's first characters, which is all of it that is ever shown again. */
+    prefix: string
+    kind: 'standard' | 'agent'
+    lastUsedAt: string | null
+    createdAt: string
+    /** For an Agent Token, moved on each time the agent uses it. Null means until revoked. */
+    expiresAt: string | null
+}
+
 /** A device approval request as an approving device sees it listed (ADR 0125). Keys are base64url. */
 export interface PendingDeviceApproval {
     id: string
@@ -415,6 +429,15 @@ export function createSyncApi(deps: SyncApiDeps) {
         /** A one-time code the Headless Client's `login` trades for an agent token (ADR 0132). */
         createAgentSetupCode: () =>
             call<{ code: string; expiresAt: string }>('/api/v1/sync/agent-setup-codes', { method: 'POST' }),
+        /**
+         * The account's tokens that still work. Only this device's sign-in may ask: the server
+         * refuses an access token here, since a token may not list or revoke tokens.
+         */
+        listAccessTokens: () =>
+            call<{ tokens: AccessTokenRecord[] }>('/api/v1/sync/tokens').then((r) => r.tokens),
+        /** Revoke one token. Rejects with status 404 when it was revoked already. */
+        revokeAccessToken: (id: string) =>
+            call<{ ok: true }>(`/api/v1/sync/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => undefined),
         resetPreview: () =>
             call<{ graphs: Array<{ graphId: string; otherMembers: Array<{ userId: string; email: string; role: string }>; solo: boolean }> }>(
                 '/api/v1/sync/reset',

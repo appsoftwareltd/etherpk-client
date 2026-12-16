@@ -185,7 +185,7 @@
        surface of its own, so it is drawn in the ink that reads on the graph's toolbar colour when one
        is set (toolbar-accent.ts), and otherwise in the theme's muted grey: grey on a light toolbar,
        light on a dark one. */
-    /* The icons sit 6px after the name, as they do on a Graphs page card: the toolbar's 8px gap,
+    /* The icons sit 6px after the name, as they do on a Dashboard card: the toolbar's 8px gap,
        less 2. They take the heading's ink a step quieter, where the theme has a quieter one. */
     .kind {
         display: inline-flex;

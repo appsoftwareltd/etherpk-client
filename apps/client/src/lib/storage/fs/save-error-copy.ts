@@ -18,7 +18,7 @@ const REASONS: Record<string, { browser: string; installed?: string }> = {
     QuotaExceededError: { browser: 'The disk this folder is on is full. Free up some space, then retry.' },
     NotAllowedError: {
         browser: 'Permission to write to the folder has lapsed. Grant access again when the browser asks, then retry.',
-        installed: 'EtherPK no longer has permission to write to the folder. Copy your edits, then open it again from the Graphs page and choose the folder.',
+        installed: 'EtherPK no longer has permission to write to the folder. Copy your edits, then open it again from the Dashboard and choose the folder.',
     },
     NoModificationAllowedError: { browser: 'The file is locked by another program - a sync tool, or an editor holding it open. Close that, then retry.' },
     NotFoundError: { browser: 'The folder is no longer where it was - a drive unplugged, or the folder moved. Make it available again, then retry.' },

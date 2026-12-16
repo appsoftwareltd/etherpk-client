@@ -19,7 +19,7 @@
     "requests": [
         { "path": "/", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
         { "path": "//", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
-        { "path": "/graphs", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
+        { "path": "/dashboard", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
         { "path": "/share", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
         { "path": "/graph/folder/Notes/d/Release%201.2", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
         { "path": "/graph/folder/a/d/100%25", "navigation": true, "status": 200, "body": "<p>shell</p>", "policy": "default-src 'self'; require-trusted-types-for 'script'" },
@@ -34,7 +34,7 @@
         { "path": "/__etherpk-ebook/reader.html", "navigation": true, "status": 200, "body": "<p>reader</p>", "policy": "default-src 'none'" },
         { "path": "/__etherpk-app/frame.html", "navigation": true, "status": 200, "body": "<p>frame</p>", "policy": "sandbox allow-scripts; default-src 'none'" },
         { "path": "/__etherpk-app/frame.html.csp.txt", "navigation": false, "status": 404, "policy": "default-src 'none'" },
-        { "path": "/graphs", "navigation": false, "status": 404, "policy": "default-src 'none'" },
+        { "path": "/dashboard", "navigation": false, "status": 404, "policy": "default-src 'none'" },
         { "path": "/missing.js", "navigation": false, "status": 404, "policy": "default-src 'none'" },
         { "path": "/_app/missing.js", "navigation": true, "status": 404, "policy": "default-src 'none'" },
         { "path": "/api/v1/x", "navigation": true, "status": 404, "policy": "default-src 'none'" },
@@ -58,6 +58,7 @@
     ],
     "pageAddresses": [
         ["/", true],
+        ["/dashboard", true],
         ["/graphs", true],
         ["/demo", true],
         ["/share", true],

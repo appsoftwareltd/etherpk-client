@@ -3,6 +3,7 @@
 # sitemap, so this file advertises none.
 User-agent: *
 Allow: /
+Disallow: /dashboard
 Disallow: /graphs
 Disallow: /graph/
 Disallow: /g/

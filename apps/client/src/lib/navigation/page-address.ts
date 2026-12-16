@@ -113,7 +113,7 @@ export function addressInWorkspace(path: string): string {
 }
 
 /** The app's own pages, which a path typed in a workspace names rather than a page of the workspace. */
-const APP_PAGE = /^\/(?:graph|folder|g|graphs|share|open-file)(?:[/?#]|$)/
+const APP_PAGE = /^\/(?:graph|folder|g|dashboard|graphs|share|open-file)(?:[/?#]|$)/
 
 /**
  * The page's path a person's text leads to: an address of this app or of its web Client, an

@@ -27,69 +27,70 @@ export const COMMUNITY_DISCORD_URL = 'https://discord.gg/m9vScxQzvp'
 
 export interface ApplicationNavigationItem {
     href: string
-    label: 'Sync+ Pricing' | 'Sync+' | 'Sync Server' | 'Graphs' | 'Docs' | 'Blog'
+    label: 'Sync+ Pricing' | 'Sync Server' | 'Dashboard' | 'Graphs and Folders' | 'Docs' | 'Blog'
     current: boolean
 }
 
+/** The Client's menu of graphs and folders, as the header names it. The Client hangs its menu on the item with this label. */
+export const GRAPHS_MENU_LABEL = 'Graphs and Folders' satisfies ApplicationNavigationItem['label']
+
 export interface ApplicationNavigationOptions {
     /**
-     * A managed deployment (Corporate in front) names its Sync Server link after the service's
-     * plan, Sync+, and a standalone one keeps Sync Server: a bare "Sync" would read as the Graphs
-     * page's own Sync tab.
+     * A managed deployment (Corporate in front) has no Sync Server link for someone signed in:
+     * what a person does with Managed Sync is on the Client's Dashboard. A standalone one links
+     * its Sync Server, which keeps pages of its own.
      */
     managed: boolean
     /**
-     * Whether someone is signed in. Signed out on the managed service, the Sync+ link opens the
-     * pricing page instead of the Sync Server, because there is no Sync+ account to open yet,
-     * and is named "Sync+ Pricing" for the page it opens.
+     * Whether someone is signed in. Signed out on the managed service, the header links the
+     * pricing page, named "Sync+ Pricing" for the page it opens.
      */
     signedIn: boolean
     syncServerUrl?: string | null
     /** Corporate's pricing page, on the managed service. */
     pricingUrl?: string | null
     /**
-     * The Client's Graphs page. The link is named "Graphs" on every origin, after the page it
-     * opens: the name people know from the Client, where it also carries the menu of their graphs.
+     * The Client's Dashboard. The link is named "Dashboard" on every origin, after the page it
+     * opens.
      */
     graphsUrl: string
+    /**
+     * Add the item the Client hangs its menu of graphs and folders on, after Dashboard. Only the
+     * Client asks for it: the other origins have no menu to show, so there the Dashboard link
+     * stands alone.
+     */
+    graphsMenu?: boolean
     /**
      * Add the public blog after the docs. Only Corporate, the managed service's public site, asks
      * for it: the Sync Server and the Client are working tools, and their headers stay as they are.
      */
     blog?: boolean
-    /** `sync-server` marks the Sync+ link, whichever page it leads to. */
-    current?: 'sync-server' | 'graphs' | null
+    /** `sync-server` marks the Sync Server link, or the pricing link where that stands in its place. */
+    current?: 'sync-server' | 'dashboard' | null
 }
 
 /**
  * Keep the cross-application destinations in one deliberate order on every origin: the Sync
- * Server, Graphs, the public docs, then (Corporate only) the blog. This tier is only ever cross-application. An
- * application's own signed-in home belongs in its section navigation, and the person's Account,
- * Billing and administration pages belong in the account menu (`buildAccountMenu`), so neither
- * appears here and the two never repeat each other.
+ * Server or the pricing page (where the deployment shows one), the Dashboard, the Client's menu of
+ * graphs and folders (Client only), the public docs, then (Corporate only) the blog. This tier is
+ * only ever cross-application. An application's own signed-in home belongs in its section
+ * navigation, and the person's Account, Billing and administration pages belong in the account
+ * menu (`buildAccountMenu`), so neither appears here and the two never repeat each other.
  */
 export function buildApplicationNavigation(
     options: ApplicationNavigationOptions,
 ): ApplicationNavigationItem[] {
     const items: ApplicationNavigationItem[] = []
 
-    if (options.syncServerUrl) {
-        // A standalone Server sells nothing, so its link always opens the Server.
-        const pricingUrl = options.managed && !options.signedIn ? options.pricingUrl : null
-        items.push(pricingUrl
-            // Named for the page it opens, so nobody expects the Sync Server behind it.
-            ? { href: pricingUrl, label: 'Sync+ Pricing', current: options.current === 'sync-server' }
-            : {
-                href: options.syncServerUrl,
-                label: options.managed ? 'Sync+' : 'Sync Server',
-                current: options.current === 'sync-server',
-            })
-    }
+    const syncItem = syncServerItem(options)
+    if (syncItem) items.push(syncItem)
     items.push({
         href: options.graphsUrl,
-        label: 'Graphs',
-        current: options.current === 'graphs',
+        label: 'Dashboard',
+        current: options.current === 'dashboard',
     })
+    // Never the current page: it is a menu, and the page it would name is the Dashboard's link.
+    if (options.graphsMenu) items.push({ href: options.graphsUrl, label: GRAPHS_MENU_LABEL, current: false })
     // Last: it leaves the deployment, and it is never the current page. One site for every
     // deployment, so it is not an option.
     items.push({ href: PUBLIC_DOCS_URL, label: 'Docs', current: false })
@@ -97,6 +98,21 @@ export function buildApplicationNavigation(
     if (options.blog) items.push({ href: PUBLIC_BLOG_URL, label: 'Blog', current: false })
 
     return items
+}
+
+/**
+ * The header's first link: a standalone deployment's Sync Server, or the managed service's
+ * pricing page for someone signed out. Someone signed in to the managed service gets none.
+ */
+function syncServerItem(options: ApplicationNavigationOptions): ApplicationNavigationItem | null {
+    const current = options.current === 'sync-server'
+    if (!options.managed) {
+        // A standalone Server sells nothing, so its link always opens the Server.
+        return options.syncServerUrl ? { href: options.syncServerUrl, label: 'Sync Server', current } : null
+    }
+    if (options.signedIn || !options.pricingUrl) return null
+    // Named for the page it opens, so nobody expects the Sync Server behind it.
+    return { href: options.pricingUrl, label: 'Sync+ Pricing', current }
 }
 
 /**
@@ -134,7 +150,12 @@ export function parseNavigationOrigin(value: string, name: string): string {
 }
 
 export function buildClientGraphsUrl(clientOrigin: string): string {
-    return new URL('/graphs', `${parseNavigationOrigin(clientOrigin, 'CLIENT_PUBLIC_URL')}/`).href
+    return new URL('/dashboard', `${parseNavigationOrigin(clientOrigin, 'CLIENT_PUBLIC_URL')}/`).href
+}
+
+/** The Agents tab of the Client's Dashboard, where a person sets up an agent and revokes one. */
+export function buildClientAgentsUrl(clientOrigin: string): string {
+    return `${buildClientGraphsUrl(clientOrigin)}?tab=agents`
 }
 
 /** The Client's Demo Graph entry (ADR 0069), linked from the marketing home. */

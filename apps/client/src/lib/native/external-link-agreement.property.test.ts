@@ -23,13 +23,13 @@ const nearby = fc
         fc.constantFrom('', '/', '/account', '/account/tokens?x=1', '#top'),
     )
     .map(([scheme, host, port, path]) => `${scheme}://${host}${port}${path}`)
-const relative = fc.constantFrom('/graphs', '?tab=sync', '#heading', 'account/tokens', '/')
+const relative = fc.constantFrom('/dashboard', '?tab=sync', '#heading', 'account/tokens', '/')
 
 describe('the open-external mark and the links a Native App sends out', () => {
     it('agree on every web link', () => {
         fc.assert(
             fc.property(fc.oneof(nearby, relative, fc.webUrl({ withQueryParameters: true, withFragments: true })), fc.constantFrom(...ORIGINS), (href, origin) => {
-                expect(opensAnotherSite(href, `${origin}/graphs`)).toBe(externalAddress(href, origin) !== null)
+                expect(opensAnotherSite(href, `${origin}/dashboard`)).toBe(externalAddress(href, origin) !== null)
             }),
             { seed: 20261209, numRuns: RUNS },
         )

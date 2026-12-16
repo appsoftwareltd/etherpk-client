@@ -14,7 +14,7 @@ import {
 
 const managed: AgentsPickerServer = {
     origin: 'https://sync.example.test',
-    host: 'sync.example.test',
+    name: 'sync.example.test',
     kind: 'managed',
     serverBaseUrl: 'https://sync.example.test',
     authState: 'authenticated',
@@ -26,7 +26,7 @@ const managed: AgentsPickerServer = {
 }
 const custom: AgentsPickerServer = {
     origin: 'https://notes.example.org',
-    host: 'notes.example.org',
+    name: 'notes.example.org',
     kind: 'custom',
     serverBaseUrl: 'https://notes.example.org/',
     authState: 'authenticated',
@@ -42,6 +42,8 @@ const actions = () => ({
     unlock: vi.fn(),
     connect: vi.fn(),
     createSetupCode: vi.fn(async () => ({ code: 'epk_setup_x', expiresAt: '2026-01-01T00:00:00Z' })),
+    listAccessTokens: vi.fn(async () => []),
+    revokeAccessToken: vi.fn(async () => undefined),
 })
 const context = (servers: AgentsPickerServer[], locals: AgentsPickerLocal[] = [], managedOffered = true) => ({
     servers,
@@ -51,7 +53,7 @@ const context = (servers: AgentsPickerServer[], locals: AgentsPickerLocal[] = []
     actions: actions(),
 })
 
-describe("the Graphs page Agents tab's graph picker", () => {
+describe("the Dashboard Agents tab's graph picker", () => {
     it('lists each server’s graphs, then the folder graphs, in the order the Graphs tab shows them', () => {
         expect(agentsGraphChoices([managed, custom], [folder, inBrowser])).toEqual([
             { value: 'g-garden', label: 'Garden', group: 'Synced Graphs on sync.example.test' },
@@ -99,7 +101,7 @@ describe("the Graphs page Agents tab's graph picker", () => {
     })
 })
 
-describe('what the Graphs page Agents tab shows for the chosen graph', () => {
+describe('what the Dashboard Agents tab shows for the chosen graph', () => {
     it('is the synced graph’s own tab: its id, its name, its server and that server’s setup code', async () => {
         const ctx = context([managed, custom])
         const props = agentsTabPropsFor('g-garden', ctx)
@@ -113,11 +115,16 @@ describe('what the Graphs page Agents tab shows for the chosen graph', () => {
         if (props?.kind !== 'synced') throw new Error('expected a synced graph')
         await props.createSetupCode?.()
         expect(ctx.actions.createSetupCode).toHaveBeenCalledWith('https://sync.example.test')
+        // The managed sign-in also lists the server's agents and revokes one.
+        await props.agentTokens?.list()
+        expect(ctx.actions.listAccessTokens).toHaveBeenCalledWith('https://sync.example.test')
+        await props.agentTokens?.revoke('token-1')
+        expect(ctx.actions.revokeAccessToken).toHaveBeenCalledWith('https://sync.example.test', 'token-1')
 
         // A graph with no name yet registers as plain etherpk, as its own tab does.
         expect(agentsTabPropsFor('g-unnamed', ctx)).toMatchObject({ kind: 'synced', graphName: null })
         // A custom server's token may not ask for a setup code (ADR 0132).
-        expect(agentsTabPropsFor('g-kitchen', ctx)).toMatchObject({ kind: 'synced', serverBaseUrl: 'https://notes.example.org/', createSetupCode: null })
+        expect(agentsTabPropsFor('g-kitchen', ctx)).toMatchObject({ kind: 'synced', serverBaseUrl: 'https://notes.example.org/', createSetupCode: null, agentTokens: null })
     })
 
     it('is the folder graph’s own tab for a folder, and says an agent cannot reach a graph kept in the browser', () => {
@@ -173,18 +180,22 @@ describe('what the Graphs page Agents tab shows for the chosen graph', () => {
     })
 })
 
-describe('what the Graphs page Agents tab shows with no graph', () => {
+describe('what the Dashboard Agents tab shows with no graph', () => {
     it('signs an agent in to the server the device holds', async () => {
         const ctx = context([custom, managed])
         expect(agentsTabPropsWithoutGraph(custom, ctx)).toEqual({
             kind: 'none',
-            signIn: { serverBaseUrl: 'https://notes.example.org/', headlessClient: '@appsoftwareltd/etherpk-mcp', createSetupCode: null },
+            signIn: { serverBaseUrl: 'https://notes.example.org/', headlessClient: '@appsoftwareltd/etherpk-mcp', createSetupCode: null, agentTokens: null },
             blocked: null,
         })
         const props = agentsTabPropsWithoutGraph(managed, ctx)
         if (props.kind !== 'none' || !props.signIn) throw new Error('expected a sign-in')
         await props.signIn.createSetupCode?.()
         expect(ctx.actions.createSetupCode).toHaveBeenCalledWith('https://sync.example.test')
+        await props.signIn.agentTokens?.list()
+        expect(ctx.actions.listAccessTokens).toHaveBeenCalledWith('https://sync.example.test')
+        await props.signIn.agentTokens?.revoke('token-2')
+        expect(ctx.actions.revokeAccessToken).toHaveBeenCalledWith('https://sync.example.test', 'token-2')
     })
 
     it('says to sign in first where the server is signed out', () => {

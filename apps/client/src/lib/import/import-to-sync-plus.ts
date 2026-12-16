@@ -1,6 +1,6 @@
 /**
  * Import to Sync+: the header button, shown while a folder graph is open on a Client that offers
- * Managed Sync, that copies the graph into a new synced graph. The button opens the Graphs page,
+ * Managed Sync, that copies the graph into a new synced graph. The button opens the Dashboard,
  * which holds the account, its keys and the import run, and the page opens the Import to Sync+
  * dialog for the graph. This module is what the dialog decides, apart from the markup:
  *
@@ -12,7 +12,7 @@
  */
 import type { ServerAuthState } from '#lib/workspace/graph-picker-helpers.js'
 
-/** The Graphs page address parameter that opens the dialog for a folder graph: `?import-to-sync-plus=<graph id>`. */
+/** The Dashboard address parameter that opens the dialog for a folder graph: `?import-to-sync-plus=<graph id>`. */
 export const SYNC_PLUS_IMPORT_PARAM = 'import-to-sync-plus'
 
 /** One Sync Server this device holds, as far as the step needs it. */
@@ -90,7 +90,7 @@ function isPending(value: unknown): value is PendingSyncPlusImport {
 /**
  * The two records, over localStorage in the app. Storage that refuses (private mode, quota) reads
  * as empty and drops writes: the button is then offered again, and a return from Billing opens the
- * Graphs page as any visit does, which is the worst either can do.
+ * Dashboard as any visit does, which is the worst either can do.
  */
 export function createSyncPlusImportStore(storage: KeyValueStorage, now: () => number = Date.now) {
     function read(key: string): unknown {

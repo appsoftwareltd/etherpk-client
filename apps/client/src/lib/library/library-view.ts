@@ -14,7 +14,7 @@ import type { ViewRef } from '#lib/layout/view-ref.js'
 
 export const LIBRARY_KIND = 'library'
 
-/** What the View is called on its tab, its Explorer button and its Command. */
+/** What the View is called on its tab, its Activity Bar shortcut and its Command. */
 export const LIBRARY_NAME = 'Library'
 
 /**

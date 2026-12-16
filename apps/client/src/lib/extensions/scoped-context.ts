@@ -357,8 +357,8 @@ export function createScopedContext(
         },
         graphSidebar: {
             register(button: GraphSidebarButton) {
-                own('Explorer button', button.id)
-                runs(`Explorer button "${button.id}"`, button.command)
+                own('Activity Bar shortcut', button.id)
+                runs(`Activity Bar shortcut "${button.id}"`, button.command)
                 if (disposed) return noop
                 const { when: asked, ...rest } = button
                 const when = conditionOf<undefined>(asked, () => ({}))

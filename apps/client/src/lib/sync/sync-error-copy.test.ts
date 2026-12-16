@@ -147,6 +147,13 @@ describe('describeSyncFailure', () => {
         expect(message).not.toContain('401')
     })
 
+    // A custom connection to a server that signs people in through an account service.
+    it('says a server takes no access token, and what to do with the connection', () => {
+        expect(describeSyncFailure(new SyncApiError('This Sync Server does not use access tokens.', 403, 'access_tokens_not_used', false, 'custom'), 'load your graphs')).toBe(
+            'Could not load your graphs. This Sync Server takes no access token, so this device cannot use the server with one. Forget the server in Sync settings.',
+        )
+    })
+
     it('names an invite refusal by its code rather than as a generic conflict', () => {
         // The server refuses a self-invite and a reinvite of an active Player with a code, and
         // "something else changed it first" would send the user to refresh a page that has

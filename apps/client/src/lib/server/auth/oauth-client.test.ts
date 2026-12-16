@@ -77,23 +77,23 @@ describe('managed OAuth client', () => {
         expect(url.searchParams.get('audience')).toBeNull()
         expect(url.searchParams.get('prompt')).toBeNull()
         expect(flow.transaction.interaction).toBe('interactive')
-        expect(flow.transaction.returnPath).toBe('/graphs?managed=connected')
+        expect(flow.transaction.returnPath).toBe('/dashboard?managed=connected')
     })
 
     // Corporate reads this copy only to start the sign-in again (an expired page's Start again, a
     // verification email's Continue) with the same page; the real return stays in the cookie.
     it('sends the page the sign-in returns to with the request, for Corporate to start it again', async () => {
-        const flow = await beginAuthorization(config, metadata, '/graphs?tab=sync')
-        expect(new URL(flow.authorizationUrl).searchParams.get('etherpk_return')).toBe('/graphs?tab=sync')
+        const flow = await beginAuthorization(config, metadata, '/dashboard?tab=sync')
+        expect(new URL(flow.authorizationUrl).searchParams.get('etherpk_return')).toBe('/dashboard?tab=sync')
     })
 
     it('starts a silent authorization check for the protected Client return path', async () => {
-        const flow = await beginAuthorization(config, metadata, '/graphs?view=shared', 'silent')
+        const flow = await beginAuthorization(config, metadata, '/dashboard?view=shared', 'silent')
         const url = new URL(flow.authorizationUrl)
 
         expect(url.searchParams.get('prompt')).toBe('none')
         expect(flow.transaction.interaction).toBe('silent')
-        expect(flow.transaction.returnPath).toBe('/graphs?view=shared')
+        expect(flow.transaction.returnPath).toBe('/dashboard?view=shared')
     })
 
     it('recognises only non-interactive provider misses as an anonymous Client result', () => {
@@ -109,17 +109,17 @@ describe('managed OAuth client', () => {
     })
 
     it('keeps Client return paths local and defaults interactive sign-in to Graphs', () => {
-        expect(sanitiseClientReturnPath('/graphs?view=shared', 'silent')).toBe('/graphs?view=shared')
+        expect(sanitiseClientReturnPath('/dashboard?view=shared', 'silent')).toBe('/dashboard?view=shared')
         expect(sanitiseClientReturnPath(null, 'silent')).toBe('/')
-        expect(sanitiseClientReturnPath(null, 'interactive')).toBe('/graphs?managed=connected')
+        expect(sanitiseClientReturnPath(null, 'interactive')).toBe('/dashboard?managed=connected')
         expect(sanitiseClientReturnPath('//attacker.example/path', 'silent')).toBe('/')
         expect(sanitiseClientReturnPath('https://attacker.example/path', 'interactive'))
-            .toBe('/graphs?managed=connected')
+            .toBe('/dashboard?managed=connected')
         // Parsing collapses a dot segment and can leave "//attacker.example/path", which a
         // Location header would send to another host.
         expect(sanitiseClientReturnPath('/..//attacker.example/path', 'silent')).toBe('/')
         expect(sanitiseClientReturnPath('/\t/attacker.example/path', 'interactive'))
-            .toBe('/graphs?managed=connected')
+            .toBe('/dashboard?managed=connected')
     })
 
     it('refuses a return path that dot segments collapse into another origin', () => {
@@ -127,7 +127,7 @@ describe('managed OAuth client', () => {
         // so each of these would come out as //attacker.example: a protocol-relative redirect.
         for (const path of ['/.//attacker.example', '/..//attacker.example', '/%2e//attacker.example', '/%2E%2E//attacker.example', '/./\\attacker.example']) {
             expect(sanitiseClientReturnPath(path, 'silent')).toBe('/')
-            expect(sanitiseClientReturnPath(path, 'interactive')).toBe('/graphs?managed=connected')
+            expect(sanitiseClientReturnPath(path, 'interactive')).toBe('/dashboard?managed=connected')
         }
     })
 

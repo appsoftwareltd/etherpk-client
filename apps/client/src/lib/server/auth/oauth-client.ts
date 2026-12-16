@@ -222,7 +222,7 @@ export function sanitiseClientReturnPath(
     value: string | null,
     interaction: ClientAuthorizationInteraction,
 ): string {
-    return safeReturnPath(value, interaction === 'silent' ? '/' : '/graphs?managed=connected')
+    return safeReturnPath(value, interaction === 'silent' ? '/' : '/dashboard?managed=connected')
 }
 
 export function exchangeAuthorizationCode(

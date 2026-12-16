@@ -62,7 +62,7 @@ describe('redactQueryString', () => {
             '?redirect=/graph/sync/abc/d/[redacted]&prompt=none',
         )
         expect(redactQueryString('?redirect=%2Fgraph%2Ffolder%2FPrivate%20Notes%2Fd%2FDiary')).toBe('?redirect=/graph/folder/[redacted]')
-        expect(redactQueryString('?redirect=%2Fgraphs%3Fmanaged%3Dconnected')).toBe('?redirect=%2Fgraphs%3Fmanaged%3Dconnected')
+        expect(redactQueryString('?redirect=%2Fdashboard%3Fmanaged%3Dconnected')).toBe('?redirect=%2Fdashboard%3Fmanaged%3Dconnected')
     })
 
     it('redacts a shared note carried in a return path to the share page', () => {
@@ -101,7 +101,7 @@ describe('redactRequestQuery', () => {
     })
 
     it('judges every other path parameter by parameter', () => {
-        expect(redactRequestQuery('/graphs', '?token=abc&page=2')).toBe('?token=[redacted]&page=2')
+        expect(redactRequestQuery('/dashboard', '?token=abc&page=2')).toBe('?token=[redacted]&page=2')
         expect(redactRequestQuery('/shared', '?text=Garden')).toBe('?text=Garden')
     })
 })
@@ -173,7 +173,7 @@ describe('redactPath', () => {
         expect(redactPath(path.toUpperCase())).not.toContain('PRIVATE')
     })
 
-    it.each(['/graph/sync/abc', '/graph/browser/abc', '/graph/sync/abc/kanban', '/graph/sync/abc/graph-view', '/graphs', '/g/abc'])(
+    it.each(['/graph/sync/abc', '/graph/browser/abc', '/graph/sync/abc/kanban', '/graph/sync/abc/graph-view', '/dashboard', '/g/abc'])(
         'keeps %s, which names no document',
         (path) => {
             expect(redactPath(path)).toBe(path)

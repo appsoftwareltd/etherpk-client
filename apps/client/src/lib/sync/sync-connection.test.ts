@@ -16,6 +16,8 @@ import {
     primarySyncConnection,
     saveManagedSyncConnection,
     syncConnectionFor,
+    syncServerName,
+    syncTabName,
 } from './sync-connection'
 
 // Argon2id is slow on purpose: these tests check what the Device Passcode seals, not how it is
@@ -285,5 +287,27 @@ describe('a custom server’s access token under the Device Passcode (ADR 0129)'
         forgetSyncConnection(TEAM, MANAGED_URL)
 
         await expect(tokenOf(resolved)).rejects.toThrow('This device no longer holds a connection to team.example.org')
+    })
+})
+
+describe('syncServerName', () => {
+    it('names the deployment\'s Managed Sync "Sync+" and any other server by its host', () => {
+        expect(syncServerName('https://sync.example.com', 'https://sync.example.com/')).toBe('Sync+')
+        expect(syncServerName('https://notes.example.org', 'https://sync.example.com/')).toBe('notes.example.org')
+    })
+
+    it('names every server by its host where the deployment offers no Managed Sync', () => {
+        expect(syncServerName('https://sync.example.com', null)).toBe('sync.example.com')
+    })
+})
+
+describe('syncTabName', () => {
+    it('names the Dashboard\'s sync tab "Sync+" where the deployment offers Managed Sync', () => {
+        expect(syncTabName('https://sync.example.com/')).toBe('Sync+')
+    })
+
+    it('names it "Sync" where the deployment offers none', () => {
+        expect(syncTabName(null)).toBe('Sync')
+        expect(syncTabName('')).toBe('Sync')
     })
 })

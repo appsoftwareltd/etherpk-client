@@ -12,7 +12,9 @@ import {
     buildHomeUrl,
     buildPricingUrl,
     buildClientDemoUrl,
+    buildClientAgentsUrl,
     buildClientGraphsUrl,
+    GRAPHS_MENU_LABEL,
     buildClientHomeUrl,
     buildManagedSignedOutUrl,
     buildSyncAccessTokensUrl,
@@ -36,8 +38,8 @@ describe('deployment navigation', () => {
     })
 
     it('builds the Client graphs destination from a validated application origin', () => {
-        expect(buildClientGraphsUrl('https://app.example.com')).toBe('https://app.example.com/graphs')
-        expect(buildClientGraphsUrl('http://localhost:5174')).toBe('http://localhost:5174/graphs')
+        expect(buildClientGraphsUrl('https://app.example.com')).toBe('https://app.example.com/dashboard')
+        expect(buildClientGraphsUrl('http://localhost:5174')).toBe('http://localhost:5174/dashboard')
     })
 
     it('builds the Client demo destination from the same origin', () => {
@@ -61,7 +63,13 @@ describe('deployment navigation', () => {
         expect(() => buildSyncStorageAdminUrl('https://sync.example.com/path')).toThrow('Sync Server origin')
     })
 
-    // Access tokens are always the Sync Server's, so Corporate's account menu links there.
+    // Where a person on Managed Sync revokes an agent's token: a tab of the Client's Dashboard.
+    it('builds the address of the Dashboard\'s Agents tab', () => {
+        expect(buildClientAgentsUrl('https://app.example.com')).toBe('https://app.example.com/dashboard?tab=agents')
+        expect(() => buildClientAgentsUrl('https://app.example.com/path')).toThrow('CLIENT_PUBLIC_URL')
+    })
+
+    // A standalone Sync Server's own page.
     it('builds the Sync Server access tokens destination', () => {
         expect(buildSyncAccessTokensUrl('https://sync.example.com')).toBe('https://sync.example.com/account/tokens')
         expect(() => buildSyncAccessTokensUrl('https://sync.example.com/path')).toThrow('Sync Server origin')
@@ -89,23 +97,24 @@ describe('deployment navigation', () => {
     })
 
     // Account and Billing belong to the person, so they are in the account menu, never up here.
-    it('carries only cross-application destinations, never Account or an application-local Dashboard', () => {
+    // Signed in on the managed service there is no Sync Server link either: what a person does
+    // with Managed Sync is on the Dashboard.
+    it('carries only cross-application destinations, never Account or an application-local page', () => {
         expect(buildApplicationNavigation({
             managed: true,
             signedIn: true,
             syncServerUrl: 'https://sync.example.com/',
             pricingUrl: 'https://www.example.com/pricing',
-            graphsUrl: 'https://app.example.com/graphs',
+            graphsUrl: 'https://app.example.com/dashboard',
         })).toEqual([
-            { href: 'https://sync.example.com/', label: 'Sync+', current: false },
-            { href: 'https://app.example.com/graphs', label: 'Graphs', current: false },
+            { href: 'https://app.example.com/dashboard', label: 'Dashboard', current: false },
             { href: PUBLIC_DOCS_URL, label: 'Docs', current: false },
         ])
     })
 
     it('ends with the public docs on every origin, managed or standalone', () => {
         for (const managed of [true, false]) {
-            expect(buildApplicationNavigation({ managed, signedIn: false, graphsUrl: '/graphs' }).at(-1))
+            expect(buildApplicationNavigation({ managed, signedIn: false, graphsUrl: '/dashboard' }).at(-1))
                 .toEqual({ href: 'https://docs.etherpk.com', label: 'Docs', current: false })
         }
     })
@@ -115,7 +124,7 @@ describe('deployment navigation', () => {
         const links = (blog?: boolean) => buildApplicationNavigation({
             managed: true,
             signedIn: false,
-            graphsUrl: '/graphs',
+            graphsUrl: '/dashboard',
             blog,
         }).slice(-2)
         expect(links(true)).toEqual([
@@ -127,64 +136,85 @@ describe('deployment navigation', () => {
         expect(links(undefined).at(-1)?.label).toBe('Docs')
     })
 
-    it('keeps Sync Server, Graphs and Docs in standalone mode and marks the current one', () => {
+    it('keeps Sync Server, Dashboard and Docs in standalone mode and marks the current one', () => {
         expect(buildApplicationNavigation({
             managed: false,
             signedIn: true,
             syncServerUrl: 'https://sync.example.com/',
-            graphsUrl: '/graphs',
-            current: 'graphs',
+            graphsUrl: '/dashboard',
+            current: 'dashboard',
         })).toEqual([
             { href: 'https://sync.example.com/', label: 'Sync Server', current: false },
-            { href: '/graphs', label: 'Graphs', current: true },
+            { href: '/dashboard', label: 'Dashboard', current: true },
             { href: PUBLIC_DOCS_URL, label: 'Docs', current: false },
         ])
     })
 
-    // Sync+ is the managed service's plan, so only a managed deployment names its Sync Server
-    // that, signed out included. A standalone one keeps the full name: a bare "Sync" would read as
-    // the Graphs page's own Sync tab.
-    it('names the Sync Server link by the deployment', () => {
-        const label = (managed: boolean) =>
-            buildApplicationNavigation({ managed, signedIn: true, syncServerUrl: 'https://sync.example.com/', graphsUrl: '/graphs' })[0]?.label
-        expect(label(true)).toBe('Sync+')
-        expect(label(false)).toBe('Sync Server')
-    })
-
-    // Someone signed out has no Sync+ account to open yet, so on the managed service the link shows
-    // what Sync+ costs. A standalone Server sells nothing, so its link always opens the Server.
-    it('sends a signed-out visitor\'s Sync+ link to the pricing page, and a signed-in one to the Server', () => {
-        const syncLink = (managed: boolean, signedIn: boolean) => buildApplicationNavigation({
+    const firstLink = (managed: boolean, signedIn: boolean, pricingUrl: string | null = managed ? 'https://www.example.com/pricing' : null) =>
+        buildApplicationNavigation({
             managed,
             signedIn,
             syncServerUrl: 'https://sync.example.com/',
-            pricingUrl: managed ? 'https://www.example.com/pricing' : null,
-            graphsUrl: '/graphs',
+            pricingUrl,
+            graphsUrl: '/dashboard',
+            current: 'sync-server',
         })[0]
-        expect(syncLink(true, false)).toEqual({ href: 'https://www.example.com/pricing', label: 'Sync+ Pricing', current: false })
-        expect(syncLink(true, true)).toEqual({ href: 'https://sync.example.com/', label: 'Sync+', current: false })
-        expect(syncLink(false, false)).toEqual({ href: 'https://sync.example.com/', label: 'Sync Server', current: false })
+
+    // A standalone Server sells nothing and keeps pages of its own, so its link always opens the
+    // Server. The full name stays: a bare "Sync" would read as the Dashboard's own Sync tab.
+    it('links a standalone Sync Server, signed in or out', () => {
+        for (const signedIn of [true, false]) {
+            expect(firstLink(false, signedIn)).toEqual({ href: 'https://sync.example.com/', label: 'Sync Server', current: true })
+        }
     })
 
-    // The link's name says where it leads. "Sync+ Pricing" is only ever the pricing page, so a
-    // signed-out link that has no pricing page to open keeps the name of the Server it opens.
-    it('names the Sync+ link for the pricing page only when it leads there', () => {
-        const signedOut = buildApplicationNavigation({
-            managed: true,
-            signedIn: false,
-            syncServerUrl: 'https://sync.example.com/',
-            pricingUrl: null,
-            graphsUrl: '/graphs',
-        })[0]
-        expect(signedOut).toEqual({ href: 'https://sync.example.com/', label: 'Sync+', current: false })
+    // Someone signed out has no Sync+ account yet, so on the managed service the first link shows
+    // what Sync+ costs, and is named for the page it opens.
+    it('links the pricing page for a signed-out visitor to the managed service', () => {
+        expect(firstLink(true, false)).toEqual({ href: 'https://www.example.com/pricing', label: 'Sync+ Pricing', current: true })
     })
 
-    // One name on every origin, after the page the link opens: people arrive on Graphs.
-    it('names the Client link "Graphs" on every origin', () => {
-        expect(buildApplicationNavigation({ managed: true, signedIn: false, graphsUrl: 'https://app.example.com/graphs' })[0])
-            .toEqual({ href: 'https://app.example.com/graphs', label: 'Graphs', current: false })
-        expect(buildApplicationNavigation({ managed: false, signedIn: false, graphsUrl: '/graphs' })[0])
-            .toEqual({ href: '/graphs', label: 'Graphs', current: false })
+    // The managed Sync Server has no pages for a person, so nothing in the header leads there:
+    // not for someone signed in, and not in place of a pricing page the deployment did not name.
+    it('never links the managed Sync Server', () => {
+        expect(firstLink(true, true)?.label).toBe('Dashboard')
+        expect(firstLink(true, false, null)?.label).toBe('Dashboard')
+        for (const signedIn of [true, false]) {
+            for (const pricingUrl of ['https://www.example.com/pricing', null]) {
+                const hrefs = buildApplicationNavigation({
+                    managed: true,
+                    signedIn,
+                    syncServerUrl: 'https://sync.example.com/',
+                    pricingUrl,
+                    graphsUrl: '/dashboard',
+                }).map((item) => item.href)
+                expect(hrefs).not.toContain('https://sync.example.com/')
+            }
+        }
+    })
+
+    // One name on every origin, after the page the link opens.
+    it('names the Client link "Dashboard" on every origin', () => {
+        expect(buildApplicationNavigation({ managed: true, signedIn: true, graphsUrl: 'https://app.example.com/dashboard' })[0])
+            .toEqual({ href: 'https://app.example.com/dashboard', label: 'Dashboard', current: false })
+        expect(buildApplicationNavigation({ managed: false, signedIn: false, graphsUrl: '/dashboard' })[0])
+            .toEqual({ href: '/dashboard', label: 'Dashboard', current: false })
+    })
+
+    // The Client alone has a menu of graphs and folders. Its item follows Dashboard, opens the same
+    // page, and is never marked current: the Dashboard link is the one that names the page.
+    it('adds the Graphs and Folders item after Dashboard only when asked', () => {
+        const labels = (graphsMenu?: boolean) =>
+            buildApplicationNavigation({ managed: true, signedIn: true, graphsUrl: '/dashboard', graphsMenu, current: 'dashboard' })
+        expect(labels(true)).toEqual([
+            { href: '/dashboard', label: 'Dashboard', current: true },
+            { href: '/dashboard', label: GRAPHS_MENU_LABEL, current: false },
+            { href: PUBLIC_DOCS_URL, label: 'Docs', current: false },
+        ])
+        expect(GRAPHS_MENU_LABEL).toBe('Graphs and Folders')
+        for (const without of [false, undefined]) {
+            expect(labels(without).map((item) => item.label)).toEqual(['Dashboard', 'Docs'])
+        }
     })
 
     it('rejects unsafe or ambiguous navigation origins', () => {

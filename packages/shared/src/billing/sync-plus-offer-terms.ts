@@ -45,7 +45,7 @@ export function parseSyncPlusOfferTerms(value: unknown): SyncPlusOfferTerms | nu
 
 /**
  * The price as a phrase: "from $4.00 a month, billed yearly". The same words on the Client's
- * Graphs page and anywhere else the terms are quoted.
+ * Dashboard and anywhere else the terms are quoted.
  */
 export function syncPlusPricePhrase(terms: Pick<SyncPlusOfferTerms, 'monthlyPriceDisplay' | 'billedYearly' | 'priceIsLowest'>): string {
     const from = terms.priceIsLowest ? 'from ' : ''

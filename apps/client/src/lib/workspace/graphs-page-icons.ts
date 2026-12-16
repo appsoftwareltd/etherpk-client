@@ -1,5 +1,5 @@
 /**
- * The Graphs page's icons: Heroicons 2.2.0 outline (24×24, stroke 1.5, MIT) but for one solid
+ * The Dashboard's icons: Heroicons 2.2.0 outline (24×24, stroke 1.5, MIT) but for one solid
  * mark and the robot, each path copied from the package's `24/outline/<name>.svg` (or `20/solid/`) and inlined
  * the way the workspace toolbar inlines its own. In-repo constant markup, never content.
  */

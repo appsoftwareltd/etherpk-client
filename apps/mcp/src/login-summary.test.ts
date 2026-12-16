@@ -50,11 +50,11 @@ describe('loginSummary', () => {
 
 describe('agentSetupLine', () => {
     it("points at the Agents tab of the Client the Sync Server names", () => {
-        expect(agentSetupLine('https://app.example.test')).toBe('Full instructions for setting up agents: https://app.example.test/graphs?tab=agents')
+        expect(agentSetupLine('https://app.example.test')).toBe('Full instructions for setting up agents: https://app.example.test/dashboard?tab=agents')
     })
 
     it('keeps a self-hosted Client at its own origin', () => {
-        expect(agentSetupLine('https://notes.example.test:8443/')).toBe('Full instructions for setting up agents: https://notes.example.test:8443/graphs?tab=agents')
+        expect(agentSetupLine('https://notes.example.test:8443/')).toBe('Full instructions for setting up agents: https://notes.example.test:8443/dashboard?tab=agents')
     })
 
     it('prints nothing when the Sync Server names no Client', () => {

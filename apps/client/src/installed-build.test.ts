@@ -44,7 +44,7 @@ describe('the settings an Installed Build is made with', () => {
     })
 
     it('takes the web Client by its origin alone', () => {
-        expect(installedSettings({ INSTALLED_WEB_CLIENT_URL: 'https://notes.example.com/graphs' }).webClientUrl).toBe('https://notes.example.com')
+        expect(installedSettings({ INSTALLED_WEB_CLIENT_URL: 'https://notes.example.com/dashboard' }).webClientUrl).toBe('https://notes.example.com')
         expect(() => installedSettings({ INSTALLED_WEB_CLIENT_URL: 'http://notes.example.com' })).toThrow(/INSTALLED_WEB_CLIENT_URL/)
     })
 

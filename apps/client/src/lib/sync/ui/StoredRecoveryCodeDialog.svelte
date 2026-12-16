@@ -11,7 +11,7 @@
     import { onMount } from "svelte";
     import { recoveryCodeFileName, recoveryCodeFileText } from "../recovery-code-file";
     import { describeSyncFailure } from "../sync-error-copy";
-    import { serverHost } from "../sync-connections";
+    import { syncServerName } from "../sync-connection";
 
     let {
         serverOrigin,
@@ -22,7 +22,7 @@
     }: {
         /** The Sync Server whose account the code unlocks. */
         serverOrigin: string;
-        /** Who stores the code: EtherPK on Managed Sync, the server's host elsewhere. */
+        /** Who stores the code: EtherPK on Managed Sync, the server's name elsewhere. */
         keeper: string;
         /** The account's address on that server, when it has one to name. */
         account?: string | null;
@@ -45,7 +45,7 @@
     /** Which read is the latest, so an answer to an earlier one is dropped. */
     let attempt = 0;
 
-    const host = $derived(serverHost(serverOrigin));
+    const serverName = $derived(syncServerName(serverOrigin));
 
     async function load() {
         const mine = ++attempt;
@@ -90,16 +90,16 @@
     }
 </script>
 
-<Modal {open} title="Your Recovery Code for {host}" testId="stored-recovery-code-dialog" onclose={close}>
+<Modal {open} title="Your Recovery Code for {serverName}" testId="stored-recovery-code-dialog" onclose={close}>
     {#snippet body()}
         {#if shown.state === "reading"}
             <p data-testid="stored-code-reading" role="status" class="text-sm text-neutral-600 dark:text-neutral-300">
-                Reading your Recovery Code from {host}…
+                Reading your Recovery Code from {serverName}…
             </p>
         {:else if shown.state === "shown"}
             {@const code = shown.code}
             <p class="text-sm text-neutral-600 dark:text-neutral-300">
-                {keeper} stores this Recovery Code. Anyone who has this Recovery Code and your sign-in can open your synced graphs on {host}.
+                {keeper} stores this Recovery Code. Anyone who has this Recovery Code and your sign-in can open your synced graphs on {serverName}.
             </p>
             <code
                 data-testid="stored-code-value"

@@ -123,7 +123,7 @@
 {:else}
     <div class="none" data-testid="open-file-none">
         <p>No file is open here. A file opened from your device’s file manager is shown on this page, once: a reload has no file to show.</p>
-        <p><a class="gk-button gk-button--primary" href="/graphs">Go to graphs</a></p>
+        <p><a class="gk-button gk-button--primary" href="/dashboard">Go to Dashboard</a></p>
     </div>
 {/if}
 

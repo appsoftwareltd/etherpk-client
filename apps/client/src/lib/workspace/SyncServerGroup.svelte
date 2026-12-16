@@ -3,7 +3,7 @@
     import type { PendingInvite } from "#lib/sync/sync-api.js";
     import type { SyncedGraphView, SyncedMember } from "./graph-picker-helpers";
 
-    /** What a server's group asks the Graphs page to do; the page owns every action. */
+    /** What a server's group asks the Dashboard to do; the page owns every action. */
     export interface SyncServerGroupActions {
         open(record: GraphRecord): void;
         /** Open a graph the server lists and this device holds no record of: it is added first. */
@@ -57,6 +57,7 @@
     import { KINDS } from './workspace-heading'
     import { saveGraphOrder } from "./graph-order-state";
     import { serverKeysLocked, syncedGroupRows } from "./sync-server-rows";
+    import { syncTabName } from "#lib/sync/sync-connection.js";
     import { keyCopyNotice, syncedRowName } from "./graph-picker-helpers";
     import type { SyncServerView } from "./sync-server-view.svelte";
 
@@ -118,7 +119,8 @@
 
     /** Who is signed in here, or why nobody is, beside the kind of server. */
     const accountLine = $derived.by(() => {
-        const kind = managed ? "Managed Sync" : "Custom server";
+        // The owner's words for the two kinds of group (2026-12-16).
+        const kind = managed ? "EtherPK Synced Graphs" : "Custom Sync Server";
         switch (server.authState) {
             case "authenticated":
                 return `${kind} · signed in as ${server.accountLabel}`;
@@ -172,7 +174,7 @@
             class="flex items-center gap-2 text-lg font-semibold text-neutral-950 dark:text-white"
         >
             <span class="min-w-0 truncate"
-                >Synced Graphs on {server.host}</span
+                >Synced Graphs on {server.name}</span
             >
             <KindIcons kind={KINDS.synced} decorative />
         </h2>
@@ -285,7 +287,7 @@
                         type="button"
                         onclick={actions.showSettings}
                         class="gk-link"
-                        >Details on the Sync tab</button
+                        >Details on the {syncTabName()} tab</button
                     >
                 {/if}
             {/if}
@@ -388,8 +390,8 @@
         >
             <p class="text-sm font-medium text-neutral-900 dark:text-neutral-100">
                 {managed
-                    ? `You are signed out of ${server.host}.`
-                    : `${server.host} did not accept this device's access token.`}
+                    ? `You are signed out of ${server.name}.`
+                    : `${server.name} did not accept this device's access token.`}
             </p>
             <p
                 class="mt-1 text-sm text-neutral-700 dark:text-neutral-300"
@@ -438,7 +440,7 @@
             data-testid="synced-graphs-locked"
         >
             <p class="min-w-0 flex-1 text-sm text-neutral-600 dark:text-neutral-400">
-                The access token for {server.host} is protected by this device's
+                The access token for {server.name} is protected by this device's
                 passcode. The graphs this device holds for it are listed here.
                 Enter the passcode to see the rest.
             </p>
@@ -457,7 +459,7 @@
             <p
                 class="min-w-0 flex-1 text-sm text-amber-800 dark:text-amber-200"
             >
-                Could not reach {server.host}. The graphs this device holds for
+                Could not reach {server.name}. The graphs this device holds for
                 it are listed here - they open, and the rest of the list comes
                 back, when the server responds.
             </p>
@@ -562,7 +564,7 @@
             class="text-sm text-neutral-500 dark:text-neutral-400"
             data-testid="synced-graphs-empty"
         >
-            No synced graphs on {server.host} yet.
+            No synced graphs on {server.name} yet.
         </p>
     {/if}
 
@@ -573,7 +575,7 @@
         >
             Graphs you own use {formatBytes(
                 server.ownedStorage.docBytes + server.ownedStorage.assetBytes,
-            )} on {server.host}
+            )} on {server.name}
             ({formatBytes(server.ownedStorage.docBytes)} notes · {formatBytes(
                 server.ownedStorage.assetBytes,
             )} assets across

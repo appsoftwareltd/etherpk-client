@@ -121,12 +121,12 @@ export function syncedGraphPhrase(marker: MirrorMarker): string {
 /**
  * Why a folder with a mirror's marker is not opened as a graph or a Plain Folder, for the places
  * that answer in a line of text: a link to a folder graph, a file's folder, a folder chosen again.
- * The Graphs page asks in a dialog instead, and offers Import there.
+ * The Dashboard asks in a dialog instead, and offers Import there.
  */
 export function markedMirrorRefusal(folder: string, found: FoundMirror): string {
     const graph = syncedGraphPhrase(found.marker)
     if (found.relation === 'same') {
-        return `“${folder}” is a mirror of ${graph}, and EtherPK overwrites changes made in that folder each time the mirror runs. To edit a copy of these notes, import the folder into a new graph from the Graphs page.`
+        return `“${folder}” is a mirror of ${graph}, and EtherPK overwrites changes made in that folder each time the mirror runs. To edit a copy of these notes, import the folder into a new graph from the Dashboard.`
     }
     return `“${folder}/${found.subfolder}” is a mirror of ${graph}. A graph in “${folder}” would write into that mirror, where EtherPK overwrites changes each time the mirror runs. Choose another folder.`
 }

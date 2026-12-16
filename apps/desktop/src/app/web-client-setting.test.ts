@@ -36,7 +36,7 @@ describe('readWebClientSetting', () => {
         await writeFile(file, JSON.stringify({ webClient: 'http://notes.example.test' }))
         expect(await read()).toEqual({ origin: null, problem: { from: `webClient in ${file}`, value: 'http://notes.example.test' } })
         expect(logged).toHaveLength(1)
-        expect(await read({ [WEB_CLIENT_VARIABLE]: 'https://notes.example.test/graphs' })).toEqual({ origin: null, problem: { from: WEB_CLIENT_VARIABLE, value: 'https://notes.example.test/graphs' } })
+        expect(await read({ [WEB_CLIENT_VARIABLE]: 'https://notes.example.test/dashboard' })).toEqual({ origin: null, problem: { from: WEB_CLIENT_VARIABLE, value: 'https://notes.example.test/dashboard' } })
     })
 
     it('leaves a file that is not JSON to the Sync Server’s setting to tell of', async () => {

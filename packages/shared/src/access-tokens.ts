@@ -57,6 +57,13 @@ function hasSecret(value: string, prefix: string): boolean {
     return rest.length === SECRET_LENGTH && SECRET.test(rest)
 }
 
+/**
+ * The Sync Server's coded refusal for a standard access token on a server that uses none: one that
+ * signs people in through an account service. The server answers 403 with it whichever request
+ * brings the token, and when a signed-in session asks it to create one.
+ */
+export const ACCESS_TOKENS_NOT_USED_CODE = 'access_tokens_not_used'
+
 /** The kind a token's prefix claims, or null for anything that is not shaped like a token. */
 export function accessTokenKind(token: string): AccessTokenKind | null {
     if (hasSecret(token, STANDARD_TOKEN_PREFIX)) return 'standard'

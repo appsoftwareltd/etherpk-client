@@ -29,7 +29,7 @@ const deps = (plain: PlainFolderRecord[] = [], known: KnownFolder[] = []) => ({
     treeOf: (handle: Folder) => createMemoryTreeAdapter({ now: () => 1, seed: handle.files }),
 })
 
-describe('choosing a folder on the Graphs page', () => {
+describe('choosing a folder on the Dashboard', () => {
     it('opens the Plain Folder this device already has there, without asking again', async () => {
         const chosen = folder('garden', { 'README.md': 'x' })
         const record: PlainFolderRecord = { id: 'p1', name: 'garden', createdAt: 1, handle: folder('garden', {}, 'garden') }

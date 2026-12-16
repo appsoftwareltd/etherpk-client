@@ -2,7 +2,7 @@
     /**
      * One command for an agent's device, to copy: its label, the command, a copy button, a note,
      * and a failed copy's message beside the button that failed. Used by a graph's Agents tab and
-     * the Graphs page's Agents tab alike (ADR 0147). A row whose label or note the caller draws
+     * the Dashboard's Agents tab alike (ADR 0147). A row whose label or note the caller draws
      * itself, beside a control or in a place of its own, leaves them out.
      */
     const { key, label, text, note }: { key: string; label?: string; text: string; note?: string } = $props();

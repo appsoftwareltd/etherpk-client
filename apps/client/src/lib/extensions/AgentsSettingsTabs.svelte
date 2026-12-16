@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * The Agents tab of Settings, on a graph and on the Graphs page alike, split into a sub-tab for
+     * The Agents tab of Settings, on a graph and on the Dashboard alike, split into a sub-tab for
      * each kind of agent (ADR 0178): an agent outside EtherPK reaching the graph over MCP, and each
      * extension with a section here, such as Agent Chat. The MCP Server comes first, because an
      * [[Agent Instruction]] sends a person here to connect an agent. With no extension to show, the
@@ -26,7 +26,7 @@
         switches = host ?? createExtensionSwitches(),
         mcp,
     }: {
-        /** The open graph's extension host; null on the Graphs page. */
+        /** The open graph's extension host; null on the Dashboard. */
         host?: ExtensionHost | null;
         /** The sub-tab to open on: an extension's id. One that is not here falls back to the MCP Server. */
         initial?: string;

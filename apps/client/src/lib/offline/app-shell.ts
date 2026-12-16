@@ -11,6 +11,8 @@
  * again.
  */
 
+import { DASHBOARD_PATH, FORMER_DASHBOARD_PATH } from '#lib/navigation/dashboard-address.js'
+
 /** The page the worker keeps, and serves for an app page it cannot fetch. */
 export const SHELL_PATH = '/offline-shell'
 
@@ -31,14 +33,17 @@ export function appCacheName(version: string): string {
     return `${APP_CACHE_PREFIX}${version}`
 }
 
+/** The Dashboard, and where it was before: a page there sends on to it. */
+const DASHBOARD_ADDRESSES: readonly string[] = [DASHBOARD_PATH, FORMER_DASHBOARD_PATH]
+
 /**
- * The pages a person opens to work: the root resolver, the Graphs page, the Share Target, the
+ * The pages a person opens to work: the root resolver, the Dashboard and its former address, the Share Target, the
  * page a file opened from the file manager lands on, and every workspace address. Each is served by the shell when it cannot be fetched. The public
  * pages, sign-in, the server routes, the demo (whose graph is fetched from the server) and the
  * dev harnesses are left to the network.
  */
 export function isAppPagePath(pathname: string): boolean {
-    return pathname === '/' || pathname === '/graphs' || pathname === '/share' || pathname === '/open-file' || WORKSPACE_ADDRESS.test(pathname)
+    return pathname === '/' || DASHBOARD_ADDRESSES.includes(pathname) || pathname === '/share' || pathname === '/open-file' || WORKSPACE_ADDRESS.test(pathname)
 }
 
 /**

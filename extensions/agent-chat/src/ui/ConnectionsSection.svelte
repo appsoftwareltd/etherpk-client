@@ -1,7 +1,7 @@
 <script lang="ts">
     /**
      * Agent Chat's section of the Agents settings (ADR 0147, ADR 0134 amended 2026-10-15), drawn on
-     * the Graphs page and in a graph's settings: the person's [[Model Connection]]s and whether a new
+     * the Dashboard and in a graph's settings: the person's [[Model Connection]]s and whether a new
      * chat starts with web search on. They belong to the person, so they are the same on every graph and
      * device, and members of a shared graph never see them.
      *

@@ -110,7 +110,7 @@ export async function upgradeToAgentToken(opts: {
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         if (opts.stillWorks && !(await opts.stillWorks(credentials.pat).catch(() => true))) {
-            say(`etherpk-mcp: could not replace the access token for ${credentials.syncServer} with an agent token (${reason}), and the old token no longer works. Create an Agent Setup Code in EtherPK (the Graphs page's Agents tab, or a synced graph's Settings > Agents) and run login again.`)
+            say(`etherpk-mcp: could not replace the access token for ${credentials.syncServer} with an agent token (${reason}), and the old token no longer works. Create an Agent Setup Code in EtherPK (the Dashboard's Agents tab, or a synced graph's Settings > Agents) and run login again.`)
         } else {
             say(`etherpk-mcp: could not replace the access token for ${credentials.syncServer} with an agent token this time (${reason}). It goes on working, and the next run tries again.`)
         }

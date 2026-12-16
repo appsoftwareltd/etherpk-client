@@ -5,9 +5,6 @@
 import { isNativeApp } from './bridge.js'
 import { isAppPagePath } from '#lib/offline/app-shell.js'
 
-/** Where a Native App starts, and where it goes in place of a page it does not have. */
-export const GRAPHS_PATH = '/graphs'
-
 /** App pages a Native App opens that a service worker does not answer with its kept page. */
 const OTHER_PAGES = new Set(['/demo', '/extension-sign-in'])
 

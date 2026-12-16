@@ -1,6 +1,6 @@
 /**
  * What is open, as the desktop workspace toolbar says it after the left Sidebar toggle and as the
- * Graphs page says it on a card: a name, then two icons (`KindIcons.svelte`). The first icon says
+ * Dashboard says it on a card: a name, then two icons (`KindIcons.svelte`). The first icon says
  * what kind of thing it is, a graph or a folder of files. The second says where it is kept, on a
  * Sync Server or on this device. Several windows can each hold a graph, and the toolbar is where
  * each one says which it holds.

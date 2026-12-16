@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * Rename a graph from the /graphs picker. Backend-agnostic shell: the caller supplies
+     * Rename a graph from the /dashboard picker. Backend-agnostic shell: the caller supplies
      * the help line (a synced rename changes the [[Graph Name]] for all members, ADR 0031;
      * a filesystem rename changes only the local display name) and an async onsave that
      * performs the actual write — the dialog shows busy/error states around it.

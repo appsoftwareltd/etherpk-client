@@ -6,7 +6,7 @@
      * The branching itself is the pure `resolveGraphTarget`:
      *
      *   no graphs                                     → the public /home page
-     *   unset-or-stale pointer among many             → the /graphs picker
+     *   unset-or-stale pointer among many             → the /dashboard picker
      *   exactly one graph / valid pointer             → open that graph
      *
      * `rootDestination` then turns the target into an address: an installed app's launch marker
@@ -59,7 +59,7 @@
 {#if message}
     <div class="notice" data-testid="root-resolve-error">
         <p>Could not open your graphs: {message}</p>
-        <button class="gk-button justify-self-center" onclick={() => goto('/graphs')}>Go to graphs</button>
+        <button class="gk-button justify-self-center" onclick={() => goto('/dashboard')}>Go to Dashboard</button>
     </div>
 {:else}
     <OpeningNotice testid="root-resolving" />

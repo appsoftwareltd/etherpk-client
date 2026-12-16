@@ -199,7 +199,7 @@ export function createFrameContext(init: FrameInit, bridge: RuntimeBridge, suppl
         },
         graphSidebar: {
             register(button: Record<string, unknown>) {
-                own('Explorer button', button.id as string)
+                own('Activity Bar shortcut', button.id as string)
                 return addOnce('graphSidebar.register', button)
             },
         },

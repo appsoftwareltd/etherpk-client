@@ -212,7 +212,7 @@
         onclose: () => void;
     } = $props();
 
-    /** The Storage tools exist only inside an open graph; the /graphs picker opens this dialog too. */
+    /** The Storage tools exist only inside an open graph; the /dashboard picker opens this dialog too. */
     const showStorage = $derived(
         storageInfo !== null || indexPersisted !== null || versionHistory !== null,
     );
@@ -679,7 +679,7 @@
                 <!-- Each switch applies at once and is per device. -->
                 <ExtensionsSettingsTab host={extensions} directory={extensionDirectory} {installedSync} />
             {:else if activeTab === "share" && onshare}
-                <!-- One action, which opens the invite dialog the Graphs page opens. The roster
+                <!-- One action, which opens the invite dialog the Dashboard opens. The roster
                      stays on the graph's card there, so this panel says where it is. -->
                 <div class="space-y-3" data-testid="graph-share">
                     <h3 class="text-sm font-medium text-neutral-500 dark:text-neutral-400">Share this graph</h3>
@@ -696,7 +696,7 @@
                     >
                     <p class="text-sm text-neutral-600 dark:text-neutral-400">
                         The graph's card on the
-                        <a href="/graphs" class="gk-link">Graphs page</a>
+                        <a href="/dashboard" class="gk-link">Dashboard</a>
                         lists its Players and the invites not yet accepted.
                     </p>
                 </div>

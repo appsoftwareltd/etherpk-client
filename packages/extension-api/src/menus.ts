@@ -250,35 +250,36 @@ export interface CommandBarButton {
 }
 
 /**
- * A button in the Explorer's group of action buttons, after Search and today's date: a way in
- * to what the extension shows for the whole graph, such as the Graph Map. Pressing it runs
- * `command`.
+ * A shortcut on the Activity Bar, under its Views' icons: a way in to what the extension shows for
+ * the whole graph, such as the Graph Map. Pressing it runs `command`. The shortcut is its icon, with
+ * `title` as its name and tooltip.
  *
  * @public
  */
 export interface GraphSidebarButton {
     /** Under the extension's id. */
     id: string
-    /** The button's text: short, because the Sidebar fits two buttons side by side. */
+    /** The shortcut's name, read by a screen reader and shown as its tooltip. */
     title: string
     /**
-     * What pressing the button does, shown as its help text: "Open a map of every place and route
-     * in this graph". The Client adds the key chords bound to `command`, so it names none. Without
-     * one, the help text is the title.
+     * What pressing the button does, such as "Open a map of every place and route in this graph".
+     *
+     * @deprecated No longer shown, since these buttons left the Explorer: the Activity Bar names a
+     * shortcut by its `title`. A shortcut that gives one still works.
      */
     description?: string
-    /** An icon drawn before the title: the extension's own or one of the Client's. */
+    /** The shortcut's icon: the extension's own or one of the Client's. Give one: without it the bar draws a generic icon. */
     icon?: string
-    /** Lower lists earlier. A button without one lists after every button that has one. */
+    /** Lower lists earlier. A shortcut without one lists after every one that has one. */
     order?: number
     /**
-     * Whether the button shows here, asked each time the Sidebar draws, which it does afresh when
-     * the layout changes between desktop and phone. Absent means everywhere. A `when` that throws
-     * hides the button. Text is a declared condition over the extension's own facts
+     * Whether the shortcut shows here, asked each time the Activity Bar draws, which it does afresh
+     * when the layout changes between desktop and phone. Absent means everywhere. A `when` that
+     * throws hides the shortcut. Text is a declared condition over the extension's own facts
      * ({@link ExtensionConditions}), and only an extension that runs in the page may give a function.
      */
     when?: string | (() => boolean)
-    /** The Command the button runs. */
+    /** The Command the shortcut runs. */
     command: string
     /** What the Command is given. */
     args?: unknown

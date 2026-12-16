@@ -6,8 +6,8 @@
  *
  * The Client draws an extension's sections in a graph's Settings and Extensions while the extension
  * runs there. An extension that comes with EtherPK is loaded with the Client, so its sections are
- * drawn on the Graphs page too, with no graph open. Any other extension's code is loaded only once
- * a graph opens, so its sections are not drawn on the Graphs page.
+ * drawn on the Dashboard too, with no graph open. Any other extension's code is loaded only once
+ * a graph opens, so its sections are not drawn on the Dashboard.
  */
 import type { ExtensionAuth } from './auth'
 import type { ExtensionPersonStorage, ExtensionSettings, ExtensionTheme } from './context'

@@ -70,7 +70,7 @@ const transaction: AuthorizationTransaction = {
     state: 'state-1',
     nonce: 'nonce-1',
     codeVerifier: 'verifier-1',
-    returnPath: '/graphs?managed=connected',
+    returnPath: '/dashboard?managed=connected',
     createdAt: Date.now(),
     interaction: 'interactive',
 }
@@ -116,7 +116,7 @@ describe('GET /auth/callback', () => {
             expires_in: 900,
         })))
 
-        expect(outcome).toMatchObject({ status: 303, location: '/graphs?managed=connected' })
+        expect(outcome).toMatchObject({ status: 303, location: '/dashboard?managed=connected' })
         const session = await decryptSessionCookie(values.get(MANAGED_SESSION_COOKIE) ?? '', sessionSecret, 'managed-session')
         expect(session).toMatchObject({ refreshToken: 'refresh-1', idToken: 'id-1', accessToken: 'access-1' })
         expect(session.accessExpiresAt).toBeGreaterThan(Date.now() + 14 * 60 * 1000)
@@ -146,7 +146,7 @@ describe('GET /auth/callback', () => {
         expect(forged.outcome).toMatchObject({ status: 303, location: '/auth/sign-in-failed?reason=stale' })
         expect(expired.outcome).toMatchObject({
             status: 303,
-            location: '/auth/sign-in-failed?reason=stale&redirect=%2Fgraphs%3Fmanaged%3Dconnected',
+            location: '/auth/sign-in-failed?reason=stale&redirect=%2Fdashboard%3Fmanaged%3Dconnected',
         })
         expect(forged.values.has(MANAGED_SESSION_COOKIE)).toBe(false)
     })
@@ -181,7 +181,7 @@ describe('GET /auth/callback', () => {
 
         expect(outcome).toMatchObject({
             status: 303,
-            location: '/auth/sign-in-failed?reason=busy&redirect=%2Fgraphs%3Fmanaged%3Dconnected',
+            location: '/auth/sign-in-failed?reason=busy&redirect=%2Fdashboard%3Fmanaged%3Dconnected',
         })
         expect(logged.warn).toHaveBeenCalledWith('managed sign-in callback refused', {
             stage: 'exchange-unavailable',
@@ -192,10 +192,10 @@ describe('GET /auth/callback', () => {
     it('lets a silent check that met a busy Corporate render signed out, as a silent miss does', async () => {
         const { outcome, values } = await callback(
             corporate(async () => new Response(null, { status: 503 })),
-            { stored: { ...transaction, interaction: 'silent', returnPath: '/graphs' } },
+            { stored: { ...transaction, interaction: 'silent', returnPath: '/dashboard' } },
         )
 
-        expect(outcome).toMatchObject({ status: 303, location: '/graphs' })
+        expect(outcome).toMatchObject({ status: 303, location: '/dashboard' })
         expect(values.get('__Host-etherpk-client-sso-attempted')).toBe('1')
         expect(values.get('__Host-etherpk-client-sso-checked')).toBe('1')
     })
@@ -213,7 +213,7 @@ describe('GET /auth/callback', () => {
         for (const { outcome } of [rejected, forged]) {
             expect(outcome).toMatchObject({
                 status: 303,
-                location: '/auth/sign-in-failed?reason=failed&redirect=%2Fgraphs%3Fmanaged%3Dconnected',
+                location: '/auth/sign-in-failed?reason=failed&redirect=%2Fdashboard%3Fmanaged%3Dconnected',
             })
         }
         expect(forged.values.has(MANAGED_SESSION_COOKIE)).toBe(false)
@@ -252,7 +252,7 @@ describe('two sign-ins at once', () => {
             } as unknown as Parameters<typeof GET>[0]))
             .catch((thrown: unknown) => thrown)
 
-        expect(outcome).toMatchObject({ status: 303, location: '/auth/sign-in-failed?reason=stale&redirect=%2Fgraphs%3Fmanaged%3Dconnected' })
+        expect(outcome).toMatchObject({ status: 303, location: '/auth/sign-in-failed?reason=stale&redirect=%2Fdashboard%3Fmanaged%3Dconnected' })
         expect(logged.warn).toHaveBeenCalledWith('managed sign-in callback refused', { stage: 'state-mismatch' })
     })
 
@@ -260,6 +260,6 @@ describe('two sign-ins at once', () => {
         const { outcome } = await callback(corporate(async () => { throw new Error('no exchange') }), {
             query: '?error=access_denied&state=state-1',
         })
-        expect(outcome).toMatchObject({ status: 303, location: '/auth/sign-in-failed?reason=failed&redirect=%2Fgraphs%3Fmanaged%3Dconnected' })
+        expect(outcome).toMatchObject({ status: 303, location: '/auth/sign-in-failed?reason=failed&redirect=%2Fdashboard%3Fmanaged%3Dconnected' })
     })
 })

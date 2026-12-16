@@ -3,7 +3,7 @@
  * Server, keyed by that server's origin.
  *
  * A device can hold several at once - Managed Sync and any number of custom servers - and a
- * synced graph always syncs over the connection for the server it lives on. The Graphs page lists
+ * synced graph always syncs over the connection for the server it lives on. The Dashboard lists
  * every server's graphs in a group of its own, and a new synced graph names its server when it is
  * created, so no connection is ever "the current one".
  *
@@ -183,14 +183,48 @@ export function defaultServerForNewGraph(
 }
 
 /**
- * A server's host, as copy names it (`sync.etherpk.com`, `localhost:5174`): what tells two
- * connections, and two Recovery Codes, apart for the person reading.
+ * A server's host (`sync.etherpk.com`, `localhost:5174`): its address without the scheme. Copy
+ * names a server with {@link serverName} instead. This is for where the address itself is wanted,
+ * such as a saved Recovery Code's file (`src/sync-server-name.test.ts` lists the files).
  */
 export function serverHost(origin: string): string {
     try {
         return new URL(origin).host
     } catch {
         return origin
+    }
+}
+
+/** What copy calls Managed Sync wherever it names a Sync Server: the name of its plan. */
+export const MANAGED_SYNC_NAME = 'Sync+'
+
+/**
+ * A Sync Server as copy names it: what tells two connections, and two Recovery Codes, apart for
+ * the person reading. The deployment's Managed Sync, at `managedOrigin` (null where the deployment
+ * offers none), is "Sync+": its address means nothing to someone who signed in to EtherPK. Any
+ * other server is its host, which is how the person who added it knows it.
+ *
+ * `sync-connection.ts` has `syncServerName`, which knows the deployment's Managed Sync.
+ */
+export function serverName(origin: string, managedOrigin: string | null): string {
+    if (managedOrigin !== null && sameServer(origin, managedOrigin)) return MANAGED_SYNC_NAME
+    return serverHost(origin)
+}
+
+/**
+ * A server's sub-tab in the Sync tab's address (`&server=`). It is the host whatever the server is
+ * named, so a link saved before a server was renamed still opens its sub-tab.
+ */
+export function syncPanelKey(origin: string): string {
+    return serverHost(origin)
+}
+
+/** Whether two addresses name one server, however each is written. An unreadable address names none. */
+function sameServer(one: string, other: string): boolean {
+    try {
+        return normaliseServerOrigin(one) === normaliseServerOrigin(other)
+    } catch {
+        return false
     }
 }
 
@@ -207,7 +241,7 @@ function write(stored: StoredSyncConnections): void {
 
 /**
  * The browser `storage` event only reaches other tabs. This same-tab event keeps persistent
- * application chrome (the account menu, the device-approval prompt) in step when the Graphs page
+ * application chrome (the account menu, the device-approval prompt) in step when the Dashboard
  * saves or forgets a connection.
  */
 function notifySyncConnectionsChanged(): void {

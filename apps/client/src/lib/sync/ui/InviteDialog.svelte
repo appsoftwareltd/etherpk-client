@@ -63,7 +63,7 @@
      * The app's address, for the owner to send to somebody who has not set it up yet. A Native App's
      * own address leads nowhere outside it, so it names the web Client's, or none (web-address.ts).
      */
-    const appLink = webClientAddress("/graphs");
+    const appLink = webClientAddress("/dashboard");
     /** What an invitee needs, in words: an account, a verified address where asked, and keys. */
     const needs = $derived(
         `${inviteeNeeds.account}${inviteeNeeds.verifiedEmail ? " with a verified email address" : ""}`,
@@ -221,7 +221,7 @@
         {:else if step === "done"}
             <p class="text-sm text-neutral-600 dark:text-neutral-400">
                 Invite sent to <span class="font-medium text-neutral-900 dark:text-neutral-200">{email}</span>.
-                They will see it under Pending invites on their Graphs page. Until they
+                They will see it under Pending invites on their Dashboard. Until they
                 accept, they are listed on this graph as Invited, where you can cancel the invite.
             </p>
         {/if}

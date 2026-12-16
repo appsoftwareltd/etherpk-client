@@ -1,7 +1,7 @@
 ---
 title: Welcome to EtherPK
 ---
-This is the demo graph. It's about houseplants, because everyone has killed at least one, and it lives in this browser's storage only - so type over anything, tick things, drag blocks about, upload a photo of your own sad fern. Nothing here is precious. **Reset demo** in the bar above puts it all back (on a phone, **Reset the demo** on the Graphs page).
+This is the demo graph. It's about houseplants, because everyone has killed at least one, and it lives in this browser's storage only - so type over anything, tick things, drag blocks about, upload a photo of your own sad fern. Nothing here is precious. **Reset demo** in the bar above puts it all back (on a phone, **Reset the demo** on the Dashboard).
 
 **The basics**
 

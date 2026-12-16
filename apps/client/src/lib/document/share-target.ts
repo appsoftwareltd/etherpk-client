@@ -9,7 +9,7 @@
  *   "Title https://…" in `text` alone). {@link composeSharedNote} turns whatever arrived into
  *   one string, a page's title made the link's text, and cuts a runaway `text` to the cap.
  * - **Which graph first.** {@link orderShareTargets}: the last-opened graph first and preselected,
- *   the rest in the Graphs page's order, the Demo Graph apart and last.
+ *   the rest in the Dashboard's order, the Demo Graph apart and last.
  * - **What Add writes.** {@link shareNoteText}: the edited text, with a checkbox in front when
  *   the user marked it as a task.
  * - **The wait.** When the share page cannot write the note itself, the workspace adds it once
@@ -161,7 +161,7 @@ export interface ShareTargetOrder {
 
 /**
  * The picker's order: the last-opened graph first and preselected, the rest in the order given
- * (the registry's, which is the Graphs page's, so the two cannot drift), the Demo Graph last
+ * (the registry's, which is the Dashboard's, so the two cannot drift), the Demo Graph last
  * whatever its place - a throwaway never sits above real work (ADR 0069), even when it was the
  * last thing opened.
  */

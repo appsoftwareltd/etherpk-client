@@ -147,7 +147,7 @@ export async function unlockByDeviceApproval(api: SyncApi, io: LoginIo): Promise
         io.say('')
         io.say('Press r to type your Recovery Code instead.')
         if (io.recoveryCodeStored) {
-            io.say('Your Sync Server stores your Recovery Code. To see it, open EtherPK, go to the Sync tab of the Graphs page and select Show Recovery Code.')
+            io.say('Your Sync Server stores your Recovery Code. To see it, open EtherPK, open Sync settings and select Show Recovery Code.')
         }
     }
     const abandon = async () => {

@@ -27,7 +27,7 @@
         type ProtectionRecord,
     } from "#lib/crypto/index.js";
     import { describeSyncFailure } from "#lib/sync/sync-error-copy.js";
-    import { serverHost } from "#lib/sync/sync-connections.js";
+    import { syncServerName } from "#lib/sync/sync-connection.js";
 
     import { SyncPlusImportRefusal, type ImportToSyncPlusStep } from "../import-to-sync-plus";
     import { protectionToUnlock } from "../source-protection";
@@ -85,7 +85,7 @@
     const SECONDARY = "gk-button";
     const PRIMARY = "gk-button gk-button--primary";
 
-    const custom = $derived(step.kind === "import" && !step.managed ? serverHost(step.origin) : null);
+    const custom = $derived(step.kind === "import" && !step.managed ? syncServerName(step.origin) : null);
     const title = $derived(custom ? `Import "${graphName}" to a synced graph` : `Import "${graphName}" to Sync+`);
 
     /** Where focus goes once a press has finished: a field the press found needs something. */

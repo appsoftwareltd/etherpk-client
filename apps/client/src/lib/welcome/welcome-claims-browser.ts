@@ -1,5 +1,5 @@
 /**
- * The browser half of the Welcome page's claims (ADR 0183): what the Graphs page calls when it
+ * The browser half of the Welcome page's claims (ADR 0183): what the Dashboard calls when it
  * creates a graph. The rules and the text are in welcome-page.ts, which needs no browser.
  */
 import type { FolderTreeAdapter } from '#lib/plain/folder-tree-adapter.js'

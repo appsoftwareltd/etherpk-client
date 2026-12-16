@@ -1,9 +1,8 @@
 /**
- * The [[Library]]'s way in: one button in the [[Explorer]]'s group of action buttons, which the
- * [[Activity Bar]] draws as a shortcut, and the Command both run.
+ * The [[Library]]'s way in: a shortcut on the [[Activity Bar]], and the Command it runs.
  *
  * The Library opens a [[View]] in a [[Pane]] and no Sidebar View, so it is a shortcut and never one
- * of the bar's Views. It stands after the buttons of the extensions that come with EtherPK (Graph
+ * of the bar's Views. It stands after the shortcuts of the extensions that come with EtherPK (Graph
  * Kanban, Graph Map) and before any a person installed, so installing an extension adds to the end
  * and moves nothing.
  */
@@ -24,8 +23,8 @@ export const LIBRARY_BUTTON: GraphSidebarButton = {
 }
 
 /**
- * The Explorer's buttons after Search and Today, with the Library among them. `before` are the
- * Client's own buttons that stand just before the Library's: the [[Mind Maps View]]'s.
+ * The extensions' shortcuts with the Library's among them. `before` are the Client's own shortcuts
+ * that stand just before the Library's: the [[Mind Maps View]]'s.
  */
 export function withLibraryButton(buttons: readonly GraphSidebarButton[], before: readonly GraphSidebarButton[] = []): GraphSidebarButton[] {
     const at = buttons.findLastIndex((button) => button.bundled === true) + 1

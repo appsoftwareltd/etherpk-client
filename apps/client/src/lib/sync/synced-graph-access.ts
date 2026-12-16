@@ -4,7 +4,7 @@
  * the device already holds unlocked.
  *
  * One place for what three callers used to work out separately - the workspace's open path,
- * the Graphs page's rename and name-read sessions, and the Share Target's direct write - so
+ * the Dashboard's rename and name-read sessions, and the Share Target's direct write - so
  * the rule for "can this device act on this graph without asking anything" is written once.
  * Nothing here prompts: a missing configuration, a locked vault or an absent keyring reads as
  * `null`, and the caller decides between falling back to the workspace (which owns the unlock

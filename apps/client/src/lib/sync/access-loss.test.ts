@@ -59,7 +59,7 @@ describe('describeAccessLoss', () => {
         const token = describeAccessLoss({ reason: 'refused', managed: false, server: 'https://sync.example.org' })
         expect(token.title).toBe('The access token on this device no longer works')
         expect(token.body).toMatch(/https:\/\/sync\.example\.org/)
-        expect(token.primary).toEqual({ label: 'Connect again', href: '/graphs?sync=connect' })
+        expect(token.primary).toEqual({ label: 'Connect again', href: '/dashboard?sync=connect' })
     })
 
     it('brings the person back to the graph after signing in or connecting again', () => {
@@ -67,6 +67,6 @@ describe('describeAccessLoss', () => {
         expect(describeAccessLoss({ reason: 'signed-out' }, here).primary)
             .toEqual({ label: 'Sign in again', href: '/auth/login?redirect=%2Fgraph%2Fsync%2Fgraph-1%2FPlans', signIn: true })
         expect(describeAccessLoss({ reason: 'disconnected', server: null }, here).primary)
-            .toEqual({ label: 'Connect again', href: '/graphs?sync=connect&return=%2Fgraph%2Fsync%2Fgraph-1%2FPlans' })
+            .toEqual({ label: 'Connect again', href: '/dashboard?sync=connect&return=%2Fgraph%2Fsync%2Fgraph-1%2FPlans' })
     })
 })

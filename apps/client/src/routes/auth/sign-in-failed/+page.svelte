@@ -22,10 +22,10 @@
             Sign in again
         </a>
         <a
-            href="/graphs"
+            href="/dashboard"
             class="gk-button"
         >
-            Open your graphs
+            Open the Dashboard
         </a>
     </div>
 </ErrorCard>

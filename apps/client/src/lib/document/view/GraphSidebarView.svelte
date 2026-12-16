@@ -1,8 +1,9 @@
 <script lang="ts">
     /**
-     * The Explorer: a group of action buttons ([[Search]], today's [[Journal Entry]], the
-     * buttons extensions add and the [[Library]]'s) fixed at its top, and scrolling under them the
-     * [[Journal Calendar]], [[Favourite]]s and [[Recents]] (ADR 0139).
+     * The Explorer: two action buttons ([[Search]] and today's [[Journal Entry]]) at its top, and
+     * under them the [[Journal Calendar]], [[Favourite]]s and [[Recents]] (ADR 0139). What opens a
+     * whole-graph View (the Graph Kanban, the [[Library]], an extension's) is a shortcut on the
+     * [[Activity Bar]] instead (ADR 0198, amended 2026-12-16).
      *
      * Replaces the old `document-tree`, which listed every journal and every page flat -
      * unusable at real scale (2838 documents on the graph this was built against). The Library
@@ -52,23 +53,16 @@
     import EbookBookmarksSection from "./EbookBookmarksSection.svelte";
     import PdfBookmarksSection from "./PdfBookmarksSection.svelte";
     import { getActiveLayoutController, type ViewRef } from "#lib/layout/index.js";
-    import { prefersMobileLayout } from "#lib/layout/breakpoint.js";
     import { getActiveRecents } from "#lib/navigation/active-recents.js";
     import type { RecentEntry } from "#lib/navigation/recents.js";
     import type { FilesystemDocumentStore } from "#lib/storage/index.js";
-    import { withLibraryButton } from "#lib/library/library-button.js";
-    import { MIND_MAPS_BUTTON } from "#lib/document/mind-map/mind-maps-view.js";
     import { recentCountOf } from "#lib/storage/fs/graph-settings.js";
     import {
         attachContextMenu,
         createControlHelp,
-        GRAPH_SIDEBAR_BUTTON_KIND,
-        type GraphSidebarButton,
-        graphSidebarButtons,
         openContextMenu,
         sidebarButtonColumns,
         tryGetActiveCommandRegistry,
-        tryGetActiveContributionRegistry,
         tryGetActiveEventBus,
         type ContextMenuTarget,
         type DocumentContextMenuTarget,
@@ -77,7 +71,7 @@
     import { openConcept } from "#lib/document/open-concept.js";
     import { iconSvg } from "#lib/surface/icons.js";
     import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
-    import { sidebarButton, sidebarIconButton } from "./sidebar-button.js";
+    import { sidebarButton } from "./sidebar-button.js";
     import {
         workspaceService,
     } from "#lib/workspace/workspace-services.js";
@@ -253,25 +247,6 @@
 
     // ---- The action buttons -----------------------------------------------------------
     /**
-     * The buttons extensions add after Search and Today (the maps extension's Graph Map,
-     * the kanban extension's Graph Kanban), read again whenever one is added or taken back, as an
-     * extension starts or is switched off.
-     */
-    const contributions = tryGetActiveContributionRegistry();
-    const watchButtons = createSubscriber((update) => contributions?.subscribe(GRAPH_SIDEBAR_BUTTON_KIND, update) ?? (() => {}));
-    const extensionButtons = $derived.by<GraphSidebarButton[]>(() => {
-        watchButtons();
-        // The Library's button stands among the extensions' (library-button.ts).
-        return withLibraryButton(contributions ? graphSidebarButtons(contributions) : [], [MIND_MAPS_BUTTON]);
-    });
-
-    /** Run a button's Command, as the Command Menu runs a row's. A Command gone with its extension does nothing. */
-    function runButton(button: GraphSidebarButton) {
-        const commands = tryGetActiveCommandRegistry();
-        if (commands?.has(button.command)) void commands.execute(button.command, button.args);
-    }
-
-    /**
      * Search, the first button: the modal that looks across the whole graph, by name and by text
      * (ADR 0139). Drawn only where the Command exists; the dev harnesses register none.
      */
@@ -294,28 +269,10 @@
     const OPEN_JOURNAL_DAY = "document.openJournalDay";
 
     /**
-     * Under the phone layout the buttons are their icons alone, sharing one row across the
-     * drawer's width (ADR 0139): a phone's drawer is narrow, and a row of icons keeps the top of it
-     * short. Each keeps its name for a screen reader and its help text. Read once, because the
-     * Sidebar mounts afresh with its presenter when the layout crosses the breakpoint.
-     */
-    const iconsOnly = prefersMobileLayout();
-    /**
-     * The row: as many columns as fit at the narrowest a button may be (36px, 44px under a
-     * finger), with `auto-fit` collapsing the columns no button fills, so the buttons stretch
-     * across the whole width and start a second row only when one more would be narrower than
-     * that. 4px apart: the six buttons a graph has with the extensions that come with EtherPK
-     * (Search, Today, Graph Kanban, Graph Map, Mind maps, Library) then share one row of a phone's
-     * drawer, 288px across at a phone 390px wide, where 8px would put the last on a row of its own.
-     */
-    const iconRow =
-        "grid grid-cols-[repeat(auto-fit,minmax(2.25rem,1fr))] gap-1 pointer-coarse:grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))]";
-
-    /**
      * How many columns the buttons take (`sidebarButtonColumns`): one row when every button fits
      * at the widest one's natural width, two columns when two fit, otherwise one, so no label is
-     * cut short. Two to start, the default Sidebar's layout, until the first measure. Not used
-     * under the phone layout, where the buttons are icons in a wrapping row.
+     * cut short. Two to start, the default Sidebar's layout, until the first measure. A phone's
+     * drawer has room for both, labelled, as a desktop Sidebar has.
      */
     let columns = $state(2);
     let buttonsEl = $state<HTMLElement>();
@@ -325,7 +282,6 @@
         [
             canSearch ? "Search" : "",
             "Today",
-            ...extensionButtons.map((button) => button.title),
         ].join("\n"),
     );
 
@@ -341,7 +297,7 @@
     $effect(() => {
         const group = buttonsEl;
         const root = sidebarEl;
-        if (iconsOnly || !group || !root) return;
+        if (!group || !root) return;
         void buttonLabels;
         const measure = () => {
             const buttons = [...group.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
@@ -601,8 +557,8 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<!-- It scrolls as one, the action buttons with everything else: the Activity Bar has them too, in
-     reach however far down the lists have been read. The scrollbar's room is kept whether it shows
+<!-- It scrolls as one, the action buttons with everything else: Search and Today are at the
+     toolbar's centre too (on a phone, the top bar), in reach however far down the lists have been read. The scrollbar's room is kept whether it shows
      or not, so its coming and going never changes how many columns the buttons take. -->
 <div
     bind:this={sidebarEl}
@@ -610,48 +566,36 @@
     style:font-family="var(--gk-sans, 'Inter', system-ui, sans-serif)"
     data-testid="graph-sidebar"
 >
-    <!-- ── The action buttons: Search, Today, the extensions' buttons (ADR 0139) ── -->
+    <!-- ── The action buttons: Search and Today (ADR 0139) ── -->
     <!--
-        One row, two columns or one, whichever keeps every label whole (`columns`). Search,
-        Today and Quick notes come first, so they lead the row and head the grid and the stack.
-        Every column is the same width, so a button left on its own keeps the width of one. Under
-        the phone layout, icons alone sharing the row's width (`iconsOnly`).
+        Side by side, or one above the other where both labels will not fit whole (`columns`),
+        Search first. Every column is the same width.
     -->
     {#snippet buttonContent(icon: string, label: string)}
-        {#if iconsOnly}
-            <span class="inline-flex" aria-hidden="true">
-                <!-- Markup from the icon table: the Client's own, or an extension's, sanitised as it was registered. -->
+        <!-- Measured for its natural width (`data-button-content`), so it never shrinks. -->
+        <span class="inline-flex shrink-0 items-center gap-1.5" data-button-content>
+            <span class="inline-flex shrink-0 text-(--gk-text-subtle)" aria-hidden="true">
+                <!-- Markup from the Client's icon table. -->
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-                {@html iconSvg(icon, { size: 18 })}
+                {@html iconSvg(icon, { size: 16 })}
             </span>
-        {:else}
-            <!-- Measured for its natural width (`data-button-content`), so it never shrinks. -->
-            <span class="inline-flex shrink-0 items-center gap-1.5" data-button-content>
-                <span class="inline-flex shrink-0 text-(--gk-text-subtle)" aria-hidden="true">
-                    <!-- Markup from the icon table: the Client's own, or an extension's, sanitised as it was registered. -->
-                    <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-                    {@html iconSvg(icon, { size: 16 })}
-                </span>
-                <span class="whitespace-nowrap">{label}</span>
-            </span>
-        {/if}
+            <span class="whitespace-nowrap">{label}</span>
+        </span>
     {/snippet}
     <div class="shrink-0 p-2" data-testid="sidebar-header">
     <div
         bind:this={buttonsEl}
-        class={iconsOnly ? iconRow : "grid gap-2"}
-        style:grid-template-columns={iconsOnly ? undefined : `repeat(${columns}, minmax(0, 1fr))`}
+        class="grid gap-2"
+        style:grid-template-columns="repeat({columns}, minmax(0, 1fr))"
         data-testid="sidebar-buttons"
-        data-columns={iconsOnly ? undefined : columns}
-        data-icons-only={iconsOnly || undefined}
+        data-columns={columns}
     >
         {#if canSearch}
             <button
                 type="button"
                 data-testid="sidebar-search"
                 onclick={openSearch}
-                class={iconsOnly ? sidebarIconButton : sidebarButton}
-                aria-label={iconsOnly ? "Search" : undefined}
+                class={sidebarButton}
                 {...helpFor("Open graph search modal", SEARCH_OPEN)}
             >
                 {@render buttonContent("search", "Search")}
@@ -662,26 +606,13 @@
             type="button"
             data-testid="sidebar-today"
             onclick={openToday}
-            class={iconsOnly ? sidebarIconButton : sidebarButton}
+            class={sidebarButton}
             aria-label="Today's journal"
             {...helpFor("Open today's journal", OPEN_TODAY)}
         >
             <!-- The calendar at the same line weight as the buttons beside it. -->
             {@render buttonContent("todays-journal", "Today")}
         </button>
-        {#each extensionButtons as button (button.id)}
-            <button
-                type="button"
-                data-testid="sidebar-extension-button"
-                data-command={button.command}
-                onclick={() => runButton(button)}
-                class={iconsOnly ? sidebarIconButton : sidebarButton}
-                aria-label={iconsOnly ? button.title : undefined}
-                {...helpFor(button.description ?? button.title, button.command)}
-            >
-                {@render buttonContent(button.icon ?? "default", button.title)}
-            </button>
-        {/each}
     </div>
     </div>
 

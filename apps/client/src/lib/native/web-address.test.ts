@@ -30,7 +30,7 @@ describe('addresses written for someone else', () => {
         vi.stubGlobal('location', { origin: 'https://installed.app.etherpk.com' })
         state.installed = true
         expect(webClientOrigin()).toBeNull()
-        expect(webClientAddress('/graphs')).toBeNull()
+        expect(webClientAddress('/dashboard')).toBeNull()
     })
 
     it('that the person opens from another program open the Native App, at the page they name', () => {

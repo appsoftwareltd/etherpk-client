@@ -38,7 +38,7 @@ export function decorateHtmlWithTheme(
 
 /**
  * The name a link to another EtherPK app carries the theme under, as its fragment:
- * `https://app.example.com/graphs#theme=dark`.
+ * `https://app.example.com/dashboard#theme=dark`.
  *
  * Each app keeps the theme in a cookie of its own host, so the Client, the Sync Server and the
  * account site would otherwise each remember a different one. A fragment is never sent to a

@@ -310,7 +310,7 @@ describe('folder support does not change the synced panel', () => {
     })
 })
 
-describe('arriving on the Graphs page to name a new synced graph', () => {
+describe('arriving on the Dashboard to name a new synced graph', () => {
     const arrival = (servers: Parameters<typeof newSyncedGraphStep>[0]['servers'], overrides: { managedOffered?: boolean; arrivedSignedIn?: boolean } = {}) =>
         newSyncedGraphStep({ managedOffered: true, arrivedSignedIn: false, servers, ...overrides })
     const held = (overrides: Partial<Parameters<typeof newSyncedGraphStep>[0]['servers'][number]> = {}) =>

@@ -44,7 +44,7 @@
     import type { GraphRegistry } from "#lib/storage/graph-registry.js";
     import { getOpfsRoot } from "#lib/storage/fs/web-fs-adapter.js";
     import { describeSyncFailure } from "#lib/sync/sync-error-copy.js";
-    import { serverHost } from "#lib/sync/sync-connections.js";
+    import { syncServerName } from "#lib/sync/sync-connection.js";
     import { PUBLIC_DOCS_URL } from "@appsoftwareltd/etherpk-shared";
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";
     import {
@@ -106,7 +106,7 @@
         /** Dev/e2e gate (?fs=opfs): materialise into an OPFS folder instead of the FSA picker. */
         opfsDestination?: boolean;
         /**
-         * A folder the person has already chosen, on the Graphs page, as what to import: the
+         * A folder the person has already chosen, on the Dashboard, as what to import: the
          * dialog opens with it read, as if it had been picked here. The import copies from it and
          * never writes to it.
          */
@@ -237,7 +237,7 @@
         onclose();
     }
 
-    /** Read a folder handed over by the Graphs page, as the source picker would have. */
+    /** Read a folder handed over by the Dashboard, as the source picker would have. */
     async function readSourceFolder(folder: FolderHandle) {
         busy = true;
         error = null;
@@ -713,7 +713,7 @@
                             > - end-to-end encrypted on {syncTargets.length > 1
                                 ? "the Sync Server you choose"
                                 : syncTarget
-                                  ? serverHost(syncTarget.origin)
+                                  ? syncServerName(syncTarget.origin)
                                   : "your sync server"},
                             available on all your devices.{#if !syncTarget}
                                 <!-- Full contrast: the reason is what the reader needs from this line. -->
@@ -740,7 +740,7 @@
                                 {#each syncTargets as target (target.origin)}
                                     {@const reason = target.deps ? target.unavailableReason : (target.unavailableReason ?? "Not signed in")}
                                     <option value={target.origin} disabled={reason !== null}
-                                        >{serverHost(target.origin)}{reason ? ` - ${reason}` : ""}</option
+                                        >{syncServerName(target.origin)}{reason ? ` - ${reason}` : ""}</option
                                     >
                                 {/each}
                             </select>

@@ -3,7 +3,7 @@
      * The Import to Sync+ entry: a header button on a computer, a row in the phone's header menu.
      * Shown while a folder graph is open, on a Client that offers Managed Sync (never on a
      * standalone deployment, which has no Sync+), and not for a graph this browser has already
-     * imported. It opens the Graphs page with the Import to Sync+ dialog for the graph, because the
+     * imported. It opens the Dashboard with the Import to Sync+ dialog for the graph, because the
      * page holds the account, its keys and the import run.
      */
     import { goto } from "$app/navigation";
@@ -22,7 +22,7 @@
 
     function open() {
         if (!graph) return;
-        void goto(`/graphs?${SYNC_PLUS_IMPORT_PARAM}=${encodeURIComponent(graph.id)}`);
+        void goto(`/dashboard?${SYNC_PLUS_IMPORT_PARAM}=${encodeURIComponent(graph.id)}`);
     }
 </script>
 

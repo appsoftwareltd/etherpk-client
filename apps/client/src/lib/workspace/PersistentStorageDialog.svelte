@@ -7,7 +7,7 @@
      * says only "Allow app.etherpk.com to store data in persistent storage?". Arriving as a graph
      * opens, with no reason given, it is easy to block or to leave. This dialog comes first and
      * says what the storage holds; its Continue button makes the request, so the prompt follows
-     * the reason. Shown once per browser: Not now is remembered, and the Graphs page's "This
+     * the reason. Shown once per browser: Not now is remembered, and the Dashboard's "This
      * browser" section can ask again.
      */
     import Modal from "@appsoftwareltd/etherpk-shared/dialog";

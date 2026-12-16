@@ -23,6 +23,8 @@
 // prints the same command (headless-client-command.ts in the shared package).
 import { HEADLESS_CLIENT_PACKAGE, headlessClientLoginCommand } from '@appsoftwareltd/etherpk-shared'
 
+import type { AgentTokensAccess } from './connected-agents'
+
 export type AgentsTabProps =
     | {
           kind: 'synced'
@@ -42,6 +44,12 @@ export type AgentsTabProps =
            * signed-in session.
            */
           createSetupCode: (() => Promise<{ code: string; expiresAt: string }>) | null
+          /**
+           * List and revoke the agents signed in to this graph's server, over its managed
+           * connection. Null on a custom server, for the reason above: its own Access tokens page
+           * lists them.
+           */
+          agentTokens: AgentTokensAccess | null
       }
     | {
           kind: 'folder'
@@ -55,13 +63,13 @@ export type AgentsTabProps =
     /** A graph in the browser's private storage, such as the [[Demo Graph]]: no agent can reach it. */
     | { kind: 'browser' }
     /**
-     * A synced graph whose commands are not shown yet, on the Graphs page: its server's Encryption
+     * A synced graph whose commands are not shown yet, on the Dashboard: its server's Encryption
      * Keys are locked on this device, or the server is signed out. The tab gives the reason and the
      * step that changes it.
      */
     | ({ kind: 'blocked' } & AgentsBlocked)
     /**
-     * No graph yet, on the Graphs page (ADR 0147): what belongs to the account and not to one
+     * No graph yet, on the Dashboard (ADR 0147): what belongs to the account and not to one
      * graph. `signIn` logs an agent's device in to a server the device holds; `blocked` says what
      * stands in the way of that, such as a server signed out or no server at all.
      */
@@ -79,6 +87,8 @@ export interface AgentsSignIn {
     headlessClient: string
     /** Null on a custom server, whose own Access tokens page makes the code (ADR 0132). */
     createSetupCode: (() => Promise<{ code: string; expiresAt: string }>) | null
+    /** The agents signed in to the server; null on a custom server, whose own Access tokens page lists them. */
+    agentTokens: AgentTokensAccess | null
 }
 
 /** A graph an agent can be given commands for: a synced graph, or a folder on disk. */
@@ -244,7 +254,7 @@ export function skillInstallCommand(): string {
     return 'npx skills add appsoftwareltd/etherpk-client'
 }
 
-/** The Agent Skill's row, as a graph's Agents tab and the Graphs page's both show it. */
+/** The Agent Skill's row, as a graph's Agents tab and the Dashboard's both show it. */
 export const AGENT_SKILL_ROW = {
     key: 'skill',
     label: 'Add the EtherPK skill to your agent',

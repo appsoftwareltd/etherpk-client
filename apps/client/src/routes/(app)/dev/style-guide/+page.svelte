@@ -5,7 +5,7 @@
      * this page in each theme shows what the guide's words mean and what a change to
      * `controls.css` or a token does. The rules are in the Style Guide (the design-system folder of the internal docs).
      */
-    import { sidebarButton, sidebarIconButton } from "#lib/document/view/sidebar-button.js";
+    import { sidebarButton } from "#lib/document/view/sidebar-button.js";
     import SidebarSectionHeader from "#lib/document/view/SidebarSectionHeader.svelte";
     import { iconSvg } from "#lib/surface/icons.js";
     import PageAddressField from "#lib/workspace/PageAddressField.svelte";
@@ -163,12 +163,7 @@
                 </button>
             {/each}
         </div>
-        <div class="grid w-76 grid-cols-2 gap-2 rounded-lg border border-(--gk-border-soft) bg-(--gk-surface-1) p-2">
-            {#each [["search", "Search"], ["todays-journal", "Today's journal"]] as [icon, label] (label)}
-                <button type="button" class={sidebarIconButton} aria-label={label} data-tooltip={label}>{@html iconSvg(icon, { size: 18 })}</button>
-            {/each}
-        </div>
-        <p class="gk-hint">Labelled in the Sidebar (34px), and the icon alone under the phone layout (36px, 44px under a finger).</p>
+        <p class="gk-hint">Labelled, 34px tall, and 44px under a finger.</p>
         <div class="flex w-76 flex-col gap-2 rounded-lg border border-(--gk-border-soft) bg-(--gk-surface-1) p-2" data-testid="style-guide-section-headings">
             <section>
                 <SidebarSectionHeader title="Favourites" icon="star" open={favouritesOpen} ontoggle={() => (favouritesOpen = !favouritesOpen)} testid="style-guide-section-open" />

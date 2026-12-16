@@ -129,7 +129,7 @@ describe('reading what a person typed or pasted', () => {
     })
 
     it('refuses an address of this Client that shows no notes', () => {
-        for (const input of ['https://app.example.test/graphs', '/graphs', '/', 'etherpk:/settings', '/graph/elsewhere/abc', '/graph/sync']) {
+        for (const input of ['https://app.example.test/dashboard', '/dashboard', '/', 'etherpk:/settings', '/graph/elsewhere/abc', '/graph/sync']) {
             expect(readAddress(input, BROWSER)).toEqual({ ok: false, refusal: 'not-a-page' })
         }
     })
@@ -171,14 +171,14 @@ describe('the address in its workspace', () => {
     })
 
     it('is the path whole where it is no workspace’s', () => {
-        expect(addressInWorkspace('/graphs')).toBe('/graphs')
+        expect(addressInWorkspace('/dashboard')).toBe('/dashboard')
     })
 
     it('starts from the workspace’s own address', () => {
         expect(workspaceBase(GARDEN)).toBe('/graph/sync/0f4e2a')
         expect(workspaceBase('/graph/sync/0f4e2a?settings=agents')).toBe('/graph/sync/0f4e2a')
         expect(workspaceBase('/folder/Notes/f/garden/beds.md')).toBe('/folder/Notes')
-        expect(workspaceBase('/graphs')).toBeNull()
+        expect(workspaceBase('/dashboard')).toBeNull()
     })
 })
 
@@ -206,6 +206,7 @@ describe('reading a path in the workspace', () => {
     })
 
     it('refuses the app’s own pages that show no notes, as before', () => {
+        expect(readAddress('/dashboard', BROWSER, BASE)).toEqual({ ok: false, refusal: 'not-a-page' })
         expect(readAddress('/graphs', BROWSER, BASE)).toEqual({ ok: false, refusal: 'not-a-page' })
         expect(readAddress('/share', BROWSER, BASE)).toEqual({ ok: false, refusal: 'not-a-page' })
         expect(readAddress('//elsewhere.example.test/d/Kitchen', BROWSER, BASE)).toEqual({ ok: false, refusal: 'not-a-page' })

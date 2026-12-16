@@ -17,7 +17,7 @@ export interface ImportDestinations {
     none: { synced: string; folder: string } | null
 }
 
-/** What a local folder needs of the browser, as the end of a sentence: the Graphs page's own words. */
+/** What a local folder needs of the browser, as the end of a sentence: the Dashboard's own words. */
 export const FOLDER_NEEDS = `needs ${FOLDER_BROWSER_NEED}`
 
 export function importDestinations(state: {

@@ -40,7 +40,7 @@
      * rather than re-running the share; the workspace adds the note once the graph is open, with
      * its unlock prompt, folder permission button and every open notice reused.
      *
-     * With no graphs the text stays on screen with Copy and a link to the Graphs page: a share is
+     * With no graphs the text stays on screen with Copy and a link to the Dashboard: a share is
      * never dropped on the floor. Reached with no query and a share still waiting (a graph that
      * would not open sent the user back here), the form is shown over that share again.
      */
@@ -626,7 +626,7 @@
             </header>
             <div class="flex flex-wrap gap-2">
                 <a href="/quick-note" class="gk-button">Create a quick note</a>
-                <a href="/graphs" class="gk-button">Go to graphs</a>
+                <a href="/dashboard" class="gk-button">Go to Dashboard</a>
             </div>
         {/if}
     {:else}
@@ -696,7 +696,7 @@
             <div class="space-y-3" data-testid="share-no-graphs">
                 <p class="text-sm text-(--gk-text-muted)">
                     A quick note goes into a graph's journal, and this device has no graphs yet. Copy the
-                    text for now, or create a graph from the Graphs page.
+                    text for now, or create a graph from the Dashboard.
                 </p>
                 <div class="flex flex-wrap items-center gap-2">
                     <button
@@ -707,10 +707,10 @@
                         >Copy text</button
                     >
                     <a
-                        href="/graphs"
+                        href="/dashboard"
                         data-testid="share-graphs-link"
                         class="gk-button"
-                        >Go to graphs</a
+                        >Go to Dashboard</a
                     >
                     {#if copied}
                         <span role="status" data-testid="share-copied" class="text-sm text-(--gk-text-muted)">Copied</span>

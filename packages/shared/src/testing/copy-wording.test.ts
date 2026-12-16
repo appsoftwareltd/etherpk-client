@@ -50,7 +50,7 @@ describe('findCopyViolations', () => {
     it('finds Page Marks as a name, and not where a page marks something', () => {
         expect(rules('<h2>Page Marks</h2>')).toEqual(['retired-term:1'])
         expect(rules('<p>Add a Page mark here.</p>')).toEqual(['retired-term:1'])
-        expect(rules('<p>The Graphs page marks Plain Folders (not synced).</p>')).toEqual([])
+        expect(rules('<p>The Dashboard marks Plain Folders (not synced).</p>')).toEqual([])
     })
 
     it('leaves EBook Bookmarks alone, which holds a retired name inside it', () => {
@@ -171,7 +171,7 @@ describe('findCopyViolations', () => {
     // without it is clean: the patterns neither miss their own name nor match plain words.
     it('finds each retired name in any sentence, and nothing in the sentence without it', () => {
         const frames = ['Open %s to see them.', 'The %s is on the left', '%s', 'under "%s", choose one', 'see (%s).']
-        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good', 'Git Helper', 'Scrambled']
+        const names = ['Graphs page', 'Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good', 'Git Helper', 'Scrambled']
         // A button's name, in the case it was written in: "add it to this device" is plain English.
         expect(rules('Select **Add to this device** next to the graph.', 'Page.md')).toEqual(['retired-term:1'])
         expect(rules('You can add a folder to this device at any time.', 'Page.md')).toEqual([])

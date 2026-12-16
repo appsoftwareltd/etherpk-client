@@ -154,13 +154,13 @@ class AppTest {
     @Test fun thePageIsTheAppsOwnWithItsPolicy() {
         assertEquals(APP_ORIGIN, run("location.origin"))
         assertEquals(true, run("isSecureContext"))
-        assertTrue((js("fetch('/graphs', {headers: {accept: 'text/html'}}).then((r) => r.status)") as Int) == 404)
+        assertTrue((js("fetch('/dashboard', {headers: {accept: 'text/html'}}).then((r) => r.status)") as Int) == 404)
         assertTrue((js("fetch('/_app/env.js').then((r) => r.headers.get('content-security-policy'))") as String).contains("require-trusted-types-for"))
         // The policy is in force on the page itself.
         assertEquals("EvalError", js("(() => { try { return String(eval('1')) } catch (e) { return e.name } })()"))
         assertEquals(0, js("(() => { const d = document.createElement('div'); d.innerHTML = '<img src=x onerror=1>'; return d.querySelectorAll('[onerror]').length })()"))
         assertEquals(404, js("fetch('/api/v1/anything').then((r) => r.status)"))
-        assertEquals(405, js("fetch('/graphs', {method: 'POST'}).then((r) => r.status)"))
+        assertEquals(405, js("fetch('/dashboard', {method: 'POST'}).then((r) => r.status)"))
         assertEquals(true, js("fetch('http://installed.app.etherpk.com/').then(() => false, () => true)"))
     }
 
@@ -339,7 +339,7 @@ class AppTest {
     }
 
     @Test fun backGoesThroughHistoryAndThenLeaves() {
-        wait("the first page") { run("location.pathname") == "/graphs" }
+        wait("the first page") { run("location.pathname") == "/dashboard" }
         // Going back passes over what a page added before anyone touched it, as a browser's Back does.
         device.click(device.displayWidth / 2, device.displayHeight / 12)
         wait("a touch") { run("navigator.userActivation.hasBeenActive") == true }
@@ -347,7 +347,7 @@ class AppTest {
         wait("the history") { run("location.pathname") == "/share" }
         instrumentation.waitForIdleSync()
         device.pressBack()
-        wait("going back") { run("location.pathname") == "/graphs" }
+        wait("going back") { run("location.pathname") == "/dashboard" }
         val activity = activity()!!
         var tries = 0
         while (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && tries++ < 6) {

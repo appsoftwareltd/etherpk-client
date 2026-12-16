@@ -1,5 +1,5 @@
 /**
- * How the Client's Graphs page and the Sync portal's dashboard wait on a plan the managed Sync
+ * How the Client's Dashboard and the Sync portal's dashboard wait on a plan the managed Sync
  * Server has not confirmed yet: when to ask again, and when to stop calling it pending.
  *
  * A new account's first statement usually reaches the Sync Server within a second or two of

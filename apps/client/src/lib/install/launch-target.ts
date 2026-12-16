@@ -12,6 +12,7 @@
  * - The launch that opened this page arrives too, and is ignored: the page already carried it out.
  */
 
+import { DASHBOARD_PATH, FORMER_DASHBOARD_PATH } from '#lib/navigation/dashboard-address.js'
 import { SHORTCUT_PARAM } from '#lib/navigation/launch-shortcuts.js'
 import { isAppPagePath } from '#lib/offline/app-shell.js'
 
@@ -30,7 +31,7 @@ export function launchTarget(targetUrl: string | undefined, origin: string, open
     return isWorkspaceAddress(url.pathname) ? `${url.pathname}${url.search}${url.hash}` : null
 }
 
-/** A workspace address: an app page that is not the root resolver, the Graphs page or the Share Target. */
+/** A workspace address: an app page that is not the root resolver, the Dashboard (or its former address) or the Share Target. */
 export function isWorkspaceAddress(pathname: string): boolean {
-    return isAppPagePath(pathname) && !['/', '/graphs', '/share', '/open-file'].includes(pathname)
+    return isAppPagePath(pathname) && !['/', DASHBOARD_PATH, FORMER_DASHBOARD_PATH, '/share', '/open-file'].includes(pathname)
 }

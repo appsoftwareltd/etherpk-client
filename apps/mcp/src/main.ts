@@ -124,14 +124,14 @@ const USAGE = `etherpk-mcp - EtherPK Headless Client (an MCP server over one gra
 
   ${CMD} login --sync-server <url> [--code <Agent Setup Code>] [--recovery-code]
       Sign in this device as one of your account's devices. Create an Agent Setup Code in EtherPK
-      (the Graphs page's Agents tab, or a synced graph's Settings > Agents, or <url>/account/tokens) and pass it with --code: it works once, within 10
+      (the Dashboard's Agents tab, or a synced graph's Settings > Agents, or <url>/account/tokens) and pass it with --code: it works once, within 10
       minutes, and gets this device an Agent Token limited to the routes an agent needs. Then
       unlock your Encryption Keys by Device Approval: confirm the matching code in EtherPK on
       any device where your Encryption Keys are unlocked, then press y. Press r while waiting,
       or pass --recovery-code, to type your Recovery Code instead (or ETHERPK_RECOVERY_CODE,
       for a scripted setup).
-      For a script, --pat <token> or ETHERPK_PAT takes an account-wide access token instead,
-      which login swaps for an agent token and revokes.
+      For a script on a self-hosted Sync Server, --pat <token> or ETHERPK_PAT takes an
+      account-wide access token instead, which login swaps for an agent token and revokes.
       The token and Encryption Keys are kept in the system keychain where there is one (macOS
       Keychain, or a Linux desktop's keyring through secret-tool), else in the config file below.
   ${CMD} graphs [--sync-server <url>]
@@ -370,9 +370,9 @@ async function login(args: { 'sync-server'?: string; pat?: string; code?: string
         args.code ??
         args.pat ??
         process.env.ETHERPK_PAT ??
-        (await ask(`Agent Setup Code (create one in EtherPK: the Graphs page's Agents tab, or a synced graph's Settings > Agents): `, { secret: true, hint: 'pass --code <Agent Setup Code>' }))
+        (await ask(`Agent Setup Code (create one in EtherPK: the Dashboard's Agents tab, or a synced graph's Settings > Agents): `, { secret: true, hint: 'pass --code <Agent Setup Code>' }))
     ).trim()
-    if (!given) fail(`An Agent Setup Code is required. Create one in EtherPK: the Graphs page's Agents tab, or a synced graph's Settings > Agents.`)
+    if (!given) fail(`An Agent Setup Code is required. Create one in EtherPK: the Dashboard's Agents tab, or a synced graph's Settings > Agents.`)
 
     // An Agent Setup Code is the usual way in, and becomes this computer's agent token at once. An
     // access token (from a script) is used to unlock and then exchanged, so the long-lived token
@@ -386,7 +386,7 @@ async function login(args: { 'sync-server'?: string; pat?: string; code?: string
     } else if (accessTokenKind(given) !== null) {
         token = given
     } else {
-        fail(`That is neither an Agent Setup Code (epk_setup_...) nor an access token (epk_pat_...). Create an Agent Setup Code in EtherPK: the Graphs page's Agents tab, or a synced graph's Settings > Agents.`)
+        fail(`That is neither an Agent Setup Code (epk_setup_...) nor an access token (epk_pat_...). Create an Agent Setup Code in EtherPK: the Dashboard's Agents tab, or a synced graph's Settings > Agents.`)
     }
 
     // A token minted for this login and not kept is revoked, so a failed login leaves none behind.

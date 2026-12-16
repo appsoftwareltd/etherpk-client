@@ -4,7 +4,7 @@
  *
  * The canonical [[Graph Name]] lives in the graph-root document's `meta` map, which a device
  * can only read by opening the graph. The envelope is one sealed copy of that name per graph,
- * held by the Server as an opaque column, so the /graphs picker and the [[Headless Client]]'s
+ * held by the Server as an opaque column, so the /dashboard picker and the [[Headless Client]]'s
  * `graphs` command can label a graph the device has never opened. It is a label, never the
  * source of truth: whoever sees the canonical name republishes it (graph-sync.ts), and a
  * stale envelope is corrected by the next open.

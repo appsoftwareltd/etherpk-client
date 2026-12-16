@@ -1,5 +1,5 @@
 /**
- * What happens when a person chooses a folder on the Graphs page (ADR 0194): the folder is looked
+ * What happens when a person chooses a folder on the Dashboard (ADR 0194): the folder is looked
  * at before anything is written, and the answer is a graph to open, a Plain Folder to open, a
  * refusal, or a question for the person.
  *

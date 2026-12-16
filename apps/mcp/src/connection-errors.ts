@@ -1,3 +1,5 @@
+import { ACCESS_TOKENS_NOT_USED_CODE } from '@appsoftwareltd/etherpk-shared'
+
 import { SyncApiError } from '#lib/sync/sync-api.js'
 
 /** Socket and TLS error codes Node's fetch reports as the cause of "fetch failed". */
@@ -14,8 +16,8 @@ const TLS_CODES = new Set([
 /**
  * Why connecting to a Sync Server failed, in terms a person can act on, or null for a failure
  * this does not recognise. The first mistakes a login makes - the EtherPK app's address in place
- * of the server's, a wrong or revoked token, https against a plain-HTTP server, a mistyped host -
- * otherwise read as "HTTP 404", "Unauthorized" or "fetch failed".
+ * of the server's, a wrong or revoked token, an access token given to a server that uses none,
+ * https against a plain-HTTP server, a mistyped host - otherwise read as "HTTP 404", "Unauthorized" or "fetch failed".
  */
 export function describeConnectionFailure(error: unknown, syncServer: string): string | null {
     if (error instanceof SyncApiError) {
@@ -23,9 +25,12 @@ export function describeConnectionFailure(error: unknown, syncServer: string): s
         if (error.status === 404 && error.message === 'HTTP 404') {
             return `${syncServer} is not a Sync Server (it may be the EtherPK app). Use the Sync Server address shown in EtherPK under a synced graph's Settings > Agents.`
         }
+        if (error.code === ACCESS_TOKENS_NOT_USED_CODE) {
+            return `${syncServer} does not use access tokens. Create an Agent Setup Code in EtherPK (the Dashboard's Agents tab, or a synced graph's Settings > Agents) and run login again with --code <Agent Setup Code>.`
+        }
         if (error.status === 401) {
             // An agent token also stops working after 30 days unused (ADR 0132).
-            return `${syncServer} did not accept the token: it may have been revoked, mistyped, or left unused for 30 days. Create an Agent Setup Code in EtherPK (the Graphs page's Agents tab, or a synced graph's Settings > Agents) and run login again.`
+            return `${syncServer} did not accept the token: it may have been revoked, mistyped, or left unused for 30 days. Create an Agent Setup Code in EtherPK (the Dashboard's Agents tab, or a synced graph's Settings > Agents) and run login again.`
         }
         return null
     }

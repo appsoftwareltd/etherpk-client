@@ -7,27 +7,53 @@ starts at 0.9.3.
 
 ## Unreleased
 
+- **The Graphs page is now the Dashboard.** The page that lists your graphs is titled **Dashboard**
+  and is at `/dashboard`. Its tabs are as they were. The header links to it as **Dashboard**, and
+  the menu of graphs beside that link is named **Graphs and Folders**. Buttons that lead to the page
+  read **Back to Dashboard** and **Go to Dashboard**. A link or bookmark to `/graphs` still opens
+  it, on the same tab. The Headless Client's messages name the page the same way.
+- **Sync+ is managed from the Dashboard.** The Agents tab lists the agents signed in to Sync+, each
+  with **Revoke**, which cuts off an agent on a device you cannot reach. The Sync+ tab's account
+  card shows how many players a graph takes and how large a file can be. Signed in, the header has
+  no **Sync+** link and the account menu no **Access tokens**. With your own Sync Server, the menu
+  and the Agents tab link to the server's Access tokens page as before.
+- **Sync+ takes no access token.** **Use your own Sync Server** refuses the Sync+ address and says
+  to sign in to EtherPK. The Headless Client's `login --pat` says the same and names `login --code`.
 - **Usage statistics from the Android and desktop apps.** The apps now send the same usage statistics
   as EtherPK in a browser, including how you run EtherPK: in a browser, installed from the browser,
   or as the Android, Windows, macOS or Linux app. Turn them off at the bottom of Settings' General
   tab. The privacy policy lists what is sent.
-- **Synced graphs need no adding to a device.** Once your Encryption Keys are unlocked, the Graphs
-  page lists every synced graph on your account with **Open**. There is no **Add to this device**
+- **Synced graphs need no adding to a device.** Once your Encryption Keys are unlocked, the
+  Dashboard lists every synced graph on your account with **Open**. There is no **Add to this device**
   step, and nothing is downloaded until you open a graph. A graph renamed on another device shows
   its new name before you open it. One synced graph is no longer removed from a device by itself:
   **Remove** under **Synced graphs in this browser**, on the This Device tab, deletes what was
   downloaded for a server. It leaves your keys unlocked and the graphs listed, so on a shared
   device, sign out first.
-- **A button for each way to open a folder.** The Graphs page header has **New Synced Graph**,
-  **New / Open Folder Graph**, **Open Plain Folder** and **Import**. A folder that fits its button
-  opens with nothing asked: an empty folder becomes a graph, and any folder with no graph in it
-  opens as a Plain Folder. **New / Open Folder Graph** on a folder with files still asks first and
-  lists what it adds. A folder dropped on the page is asked about as before.
-- **A shorter Graphs page.** A synced graph's card keeps **Open** and **Invite**, and has
+- **A menu for each way to add a folder.** The Dashboard's Graphs tab starts with **Synced Graph**,
+  **Folder** and **Import**. A plus before a button's icon means it adds something new. **Folder**
+  is a menu of **Folder Graph** and **Plain Folder**, and a folder that fits the choice opens with
+  nothing asked: an empty folder becomes a graph, and any folder with no graph in it opens as a
+  Plain Folder. **Folder Graph** on a folder with files still asks first and lists what it adds. A
+  folder dropped on the page is asked about as before.
+- **A shorter Dashboard.** A synced graph's card keeps **Open** and **Invite**, and has
   **Transfer ownership…**, **Rotate key** and **Delete graph…**, or **Leave graph…**, in a menu
-  under its three dots. The demo is a link in a line under the lists, and the Graphs page has no
+  under its three dots. The demo is a link in a line under the lists, and the Dashboard has no
   **Quick note** button: write one from inside a graph, or from the installed app's shortcut.
+- **Two more screenshots on the home page.** The screenshots add Spaced Repetition (a Flashcard
+  Review) and Mind Maps (a page drawn as a map).
+- **Managed Sync is named Sync+.** Where the app names a Sync Server, the one it offers as Managed
+  Sync now reads **Sync+**: "Account on Sync+", "Synced Graphs on Sync+". The Dashboard's **Sync**
+  tab is named **Sync+** there too. A Sync Server you add with an access token is still named by its
+  address, and where the app offers no Managed Sync the tab is still **Sync**.
+- **The Explorer has two buttons, Search and Today.** Graph Kanban, Graph Map, Mind maps, the
+  Library and the shortcuts other extensions add are on the Activity Bar, below its views. On a
+  phone the drawer shows Search and Today with their names. For extension authors:
+  `graphSidebar.register` is unchanged and now adds an Activity Bar shortcut only, and its
+  `description` is no longer shown.
 - **Fixes.**
+  - On the Dashboard, a Sync Server's group says **EtherPK Synced Graphs** or **Custom Sync Server**
+    before who is signed in, and the line under **Folder Graphs** reads "Folder Graphs on this device".
   - The Protected documents view, Settings and the Agents tab say a protected document is
     encrypted on disk.
   - The member list's **Stored Recovery Code** is a label and no longer a link.

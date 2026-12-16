@@ -1,5 +1,5 @@
 /**
- * One Sync Server's graphs as the Graphs page lists them: the rows of its group on the Graphs tab
+ * One Sync Server's graphs as the Dashboard lists them: the rows of its group on the Graphs tab
  * (`SyncServerGroup.svelte`) and the graphs its Agents tab offers, from one place so the two agree.
  */
 import { applyGraphOrder, type GraphRecord } from '#lib/storage/index.js'

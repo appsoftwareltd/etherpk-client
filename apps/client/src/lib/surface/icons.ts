@@ -255,7 +255,7 @@ export const ICON_PATHS: Record<string, string> = {
     // Sidebar
     /**
      * Three linked nodes: a knowledge graph. After the name of what is open on the workspace
-     * toolbar, and after a graph's name on its Graphs page card (`KindIcons.svelte`), where it
+     * toolbar, and after a graph's name on its Dashboard card (`KindIcons.svelte`), where it
      * says "this is a graph" beside the icon that says where the graph is kept.
      */
     graph: '<circle cx="4" cy="4.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><circle cx="7.5" cy="12" r="1.8"/><path d="M5.8 4.7 10.2 5.3M5 6.1l1.7 4.3M8.6 10.6l2.6-3.6"/>',
@@ -286,7 +286,7 @@ export const ICON_PATHS: Record<string, string> = {
     list: '<path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.8" cy="4" r=".9" fill="currentColor" stroke="none"/><circle cx="2.8" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="2.8" cy="12" r=".9" fill="currentColor" stroke="none"/>',
     /**
      * Books on a shelf, two upright and one leaning on them: the Library, the View that lists
-     * everything a graph holds. On its tab, its Explorer button and its Activity Bar shortcut.
+     * everything a graph holds. On its tab and its Activity Bar shortcut.
      */
     library: '<rect x="2" y="2.5" width="2.8" height="11" rx=".6"/><rect x="5.8" y="2.5" width="2.8" height="11" rx=".6"/><path d="m9.9 4.5 2.4-.7 2.2 9.1-2.4.7z"/>',
     /** A box with two lines to two smaller boxes: a Mind Map, on its tab and its menu rows. */

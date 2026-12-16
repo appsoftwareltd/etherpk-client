@@ -1,10 +1,9 @@
 /**
  * The [[Mind Maps View]]'s identity and its way in: the View listing a graph's [[Mind Map]]s, and
- * the button that opens it.
+ * the shortcut that opens it.
  *
- * The View opens in a [[Pane]], one to a graph, at `<graph address>/mindmaps`. Its button stands in
- * the [[Explorer]]'s group of action buttons just before the [[Library]]'s, and the [[Activity Bar]]
- * draws it as a shortcut there. Pure: no layout, no store.
+ * The View opens in a [[Pane]], one to a graph, at `<graph address>/mindmaps`. Its shortcut stands on
+ * the [[Activity Bar]] just before the [[Library]]'s. Pure: no layout, no store.
  */
 
 import type { ViewRef } from '#lib/layout/view-ref.js'
@@ -15,7 +14,7 @@ export const MIND_MAPS_KIND = 'mindmaps'
 /** The address segment of the View, after the graph's address. */
 export const MIND_MAPS_SEGMENT = 'mindmaps'
 
-/** What the View is called on its tab, its Explorer button and its Command. */
+/** What the View is called on its tab, its Activity Bar shortcut and its Command. */
 export const MIND_MAPS_NAME = 'Mind maps'
 
 /** The one View of the kind: a graph has one list of its Mind Maps. */

@@ -18,9 +18,10 @@ import { createSyncApi, type SyncApi } from './sync-api'
 import { keepingVaultCopy } from './vault-copy'
 import {
     connectionKey,
+    MANAGED_SYNC_NAME,
     readStoredSyncConnections,
     removeStoredSyncConnection,
-    serverHost,
+    serverName,
     storeSyncConnection,
     tokenSecretId,
     type SyncConnection,
@@ -156,6 +157,24 @@ export function managedSyncServerOrigin(managedBaseUrl: string | null = managedS
     return managedOrigin(managedBaseUrl)
 }
 
+/**
+ * The server at `origin` as copy names it: "Sync+" for this deployment's Managed Sync, its host for
+ * any other (`serverName`). Every heading, status line and dialog that names a Sync Server takes the
+ * name from here, or from `name` on a `SyncServerView`.
+ */
+export function syncServerName(origin: string, managedBaseUrl: string | null = managedSyncBaseUrl()): string {
+    return serverName(origin, managedOrigin(managedBaseUrl))
+}
+
+/**
+ * The Dashboard's tab for sync, as its label and as copy names it: "Sync+" where this deployment
+ * offers Managed Sync, and "Sync" where it offers none. A sentence that sends a person to the tab
+ * takes the name from here, so it reads as the tab does.
+ */
+export function syncTabName(managedBaseUrl: string | null = managedSyncBaseUrl()): string {
+    return managedOrigin(managedBaseUrl) === null ? 'Sync' : MANAGED_SYNC_NAME
+}
+
 /** Forget the connection to the server at `origin`. Nothing on the server changes. */
 export function forgetSyncConnection(origin: string, managedBaseUrl: string | null = managedSyncBaseUrl()): void {
     const entry = entryFor(origin, managedBaseUrl)
@@ -185,7 +204,7 @@ async function heldAccessToken(origin: string): Promise<string> {
     const held = readStoredSyncConnections().connections.find(
         (connection) => connection.kind === 'custom' && connectionKey(connection) === origin,
     )
-    if (held?.kind !== 'custom') throw new Error(`This device no longer holds a connection to ${serverHost(origin)}.`)
+    if (held?.kind !== 'custom') throw new Error(`This device no longer holds a connection to ${syncServerName(origin)}.`)
     const token = devicePasscode.reveal(tokenSecretId(origin), held.token)
     if (token === null) throw new DevicePasscodeLockedError()
     return token
