@@ -9,7 +9,7 @@ const HERE = new URL('.', import.meta.url).pathname
 const PACKAGES = ['ws', '@appsoftwareltd/etherpk-shared/git-bridge']
 
 /** Modules of the package it shares, which reach no account. */
-const SHARED = [join(HERE, '..', 'file-lock.ts')]
+const SHARED = [join(HERE, '..', 'file-lock.ts'), join(HERE, '..', 'home-path.ts')]
 
 function imports(path: string): string[] {
     const source = readFileSync(path, 'utf8')

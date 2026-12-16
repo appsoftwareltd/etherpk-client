@@ -13,6 +13,11 @@ function memoryPort(): GraphStoragePort & { rows: Map<string, GraphRecord> } {
         async put(record) {
             rows.set(record.id, record)
         },
+        async putIfAbsent(record) {
+            if (rows.has(record.id)) return false
+            rows.set(record.id, record)
+            return true
+        },
         async delete(id) {
             rows.delete(id)
         },

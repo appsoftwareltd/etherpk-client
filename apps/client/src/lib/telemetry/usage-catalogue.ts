@@ -11,6 +11,8 @@
  * of a fixed list, a release version, or a bucket.
  */
 
+import { APP_RUNTIMES } from './app-runtime'
+
 /**
  * A property: the values it may take, `version` for a release number, or `error-class` for an
  * error's class name (`TypeError`), checked by shape.
@@ -44,6 +46,10 @@ export const USAGE_CATALOGUE: readonly CatalogueEntry[] = [
         properties: {
             version: { rule: 'version', meaning: "the app's version" },
             install: { rule: ['installed', 'browser'], meaning: 'installed app or browser tab' },
+            runtime: {
+                rule: APP_RUNTIMES,
+                meaning: 'how it runs: a browser tab, a web app installed from the browser, or the Android (from Google Play or downloaded), Windows, macOS or Linux app',
+            },
             deployment: { rule: ['managed', 'self-hosted'], meaning: "EtherPK's service or someone's own server" },
             layout: { rule: ['desktop', 'phone'], meaning: 'the desktop or the phone layout' },
             theme: { rule: ['light', 'dark'], meaning: 'the light or the dark theme' },

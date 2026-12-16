@@ -1,11 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
 
 import { describe, expect, it } from 'vitest'
 
-import { CLI_OPTIONS } from './cli-options'
+import { readCommandLine } from './cli-options'
 import { graphRequest } from './graph-request'
 
 /**
@@ -51,7 +50,7 @@ function startArguments(values: Record<string, string>): string[] {
 
 /** What `serve` makes of those arguments, through the parser and the check the command line uses. */
 function served(values: Record<string, string>) {
-    const { values: flags, positionals } = parseArgs({ args: startArguments(values).slice(1), allowPositionals: true, options: CLI_OPTIONS })
+    const { values: flags, positionals } = readCommandLine(startArguments(values).slice(1))
     expect(positionals).toEqual(['serve'])
     return graphRequest('serve', flags)
 }

@@ -123,6 +123,9 @@ export function withOpfsFoldersByPath(
         async put(record) {
             await primary.put(await toStored(record))
         },
+        async putIfAbsent(record) {
+            return primary.putIfAbsent(await toStored(record))
+        },
         delete(id) {
             return primary.delete(id)
         },

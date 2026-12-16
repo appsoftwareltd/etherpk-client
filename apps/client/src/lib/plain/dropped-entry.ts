@@ -1,6 +1,6 @@
 /**
  * What was dropped onto the app from the device's file manager: a folder, to open as the Graphs
- * page's **Open folder** does, or a file EtherPK can show, to show on its own.
+ * page's folder buttons do, or a file EtherPK can show, to show on its own.
  *
  * A drop carries handles only in browsers with the File System Access API
  * (`getAsFileSystemHandle`). Elsewhere a drop carries copies of files, which could not be saved
@@ -40,7 +40,7 @@ export function isOpenableFileName(name: string): boolean {
 
 /** Why a drop is not opened, in words for the person, or null for a folder or a markdown file. */
 export function dropRefusal(dropped: FileSystemHandle | null): string | null {
-    if (dropped === null) return 'This browser does not hand over what was dropped. Use Open folder instead.'
+    if (dropped === null) return 'This browser does not hand over what was dropped. Use New / Open Folder Graph or Open Plain Folder instead.'
     if (dropped.kind === 'directory' || isOpenableFileName(dropped.name)) return null
     return `EtherPK opens a folder, or a file it can show, dropped here. ${dropped.name} is neither.`
 }

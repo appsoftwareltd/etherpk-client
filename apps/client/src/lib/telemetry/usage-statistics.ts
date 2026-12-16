@@ -15,6 +15,7 @@
 
 import type { PersonSettings } from '#lib/person-settings/person-settings.js'
 
+import type { AppRuntime } from './app-runtime'
 import type { UsageEvent } from './usage-catalogue'
 import { createTelemetry, type TelemetryDependencies } from './usage-events'
 
@@ -28,6 +29,7 @@ export type UsageStatisticsState = 'on' | 'off' | 'browser-signal'
 export interface AppContext {
     version: string
     install: 'installed' | 'browser'
+    runtime: AppRuntime
     deployment: 'managed' | 'self-hosted'
     layout: 'desktop' | 'phone'
     theme: 'light' | 'dark'
@@ -49,7 +51,7 @@ export interface UsageStatistics {
     setEnabled(enabled: boolean): void
     /** Called when the setting changes, here, in another tab or from the person's account. */
     subscribe(listener: () => void): () => void
-    /** The app has started: report the open. Runs once. */
+    /** The app has started: report the visit and the open. Runs once. */
     start(): void
     /** Something was used: an event `usage-catalogue.ts` declares. Ignored before `start`. */
     record(event: UsageEvent): void
@@ -80,6 +82,8 @@ export function createUsageStatistics(deps: UsageStatisticsDependencies): UsageS
         start() {
             if (started || !telemetry.available) return
             started = true
+            // The page view makes the start a visit in Umami's overview; app_opened says what started.
+            telemetry.recordVisit()
             telemetry.record({ name: 'app_opened', data: { ...deps.context() } })
         },
         record: (event) => {

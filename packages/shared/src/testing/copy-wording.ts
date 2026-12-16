@@ -85,6 +85,11 @@ export const RETIRED_TERMS: readonly { pattern: RegExp; now: string }[] = [
     // Quick notes is a dialog, and a note goes straight into the journal (ADR 0230).
     { pattern: /\bQuick [Nn]otes [Vv]iew\b/g, now: 'the Quick note dialog' },
     { pattern: /\bgit helpers?\b/gi, now: 'Git Bridge' },
+    // A synced graph is on a device once its keys are unlocked (ADR 0244): there is no such button.
+    { pattern: /\bAdd to this device\b/g, now: 'Open' },
+    // EtherPK encrypts a protected document, a synced graph and a key, and says "encrypted" for
+    // each of them, never "scrambled".
+    { pattern: /\bscrambl(?:e|ed|es|ing)\b/gi, now: 'encrypted' },
 ]
 
 const RESOURCES = 'tokens?|keys?|codes?|graphs?|pages?|documents?|folders?|accounts?|cop(?:y|ies)|tasks?|flashcards?'

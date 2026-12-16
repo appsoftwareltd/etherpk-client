@@ -1,10 +1,10 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { anyError, appInputs, checkApp, describeReport, previewPage, runAdvice, type AppReport } from './app-check'
+import { anyError, appInputs, checkApp, describeReport, previewPage, readInput, runAdvice, type AppReport } from './app-check'
 import { chromiumOnThisMachine, warmChromium, WARM_UP_TIMEOUT } from './chromium-fixture'
 import { launchChromium } from './diagrams'
 
@@ -16,6 +16,43 @@ describe('the apps a file holds', () => {
             { label: '/graph/pages/Garden.md, line 8', body: '<title>Two</title>', base: '/graph/pages' },
         ])
         expect(appInputs('/work/beans.html', '<title>Beans</title>', '/graph')).toEqual([{ label: '/work/beans.html', body: '<title>Beans</title>', base: '/graph/pages' }])
+    })
+})
+
+describe('the file an app command is given', () => {
+    let dir: string
+    beforeAll(async () => {
+        dir = await mkdtemp(join(tmpdir(), 'app-check-input-'))
+        await mkdir(join(dir, 'pages'))
+        await writeFile(join(dir, 'pages', 'Garden.md'), '- water the beans')
+    })
+    afterAll(() => rm(dir, { recursive: true }))
+
+    it('is read as text', async () => {
+        expect(await readInput(join(dir, 'pages', 'Garden.md'))).toBe('- water the beans')
+    })
+
+    // The sentence is all a person or an agent sees of the fault. Node's own has a code and no advice.
+    it('says in plain words that a file is not there, with its whole path and what to do', async () => {
+        const missing = join(dir, 'pages', 'Kitchen.md')
+        await expect(readInput(missing)).rejects.toThrow(new Error(`${missing} is not a file on this device. Check the path.`))
+        await expect(readInput(missing)).rejects.not.toThrow(/ENOENT|no such file/)
+        // The fault itself is kept for whoever debugs it.
+        await expect(readInput(missing)).rejects.toMatchObject({ cause: { code: 'ENOENT' } })
+    })
+
+    it('says the same of a folder, and of a path through a file', async () => {
+        await expect(readInput(join(dir, 'pages'))).rejects.toThrow(`${join(dir, 'pages')} is not a file on this device. Check the path.`)
+        const through = join(dir, 'pages', 'Garden.md', 'Beds.md')
+        await expect(readInput(through)).rejects.toThrow(`${through} is not a file on this device. Check the path.`)
+    })
+
+    // An administrator reads every file, and Windows has no such permission to take away.
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says when the file is there and may not be read', async () => {
+        const locked = join(dir, 'pages', 'Shed.md')
+        await writeFile(locked, '- oil the hinges')
+        await chmod(locked, 0o000)
+        await expect(readInput(locked)).rejects.toThrow(new Error(`${locked} could not be read: your account on this device does not have permission to read the file.`))
     })
 })
 

@@ -329,6 +329,23 @@ describe('local cache', () => {
         reopened.dispose()
     })
 
+    it('graphCacheHolds says whether anything of a graph was downloaded or waits to be sent, for that graph alone', async () => {
+        const { openGraphCache, deleteGraphCache, graphCacheHolds } = await import('./local-cache')
+        // A graph that is only listed has no row: looking does not create one.
+        expect(await graphCacheHolds('held-listed')).toBe(false)
+
+        const opened = await openGraphCache('held-opened')
+        await opened.docCache('d1').save({ update: new Uint8Array([1]), lastSeq: 1, lastSyncedStateVector: new Uint8Array([2]) })
+        opened.dispose()
+        expect(await graphCacheHolds('held-opened')).toBe(true)
+        // An id that another graph's id starts with is another graph.
+        expect(await graphCacheHolds('held-open')).toBe(false)
+        expect(await graphCacheHolds('held-listed')).toBe(false)
+
+        await deleteGraphCache('held-opened')
+        expect(await graphCacheHolds('held-opened')).toBe(false)
+    })
+
     it('deleteGraphCache purges one graph and leaves the rest', async () => {
         const { openGraphCache, deleteGraphCache } = await import('./local-cache')
         const a = await openGraphCache('purge-a')

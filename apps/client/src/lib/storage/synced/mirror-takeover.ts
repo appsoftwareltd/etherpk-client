@@ -372,7 +372,7 @@ export function takeoverRefusal(folder: string, owner: FolderOwner): MirrorTakeo
 }
 
 /**
- * The Graphs page's answer when **Open folder** is given a folder that is a synced graph's
+ * The Graphs page's answer when a folder button is given a folder that is a synced graph's
  * mirror: working in it as a folder graph would be undone by that mirror's next pass.
  */
 export function openAsFolderGraphRefusal(folder: string, mirror: FolderOwner): string {

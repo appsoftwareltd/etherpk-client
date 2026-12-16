@@ -8,8 +8,11 @@ const START = Date.UTC(2026, 2, 4, 9, 30)
 
 interface Posted {
     type: string
-    payload: { website: string; hostname: string; url: string; name: string; timestamp: number; data?: Record<string, string> }
+    payload: { website: string; hostname: string; url: string; name?: string; timestamp: number; data?: Record<string, string> }
 }
+
+/** How a page view, which carries no name, shows among the names sent. */
+const PAGE_VIEW = '(page view)'
 
 function harness(overrides: { target?: TelemetryTarget | null; allowed?: () => boolean } = {}) {
     const batches: { url: string; events: Posted[] }[] = []
@@ -20,7 +23,7 @@ function harness(overrides: { target?: TelemetryTarget | null; allowed?: () => b
         now: () => now,
         send: (url, body) => batches.push({ url, events: JSON.parse(body) as Posted[] }),
     })
-    const names = () => batches.flatMap((batch) => batch.events.map((event) => event.payload.name))
+    const names = () => batches.flatMap((batch) => batch.events.map((event) => event.payload.name ?? PAGE_VIEW))
     return { telemetry, batches, names, advance: (ms: number) => (now += ms) }
 }
 
@@ -84,6 +87,30 @@ describe('telemetry', () => {
                 payload: { website: WEBSITE, hostname: 'etherpk-client', url: '/app', name: 'command.tasks.open', timestamp: START / 1000 + 5 },
             },
         ])
+    })
+
+    it('sends a visit as a page view: the same fixed fields, no name and no data', () => {
+        const { telemetry, batches, advance } = harness()
+        advance(2_000)
+        telemetry.recordVisit()
+        telemetry.flush()
+        expect(batches[0].events).toEqual([
+            { type: 'event', payload: { website: WEBSITE, hostname: 'etherpk-client', url: '/app', timestamp: START / 1000 + 2 } },
+        ])
+    })
+
+    it('queues no visit while not allowed or with no collector', () => {
+        let allowed = false
+        const { telemetry, names } = harness({ allowed: () => allowed })
+        telemetry.recordVisit()
+        allowed = true
+        telemetry.flush()
+        expect(names()).toEqual([])
+
+        const none = harness({ target: null })
+        none.telemetry.recordVisit()
+        none.telemetry.flush()
+        expect(none.batches).toEqual([])
     })
 
     it('sends nothing for an empty queue', () => {

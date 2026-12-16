@@ -38,6 +38,11 @@ function memoryPort(initial: GraphRecord[] = []) {
         async put(record) {
             rows.set(record.id, record)
         },
+        async putIfAbsent(record) {
+            if (rows.has(record.id)) return false
+            rows.set(record.id, record)
+            return true
+        },
         async delete(id) {
             rows.delete(id)
         },
@@ -54,6 +59,18 @@ describe('withOpfsFoldersByPath', () => {
         const { port, rows } = memoryPort()
 
         await withOpfsFoldersByPath(port, async () => root).put(folderRecord('demo-graph', demo))
+
+        expect(rows.get('demo-graph')?.handle).toEqual({ opfsPath: ['graph-demo-graph'] })
+    })
+
+    it('stores a folder inside OPFS by its path when it is stored only if none has its id', async () => {
+        const demo = directory('graph-demo-graph')
+        const root = opfsRoot([demo])
+        const { port, rows } = memoryPort()
+        const wrapped = withOpfsFoldersByPath(port, async () => root)
+
+        expect(await wrapped.putIfAbsent(folderRecord('demo-graph', demo))).toBe(true)
+        expect(await wrapped.putIfAbsent(folderRecord('demo-graph', demo))).toBe(false)
 
         expect(rows.get('demo-graph')?.handle).toEqual({ opfsPath: ['graph-demo-graph'] })
     })

@@ -672,6 +672,30 @@ export async function openGraphCache(graphId: string): Promise<GraphCache> {
 }
 
 /**
+ * Whether this browser holds anything of a graph in its Local Cache: a document it downloaded, or
+ * a change still waiting to be sent. A graph that is only listed, and was never opened here, holds
+ * nothing.
+ */
+export async function graphCacheHolds(graphId: string): Promise<boolean> {
+    const db = await openDb()
+    try {
+        const transaction = db.transaction([DOC_STORE, OUTBOX_STORE], 'readonly')
+        const count = (request: IDBRequest<number>) =>
+            new Promise<number>((resolve, reject) => {
+                request.onsuccess = () => resolve(request.result)
+                request.onerror = () => reject(request.error)
+            })
+        const [documents, unsent] = await Promise.all([
+            count(transaction.objectStore(DOC_STORE).count(IDBKeyRange.bound(`${graphId}/`, `${graphId}/\uffff`))),
+            count(transaction.objectStore(OUTBOX_STORE).index(OUTBOX_GRAPH_INDEX).count(graphRange(graphId))),
+        ])
+        return documents + unsent > 0
+    } finally {
+        db.close()
+    }
+}
+
+/**
  * Remove both rebuildable state and recoverable unsent ciphertext after the caller has
  * explicitly forgotten, left, reset or deleted the graph.
  */

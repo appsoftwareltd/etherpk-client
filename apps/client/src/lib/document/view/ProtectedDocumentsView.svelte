@@ -69,7 +69,7 @@
             </button>
         {:else if shown.record.state === "none"}
             <p class="m-0" data-testid="protection-none">
-                A protected document is scrambled on disk, and can only be read after you enter a passphrase. This graph has no
+                A protected document is encrypted on disk, and can only be read after you enter a passphrase. This graph has no
                 protection passphrase yet.
             </p>
             <button type="button" class="gk-button gk-button--primary" onclick={() => shown.controls?.openSettings()} data-testid="protection-open-settings">

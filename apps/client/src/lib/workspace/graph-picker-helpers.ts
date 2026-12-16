@@ -51,6 +51,11 @@ export interface SyncedGraphView {
     nameSource: 'device' | 'envelope' | 'document' | 'placeholder'
     /** Whether the server holds a name envelope for this graph, readable here or not. */
     hasNameEnvelope: boolean
+    /**
+     * The name the server's name envelope carries, when this device holds the key to read it: the
+     * name every member's device publishes on a rename. Null with no envelope, or none readable.
+     */
+    envelopeName: string | null
     /** False when the server membership has not been registered on this device. */
     onDevice: boolean
     role: string
@@ -110,11 +115,11 @@ export async function loadSyncedGraphViews(
         serverGraphs.map(async (graph): Promise<SyncedGraphView> => {
             const local = localById.get(graph.id)
             const hasNameEnvelope = typeof graph.nameEnvelope === 'string' && graph.nameEnvelope !== ''
-            // The device record wins for a graph on this device: it is refreshed on every open,
-            // and the on-device list above the panel shows the same record.
+            // Read for a graph on this device too: its record's name is a copy, renewed when the
+            // graph is opened here, and a rename made on another device arrives in the envelope
+            // first ({@link namesToTake}).
             const keyring = keyringById.get(graph.id)
-            const envelopeName =
-                !local && hasNameEnvelope && keyring ? await openGraphName(keyring, graph.id, fromBase64Url(graph.nameEnvelope!)) : null
+            const envelopeName = hasNameEnvelope && keyring ? await openGraphName(keyring, graph.id, fromBase64Url(graph.nameEnvelope!)) : null
             let members: SyncedMember[] | null = null
             if (graph.role === 'owner') {
                 try {
@@ -134,6 +139,7 @@ export async function loadSyncedGraphViews(
                 name: local?.name ?? envelopeName ?? `Graph ${graph.id.slice(0, 8)}…`,
                 nameSource: local ? 'device' : envelopeName ? 'envelope' : 'placeholder',
                 hasNameEnvelope,
+                envelopeName,
                 onDevice: local !== undefined,
                 role: graph.role,
                 members,
@@ -143,6 +149,23 @@ export async function loadSyncedGraphViews(
         }),
     )
     return { graphs, ownedStorage: ownedStorage ?? null }
+}
+
+/**
+ * The records whose name the server's name envelope has moved on from: a graph on this device that
+ * a member renamed elsewhere. Every listed graph is on the device once its keys are unlocked
+ * (ADR 0244), so without this a rename would not show here until the graph was next opened here.
+ * A record under the stand-in name is given the envelope's name the same way.
+ */
+export function namesToTake(views: readonly Pick<SyncedGraphView, 'id' | 'envelopeName'>[], records: readonly GraphRecord[]): Array<{ record: GraphRecord; name: string }> {
+    const recordById = new Map(records.map((record) => [record.id, record]))
+    const taken: Array<{ record: GraphRecord; name: string }> = []
+    for (const view of views) {
+        const record = recordById.get(view.id)
+        const name = view.envelopeName?.trim()
+        if (record && record.backend === 'server' && name && name !== record.name) taken.push({ record, name })
+    }
+    return taken
 }
 
 /**
@@ -367,6 +390,18 @@ export function syncTabSignInOnly(state: {
 export function copyServer(record: GraphRecord, heldOrigins: readonly string[]): string | null {
     const origin = record.serverScope?.serverOrigin
     return origin && heldOrigins.includes(origin) ? origin : null
+}
+
+/**
+ * The records the "Synced graphs in this browser" section counts, and its Remove takes: a graph
+ * with a downloaded copy, and every record of a graph that nothing will list here again. With the
+ * keys unlocked each listed graph has a record (ADR 0244), which holds no notes and comes straight
+ * back if removed, so it counts only once something of the graph was downloaded. A record under a
+ * signed-out, locked or forgotten account stays until it is removed, and holds the graph's name,
+ * so it counts whether or not anything was downloaded.
+ */
+export function storedCopies(records: readonly GraphRecord[], downloaded: ReadonlySet<string>, listedAgain: (record: GraphRecord) => boolean): GraphRecord[] {
+    return records.filter((record) => record.backend === 'server' && (downloaded.has(record.id) || !listedAgain(record)))
 }
 
 /** How many synced copies this browser holds per held server, and how many belong to none. */

@@ -26,6 +26,7 @@ function memoryPort(): GraphStoragePort & { rows: Map<string, GraphRecord>; wipe
         wipe: () => rows.clear(),
         getAll: async () => [...rows.values()],
         put: async (record) => void rows.set(record.id, record),
+        putIfAbsent: async (record) => !rows.has(record.id) && (rows.set(record.id, record), true),
         delete: async (id) => void rows.delete(id),
     }
 }
@@ -122,6 +123,16 @@ describe('a registry port with a safety copy', () => {
         await port.getAll()
 
         expect(copy.read('legacy')).toEqual(synced('legacy'))
+    })
+
+    it('copies a record stored because none had its id, and leaves the copy alone when one had', async () => {
+        const { port, copy } = setup()
+        expect(await port.putIfAbsent(synced('g1', 'Work'))).toBe(true)
+        expect(copy.read('g1')).toEqual(synced('g1', 'Work'))
+
+        expect(await port.putIfAbsent(synced('g1', 'Home'))).toBe(false)
+        expect(copy.read('g1')).toEqual(synced('g1', 'Work'))
+        expect((await port.getAll()).map((row) => row.name)).toEqual(['Work'])
     })
 
     it('does not resurrect a graph the user forgot', async () => {

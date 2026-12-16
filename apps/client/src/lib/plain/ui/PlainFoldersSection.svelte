@@ -5,7 +5,9 @@
      * They are listed apart from the graphs because they are not graphs: the section says so in a
      * sentence, so nobody expects wikilinks, backlinks or a journal from one. A card is drawn as a
      * Folder graph's is (graph-card.ts), with Open as its one primary action. With no folder yet the
-     * section says so and opens one (plain-folders-section.ts).
+     * section says so and opens one (plain-folders-section.ts). Once a folder is listed, the page
+     * header's Open Plain Folder opens another, and where the header has no buttons (a browser with
+     * no graph) the same button stands under the list.
      */
     import { START_AGAIN, THIS_PLACE } from '#lib/native/place.js'
     import ConfirmDialog from '@appsoftwareltd/etherpk-shared/confirm-dialog'
@@ -21,6 +23,7 @@
         folders,
         listing,
         canOpen,
+        openUnderList = false,
         message = null,
         onopenfolder,
         onopen,
@@ -30,6 +33,11 @@
         listing: PlainFoldersListing
         /** The browser can open a folder. */
         canOpen: boolean
+        /**
+         * The page header is not showing its Open Plain Folder (a browser with no graph has the choice
+         * panels in its place), so the button under the list is the way to another Plain Folder.
+         */
+        openUnderList?: boolean
         /** The outcome of the last action on one folder, shown on its card. */
         message?: { id: string; text: string; tone: 'info' | 'error' } | null
         /** Choose a folder on this device, to open as a Plain Folder. */
@@ -104,6 +112,9 @@
                     </li>
                 {/each}
             </ul>
+            {#if canOpen && openUnderList}
+                <button type="button" data-testid="plain-folders-open-folder" class="gk-button" onclick={onopenfolder}>Open Plain Folder</button>
+            {/if}
         {:else if shown === 'unreadable'}
             <p
                 data-testid="plain-folders-unreadable"
@@ -114,7 +125,7 @@
         {:else}
             <div data-testid="plain-folders-empty" class="rounded-xl border border-neutral-200 bg-white p-4 dark:border-white/10 dark:bg-white/5">
                 <p class="text-sm text-neutral-700 dark:text-neutral-300">No Plain Folders on this device yet. The ones you open are listed here.</p>
-                <button type="button" data-testid="plain-folders-open-folder" class="gk-button mt-3" onclick={onopenfolder}>Open a Plain Folder</button>
+                <button type="button" data-testid="plain-folders-open-folder" class="gk-button mt-3" onclick={onopenfolder}>Open Plain Folder</button>
             </div>
         {/if}
     </section>

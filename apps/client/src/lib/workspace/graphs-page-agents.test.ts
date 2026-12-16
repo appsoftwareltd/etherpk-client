@@ -54,18 +54,18 @@ const context = (servers: AgentsPickerServer[], locals: AgentsPickerLocal[] = []
 describe("the Graphs page Agents tab's graph picker", () => {
     it('lists each server’s graphs, then the folder graphs, in the order the Graphs tab shows them', () => {
         expect(agentsGraphChoices([managed, custom], [folder, inBrowser])).toEqual([
-            { value: 'g-garden', label: 'Garden', group: 'Synced graphs on sync.example.test' },
-            { value: 'g-unnamed', label: 'Graph g-unname…', group: 'Synced graphs on sync.example.test' },
-            { value: 'g-kitchen', label: 'Kitchen', group: 'Synced graphs on notes.example.org' },
-            { value: 'l-shed', label: 'Shed', group: 'Folder graphs' },
-            { value: 'l-attic', label: 'Attic', group: 'Folder graphs' },
+            { value: 'g-garden', label: 'Garden', group: 'Synced Graphs on sync.example.test' },
+            { value: 'g-unnamed', label: 'Graph g-unname…', group: 'Synced Graphs on sync.example.test' },
+            { value: 'g-kitchen', label: 'Kitchen', group: 'Synced Graphs on notes.example.org' },
+            { value: 'l-shed', label: 'Shed', group: 'Folder Graphs' },
+            { value: 'l-attic', label: 'Attic', group: 'Folder Graphs' },
         ])
     })
 
     it('stands a signed-out server in for the graphs it hides', () => {
         expect(agentsGraphChoices([{ ...managed, authState: 'signed-out', rows: [] }], [folder])).toEqual([
-            { value: 'server:https://sync.example.test', label: 'Signed out', group: 'Synced graphs on sync.example.test' },
-            { value: 'l-shed', label: 'Shed', group: 'Folder graphs' },
+            { value: 'server:https://sync.example.test', label: 'Signed out', group: 'Synced Graphs on sync.example.test' },
+            { value: 'l-shed', label: 'Shed', group: 'Folder Graphs' },
         ])
     })
 

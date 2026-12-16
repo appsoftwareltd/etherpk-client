@@ -20,8 +20,8 @@ export interface SyncedMetaSessionDeps {
     publishName?: (name: string) => void
     /**
      * How long to wait for the relay to open the socket. `connected()` alone never settles
-     * when the relay is unreachable, which left a rename, and the name read behind
-     * **Add to this device**, waiting forever. Default 6 seconds.
+     * when the relay is unreachable, which left a rename, and the name read before a graph is
+     * opened from the Graphs page, waiting forever. Default 6 seconds.
      */
     connectTimeoutMs?: number
 }

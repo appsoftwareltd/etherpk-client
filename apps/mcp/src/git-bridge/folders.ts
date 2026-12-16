@@ -10,6 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 
 import { type FolderProbe, type ServedFolder, probeFolder, sameProbe } from '@appsoftwareltd/etherpk-shared/git-bridge'
 
+import { homePath } from '../home-path'
 import { OperationError } from './errors'
 import { type GitContext, type GitProcesses, runGit } from './run-git'
 
@@ -49,10 +50,14 @@ export interface GitOptions {
     processes: GitProcesses
 }
 
-/** Read the folders named on the command line. Throws with the sentence the terminal shows. */
-export async function readFolders(paths: readonly string[], options: { hooks?: readonly string[]; whole?: readonly string[] } = {}): Promise<Folder[]> {
+/**
+ * Read the folders named on the command line. Throws with the sentence the terminal shows. `home`
+ * is where a path that starts with `~` is read from: the home folder of whoever runs this.
+ */
+export async function readFolders(paths: readonly string[], options: { hooks?: readonly string[]; whole?: readonly string[]; home?: string } = {}): Promise<Folder[]> {
     const typed = new Map<string, Set<string>>()
-    const real = async (path: string) => {
+    const real = async (asTyped: string) => {
+        const path = homePath(asTyped, options.home)
         const info = await stat(path).catch(() => null)
         if (!info?.isDirectory()) throw new Error(`${path} is not a folder on this device.`)
         const found = await realpath(path)

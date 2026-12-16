@@ -292,9 +292,32 @@ export function reportsJson(reports: readonly AppReport[]): string {
     return JSON.stringify({ apps: reports.map((report) => ({ ...report, advice: [...report.advice, ...runAdvice(report)] })) }, null, 2)
 }
 
-/** Read a file, or standard input for `-`. */
+/**
+ * Why a file could not be read, in words a person can act on. The sentence is all the terminal
+ * shows, and Node's own has a code and no advice. A fault with no sentence of its own keeps Node's.
+ */
+function whyNotRead(path: string, error: unknown): string {
+    const code = (error as NodeJS.ErrnoException | null)?.code
+    // Nothing there, a folder, or a path that goes through a file.
+    if (code === 'ENOENT' || code === 'EISDIR' || code === 'ENOTDIR') return `${path} is not a file on this device. Check the path.`
+    if (code === 'EACCES' || code === 'EPERM') return `${path} could not be read: your account on this device does not have permission to read the file.`
+    return `${path} could not be read: ${error instanceof Error ? error.message : String(error)}`
+}
+
+/**
+ * Read a file, or standard input for `-`. A file that cannot be read is refused with its whole
+ * path, so that a path typed from another folder shows where it was looked for, and the fault
+ * itself is kept as the error's cause.
+ */
 export async function readInput(file: string): Promise<string> {
-    if (file !== '-') return readFile(file, 'utf8')
+    if (file !== '-') {
+        const path = resolve(file)
+        // Read, and the failure put into words: asking first whether the file is there would leave
+        // a moment for it to go.
+        return readFile(path, 'utf8').catch((error: unknown) => {
+            throw new Error(whyNotRead(path, error), { cause: error })
+        })
+    }
     const chunks: Buffer[] = []
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
     return Buffer.concat(chunks).toString('utf8')

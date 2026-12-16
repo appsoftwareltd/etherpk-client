@@ -801,12 +801,10 @@
                 Sync Servers are not affected.
             </p>
             <p class="text-sm text-neutral-500 dark:text-neutral-400">
-                A reset does not fix a problem on one device. A graph marked
-                <span class="font-medium">Not on this device</span> comes back
-                with
-                <span class="font-medium">Add to this device</span> on the
-                Graphs tab, and Encryption Keys that stop working here are
-                replaced with
+                A reset does not fix a problem on one device. Graphs missing
+                from this device come back on the Graphs tab once your
+                Encryption Keys are unlocked here, and Encryption Keys that
+                stop working here are replaced with
                 <span class="font-medium">Unlock Encryption Keys</span> above.
             </p>
             <button

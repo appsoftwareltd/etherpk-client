@@ -171,7 +171,10 @@ describe('findCopyViolations', () => {
     // without it is clean: the patterns neither miss their own name nor match plain words.
     it('finds each retired name in any sentence, and nothing in the sentence without it', () => {
         const frames = ['Open %s to see them.', 'The %s is on the left', '%s', 'under "%s", choose one', 'see (%s).']
-        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good', 'Git Helper']
+        const names = ['Copy Task Reference', 'copy task reference', 'Graph Sidebar', 'Book Bookmarks', 'All Documents', 'All documents', 'Remove for good', 'removed for good', 'Git Helper', 'Scrambled']
+        // A button's name, in the case it was written in: "add it to this device" is plain English.
+        expect(rules('Select **Add to this device** next to the graph.', 'Page.md')).toEqual(['retired-term:1'])
+        expect(rules('You can add a folder to this device at any time.', 'Page.md')).toEqual([])
         expect(names.length).toBeGreaterThanOrEqual(RETIRED_TERMS.length - 1)
         for (const frame of frames) {
             expect(rules(frame.replace('%s', 'the page'), 'Page.md'), frame).toEqual([])
@@ -184,6 +187,15 @@ describe('findCopyViolations', () => {
         // The retired button's words with other words between them, and "for good" where nothing is removed.
         expect(rules('Removing a deleted document for good also takes its versions.', 'Page.md')).toEqual(['retired-term:1'])
         expect(rules('When you continue, the old code stops working for good.', 'Page.md')).toEqual([])
+    })
+
+    it('refuses "scrambled" for what is encrypted, in each form of the word', () => {
+        const found = findCopyViolations('<p>A protected document is scrambled on disk.</p>', 'View.svelte')
+        expect(found.map(({ rule, fix }) => [rule, fix])).toEqual([['retired-term', 'say "encrypted"']])
+        for (const word of ['scramble', 'scrambles', 'scrambling', 'Scrambled']) {
+            expect(rules(`EtherPK ${word} the page.`, 'Page.md'), word).toEqual(['retired-term:1'])
+        }
+        expect(rules('A protected document is encrypted on disk.', 'Page.md')).toEqual([])
     })
 })
 

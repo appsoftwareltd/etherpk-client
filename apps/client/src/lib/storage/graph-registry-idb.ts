@@ -126,6 +126,19 @@ function createRawIdbGraphStoragePort(): GraphStoragePort {
                 await database.put(STORE, record)
             })
         },
+        putIfAbsent(record) {
+            // `add` is IndexedDB's own "only if the key is free": the look and the write are one
+            // request, so two tabs adding one id leave the first record whole.
+            return withRegistry(async (database) => {
+                try {
+                    await database.add(STORE, record)
+                    return true
+                } catch (error) {
+                    if ((error as DOMException | null)?.name === 'ConstraintError') return false
+                    throw error
+                }
+            })
+        },
         delete(id) {
             return withRegistry(async (database) => {
                 await database.delete(STORE, id)

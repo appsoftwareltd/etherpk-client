@@ -126,9 +126,9 @@
 
     /** What the group is called. A server is named only where there is another to tell it from. */
     function labelOf(group: GraphGroup): string {
-        if (group.origin === null) return "Folder graphs";
+        if (group.origin === null) return "Folder Graphs";
         const servers = groups.filter((other) => other.origin !== null).length;
-        return servers > 1 ? `Synced graphs on ${serverHost(group.origin)}` : "Synced graphs";
+        return servers > 1 ? `Synced Graphs on ${serverHost(group.origin)}` : "Synced Graphs";
     }
 
     onMount(() => {

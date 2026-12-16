@@ -22,6 +22,8 @@ import {
     syncTabSignInOnly,
     serverPlanGate,
     unlabelledGraphsToRead,
+    namesToTake,
+    storedCopies,
     type SyncedGraphView,
 } from './graph-picker-helpers'
 
@@ -129,6 +131,7 @@ describe('graph picker helpers', () => {
                     name: 'My graph',
                     nameSource: 'device',
                     hasNameEnvelope: false,
+                    envelopeName: null,
                     onDevice: true,
                     role: 'owner',
                     members: null,
@@ -141,6 +144,7 @@ describe('graph picker helpers', () => {
                     name: 'Graph shared…',
                     nameSource: 'placeholder',
                     hasNameEnvelope: false,
+                    envelopeName: null,
                     onDevice: false,
                     role: 'player',
                     members: null,
@@ -202,7 +206,7 @@ describe('graph picker helpers', () => {
             expect(wrongKey.graphs[0]).toMatchObject({ nameSource: 'placeholder', hasNameEnvelope: true })
         })
 
-        it('prefers the device record over the envelope for a graph on this device', async () => {
+        it('shows the device record for a graph on this device, and hands the envelope\'s name back for the record to take', async () => {
             const keyring = createGraphKeyring(GRAPH)
             const api = await overviewWith(toBase64Url(await sealGraphName(keyring, GRAPH, 'Renamed elsewhere')))
             const local = [
@@ -211,7 +215,9 @@ describe('graph picker helpers', () => {
 
             const { graphs } = await loadSyncedGraphViews(api, local, { keyrings: [keyring] })
 
-            expect(graphs[0]).toMatchObject({ name: 'My graph', nameSource: 'device', hasNameEnvelope: true, onDevice: true })
+            expect(graphs[0]).toMatchObject({ name: 'My graph', nameSource: 'device', hasNameEnvelope: true, onDevice: true, envelopeName: 'Renamed elsewhere' })
+            // The record takes the name the server carries: the rename shows before the graph is opened here.
+            expect(namesToTake(graphs, local)).toEqual([{ record: local[0], name: 'Renamed elsewhere' }])
         })
 
         it('reports a graph without an envelope so the page can backfill it from the device record', async () => {
@@ -224,6 +230,46 @@ describe('graph picker helpers', () => {
 
             expect(graphs[0]).toMatchObject({ name: 'My graph', nameSource: 'device', hasNameEnvelope: false })
         })
+    })
+})
+
+describe('namesToTake', () => {
+    const record = (id: string, name: string, backend: GraphRecord['backend'] = 'server') => ({ id, name, backend, createdAt: 1, handle: { rootDocId: `${id}-root` } }) as GraphRecord
+
+    it('picks the records whose name the envelope has moved on from, and no other', () => {
+        const records = [record('a', 'Garden'), record('b', 'Kitchen'), record('c', 'Shed'), record('d', 'Synced graph')]
+        const views = [
+            { id: 'a', envelopeName: 'Allotment' },
+            // The same name, however it is padded: nothing to write.
+            { id: 'b', envelopeName: ' Kitchen ' },
+            // No envelope, or none this device can read: the record keeps its name.
+            { id: 'c', envelopeName: null },
+            // A record under the stand-in name takes the envelope's.
+            { id: 'd', envelopeName: 'Greenhouse' },
+            // Listed, and not on this device: there is no record to rename.
+            { id: 'e', envelopeName: 'Orchard' },
+        ]
+        expect(namesToTake(views, records)).toEqual([
+            { record: records[0], name: 'Allotment' },
+            { record: records[3], name: 'Greenhouse' },
+        ])
+    })
+
+    it('never renames a Folder Graph, and never to an empty name', () => {
+        const records = [record('a', 'Garden', 'filesystem'), record('b', 'Kitchen')]
+        expect(namesToTake([{ id: 'a', envelopeName: 'Allotment' }, { id: 'b', envelopeName: '   ' }], records)).toEqual([])
+    })
+})
+
+describe('storedCopies', () => {
+    const record = (id: string, backend: GraphRecord['backend'] = 'server') => ({ id, name: id, backend, createdAt: 1, handle: null }) as GraphRecord
+
+    it('counts a graph with a downloaded copy, and every record nothing will list again', () => {
+        const records = [record('opened'), record('listed'), record('signed-out'), record('signed-out-opened'), record('folder', 'filesystem')]
+        const listedAgain = (each: GraphRecord) => each.id === 'opened' || each.id === 'listed'
+        const stored = storedCopies(records, new Set(['opened', 'signed-out-opened', 'folder']), listedAgain)
+        // "listed" was never opened and comes straight back if removed: it holds nothing to remove.
+        expect(stored.map((each) => each.id)).toEqual(['opened', 'signed-out', 'signed-out-opened'])
     })
 })
 

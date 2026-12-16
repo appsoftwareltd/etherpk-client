@@ -11,12 +11,12 @@ describe('describeFolderOpenFailure', () => {
         }
     })
 
-    it('sends a moved folder to Forget and Open folder, and says the files are safe', () => {
+    it('sends a moved folder to Forget and New / Open Folder Graph, and says the files are safe', () => {
         const copy = copyFor('NotFoundError')
         expect(copy).toContain('could not be found on disk')
         expect(copy).toContain('Forget the graph')
         expect(copy).toContain('your files are untouched')
-        expect(copy).toContain('Open folder')
+        expect(copy).toContain('New / Open Folder Graph')
     })
 
     it('sends a lapsed permission to Try again, which holds the gesture the browser needs', () => {

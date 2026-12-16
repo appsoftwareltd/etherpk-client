@@ -27,7 +27,7 @@ export interface LaunchHandlers {
     goto(address: string): Promise<void>
     /** Show a file on its own. */
     openFile(file: FileInfo): Promise<void>
-    /** Open a folder as **Open folder** does. */
+    /** Open a folder the system handed over: it is looked at and asked about, as a dropped one is. */
     openFolder(folder: Extract<Launch, { kind: 'folder' }>['folder']): Promise<void>
     /** Tell the person something could not be opened. */
     say(message: string): void
@@ -126,5 +126,5 @@ const COULD_NOT_OPEN: Record<Launch['kind'], string> = {
     link: 'That link could not be opened. Try it again in a moment.',
     share: 'What you shared did not arrive. Share it to EtherPK again.',
     file: 'That file could not be opened. Open it again, or open its folder from the Graphs page.',
-    folder: 'That folder could not be opened. Use Open folder on the Graphs page.',
+    folder: 'That folder could not be opened. Use New / Open Folder Graph or Open Plain Folder on the Graphs page.',
 }

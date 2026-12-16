@@ -6,15 +6,16 @@ import { createPersonSettings } from '#lib/person-settings/person-settings.js'
 import { createUsageStatistics } from './usage-statistics'
 
 /**
- * Whatever order a person turns usage statistics on and off in, goes in and out of the demo and uses
- * features, an event reaches the collector only if it could be counted when it happened and the
- * queue could be sent when it was. `USAGE_FUZZ_RUNS` sets the run count.
+ * Whatever order the app starts in, and a person turns usage statistics on and off, goes in and out of
+ * the demo and uses features, an event (the start's page view among them) reaches the collector only
+ * if it could be counted when it happened and the queue could be sent when it was.
+ * `USAGE_FUZZ_RUNS` sets the run count.
  */
 
 const RUNS = Number(process.env.USAGE_FUZZ_RUNS ?? 300)
 
-type Step = 'use' | 'off' | 'on' | 'enter-demo' | 'leave-demo' | 'signal' | 'no-signal' | 'send'
-const step = fc.constantFrom<Step>('use', 'off', 'on', 'enter-demo', 'leave-demo', 'signal', 'no-signal', 'send')
+type Step = 'start' | 'use' | 'off' | 'on' | 'enter-demo' | 'leave-demo' | 'signal' | 'no-signal' | 'send'
+const step = fc.constantFrom<Step>('start', 'use', 'off', 'on', 'enter-demo', 'leave-demo', 'signal', 'no-signal', 'send')
 
 const COMMANDS = ['command.tasks.open', 'command.search.open']
 
@@ -38,24 +39,30 @@ describe('usage statistics, in any order of events', () => {
                     privacySignal: () => signal,
                     paused: () => demo,
                     now: () => 0,
-                    context: () => ({ version: '1.2.3', install: 'browser', deployment: 'self-hosted', layout: 'desktop', theme: 'light' }),
+                    context: () => ({ version: '1.2.3', install: 'browser', runtime: 'browser', deployment: 'self-hosted', layout: 'desktop', theme: 'light' }),
                     send: (_url, body) => {
                         // Noted, not asserted here: the queue swallows what a send throws.
                         if (off || signal || demo) sentWhileOff++
-                        sent.push(...(JSON.parse(body) as { payload: { name: string } }[]).map((event) => event.payload.name))
+                        // A page view carries no name.
+                        sent.push(...(JSON.parse(body) as { payload: { name?: string } }[]).map((event) => event.payload.name ?? '(page view)'))
                     },
                 })
-                statistics.start()
-
-                // What a page owes the collector, read straight from the rule.
-                let queued = ['app_opened']
+                // What a page owes the collector, read straight from the rule. The app starts once, at
+                // the first 'start' step: what is used before it is not counted, and the start's page
+                // view and open are counted only if it could count then.
+                let started = false
+                let queued: string[] = []
                 const expected: string[] = []
                 let uses = 0
                 for (const next of steps) {
-                    if (next === 'use') {
+                    if (next === 'start') {
+                        statistics.start()
+                        if (!started && !off && !signal && !demo) queued.push('(page view)', 'app_opened')
+                        started = true
+                    } else if (next === 'use') {
                         const name = COMMANDS[uses++ % COMMANDS.length]
                         statistics.record({ name })
-                        if (!off && !signal && !demo) queued.push(name)
+                        if (started && !off && !signal && !demo) queued.push(name)
                     } else if (next === 'off' || next === 'on') {
                         off = next === 'off'
                         statistics.setEnabled(!off)

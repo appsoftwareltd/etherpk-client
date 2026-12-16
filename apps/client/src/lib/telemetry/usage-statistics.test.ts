@@ -5,6 +5,9 @@ import { createPersonSettings, type PersonSettings } from '#lib/person-settings/
 import type { TelemetryTarget } from './usage-events'
 import { createUsageStatistics, USAGE_STATISTICS_SETTING } from './usage-statistics'
 
+/** How a page view, which carries no name, shows among the names sent. */
+const PAGE_VIEW = '(page view)'
+
 const target: TelemetryTarget = { url: 'https://stats.example.com/api/batch', websiteId: '0b5f6c1e-3a52-4c1f-9a44-1c2d3e4f5a6b' }
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -31,8 +34,8 @@ function harness(options: { target?: TelemetryTarget | null; settings?: PersonSe
         privacySignal: () => options.privacySignal ?? false,
         paused: () => paused,
         now: () => 0,
-        context: () => ({ version: '1.2.3', install: 'browser', deployment: 'self-hosted', layout: 'desktop', theme: 'light' }),
-        send: (_url, body) => sent.push(...(JSON.parse(body) as { payload: { name: string } }[]).map((event) => event.payload.name)),
+        context: () => ({ version: '1.2.3', install: 'browser', runtime: 'browser', deployment: 'self-hosted', layout: 'desktop', theme: 'light' }),
+        send: (_url, body) => sent.push(...(JSON.parse(body) as { payload: { name?: string } }[]).map((event) => event.payload.name ?? PAGE_VIEW)),
     })
     /** What reaches the collector once the queue is sent. */
     const delivered = () => {
@@ -43,25 +46,25 @@ function harness(options: { target?: TelemetryTarget | null; settings?: PersonSe
 }
 
 describe('usage statistics', () => {
-    it('sends from the first start: the open, and each use after it', () => {
+    it('sends from the first start: a page view and the open, so Umami counts the start as a visit, and each use after it', () => {
         const { statistics, delivered } = harness()
         statistics.start()
         statistics.record({ name: 'command.tasks.open' })
-        expect(delivered()).toEqual(['app_opened', 'command.tasks.open'])
+        expect(delivered()).toEqual([PAGE_VIEW, 'app_opened', 'command.tasks.open'])
     })
 
     it('starts once, however often it is asked', () => {
         const { statistics, delivered } = harness()
         statistics.start()
         statistics.start()
-        expect(delivered()).toEqual(['app_opened'])
+        expect(delivered()).toEqual([PAGE_VIEW, 'app_opened'])
     })
 
     it('records nothing before it is started', () => {
         const { statistics, delivered } = harness()
         statistics.record({ name: 'command.tasks.open' })
         statistics.start()
-        expect(delivered()).toEqual(['app_opened'])
+        expect(delivered()).toEqual([PAGE_VIEW, 'app_opened'])
     })
 
     it('records nothing while paused, as in the demo', () => {
@@ -71,7 +74,7 @@ describe('usage statistics', () => {
         statistics.record({ name: 'command.tasks.open' })
         pause(false)
         statistics.record({ name: 'command.search.open' })
-        expect(delivered()).toEqual(['app_opened', 'command.search.open'])
+        expect(delivered()).toEqual([PAGE_VIEW, 'app_opened', 'command.search.open'])
     })
 
     it('stops sending the moment the person turns it off, queued events included, and starts again when they turn it on', () => {
@@ -110,7 +113,7 @@ describe('usage statistics', () => {
         const blocked: Storage = { getItem: refuse, setItem: refuse, removeItem: refuse, clear: refuse, key: refuse, length: 0 }
         const { statistics, delivered } = harness({ settings: createPersonSettings(() => blocked) })
         statistics.start()
-        expect(delivered()).toEqual(['app_opened'])
+        expect(delivered()).toEqual([PAGE_VIEW, 'app_opened'])
     })
 
     it('sends nothing while the browser sends Global Privacy Control, whatever the setting says', () => {

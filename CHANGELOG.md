@@ -5,6 +5,40 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## Unreleased
+
+- **Usage statistics from the Android and desktop apps.** The apps now send the same usage statistics
+  as EtherPK in a browser, including how you run EtherPK: in a browser, installed from the browser,
+  or as the Android, Windows, macOS or Linux app. Turn them off at the bottom of Settings' General
+  tab. The privacy policy lists what is sent.
+- **Synced graphs need no adding to a device.** Once your Encryption Keys are unlocked, the Graphs
+  page lists every synced graph on your account with **Open**. There is no **Add to this device**
+  step, and nothing is downloaded until you open a graph. A graph renamed on another device shows
+  its new name before you open it. One synced graph is no longer removed from a device by itself:
+  **Remove** under **Synced graphs in this browser**, on the This Device tab, deletes what was
+  downloaded for a server. It leaves your keys unlocked and the graphs listed, so on a shared
+  device, sign out first.
+- **A button for each way to open a folder.** The Graphs page header has **New Synced Graph**,
+  **New / Open Folder Graph**, **Open Plain Folder** and **Import**. A folder that fits its button
+  opens with nothing asked: an empty folder becomes a graph, and any folder with no graph in it
+  opens as a Plain Folder. **New / Open Folder Graph** on a folder with files still asks first and
+  lists what it adds. A folder dropped on the page is asked about as before.
+- **A shorter Graphs page.** A synced graph's card keeps **Open** and **Invite**, and has
+  **Transfer ownership…**, **Rotate key** and **Delete graph…**, or **Leave graph…**, in a menu
+  under its three dots. The demo is a link in a line under the lists, and the Graphs page has no
+  **Quick note** button: write one from inside a graph, or from the installed app's shortcut.
+- **Fixes.**
+  - The Protected documents view, Settings and the Agents tab say a protected document is
+    encrypted on disk.
+  - The member list's **Stored Recovery Code** is a label and no longer a link.
+  - In a graph kept in a Git repository, the Git View's icon joins the Activity Bar last, under
+    the other Views. An Activity Bar you have arranged keeps its order.
+  - The Headless Client reads a path that starts with `~` from your home folder: the Git Bridge's
+    folders, `--folder`, `--out` and the file of `app check`. So `etherpk-mcp git "~/notes"` works
+    with the path in double quotes, and `~/notes` works in an agent's settings file.
+  - `etherpk-mcp app check` and `app preview` say in plain words when the file they are given is
+    not there or cannot be read, with the file's whole path.
+
 ## 1.20.0 - 2026-12-15
 
 - **An extension from before frames asks once.** If you installed Videos or Events for Google Calendar

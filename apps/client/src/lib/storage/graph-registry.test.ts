@@ -18,6 +18,11 @@ function memoryPort(): GraphStoragePort {
         async put(record) {
             map.set(record.id, record)
         },
+        async putIfAbsent(record) {
+            if (map.has(record.id)) return false
+            map.set(record.id, record)
+            return true
+        },
         async delete(id) {
             map.delete(id)
         },
@@ -74,6 +79,20 @@ describe('createGraphRegistry', () => {
         const all = await reg.listGraphs()
         expect(all).toHaveLength(1)
         expect(all[0].name).toBe('Renamed')
+    })
+
+    it('inserts a record only when the device holds none with its id, and never replaces one', async () => {
+        const registry = createGraphRegistry(memoryPort())
+        expect(await registry.insertGraphIfAbsent(record('a', 1))).toBe(true)
+        expect(await registry.insertGraphIfAbsent({ ...record('a', 2), name: 'Later' })).toBe(false)
+        expect(await registry.getGraph('a')).toEqual(record('a', 1))
+    })
+
+    it('refuses a Server graph with no account scope, also when none has its id', async () => {
+        const registry = createGraphRegistry(memoryPort())
+        await expect(
+            registry.insertGraphIfAbsent({ id: 's', name: 'Garden', backend: 'server', createdAt: 1, handle: { rootDocId: 'root' } }),
+        ).rejects.toThrow('account scope')
     })
 
     it('shows folder graphs globally but Server graphs only for the active account', async () => {

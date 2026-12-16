@@ -295,7 +295,7 @@
             <h2>That graph is not in {THIS_PLACE}.</h2>
             <p>
                 If it is a synced graph, connect your sync server in Sync settings on the Graphs
-                page and add it to this device from there.
+                page and open the graph from there.
             </p>
             <div class="notice__actions">
                 <a class="gk-button gk-button--primary" href={syncConnectHref(returnPath)} data-sveltekit-reload>Sync settings</a>

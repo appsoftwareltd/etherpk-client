@@ -6,10 +6,10 @@
     /** What a server's group asks the Graphs page to do; the page owns every action. */
     export interface SyncServerGroupActions {
         open(record: GraphRecord): void;
-        add(view: SyncedGraphView): void;
+        /** Open a graph the server lists and this device holds no record of: it is added first. */
+        openListed(view: SyncedGraphView): void;
         rename(record: GraphRecord): void;
         settings(record: GraphRecord): void;
-        forget(record: GraphRecord): void;
         invite(view: SyncedGraphView, record: GraphRecord | null): void;
         transfer(view: SyncedGraphView): void;
         delete(view: SyncedGraphView): void;
@@ -145,9 +145,9 @@
             case "reading":
                 return "Reading its name from the graph…";
             case "unnamed":
-                return "This graph has no name yet. Add it to this device and open it to give it one.";
+                return "This graph has no name yet. Open it to give it one.";
             case "unreachable":
-                return "Its name could not be read: the sync server's relay did not answer. It appears once any member opens the graph, or once you add it here.";
+                return "Its name could not be read: the sync server's relay did not answer. The name appears once any member opens the graph, or once you open the graph here.";
             default:
                 return "This account holds no key for this graph yet, so its name cannot be read here.";
         }
@@ -172,7 +172,7 @@
             class="flex items-center gap-2 text-lg font-semibold text-neutral-950 dark:text-white"
         >
             <span class="min-w-0 truncate"
-                >Synced graphs on {server.host}</span
+                >Synced Graphs on {server.host}</span
             >
             <KindIcons kind={KINDS.synced} decorative />
         </h2>
@@ -503,11 +503,9 @@
                         : null}
                     rotating={server.rotating.has(row.id)}
                     {removingMember}
-                    onopen={() => record && actions.open(record)}
-                    onadd={() => view && actions.add(view)}
+                    onopen={() => (record ? actions.open(record) : view && actions.openListed(view))}
                     onrename={() => record && actions.rename(record)}
                     onsettings={() => record && actions.settings(record)}
-                    onforget={() => record && actions.forget(record)}
                     oninvite={() => view && actions.invite(view, record)}
                     ontransfer={() => view && actions.transfer(view)}
                     ondelete={() => view && actions.delete(view)}

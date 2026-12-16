@@ -11,7 +11,7 @@
      *
      * A picture, not a control: the pair is named once for a screen reader ("Synced graph"), with
      * a tooltip of the same words. After a heading that says those words already (the Graphs
-     * page's "Synced graphs", "Folder graphs" and "Plain Folders"), the pair is `decorative`: no
+     * page's "Synced Graphs", "Folder Graphs" and "Plain Folders"), the pair is `decorative`: no
      * name and no tooltip, and 20px, the size of an icon beside a heading.
      */
     import { iconSvg } from '#lib/surface/icons.js'

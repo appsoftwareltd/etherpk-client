@@ -101,6 +101,12 @@ export function withRegistrySafetyCopy(
             await primary.put(record)
             mirror(record)
         },
+        async putIfAbsent(record) {
+            // The copy follows the primary: a record that was there keeps the copy it has.
+            const stored = await primary.putIfAbsent(record)
+            if (stored) mirror(record)
+            return stored
+        },
         async delete(id) {
             // Copy first: a delete that fails after the row is gone would otherwise leave a copy
             // to restore a graph the person just forgot.

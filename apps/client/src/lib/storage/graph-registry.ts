@@ -66,6 +66,12 @@ export function withCachedToolbarColor(record: GraphRecord, color: string | unde
 export interface GraphStoragePort {
     getAll(): Promise<GraphRecord[]>
     put(record: GraphRecord): Promise<void>
+    /**
+     * Store `record` only when no record has its id, and resolve whether it was stored. One step:
+     * another tab's write cannot come between the look and the write, so a record that is there
+     * is never replaced.
+     */
+    putIfAbsent(record: GraphRecord): Promise<boolean>
     delete(id: string): Promise<void>
 }
 
@@ -91,6 +97,13 @@ export interface GraphRegistry {
     getGraph(id: string): Promise<GraphRecord | undefined>
     /** Insert or replace (idempotent on `id`). */
     insertGraph(record: GraphRecord): Promise<void>
+    /**
+     * Insert `record` only when the device holds no record with its id, visible or hidden, and
+     * resolve whether it was inserted. For a write nobody asked for by name (a graph the Sync
+     * Server lists, added without a press): the record a person or another tab wrote meanwhile
+     * holds more than this one, and stays.
+     */
+    insertGraphIfAbsent(record: GraphRecord): Promise<boolean>
     /**
      * Update visibility from one successful Server membership list, and re-adopt records this
      * device holds for the same graphs under an older or missing account scope.
@@ -128,10 +141,12 @@ export function createGraphRegistry(
             return (await port.getAll()).find((graph) => graph.id === id && visible(graph))
         },
         async insertGraph(record) {
-            if (record.backend === 'server' && !record.serverScope) {
-                throw new Error('Server graph records require an authenticated account scope')
-            }
+            requireScope(record)
             await port.put(record) // keyed on id → idempotent replace
+        },
+        async insertGraphIfAbsent(record) {
+            requireScope(record)
+            return port.putIfAbsent(record)
         },
         async reconcileServerMemberships(scope, graphIds) {
             const memberships = new Set(graphIds)
@@ -164,6 +179,13 @@ export function createGraphRegistry(
         async removeGraph(id) {
             await port.delete(id)
         },
+    }
+}
+
+/** A Server record without an account scope would show under whichever account signs in next. */
+function requireScope(record: GraphRecord): void {
+    if (record.backend === 'server' && !record.serverScope) {
+        throw new Error('Server graph records require an authenticated account scope')
     }
 }
 

@@ -156,7 +156,7 @@ describe('launches', () => {
         native.launch({ kind: 'folder', folder: native.grantFolder('Notes') })
         native.launch({ kind: 'link', url: 'etherpk:/graph/sync/abc' })
         expect(await listenForLaunches(bridge, handlers).first).toBe(true)
-        expect(did).toEqual(['say That folder could not be opened. Use Open folder on the Graphs page.', 'goto /graph/sync/abc'])
+        expect(did).toEqual(['say That folder could not be opened. Use New / Open Folder Graph or Open Plain Folder on the Graphs page.', 'goto /graph/sync/abc'])
         vi.restoreAllMocks()
     })
 })

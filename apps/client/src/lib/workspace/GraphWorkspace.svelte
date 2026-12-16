@@ -4088,10 +4088,13 @@
                 }));
         return [
             { ...RESIDENTS.graph, role: "primary" },
-            { kind: GIT_VIEW.kind, role: "primary", fallback: () => GIT_VIEW, command: SHOW_GIT, after: RESIDENTS.graph.kind, available: gitFolder !== undefined },
             { ...RESIDENTS.tasks, role: "primary" },
             { ...RESIDENTS.protectedDocuments, role: "primary", after: RESIDENTS.tasks.kind },
             ...declared("primary"),
+            // Last of the Views, under the ones extensions add (Graph View among them): a graph's
+            // notes come before its repository. This is where it joins an arrangement that does
+            // not list it yet; one a person has arranged keeps the place they gave it.
+            { kind: GIT_VIEW.kind, role: "primary", fallback: () => GIT_VIEW, command: SHOW_GIT, available: gitFolder !== undefined },
             { ...RESIDENTS.backlinks, role: "secondary" },
             ...declared("secondary"),
         ];

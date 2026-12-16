@@ -61,6 +61,7 @@
         withCachedToolbarColor,
         writeGraphSettings,
     } from "#lib/storage/index.js";
+    import { addListedGraphs } from "#lib/storage/synced-graphs-on-device.js";
     import { graphUrl } from "#lib/navigation/document-url.js";
     import { graphAddressOf, graphsSharingAnAddress } from "#lib/navigation/graph-address.js";
     import { chosenGraphState } from "#lib/workspace/chosen-graph.js";
@@ -69,7 +70,8 @@
     import { lostFolderOf } from "#lib/workspace/lost-folder-copy.js";
     import { openChosenFolder } from "#lib/workspace/open-chosen-folder.js";
     import { examineChosenFolder, registerPlainFolder } from "#lib/plain/choose-folder.js";
-    import type { FolderChoice, FolderVerdict } from "#lib/plain/classify-folder.js";
+    import { type FolderIntent, routeChosenFolder } from "#lib/plain/chosen-folder-route.js";
+    import { type FolderChoice, type FolderProbe, probeFolder } from "#lib/plain/classify-folder.js";
     import type { ImportFormat } from "#lib/import/types.js";
     import { chosenPlainFolderState, plainFolderUrl } from "#lib/plain/plain-address.js";
     import type { PlainFolderRecord } from "#lib/plain/plain-folder-registry.js";
@@ -130,6 +132,7 @@
         type SyncedMetaSession,
         type SyncedMetaSessionDeps,
         deleteGraphCache,
+        graphCacheHolds,
         type SyncApi,
         SyncApiError,
         SYNC_CONNECTIONS_CHANGED_EVENT,
@@ -258,7 +261,6 @@
     } from "#lib/workspace/sync-server-view.svelte.js";
     import {
         AGENTS_ICON,
-        DEMO_ICON,
         FOLDER_GRAPHS_ICON,
         NOT_SET_ICON,
         SYNC_ICON,
@@ -276,12 +278,14 @@
     import {
         copyServer,
         countCopiesByServer,
+        storedCopies,
         loadSyncedGraphViews,
         serverGroupVisible,
         LOCKED_GRAPH_NAME,
         lockedGraphDetails,
         syncTabSignInOnly,
         syncedRowName,
+        namesToTake,
         unlabelledGraphsToRead,
         persistableGraphRecord,
         type SyncedGraphView,
@@ -577,6 +581,9 @@
                 if (!(err instanceof SyncApiError && err.status === 404))
                     throw err;
             });
+            // The graph may have been listed while the import ran, and so have a record here
+            // (ADR 0244): it goes with the graph, with whatever the browser kept for it.
+            await forgetGraphOnDevice({ id: item.graphId, backend: "server" });
             forgetInterruptedImport(item);
             setStatus(
                 `Deleted the partial graph left by the import of "${item.name}".`,
@@ -603,9 +610,27 @@
      * server's Remove would remove, and what tells a returning browser from a first visit.
      */
     let heldCopies = $state.raw<GraphRecord[]>([]);
+    /** The graphs this browser has downloaded something of (`graphCacheHolds`), by id. */
+    let downloadedCopies = $state.raw<ReadonlySet<string>>(new Set());
+    /**
+     * Whether the next list from its server puts a record of this graph straight back: the server is
+     * signed in to as the record's account, with its keys unlocked here (ADR 0244).
+     */
+    function listedAgain(record: GraphRecord): boolean {
+        const server = serverFor(record.serverScope?.serverOrigin);
+        return (
+            // A graph the account left, or one deleted, is listed no more: its record is hidden and stays.
+            record.membershipActive !== false &&
+            server !== null &&
+            server.authState === "authenticated" &&
+            server.vaultUnlocked &&
+            readSyncAccount(server.origin)?.principalId === record.serverScope?.principalId
+        );
+    }
+    /** What the "Synced graphs in this browser" section counts and removes (`storedCopies`). */
     const copyCounts = $derived(
         countCopiesByServer(
-            heldCopies,
+            storedCopies(heldCopies, downloadedCopies, listedAgain),
             servers.map((server) => server.origin),
         ),
     );
@@ -717,7 +742,7 @@
         settings: GraphSettings;
         adapter: DirectoryAdapter;
     } | null>(null);
-    // Name-at-creation for New synced graph — no more piles of "Synced graph".
+    // Name-at-creation for New Synced Graph — no more piles of "Synced graph".
     let createDialog = $state(false);
     /** The server the open create dialog creates on: chosen in it when the device holds several. */
     let createOrigin = $state<string | null>(null);
@@ -727,7 +752,7 @@
     let createStage = $state("Creating…");
     /** Reported inside the create dialog, which stays open with the name typed. */
     let createError = $state<string | null>(null);
-    /** "New synced graph" was pressed and is waiting on the account checks. */
+    /** "New Synced Graph" was pressed and is waiting on the account checks. */
     let createPending = $state(false);
     // Import a graph from a Logseq / Obsidian / EtherPK / AS Notes source folder.
     let importDialog = $state(false);
@@ -740,7 +765,21 @@
     let plainFolders = $state.raw<PlainFolderRecord[]>([]);
     let plainFoldersListing = $state<PlainFoldersListing>("pending");
     /** A chosen folder that is not a graph, and the question it raises. */
-    let folderQuestion = $state.raw<{ handle: FolderHandle; verdict: Extract<FolderVerdict, { kind: "ask" }> } | null>(null);
+    let folderQuestion = $state.raw<{
+        handle: FolderHandle;
+        probe: FolderProbe;
+        choices: FolderChoice[];
+        /** The choice selected as the question opens. */
+        preferred: FolderChoice;
+        /** New / Open Folder Graph was pressed: a graph is what was asked for. */
+        graphAsked: boolean;
+        /** The Plain Folder this device lists the folder as, which a graph created in it replaces. */
+        listed: PlainFolderRecord | null;
+    } | null>(null);
+    /** Open Plain Folder was given a folder that holds a graph: the question that says so is open for it. */
+    let graphFolderAsked = $state.raw<FolderHandle | null>(null);
+    let graphFolderBusy = $state(false);
+    let graphFolderError = $state<string | null>(null);
     let folderQuestionBusy = $state(false);
     let folderQuestionError = $state<string | null>(null);
     /** A chosen folder that is another device's Local Mirror, by its marker: warned about, with Import offered. */
@@ -963,7 +1002,7 @@
         }),
     );
     /**
-     * No server can take a new graph now. New synced graph stays a button that can be pressed: it
+     * No server can take a new graph now. New Synced Graph stays a button that can be pressed: it
      * then leads to Billing for an account without Sync+, or says the reason; the plan line in each
      * server's group says why as well, and the button is described by those lines. A server that is
      * signed out or not answering does not count: pressing the button then starts the way back in.
@@ -1233,7 +1272,21 @@
                 .getAll()
                 .catch(() => [] as GraphRecord[])
         ).filter((record) => record.backend === "server");
+        downloadedCopies = await downloadedOf(heldCopies);
         return true;
+    }
+
+    /** Which of `records` this browser has downloaded something of. A cache that cannot be read counts, so nothing is passed over. */
+    async function downloadedOf(records: readonly GraphRecord[]): Promise<Set<string>> {
+        const held = await Promise.all(
+            records.map((record) =>
+                graphCacheHolds(record.id).catch((err: unknown) => {
+                    console.error("Could not look in the Local Cache of", record.id, err);
+                    return true;
+                }),
+            ),
+        );
+        return new Set(records.filter((_, index) => held[index]).map((record) => record.id));
     }
 
     /**
@@ -1414,10 +1467,60 @@
                         : g,
                 );
                 delete server.nameReads[view.id];
+                await showAsAdded(server);
             } else {
                 server.nameReads[view.id] = "unnamed";
             }
         }
+    }
+
+    /**
+     * Register the graphs a server listed that this device holds no record of
+     * (synced-graphs-on-device.ts). Nothing is downloaded: a record is a name and two ids. A failure
+     * is logged and adds nothing, and the graph's row then offers Open, which adds it and says why
+     * it could not.
+     */
+    async function addListed(
+        scope: ServerGraphScope,
+        listed: readonly SyncedGraphView[],
+    ): Promise<string[]> {
+        try {
+            return await addListedGraphs(listed, scope, { registry });
+        } catch (err) {
+            console.error("[graphs] could not add the listed graphs to this device", err);
+            return [];
+        }
+    }
+
+    /**
+     * Give each record the name its graph's name envelope carries, where the two differ
+     * (`namesToTake`). True when a record was written. A write that fails is logged and leaves the
+     * record's name as it was, which the next list tries again.
+     */
+    async function takeEnvelopeNames(listed: readonly SyncedGraphView[]): Promise<boolean> {
+        const taken = namesToTake(listed, graphs);
+        for (const { record, name } of taken) {
+            try {
+                await registry.insertGraph(persistableGraphRecord(record, name));
+            } catch (err) {
+                console.error("[graphs] could not take a graph's name from its name envelope", err);
+            }
+        }
+        return taken.length > 0;
+    }
+
+    /** Add the graphs of `server` whose name has just been read, and show them as on this device. */
+    async function showAsAdded(server: SyncServerView) {
+        const scope = readSyncAccount(server.origin);
+        if (!scope || !server.heldKey()) return;
+        const added = new Set(await addListed(scope, server.graphs));
+        if (added.size === 0) return;
+        graphs = await registry.listGraphs();
+        server.graphs = server.graphs.map((graph) =>
+            added.has(graph.id)
+                ? { ...graph, nameSource: "device" as const, onDevice: true }
+                : graph,
+        );
     }
 
     /**
@@ -1442,7 +1545,11 @@
                     scope,
                     overview.graphs.map((graph) => graph.id),
                 );
+                // With the keys unlocked, every graph the server lists is on this device.
+                if (keyrings) await addListed(scope, overview.graphs);
                 graphs = await registry.listGraphs();
+                // A graph renamed on another device: its record takes the name the server carries.
+                if (keyrings && (await takeEnvelopeNames(overview.graphs))) graphs = await registry.listGraphs();
                 const localById = new Map(
                     graphs.map((graph) => [graph.id, graph]),
                 );
@@ -2528,15 +2635,18 @@
             if (choice === "import") {
                 // The import copies into a new graph and never writes here; its own dialog takes over.
                 importSourceFolder = question.handle;
-                importSourceFormat = question.verdict.probe.format;
+                importSourceFormat = question.probe.format;
                 folderQuestion = null;
                 importDialog = true;
             } else if (choice === "graph") {
-                const refusal = await openAsFolderGraph(question.handle);
+                // A graph in a folder listed as a Plain Folder takes it off that list, once the
+                // graph is certain to open: a refusal leaves the list as it was.
+                const listed = question.listed;
+                const refusal = await openAsFolderGraph(question.handle, listed ? () => dropPlainFolder(listed) : undefined);
                 if (refusal) folderQuestionError = refusal;
                 else folderQuestion = null;
             } else {
-                const folder = await registerPlainFolder(question.handle, plainRegistry, () => crypto.randomUUID(), Date.now);
+                const folder = question.listed ?? (await registerPlainFolder(question.handle, plainRegistry, () => crypto.randomUUID(), Date.now));
                 folderQuestion = null;
                 await openPlainFolder(folder);
             }
@@ -2562,6 +2672,44 @@
         }
     }
 
+    /**
+     * Take a folder off this device's Plain Folders with what this browser kept for it, because a
+     * graph is being created in it. The folder itself is kept hold of: the graph opens it next.
+     */
+    async function dropPlainFolder(folder: PlainFolderRecord) {
+        await plainRegistry.remove(folder.id);
+        localStorage.removeItem(`${LOCAL_LAYOUT_KEY_PREFIX}plain-folder:${folder.id}`);
+        forgetRemoteImageTrust(folder.id, localStorage);
+        forgetFileEditors(folder.id, localStorage);
+        await idbUnsavedCopyBackend().removeFolder(folder.id);
+    }
+
+    /** The person closed the question about a graph's folder. Nothing was written, and the folder is let go. */
+    function declineGraphFolder() {
+        const handle = graphFolderAsked;
+        graphFolderAsked = null;
+        graphFolderError = null;
+        if (handle) void releaseFolder(handle);
+    }
+
+    /** Open the folder as the graph it holds, which is what the question about it offers. */
+    async function openGraphFolderAsked() {
+        const handle = graphFolderAsked;
+        if (!handle || graphFolderBusy) return;
+        graphFolderBusy = true;
+        graphFolderError = null;
+        try {
+            const refusal = await openAsFolderGraph(handle);
+            if (refusal) graphFolderError = refusal;
+            else graphFolderAsked = null;
+        } catch (err) {
+            console.error("Could not open the chosen folder:", err);
+            graphFolderError = describeChosenFolderFailure(err);
+        } finally {
+            graphFolderBusy = false;
+        }
+    }
+
     /** Forget a Plain Folder on this device, with what this browser kept for it. The folder is not touched. */
     async function forgetPlainFolder(folder: PlainFolderRecord) {
         try {
@@ -2579,18 +2727,20 @@
 
     /** A choice panel's button was pressed. A link to the account site is an anchor and never arrives here. */
     function runChoice(action: GraphChoiceAction) {
-        if (action.kind === "open-folder") void openFolder();
+        // The panel creates a Folder Graph, as the header's New / Open Folder Graph does.
+        if (action.kind === "open-folder") void openFolder("graph");
         else if (action.kind === "sign-in") connectManagedSync();
         // With no server held and no Managed Sync, this opens the Sync tab's form and says why.
         else if (action.kind !== "link") startCreateServerGraph();
     }
 
     /** Register the folder as a Folder graph and open it: what choosing a folder always did until ADR 0194. */
-    async function openAsFolderGraph(handle: FolderHandle): Promise<string | null> {
+    async function openAsFolderGraph(handle: FolderHandle, beforeOpening?: () => Promise<void>): Promise<string | null> {
         // A mirror's folder is refused, a folder already open as a graph opens as that
         // graph, and any other is registered (open-chosen-folder.ts).
         const outcome = await openChosenFolder(handle, registry);
         if (outcome.kind === "refused") return outcome.message;
+        await beforeOpening?.();
         await queueHistoryWrite(() => goto(graphUrl(graphAddressOf(outcome.graph)), { state: chosenGraphState(outcome.graph) }));
         return null;
     }
@@ -2610,10 +2760,13 @@
         });
     });
 
-    /** Choose a folder and open it. `preferred` is what the person asked to open it as, if they said. */
-    async function openFolder(preferred?: FolderChoice) {
+    /**
+     * Choose a folder and open it. `intent` is the button that was pressed: New / Open Folder Graph,
+     * or Open Plain Folder (chosen-folder-route.ts).
+     */
+    async function openFolder(intent: Exclude<FolderIntent, null>) {
         try {
-            await openFolderHandle(await pickFolder(), preferred);
+            await openFolderHandle(await pickFolder(), intent);
         } catch (err) {
             // Closing the picker is a choice, not a failure: nothing is said and the page stays
             // as it was.
@@ -2628,7 +2781,7 @@
 
     /**
      * A folder or a markdown file dropped onto the page from the device's file manager: the folder
-     * is opened as **Open folder** opens one, and the file is shown on its own (dropped-entry.ts).
+     * is looked at and asked about, and the file is shown on its own (dropped-entry.ts).
      */
     async function openDropped(event: DragEvent) {
         if (!carriesFiles(event.dataTransfer) || (event.target as Element | null)?.closest?.("dialog, [role='dialog']")) return;
@@ -2646,38 +2799,58 @@
             }
         } catch (err) {
             console.error("Could not open what was dropped:", err);
-            setStatus("Could not open what was dropped. Use Open folder instead.", "error");
+            setStatus("Could not open what was dropped. Use New / Open Folder Graph or Open Plain Folder instead.", "error");
         }
     }
 
-    /** Open a folder the person chose or dropped. Rejects when it cannot be read. */
-    async function openFolderHandle(handle: FolderHandle, preferred?: FolderChoice) {
-        // Look inside before anything is written: a graph's folder opens as before, and any
-        // other folder is asked about (choose-folder.ts).
+    /**
+     * Open a folder the person chose or dropped. With no `intent` (a folder dropped on the page, or
+     * handed over by the system) the person is asked what to open it as. Rejects when the folder
+     * cannot be read.
+     */
+    async function openFolderHandle(handle: FolderHandle, intent: FolderIntent = null) {
+        // Look inside before anything is written (choose-folder.ts), then do what the button
+        // asked for where the folder allows it (chosen-folder-route.ts).
         const chosen = await examineChosenFolder(handle, {
             plainFolders: () => plainRegistry.list(),
             knownFolders: () => readKnownGraphFolders(),
             treeOf: treeAdapterFor,
         });
-        if (chosen.kind === "refused") {
-            setStatus(chosen.message, "error");
+        const route = routeChosenFolder(chosen, intent);
+        if (route.kind === "refuse") {
+            setStatus(route.message, "error");
             void releaseFolder(handle);
-        } else if (chosen.kind === "mirror-copy") {
+        } else if (route.kind === "mirror-warning") {
             // Another device's mirror: opening it as it stands would lose edits to the mirror's next pass.
-            mirrorFolder = { handle, marker: chosen.mirror.marker, format: chosen.format };
-        } else if (chosen.kind === "plain-folder") {
-            await openPlainFolder(chosen.folder);
-        } else if (chosen.kind === "folder-graph") {
+            mirrorFolder = { handle, marker: route.mirror.marker, format: route.format };
+        } else if (route.kind === "open-plain") {
+            await openPlainFolder(route.folder);
+        } else if (route.kind === "add-plain") {
+            await openPlainFolder(await registerPlainFolder(handle, plainRegistry, () => crypto.randomUUID(), Date.now));
+        } else if (route.kind === "open-graph") {
             const refusal = await openAsFolderGraph(handle);
             if (refusal) setStatus(refusal, "error");
+        } else if (route.kind === "holds-graph") {
+            graphFolderError = null;
+            graphFolderAsked = handle;
         } else {
             folderQuestionError = null;
-            // What the person asked for is selected over what the folder itself suggests.
-            folderQuestion = { handle, verdict: { ...chosen.verdict, preferred: preferred ?? chosen.verdict.preferred } };
+            folderQuestion =
+                route.kind === "ask"
+                    ? { handle, probe: route.verdict.probe, choices: route.verdict.choices, preferred: route.verdict.preferred, graphAsked: false, listed: null }
+                    : // A listed Plain Folder was not looked inside when it was recognised: look now, for what the question says.
+                      {
+                          handle,
+                          probe: chosen.kind === "ask" ? chosen.verdict.probe : await probeFolder(treeAdapterFor(handle)),
+                          choices: route.choices,
+                          preferred: route.choices[0],
+                          graphAsked: true,
+                          listed: route.listed,
+                      };
         }
     }
 
-    /** The server the New synced graph dialog starts on: `preferred` when it can take a graph. */
+    /** The server the New Synced Graph dialog starts on: `preferred` when it can take a graph. */
     function newGraphOrigin(usable: string[], preferred: string | null): string | null {
         if (preferred && usable.includes(preferred)) return preferred;
         return defaultServerForNewGraph(usable, readLastNewGraphServer(), managedServer?.origin ?? null);
@@ -3007,19 +3180,9 @@
         }
     }
 
-    async function askForget(graph: GraphRecord) {
-        if (discardChecking) return;
-        discardUnsent = null;
+    /** Ask before forgetting a Folder Graph. A synced graph is not forgotten one at a time (ADR 0244). */
+    function askForget(graph: GraphRecord) {
         forgetError = null;
-        if (
-            graph.backend === "server" &&
-            !(await checkUnsentBeforeDiscard(
-                graph.id,
-                rootDocIdOf(graph),
-                graph.name,
-            ))
-        )
-            return;
         forgetConfirm = graph;
     }
 
@@ -3048,10 +3211,10 @@
         removeCopiesChecking = server?.origin ?? "unheld";
         try {
             const held = servers.map((each) => each.origin);
-            const copies = (await createIdbGraphStoragePort().getAll()).filter(
-                (record) =>
-                    record.backend === "server" &&
-                    copyServer(record, held) === (server?.origin ?? null),
+            // Read again: what is stored may have changed since the section was drawn.
+            const records = (await createIdbGraphStoragePort().getAll()).filter((record) => record.backend === "server");
+            const copies = storedCopies(records, await downloadedOf(records), listedAgain).filter(
+                (record) => copyServer(record, held) === (server?.origin ?? null),
             );
             const checked: Array<{
                 graph: GraphRecord;
@@ -3118,8 +3281,9 @@
 
     /**
      * Remove them: each copy goes only if what is unsent in it is what the dialog showed
-     * (`discardUnlessUnsent` counts again), and the keys held here for their server are locked.
-     * Other servers' copies and keys are untouched. The graphs stay on their server.
+     * (`discardUnlessUnsent` counts again). The keys are left as they are: signing out is what
+     * locks them, and the section says to do that first on a shared machine. Other servers' copies
+     * are untouched, and the graphs stay on their server, listed here while its keys are unlocked.
      */
     async function executeRemoveSynced() {
         const pending = removeSynced;
@@ -3145,15 +3309,6 @@
                     grew.push({ graph, unsent: outcome.unsent });
                 else removed += 1;
             }
-            if (pending.server) pending.server.lock();
-            else {
-                const origins = new Set(
-                    pending.held.flatMap(
-                        ({ graph }) => graph.serverScope?.serverOrigin ?? [],
-                    ),
-                );
-                for (const origin of origins) lockVault(origin);
-            }
             removeSynced =
                 grew.length > 0
                     ? { ...pending, held: grew, downloaded: false, grew: true }
@@ -3165,7 +3320,7 @@
                         ? "copy of 1 synced graph"
                         : `copies of ${removed} synced graphs`;
                 setStatus(
-                    `Removed ${THIS_PLACE}'s ${copies} from ${where}, and locked the Encryption Keys held here for ${pending.server ? "it" : "them"}. The graphs are still on the sync server.`,
+                    `Removed ${THIS_PLACE}'s ${copies} from ${where}. The graphs are still on the sync server.`,
                 );
             }
         } catch (err) {
@@ -3187,9 +3342,8 @@
     }
 
     /**
-     * Forget (confirmed via dialog): local record only; a synced graph also drops its cache. The
-     * cache holds the outbox, so its unsent changes go too: deleted only when there are none, or
-     * when the person saw them counted and chose to discard them.
+     * Forget a Folder Graph (confirmed via dialog): this device's record of it and what the browser
+     * kept for it. Its folder and files are not touched.
      */
     async function executeForget() {
         const graph = forgetConfirm;
@@ -3197,30 +3351,8 @@
         forgetBusy = true;
         forgetError = null;
         try {
-            if (graph.backend === "server") {
-                const outcome = await discardUnlessUnsent(
-                    { graphId: graph.id, rootDocId: rootDocIdOf(graph) },
-                    {
-                        inspect: staleCopyUnsentChanges,
-                        discard: () => forgetGraphOnDevice(graph),
-                        agreed: agreedUnsent(graph.id),
-                    },
-                );
-                if (outcome.kind === "confirm") {
-                    // More became unsent since the dialog opened: count it again and ask again.
-                    discardUnsent = {
-                        graphId: graph.id,
-                        unsent: outcome.unsent,
-                        downloaded: false,
-                        grew: true,
-                    };
-                    return;
-                }
-            } else {
-                await forgetGraphOnDevice(graph);
-            }
+            await forgetGraphOnDevice(graph);
             forgetConfirm = null;
-            discardUnsent = null;
             await refresh();
         } catch (err) {
             forgetError = describeSyncFailure(err, "forget the graph");
@@ -3383,7 +3515,15 @@
         newName: string,
     ): Promise<void> {
         if (graph.backend === "server") {
-            await renameSyncedGraph(await recordMetaDeps(graph), newName);
+            // The publish is awaited: the list read next takes each record's name from the
+            // server's name envelope, and one read before the new name arrived there would put
+            // the old name back on the row.
+            const deps = await recordMetaDeps(graph);
+            // Not null: `recordMetaDeps` has just resolved the same connection, and throws without one.
+            const { api } = resolveSyncedGraphConnection(graph.id, graph.serverScope!.serverOrigin)!;
+            const publisher = createGraphNamePublisher({ api, keyring: deps.keyring, graphId: graph.id });
+            await renameSyncedGraph({ ...deps, publishName: publisher.publish }, newName);
+            await publisher.settled();
         }
         await registry.insertGraph(persistableGraphRecord(graph, newName));
         await refresh();
@@ -3492,24 +3632,24 @@
     }
 
     /**
-     * Register a server graph this device doesn't know yet. The record takes the name the
-     * server's name envelope gave the row, or its root document read once (ADR 0031,
-     * amended), or failing that the
-     * one read from the encrypted meta map here; opening the graph refreshes it either way.
-     * The same write repairs a record stranded under a previous account scope, and the
-     * workspace's "Set it up here" runs it too (register-synced-graph.ts).
+     * Open a graph its server lists and this device holds no record of: one that could not be
+     * added when the list arrived, because its name could not be read or the write failed
+     * (synced-graphs-on-device.ts). The record takes the name the row shows, or failing that the
+     * one read from the encrypted meta map here; opening the graph refreshes it either way. The
+     * same write repairs a record stranded under a previous account scope, and the workspace's
+     * "Set it up here" runs it too (register-synced-graph.ts).
      */
-    function addToDevice(server: SyncServerView, graph: SyncedGraphView) {
+    function openListed(server: SyncServerView, graph: SyncedGraphView) {
         const origin = server.origin;
-        // Unlock-gated so the graph's REAL name can be read at add time — otherwise a
-        // re-added graph shows the placeholder until first open, and a rename done before
-        // Forget looks lost.
+        // Unlock-gated so the graph's REAL name can be read first: otherwise the record shows
+        // the placeholder until the graph has loaded, and so does the header's Graphs menu.
         void requireUnlockedVault(server, async () => {
-            setRowStatus(graph.id, "Adding to this device…");
             // The row is already named: no root document download is needed.
             let name: string | undefined =
                 graph.nameSource !== "placeholder" ? graph.name : undefined;
             if (!name) {
+                // A read over the network, which can take a moment: say so on the row.
+                setRowStatus(graph.id, "Opening…");
                 try {
                     const session = await openSyncedGraphMetaSession(
                         await metaSessionDepsFor(
@@ -3524,26 +3664,23 @@
                         session.close();
                     }
                 } catch (err) {
-                    // Keys that cannot open this graph are not "offline": adding it under a
-                    // placeholder name would report success and hide the fault until the first
-                    // open. Say so, and add nothing.
+                    // Keys that cannot open this graph are not "offline": opening it under a
+                    // placeholder name would hide the fault behind a workspace that never loads.
+                    // Say so, and add nothing.
                     if (
                         err instanceof EnvelopeError ||
                         err instanceof VaultLockedError
                     ) {
                         setRowStatus(
                             graph.id,
-                            describeSyncFailure(
-                                err,
-                                "add the graph to this device",
-                            ),
+                            describeSyncFailure(err, "open the graph"),
                             "error",
                         );
                         return;
                     }
-                    // Offline: keep the default; the first open heals the name.
+                    // Offline: keep the default; the open heals the name.
                     console.warn(
-                        "[graphs] could not read the graph name before adding it; the first open heals it",
+                        "[graphs] could not read the graph name before opening it; the open heals it",
                         err,
                     );
                 }
@@ -3556,16 +3693,16 @@
                 );
             } catch (err) {
                 // Thrown inside the unlock continuation, this used to leave the row stuck on
-                // "Adding to this device…" with no explanation.
+                // its progress line with no explanation.
                 setRowStatus(
                     graph.id,
-                    describeSyncFailure(err, "add the graph to this device"),
+                    describeSyncFailure(err, "open the graph"),
                     "error",
                 );
                 return;
             }
-            await refresh();
-            setRowStatus(graph.id, `Added "${record.name}" to this device.`);
+            clearRowStatus(graph.id);
+            await openGraph(record);
         });
     }
 
@@ -4467,10 +4604,9 @@
     function groupActions(server: SyncServerView): SyncServerGroupActions {
         return {
             open: (record) => void openGraph(record),
-            add: (view) => addToDevice(server, view),
+            openListed: (view) => openListed(server, view),
             rename: (record) => renameGraph(record),
             settings: (record) => openSyncedSettings(record),
-            forget: (record) => void askForget(record),
             invite: (view, record) =>
                 inviteToGraph(
                     server,
@@ -4901,29 +5037,15 @@
             Graphs
         </h1>
         <!-- Offered once the page knows this browser has a graph: before then, which actions apply
-             (the demo, a folder) is not known, and a browser with none gets the choice panels below,
-             which carry the same four actions with what each one means. All four are filled (Style
-             Guide, Layout): none of them is the right first step for everyone. Quick note comes first: it
-             writes into a graph there is already, without opening it (ADR 0230). The ones that create a
-             graph of your own come next, the demo last. -->
+             (a folder) is not known, and a browser with none gets the choice panels below, which
+             carry the same actions with what each one means. All are filled (Style Guide, Layout):
+             none of them is the right first step for everyone. They stand in the order the page
+             lists what they make: synced graphs, Folder Graphs, Plain Folders. Each folder button
+             says what the folder will be opened as, so a folder that fits it opens with nothing
+             asked (chosen-folder-route.ts). The demo is a line of help under the lists, and a
+             Quick note is written from inside a graph. -->
         {#if firstRunKnown && !firstRun}
             <div data-testid="graphs-actions" class="flex flex-wrap gap-2">
-                <a data-testid="graphs-quick-note" href="/quick-note" class={HEADER_BUTTON}>
-                    <!-- eslint-disable-next-line svelte/no-at-html-tags -- the Client's own icon markup (icons.ts) -->
-                    {@html iconSvg("quick-notes")}
-                    Quick note
-                </a>
-                {#if supported}
-                    <button
-                        data-testid="graphs-open-folder"
-                        onclick={() => void openFolder()}
-                        class={HEADER_BUTTON}
-                    >
-                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- the Client's own icon markup (icons.ts) -->
-                        {@html iconSvg("folder-open")}
-                        Open folder
-                    </button>
-                {/if}
                 <button
                     data-testid="graphs-create-server"
                     onclick={() => startCreateServerGraph()}
@@ -4936,8 +5058,28 @@
                     class="aria-busy:cursor-progress {HEADER_BUTTON}"
                 >
                     {@render pageIcon(SYNC_ICON)}
-                    New synced graph
+                    New Synced Graph
                 </button>
+                {#if supported}
+                    <button
+                        data-testid="graphs-open-folder"
+                        onclick={() => void openFolder("graph")}
+                        class={HEADER_BUTTON}
+                    >
+                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- the Client's own icon markup (icons.ts) -->
+                        {@html iconSvg("folder-open")}
+                        New / Open Folder Graph
+                    </button>
+                    <button
+                        data-testid="graphs-open-plain-folder"
+                        onclick={() => void openFolder("plain")}
+                        class={HEADER_BUTTON}
+                    >
+                        <!-- eslint-disable-next-line svelte/no-at-html-tags -- the Client's own icon markup (icons.ts) -->
+                        {@html iconSvg("folder")}
+                        Open Plain Folder
+                    </button>
+                {/if}
                 <button
                     data-testid="graphs-import"
                     onclick={() => (importDialog = true)}
@@ -4947,16 +5089,6 @@
                     {@html iconSvg("import")}
                     Import
                 </button>
-                {#if demoAvailable}
-                    <a
-                        data-testid="graphs-try-demo"
-                        href="/demo"
-                        class={HEADER_BUTTON}
-                    >
-                        {@render pageIcon(DEMO_ICON)}
-                        Try the demo
-                    </a>
-                {/if}
             </div>
         {/if}
     </header>
@@ -5269,7 +5401,7 @@
                     onopen={() => void openGraph(graph)}
                     onrename={() => renameGraph(graph)}
                     onsettings={() => void openLocalSettings(graph)}
-                    onforget={() => void askForget(graph)}
+                    onforget={() => askForget(graph)}
                     onreset={() => void queueHistoryWrite(() => goto("/demo?reset=1"))}
                 />
             {/snippet}
@@ -5345,7 +5477,7 @@
                                 id="synced-graphs-heading"
                                 class="flex items-center gap-2 text-lg font-semibold text-neutral-950 dark:text-white"
                             >
-                                Synced graphs
+                                Synced Graphs
                                 <KindIcons kind={KINDS.synced} decorative />
                             </h2>
                             <p
@@ -5393,7 +5525,7 @@
                                 id="folder-graphs-heading"
                                 class="flex items-center gap-2 text-lg font-semibold text-neutral-950 dark:text-white"
                             >
-                                Folder graphs
+                                Folder Graphs
                                 <KindIcons kind={KINDS.folder} decorative />
                                 <!-- Said on both groups that EtherPK does not sync, this one and Plain Folders below. -->
                                 <span class={NOT_SYNCED_NOTE}>(not synced)</span>
@@ -5437,7 +5569,7 @@
                 {/if}
 
                 <!-- Not graphs, so below them and in a section that says so (ADR 0194). -->
-                <PlainFoldersSection folders={plainFolders} listing={plainFoldersListing} canOpen={supported} message={plainFolderMessage} onopenfolder={() => void openFolder("plain")} onopen={(folder) => void openPlainFolderCard(folder)} onforget={(folder) => void forgetPlainFolder(folder)} />
+                <PlainFoldersSection folders={plainFolders} listing={plainFoldersListing} canOpen={supported} openUnderList={firstRun} message={plainFolderMessage} onopenfolder={() => void openFolder("plain")} onopen={(folder) => void openPlainFolderCard(folder)} onforget={(folder) => void forgetPlainFolder(folder)} />
 
                 {#if !firstRun && servers.length > 0}
                     <p
@@ -5451,6 +5583,21 @@
                             type="button"
                             class="gk-link"
                             onclick={() => (importDialog = true)}>Import</button
+                        >.
+                    </p>
+                {/if}
+                {#if !firstRun && demoAvailable}
+                    <!-- The demo is for someone finding out what EtherPK does, which the home page
+                         offers as a button. Here it is a line of help, as Import is above, in the
+                         words the first-run panels use, and it goes once this browser holds the
+                         demo, whose card then opens it. -->
+                    <p
+                        class="text-sm text-neutral-500 dark:text-neutral-400"
+                        data-testid="graphs-try-demo-hint"
+                    >
+                        Just looking?
+                        <a data-testid="graphs-try-demo" href="/demo" class="gk-link"
+                            >Try the demo</a
                         >.
                     </p>
                 {/if}
@@ -5845,7 +5992,7 @@
                             {THIS_PLACE_START} keeps a readable copy of each synced
                             graph it has opened, for every account that has used
                             it. Signing out leaves the copies in place, so on a
-                            shared machine, remove them before you leave.
+                            shared machine, sign out, then remove them.
                             Removing them leaves the graphs on their Sync Server.
                         </p>
                     </div>
@@ -6068,12 +6215,43 @@
 {#if folderQuestion}
     <OpenFolderDialog
         name={folderQuestion.handle.name}
-        verdict={folderQuestion.verdict}
+        probe={folderQuestion.probe}
+        choices={folderQuestion.choices}
+        preferred={folderQuestion.preferred}
+        graphAsked={folderQuestion.graphAsked}
+        listedAsPlain={folderQuestion.listed !== null}
         busy={folderQuestionBusy}
         error={folderQuestionError}
         onchoose={(choice) => void answerFolderQuestion(choice)}
         onclose={declineFolderQuestion}
     />
+{/if}
+
+{#if graphFolderAsked}
+    <!-- Open Plain Folder was given a graph's folder. A graph's files are edited as its graph, so
+         the folder is not opened a second way: the question says so and offers the graph. -->
+    <Modal
+        open={true}
+        title={`“${graphFolderAsked.name}” holds a graph`}
+        busy={graphFolderBusy}
+        busyReason="Opening the folder…"
+        onclose={declineGraphFolder}
+        onsubmit={() => void openGraphFolderAsked()}
+    >
+        {#snippet body()}
+            <p class="text-sm text-neutral-600 dark:text-neutral-400" data-testid="graph-folder-asked">
+                This folder holds an EtherPK graph, so EtherPK opens it as a Folder Graph, with its journal, pages and links, and
+                not as a Plain Folder.
+            </p>
+            {#if graphFolderError}
+                <p role="alert" data-testid="graph-folder-asked-error" class="mt-3 text-sm text-red-600 dark:text-red-400">{graphFolderError}</p>
+            {/if}
+        {/snippet}
+        {#snippet footer()}
+            <button type="button" onclick={declineGraphFolder} class="gk-button">Cancel</button>
+            <button type="submit" data-testid="graph-folder-asked-open" class="gk-button gk-button--primary">Open as a Folder Graph</button>
+        {/snippet}
+    </Modal>
 {/if}
 
 {#if mirrorFolder}
@@ -6341,7 +6519,7 @@
     {@const chosenServer = serverFor(createOrigin)}
     <Modal
         open={true}
-        title="New synced graph"
+        title="New Synced Graph"
         busy={createBusy}
         busyReason={createStage}
         onclose={() => (createDialog = false)}
@@ -6574,11 +6752,9 @@
                         .length === 1
                         ? "1 synced graph"
                         : `${removeSynced!.held.length} synced graphs`} from {where}:
-                    the documents, search indexes and remembered tabs. It also
-                    locks the Encryption Keys held here for
-                    {removeSynced!.server ? "that server" : "those servers"}.
-                    The graphs stay on the sync server, and copies from other
-                    Sync Servers are not touched.
+                    the documents, search indexes and remembered tabs. The
+                    graphs stay on the sync server, and opening one downloads
+                    it again. Copies from other Sync Servers are not touched.
                 </p>
                 {#if unsentDocuments > 0}
                     <p
@@ -6633,10 +6809,6 @@
 {/if}
 
 {#if forgetConfirm}
-    {@const unsentCount =
-        discardUnsent?.graphId === forgetConfirm.id
-            ? discardUnsent.unsent.length
-            : 0}
     <Modal
         open={true}
         title="Forget graph"
@@ -6644,38 +6816,19 @@
         busyReason="Forgetting…"
         onclose={() => {
             forgetConfirm = null;
-            discardUnsent = null;
             forgetError = null;
         }}
         onsubmit={executeForget}
     >
         {#snippet body()}
-            {#if forgetConfirm!.backend === "server"}
-                <div class="space-y-3">
-                    {@render unsentWarning("Forgetting", forgetConfirm!.name)}
-                    <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                        Forget <span
-                            class="font-medium text-neutral-900 dark:text-neutral-200"
-                            >{forgetConfirm!.name}</span
-                        >? This deletes the graph's local copy and its search
-                        index from {THIS_PLACE}.
-                        {unsentCount > 0
-                            ? "The graph stays on the sync server without the changes above."
-                            : "The graph remains on the sync server - add it back any time."}
-                        Deleting the graph for all members (owner only) is done with
-                        Delete on its row.
-                    </p>
-                </div>
-            {:else}
-                <p class="text-sm text-neutral-600 dark:text-neutral-400">
-                    Forget <span
-                        class="font-medium text-neutral-900 dark:text-neutral-200"
-                        >{forgetConfirm!.name}</span
-                    >? Forgetting removes the graph from this list and its
-                    search index from {THIS_PLACE}. Delete the files on disk
-                    manually if you require full deletion.
-                </p>
-            {/if}
+            <p class="text-sm text-neutral-600 dark:text-neutral-400">
+                Forget <span
+                    class="font-medium text-neutral-900 dark:text-neutral-200"
+                    >{forgetConfirm!.name}</span
+                >? Forgetting removes the graph from this list and its
+                search index from {THIS_PLACE}. Delete the files on disk
+                manually if you require full deletion.
+            </p>
             {#if forgetError}
                 <p
                     role="alert"
@@ -6689,39 +6842,20 @@
         {#snippet footer()}
             <button
                 type="button"
-                data-autofocus={unsentCount > 0 ? "" : undefined}
                 onclick={() => {
                     forgetConfirm = null;
-                    discardUnsent = null;
                     forgetError = null;
                 }}
                 class="gk-button"
                 >Cancel</button
             >
-            {#if unsentCount > 0}
-                <button
-                    type="button"
-                    data-testid="discard-unsent-download"
-                    onclick={() => downloadDiscardUnsent(forgetConfirm!.name)}
-                    class="gk-button"
-                    >Download unsent changes</button
-                >
-                <button
-                    type="submit"
-                    disabled={forgetBusy}
-                    data-testid="graphs-forget-confirm"
-                    class="gk-button gk-button--danger"
-                    >Discard changes and forget</button
-                >
-            {:else}
-                <button
-                    type="submit"
-                    disabled={forgetBusy}
-                    data-testid="graphs-forget-confirm"
-                    class="gk-button gk-button--primary"
-                    >Forget</button
-                >
-            {/if}
+            <button
+                type="submit"
+                disabled={forgetBusy}
+                data-testid="graphs-forget-confirm"
+                class="gk-button gk-button--primary"
+                >Forget</button
+            >
         {/snippet}
     </Modal>
 {/if}

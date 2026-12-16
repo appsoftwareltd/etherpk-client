@@ -13,16 +13,14 @@
      * this device knows one (graph-card.ts), over a neutral panel with everything else. A notice in
      * amber or red stays on the panel, since neither can be promised to read on a colour a person chose.
      */
-    import { THE_STORE, THIS_PLACE } from '#lib/native/place.js'
     import { formatBytes } from '@appsoftwareltd/etherpk-shared'
     import { inkFor } from '#lib/contrast-ink.js'
     import GraphGrip, { type GraphGripProps } from './GraphGrip.svelte'
     import KindIcons from './KindIcons.svelte'
     import { KINDS } from './workspace-heading'
     import { tick } from 'svelte'
-    import { BADGE_ON_COLOUR, CARD_ICONS, CARD_WORDS, GRAPH_CARD, GRAPH_CARD_UNCLIPPED, ICON_ON_COLOUR, OPEN_ON_COLOUR } from './graph-card'
+    import { BADGE_ON_COLOUR, CARD_ICONS, CARD_WORDS, GRAPH_CARD_UNCLIPPED, ICON_ON_COLOUR, OPEN_ON_COLOUR } from './graph-card'
     import type { SyncedMember } from './graph-picker-helpers'
-    import StoredRecoveryCodeLink from '#lib/sync/ui/StoredRecoveryCodeLink.svelte'
     import { OPEN_ICON } from './graphs-page-icons'
 
     let {
@@ -46,10 +44,8 @@
         rotating = false,
         removingMember = null,
         onopen,
-        onadd,
         onrename,
         onsettings,
-        onforget,
         oninvite,
         ontransfer,
         ondelete,
@@ -64,7 +60,10 @@
         name: string
         /** The account's role, from the server's list; null when the list is not to hand. */
         role: string | null
-        /** A copy of the graph is registered in this browser. */
+        /**
+         * A copy of the graph is registered in this browser. With the keys unlocked that is every
+         * graph the server lists whose name could be read.
+         */
         onDevice: boolean
         /**
          * The server's Encryption Keys are locked on this device: the row is a placeholder under
@@ -101,11 +100,10 @@
         rotating?: boolean
         /** The member whose removal is in flight. */
         removingMember?: string | null
+        /** Open the graph. A graph not on this device is put on it first. */
         onopen: () => void
-        onadd: () => void
         onrename: () => void
         onsettings: () => void
-        onforget: () => void
         oninvite: () => void
         ontransfer: () => void
         ondelete: () => void
@@ -156,15 +154,23 @@
         onremovemember(member)
     }
 
-    /** The confirmation's first control takes the focus, so a keyboard user lands on the choice. */
+    /**
+     * The first control of a confirmation or a menu takes the focus, so a keyboard user lands on the
+     * choice. A menu whose first item is disabled (a check is running) takes it itself, so that
+     * Escape and the arrow keys still reach it.
+     */
     function focusOnMount(element: HTMLElement) {
-        element.focus()
+        if ((element as HTMLButtonElement).disabled) element.closest<HTMLElement>('[role="menu"]')?.focus()
+        else element.focus()
     }
 
-    // A locked row's menu: one item, Delete for the owner or Leave for a Player. Enter or a click
-    // opens it on that item; Escape, or the focus leaving, closes it.
+    // The row's More menu: what is seldom wanted. A locked row has one item, Delete for the owner or
+    // Leave for a Player. Enter or a click opens it on its first item, the arrow keys, Home and End
+    // move between the items, and Escape, a press outside it or the focus moving elsewhere closes it.
     let menuOpen = $state(false)
     let menuTrigger = $state<HTMLButtonElement>()
+    /** The menu's button and its items: a press or a focus inside it leaves the menu open. */
+    let menuBox = $state<HTMLElement>()
     const menuId = $props.id()
 
     async function closeMenu(returnFocus: boolean) {
@@ -174,19 +180,57 @@
         menuTrigger?.focus()
     }
 
-    function menuKeydown(event: KeyboardEvent) {
-        if (event.key !== 'Escape' || !menuOpen) return
-        event.stopPropagation()
-        void closeMenu(true)
+    /**
+     * Where the focus goes from item `at` of `count` on `key`, or null for a key that moves nothing.
+     * `at` is -1 while the focus is on the menu's button or on the menu itself: Down then goes to
+     * the first item and Up to the last.
+     */
+    function menuStep(key: string, at: number, count: number): number | null {
+        if (key === 'ArrowDown') return (at + 1) % count
+        if (key === 'ArrowUp') return at <= 0 ? count - 1 : at - 1
+        if (key === 'Home') return 0
+        if (key === 'End') return count - 1
+        return null
     }
 
+    function menuKeydown(event: KeyboardEvent) {
+        if (!menuOpen) return
+        if (event.key === 'Escape') {
+            event.stopPropagation()
+            void closeMenu(true)
+            return
+        }
+        const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')]
+        const next = items.length > 0 ? menuStep(event.key, items.indexOf(document.activeElement as HTMLElement), items.length) : null
+        if (next === null) return
+        event.preventDefault()
+        items[next].focus()
+    }
+
+    /**
+     * The focus moved to something outside the menu (Tab, or a press on another control): close it.
+     * A focus that goes nowhere is left alone. Safari, and Firefox on a Mac, give the focus to
+     * nothing when a button is pressed with a mouse, so closing on that would take the pressed item
+     * away before its click arrived. A press outside the menu closes it instead (`pressOutside`).
+     */
     function menuFocusOut(event: FocusEvent) {
         const next = event.relatedTarget
-        if (!(next instanceof Node) || !(event.currentTarget as HTMLElement).contains(next)) menuOpen = false
+        if (next instanceof Node && !(event.currentTarget as HTMLElement).contains(next)) menuOpen = false
     }
 
+    /** A press anywhere but the menu and its button closes the menu. */
+    function pressOutside(event: PointerEvent) {
+        if (menuOpen && event.target instanceof Node && !menuBox?.contains(event.target)) menuOpen = false
+    }
+
+    /**
+     * An item was chosen: the menu closes and the focus goes back to its button before the action
+     * runs, so a dialog the action opens returns the focus there when it closes, and an action
+     * with no dialog (Rotate key) leaves the focus on the button and not on nothing.
+     */
     function choose(action: () => void) {
         menuOpen = false
+        menuTrigger?.focus()
         action()
     }
 
@@ -195,11 +239,16 @@
         'M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z'
 
     const TEXT_BUTTON = 'gk-button shrink-0'
-    const DANGER_BUTTON = 'gk-button gk-button--danger shrink-0 disabled:cursor-progress'
     const OPEN_BUTTON = 'gk-button gk-button--primary shrink-0'
+    const MENU_ITEM = 'gk-menu-item disabled:cursor-progress'
     const MENU_DANGER_ITEM = 'gk-menu-item gk-menu-item--danger disabled:cursor-progress'
+    /** Three dots in a row (Heroicons outline, ellipsis-horizontal): the More menu's button. */
+    const MORE_ICON =
+        'M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z'
     const ICON_BUTTON = 'gk-icon-button'
 </script>
+
+<svelte:document onpointerdown={pressOutside} />
 
 <!-- The name, and the role where nothing below says it: an owner's card names its owner in the
      member list, which a locked row does not have. `coloured`: on the band in the graph's toolbar
@@ -219,6 +268,81 @@
     {/if}
 {/snippet}
 
+<!-- The More menu: a button of three dots, and under it what is seldom wanted for this graph:
+     Transfer ownership, Rotate key and Delete for its owner, Leave for a Player. Every item but
+     Rotate key opens a dialog that asks first, so its words end in an ellipsis. A locked row keeps
+     only what needs no key: deleting the graph, or leaving it. A row the server has not listed has
+     no role, and no menu. -->
+{#snippet moreMenu(testid: string, trigger: string)}
+    <!-- The handlers watch the menu's own controls: the arrow keys, Escape and the focus leaving. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div bind:this={menuBox} class="relative" onkeydown={menuKeydown} onfocusout={menuFocusOut}>
+        <button
+            bind:this={menuTrigger}
+            type="button"
+            data-testid={testid}
+            data-tooltip={`More actions for ${name}`}
+            aria-label={`More actions for ${name}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls={menuOpen ? menuId : undefined}
+            onclick={() => (menuOpen = !menuOpen)}
+            class={trigger}
+        >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d={MORE_ICON} />
+            </svg>
+        </button>
+        {#if menuOpen}
+            <div id={menuId} role="menu" tabindex="-1" aria-label={`More actions for ${name}`} class="gk-menu absolute right-0 top-full z-(--z-menu) mt-1 w-max">
+                {#if owner && !locked}
+                    <button {@attach focusOnMount} type="button" role="menuitem" data-testid="graphs-transfer" onclick={() => choose(ontransfer)} class={MENU_ITEM}
+                        >Transfer ownership…</button
+                    >
+                    <!-- A new key for everyone in the graph; nothing to confirm, since nobody loses anything. -->
+                    <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="graphs-rotate-key"
+                        data-tooltip="Create a new key for this graph. Its members receive it automatically."
+                        aria-description="Create a new key for this graph. Its members receive it automatically."
+                        disabled={rotating}
+                        aria-busy={rotating}
+                        onclick={() => choose(onrotate)}
+                        class={MENU_ITEM}>{rotating ? 'Changing key…' : 'Rotate key'}</button
+                    >
+                {/if}
+                {#if role}
+                    {#if !locked && owner}<div class="gk-menu-separator" role="separator"></div>{/if}
+                    {#if owner}
+                        <button
+                            {@attach locked ? focusOnMount : undefined}
+                            type="button"
+                            role="menuitem"
+                            data-testid="graphs-delete"
+                            disabled={checking}
+                            aria-busy={checking}
+                            onclick={() => choose(ondelete)}
+                            class={MENU_DANGER_ITEM}>Delete graph…</button
+                        >
+                    {:else}
+                        <button
+                            {@attach focusOnMount}
+                            type="button"
+                            role="menuitem"
+                            data-testid="graphs-leave"
+                            disabled={checking}
+                            aria-busy={checking}
+                            onclick={() => choose(onleave)}
+                            class={MENU_DANGER_ITEM}>Leave graph…</button
+                        >
+                    {/if}
+                {/if}
+            </div>
+        {/if}
+    </div>
+{/snippet}
+
 {#if locked}
     <!-- Locked: what the graph is to this account and how much it holds. The group's unlock step,
          above, is the one action in view; the id is left out, and deleting or leaving the graph,
@@ -232,59 +356,7 @@
             <span class="text-sm text-neutral-500 dark:text-neutral-400" data-testid="synced-locked-detail">
                 {[onDevice ? 'On this device' : 'Not on this device', ...(storage ? [`${formatBytes(storage.docBytes)} notes`, `${formatBytes(storage.assetBytes)} assets`] : [])].join(' · ')}
             </span>
-            {#if role}
-                <!-- The handlers watch the menu's own controls: Escape and the focus leaving close it. -->
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div class="relative" onkeydown={menuKeydown} onfocusout={menuFocusOut}>
-                    <button
-                        bind:this={menuTrigger}
-                        type="button"
-                        data-testid="graphs-locked-menu"
-                        aria-label={`More actions for ${name}`}
-                        aria-haspopup="menu"
-                        aria-expanded={menuOpen}
-                        aria-controls={menuOpen ? menuId : undefined}
-                        onclick={() => (menuOpen = !menuOpen)}
-                        class={ICON_BUTTON}
-                    >
-                        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
-                        </svg>
-                    </button>
-                    {#if menuOpen}
-                        <div
-                            id={menuId}
-                            role="menu"
-                            aria-label={`More actions for ${name}`}
-                            class="gk-menu absolute right-0 top-full z-(--z-menu) mt-1"
-                        >
-                            {#if owner}
-                                <button
-                                    {@attach focusOnMount}
-                                    type="button"
-                                    role="menuitem"
-                                    data-testid="graphs-delete"
-                                    disabled={checking}
-                                    aria-busy={checking}
-                                    onclick={() => choose(ondelete)}
-                                    class={MENU_DANGER_ITEM}>Delete graph…</button
-                                >
-                            {:else}
-                                <button
-                                    {@attach focusOnMount}
-                                    type="button"
-                                    role="menuitem"
-                                    data-testid="graphs-leave"
-                                    disabled={checking}
-                                    aria-busy={checking}
-                                    onclick={() => choose(onleave)}
-                                    class={MENU_DANGER_ITEM}>Leave graph…</button
-                                >
-                            {/if}
-                        </div>
-                    {/if}
-                </div>
-            {/if}
+            {#if role}{@render moreMenu('graphs-locked-menu', ICON_BUTTON)}{/if}
         </div>
         {#if message}
             <p
@@ -297,63 +369,65 @@
         {/if}
     </div>
 {:else}
-<div data-testid="synced-graph" data-graph-id={graphId} data-on-device={onDevice} data-locked="false" class={GRAPH_CARD}>
+<!-- Not clipped to its corners, so the More menu can hang below its edge: the band rounds its own
+     top corners. The card is raised with the menu while the menu is open: a browser that gives a
+     container layout containment makes the card a stacking context, and would draw the next card
+     over the menu. Chromium and Firefox today do not, so no test here fails without the raise. -->
+<div
+    data-testid="synced-graph"
+    data-graph-id={graphId}
+    data-on-device={onDevice}
+    data-locked="false"
+    class={['@container', GRAPH_CARD_UNCLIPPED, menuOpen && 'relative z-(--z-menu)']}
+>
     <div
         data-testid="graph-band"
-        class="flex flex-wrap items-center gap-2 px-4 py-3"
+        class="flex flex-wrap items-center gap-2 rounded-t-xl px-4 py-3"
         style:background-color={accent}
         style:color={ink}
         style:--graph-colour={accent}
         style:--graph-ink={ink}
     >
         {#if grip}<GraphGrip {grip} coloured={accent !== null} />{/if}
-        {#if onDevice}
-            <div class={CARD_WORDS}>
-                <span class="flex min-w-0 flex-wrap items-center gap-2">{@render badges(accent !== null)}</span>
-                <span
-                    class="truncate text-sm {accent ? '' : 'text-neutral-500 dark:text-neutral-400'}"
-                    data-testid="graphs-cache-hint"
-                    title="A synced graph's copy is stored in {THE_STORE}, not in a folder">On this device</span
+        <!-- No "On this device" line: with the keys unlocked every listed graph is on the device
+             (ADR 0244). A graph that could not be added says why in the panel below (`nameNote`). -->
+        <div class={CARD_WORDS}>
+            <span class="flex min-w-0 flex-wrap items-center gap-2">{@render badges(accent !== null)}</span>
+        </div>
+        <button data-testid="graphs-open" aria-label={`Open ${name}`} onclick={onopen} class={accent ? OPEN_ON_COLOUR : OPEN_BUTTON}>
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d={OPEN_ICON} />
+            </svg>
+            Open
+        </button>
+        <div class={CARD_ICONS}>
+            {#if onDevice}
+                <button
+                    data-testid="graphs-rename"
+                    data-tooltip="Rename (changes the graph name for all members)" aria-description="Rename (changes the graph name for all members)"
+                    aria-label="Rename graph"
+                    onclick={onrename}
+                    class={accent ? ICON_ON_COLOUR : ICON_BUTTON}
                 >
-            </div>
-            <button data-testid="graphs-open" aria-label={`Open ${name}`} onclick={onopen} class={accent ? OPEN_ON_COLOUR : OPEN_BUTTON}>
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d={OPEN_ICON} />
-                </svg>
-                Open
-            </button>
-            <div class={CARD_ICONS}>
-            <button
-                data-testid="graphs-rename"
-                data-tooltip="Rename (changes the graph name for all members)" aria-description="Rename (changes the graph name for all members)"
-                aria-label="Rename graph"
-                onclick={onrename}
-                class={accent ? ICON_ON_COLOUR : ICON_BUTTON}
-            >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" />
-                </svg>
-            </button>
-            <button
-                data-testid="graphs-synced-settings"
-                data-tooltip="Graph settings (shared by all members)" aria-description="Graph settings (shared by all members)"
-                aria-label="Graph settings"
-                onclick={onsettings}
-                class={accent ? ICON_ON_COLOUR : ICON_BUTTON}
-            >
-                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z" />
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-                </svg>
-            </button>
-            </div>
-        {:else}
-            <div class={CARD_WORDS}>
-                <span class="flex min-w-0 flex-wrap items-center gap-2">{@render badges(accent !== null)}</span>
-                <span class="text-sm text-neutral-500 dark:text-neutral-400" data-testid="synced-not-local">Not on this device</span>
-            </div>
-            <button data-testid="graphs-add-device" onclick={onadd} class={TEXT_BUTTON}>Add to this device</button>
-        {/if}
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" />
+                    </svg>
+                </button>
+                <button
+                    data-testid="graphs-synced-settings"
+                    data-tooltip="Graph settings (shared by all members)" aria-description="Graph settings (shared by all members)"
+                    aria-label="Graph settings"
+                    onclick={onsettings}
+                    class={accent ? ICON_ON_COLOUR : ICON_BUTTON}
+                >
+                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                    </svg>
+                </button>
+            {/if}
+            {#if role}{@render moreMenu('graphs-more', accent ? ICON_ON_COLOUR : ICON_BUTTON)}{/if}
+        </div>
     </div>
 
     <div class="space-y-2 px-4 pb-3 {accent ? 'pt-3' : ''}">
@@ -365,6 +439,11 @@
         >
             {message.text}
         </p>
+    {/if}
+
+    {#if rotating}
+        <!-- Rotate key is in the More menu, which closes when it is chosen: the row says the key is changing. -->
+        <p data-testid="synced-rotating" role="status" class="text-sm text-neutral-600 dark:text-neutral-400">Changing key…</p>
     {/if}
 
     {#if keyNotice}
@@ -455,9 +534,11 @@
                         {/if}
                         {#if m.storedRecoveryCode}
                             <!-- The Sync Server stores this member's Recovery Code (ADR 0237), so it
-                                 holds what opens their keys, and with them this graph. One muted
-                                 label, and the docs page says what it means. -->
-                            <StoredRecoveryCodeLink label="Stored Recovery Code" testId="member-stored-code" class="text-sm" />
+                                 holds what opens their keys, and with them this graph. A label and
+                                 no link: the user docs say what it means. -->
+                            <span data-testid="member-stored-code" class="rounded-full bg-neutral-100 px-2 py-0.5 text-sm text-neutral-600 dark:bg-white/10 dark:text-neutral-400"
+                                >Stored Recovery Code</span
+                            >
                         {/if}
                         <span class="ml-auto flex shrink-0 gap-1">
                             {#if m.trust === 'unverified' || m.trust === 'changed'}
@@ -524,39 +605,12 @@
         {/if}
     {/if}
 
-    {#if role || onDevice}
+    <!-- The Server refuses new Players on a read-only owner's graph (quota policy), so Invite is
+         not offered; the plan notice says why. Everything seldom wanted is in the More menu, in
+         the band. -->
+    {#if owner && canInvite}
         <div class="flex flex-wrap gap-2">
-            {#if owner}
-                <!-- The Server refuses new Players on a read-only owner's graph (quota policy), so
-                     Invite is not offered; the plan notice says why. Transfer stays: it checks the
-                     recipient's allowance, and is one way to keep the graph writable. -->
-                {#if canInvite}
-                    <button data-testid="graphs-invite" onclick={oninvite} class={TEXT_BUTTON}>Invite</button>
-                {/if}
-                <button data-testid="graphs-transfer" onclick={ontransfer} class={TEXT_BUTTON}>Transfer ownership</button>
-                <!-- A new key for everyone in the graph; nothing to confirm, since nobody loses anything. -->
-                <button
-                    data-testid="graphs-rotate-key"
-                    data-tooltip="Create a new key for this graph. Its members receive it automatically." aria-description="Create a new key for this graph. Its members receive it automatically."
-                    disabled={rotating}
-                    aria-busy={rotating}
-                    onclick={onrotate}
-                    class="{TEXT_BUTTON} disabled:cursor-progress">{rotating ? 'Changing key…' : 'Rotate key'}</button
-                >
-            {/if}
-            {#if onDevice}
-                <button
-                    data-testid="graphs-remove"
-                    data-tooltip="Deletes {THIS_PLACE}'s copy - the graph stays on the sync server" aria-description="Deletes {THIS_PLACE}'s copy - the graph stays on the sync server"
-                    onclick={onforget}
-                    class={TEXT_BUTTON}>Remove from this device</button
-                >
-            {/if}
-            {#if owner}
-                <button data-testid="graphs-delete" disabled={checking} aria-busy={checking} onclick={ondelete} class={DANGER_BUTTON}>Delete</button>
-            {:else if role}
-                <button data-testid="graphs-leave" disabled={checking} aria-busy={checking} onclick={onleave} class={DANGER_BUTTON}>Leave</button>
-            {/if}
+            <button data-testid="graphs-invite" onclick={oninvite} class={TEXT_BUTTON}>Invite</button>
         </div>
     {/if}
     </div>

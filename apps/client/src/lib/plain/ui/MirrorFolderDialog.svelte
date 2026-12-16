@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * What **Open folder** says about a [[Local Mirror]]'s folder that this device does not know,
+     * What the Graphs page says about a [[Local Mirror]]'s folder that this device does not know,
      * found by the marker the mirror leaves in it (mirror-marker.ts): the folder is a one-way copy
      * of a synced graph, and the mirror overwrites edits made there. There is no "open anyway",
      * because the mirror would undo the person's work on its next pass without a word. The way to

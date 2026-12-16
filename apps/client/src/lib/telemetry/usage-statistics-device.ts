@@ -10,10 +10,12 @@ import * as env from '$app/env/public'
 import { DESKTOP_MEDIA_QUERY } from '#lib/layout/breakpoint.js'
 import { personSettings } from '#lib/person-settings/person-settings.js'
 import { RELEASE_VERSION } from '#lib/release.js'
+import { nativeBridge, nativePlatform } from '#lib/native/bridge.js'
 import { appInstallState } from '#lib/storage/app-install.js'
 import { isManagedSyncConfigured } from '#lib/sync/sync-deployment.js'
 
 import { durationBucket, errorKind } from './usage-catalogue'
+import { appRuntime } from './app-runtime'
 import { telemetryTarget, type TelemetryTarget } from './usage-events'
 import { createUsageStatistics, type UsageStatistics } from './usage-statistics'
 import { isDemoPath } from './workspace-usage'
@@ -69,6 +71,12 @@ export function usageStatistics(): UsageStatistics {
         context: () => ({
             version: RELEASE_VERSION,
             install: appInstallState().installed ? 'installed' : 'browser',
+            runtime: appRuntime({
+                platform: nativePlatform(),
+                store: nativeBridge()?.info.store ?? null,
+                // In a browser, "installed" is the standalone display mode of a web app.
+                standalone: appInstallState().installed,
+            }),
             deployment: isManagedSyncConfigured(env) ? 'managed' : 'self-hosted',
             layout: matchMedia(DESKTOP_MEDIA_QUERY).matches ? 'desktop' : 'phone',
             theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',

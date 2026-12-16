@@ -28,8 +28,7 @@
 import { createInterface } from 'node:readline/promises'
 import { hostname } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
-import { parseArgs } from 'node:util'
-import { readFile, unlink } from 'node:fs/promises'
+import { unlink } from 'node:fs/promises'
 
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -58,7 +57,7 @@ import {
     type ServerSelection,
     type StoredLogin,
 } from './config'
-import { CLI_OPTIONS } from './cli-options'
+import { readCommandLine } from './cli-options'
 import { describeConnectionFailure } from './connection-errors'
 import { forgetLoginSecrets, loginCredentials, saveLogin, upgradeToAgentToken } from './logins'
 import { mirrorFolderRefusal } from './mirror-folder'
@@ -660,7 +659,7 @@ async function appCommand(what: string | undefined, file: string | undefined, ar
     if (inputs.length === 0) fail(`${file} has no app block. An app block is a fenced block marked app.`)
     if (what === 'preview') {
         if (file === '-') fail('app preview needs a file, so that it can read the file again when you reload the page.')
-        const { server, origin } = await servePage(async () => previewPage(appInputs(file, await readFile(file, 'utf8'), args.folder)), new Map())
+        const { server, origin } = await servePage(async () => previewPage(appInputs(file, await readInput(file), args.folder)), new Map())
         console.log(`Serving ${inputs.length === 1 ? 'the app' : `${inputs.length} apps`} at ${origin}/page.html on this device only. Reload the page after you change the file. Press Ctrl+C to stop.`)
         await new Promise<void>((done) => process.once('SIGINT', () => server.close(() => done())))
         return
@@ -1294,11 +1293,7 @@ async function logout(args: { 'sync-server'?: string; all?: boolean }): Promise<
 }
 
 async function main(): Promise<void> {
-    const { values, positionals } = parseArgs({
-        args: process.argv.slice(2),
-        allowPositionals: true,
-        options: CLI_OPTIONS,
-    })
+    const { values, positionals } = readCommandLine(process.argv.slice(2))
     if (values.version) {
         console.log(VERSION)
         return

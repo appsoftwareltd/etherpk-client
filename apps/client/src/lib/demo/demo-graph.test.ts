@@ -28,6 +28,7 @@ function memoryPort(): GraphStoragePort {
     return {
         getAll: async () => [...rows.values()],
         put: async (record) => void rows.set(record.id, record),
+        putIfAbsent: async (record) => !rows.has(record.id) && (rows.set(record.id, record), true),
         delete: async (id) => void rows.delete(id),
     }
 }

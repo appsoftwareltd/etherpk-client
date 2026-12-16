@@ -155,7 +155,7 @@
          to meet the no-recovery warning than mid-flow when you were trying to hide one line. -->
     <div class="space-y-3" data-testid="protection-tab-empty">
         <p class="text-sm text-neutral-600 dark:text-neutral-400">
-            Protected documents are scrambled on disk. Their contents can only be read after you
+            Protected documents are encrypted on disk. Their contents can only be read after you
             enter a passphrase, and they are never reachable by search.
         </p>
         <p class="text-sm text-neutral-600 dark:text-neutral-400">

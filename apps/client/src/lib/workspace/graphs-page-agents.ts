@@ -55,11 +55,11 @@ const SERVER_PREFIX = 'server:'
 export function agentsGraphChoices(servers: readonly AgentsPickerServer[], locals: readonly AgentsPickerLocal[]): AgentsGraphChoice[] {
     return [
         ...servers.flatMap((server) => {
-            const group = `Synced graphs on ${server.host}`
+            const group = `Synced Graphs on ${server.host}`
             if (server.authState === 'signed-out') return [{ value: `${SERVER_PREFIX}${server.origin}`, label: 'Signed out', group }]
             return server.rows.map((row) => ({ value: row.id, label: row.label, group }))
         }),
-        ...locals.map((graph) => ({ value: graph.id, label: graph.name, group: 'Folder graphs' })),
+        ...locals.map((graph) => ({ value: graph.id, label: graph.name, group: 'Folder Graphs' })),
     ]
 }
 

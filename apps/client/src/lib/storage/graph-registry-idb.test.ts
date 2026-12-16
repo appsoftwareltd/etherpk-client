@@ -62,6 +62,24 @@ describe('the IndexedDB graph registry port', () => {
         await store.put(graph('added'))
         expect((await store.getAll()).map((record) => record.id).sort()).toEqual(['added', 'kept'])
     })
+
+    it('stores a record only when none has its id, and says which happened', async () => {
+        const store = await port()
+        expect(await store.putIfAbsent(graph('a'))).toBe(true)
+        expect(await store.putIfAbsent({ ...graph('a'), name: 'Later' })).toBe(false)
+        expect(await store.getAll()).toEqual([graph('a')])
+    })
+
+    it('stores one of two records written at once under one id, and keeps it whole', async () => {
+        const store = await port()
+        const stored = await Promise.all([
+            store.putIfAbsent({ ...graph('a'), name: 'First' }),
+            store.putIfAbsent({ ...graph('a'), name: 'Second' }),
+        ])
+        expect(stored.filter(Boolean)).toHaveLength(1)
+        const [kept] = await store.getAll()
+        expect(kept.name).toBe(stored[0] ? 'First' : 'Second')
+    })
 })
 
 /** A localStorage stand-in for the safety copy; `fake-indexeddb` gives the node runner no Storage. */

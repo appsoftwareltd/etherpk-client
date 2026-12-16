@@ -5,6 +5,7 @@ import { USAGE_CATALOGUE, assetType, checkUsageEvent, durationBucket, errorKind,
 describe('checkUsageEvent', () => {
     it('accepts each declared event with declared values', () => {
         expect(checkUsageEvent({ name: 'app_opened', data: { version: '1.2.3', install: 'browser', deployment: 'self-hosted', layout: 'phone', theme: 'dark' } })).toBe(true)
+        expect(checkUsageEvent({ name: 'app_opened', data: { version: '1.2.3', install: 'installed', runtime: 'android-play' } })).toBe(true)
         expect(checkUsageEvent({ name: 'graph_opened', data: { kind: 'folder', pages: '11-100', openTime: '<1s' } })).toBe(true)
         expect(checkUsageEvent({ name: 'command.tasks.open' })).toBe(true)
         expect(checkUsageEvent({ name: 'view.kanban.board' })).toBe(true)
@@ -26,6 +27,7 @@ describe('checkUsageEvent', () => {
         expect(checkUsageEvent({ name: 'command.tasks.open', data: { page: 'Garden' } })).toBe(false)
         expect(checkUsageEvent({ name: 'graph_opened', data: { kind: 'Garden' } })).toBe(false)
         expect(checkUsageEvent({ name: 'app_opened', data: { version: 'Garden' } })).toBe(false)
+        expect(checkUsageEvent({ name: 'app_opened', data: { runtime: 'Garden' } })).toBe(false)
         expect(checkUsageEvent({ name: 'error', data: { kind: 'Cannot read Garden' } })).toBe(false)
     })
 

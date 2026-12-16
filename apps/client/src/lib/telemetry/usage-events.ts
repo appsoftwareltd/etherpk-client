@@ -7,6 +7,10 @@
  * events. A name is queued at most {@link PER_NAME_CAP} times between two `tick`s, so a held key
  * cannot fill it. Nothing is written to the device, so events queued when a page crashes are lost.
  *
+ * Each start is also sent as one page view (`recordVisit`): an event with no name, which Umami counts
+ * as a visit, so its overview of visitors, systems, devices and countries covers the Client. A page
+ * view carries the same fixed fields as an event and nothing else.
+ *
  * What an event may hold is `usage-catalogue.ts`, which every event is checked against. The event's
  * host and address are constants (`etherpk-client`, `/app`), so a self-hosted deployment's own
  * address is never sent. No identifier is made or kept: the collector, Umami, tells one browser
@@ -79,8 +83,11 @@ function websiteIdFor(url: string, settings: TelemetrySettings): string | null {
     return settings.builtInWebsiteId === undefined ? BUILT_IN_TELEMETRY_WEBSITE_ID : settings.builtInWebsiteId
 }
 
-/** An event as it waits in the queue. */
-interface QueuedEvent extends UsageEvent {
+/**
+ * An event or a page view as it waits in the queue. A page view has no name: Umami counts a payload
+ * without one as a view of `url`.
+ */
+type QueuedEvent = (UsageEvent | { name?: undefined; data?: undefined }) & {
     /** Milliseconds since 1970. */
     at: number
 }
@@ -100,6 +107,8 @@ export interface Telemetry {
     readonly available: boolean
     /** Queue an event. One the catalogue does not declare is dropped. */
     record(event: UsageEvent): void
+    /** Queue a page view of the app: one for each start. */
+    recordVisit(): void
     /** Send what is queued. */
     flush(): void
     /** Send what is queued and start a new window for {@link PER_NAME_CAP}. */
@@ -118,7 +127,7 @@ export function createTelemetry(deps: TelemetryDependencies): Telemetry {
                 website: to.websiteId,
                 hostname: 'etherpk-client',
                 url: '/app',
-                name,
+                ...(name ? { name } : {}),
                 // Umami takes the time in seconds; without it, it uses the time the batch arrived.
                 timestamp: Math.floor(at / 1000),
                 ...(data ? { data } : {}),
@@ -154,9 +163,20 @@ export function createTelemetry(deps: TelemetryDependencies): Telemetry {
         }
     }
 
+    function recordVisit(): void {
+        try {
+            if (target === null || !deps.allowed()) return
+            queue.push({ at: deps.now() })
+            if (queue.length >= MAX_BATCH) flush()
+        } catch {
+            // Dropped.
+        }
+    }
+
     return {
         available: target !== null,
         record,
+        recordVisit,
         flush,
         tick() {
             flush()
