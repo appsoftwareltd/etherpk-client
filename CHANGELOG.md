@@ -5,6 +5,20 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
+## 1.22.0 - 2026-12-17
+
+- **Agent Chat: the message field has a row of its own.** The field spans the chat, with its
+  buttons in a row under it: **Save**, with a disk icon, at the left, and the image button and
+  **Send** at the right. A chat about a PDF or an EBook has **Copy** where **Save** is. When you
+  choose the turns to save, **All**, **None**, **Mine** and **Agent's** are one list across the
+  chat, which reads **As ticked** after you tick turns one by one. **Cancel** is at the left and
+  **Save 2 turns** at the right.
+- Updated dependencies.
+- **Fixes.**
+  - Agent Chat's message field goes back to one line after a long message is sent.
+  - In the Agent Chat view, the buttons that choose turns to save no longer run past the
+    Sidebar's edge.
+
 ## 1.21.0 - 2026-12-17
 
 - **Starting Sync+ from the Dashboard.** Without Sync+, the Synced Graph panel's button, the

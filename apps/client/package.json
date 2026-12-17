@@ -1,6 +1,6 @@
 {
     "name": "@appsoftwareltd/etherpk-client",
-    "version": "1.21.0",
+    "version": "1.22.0",
     "license": "Elastic-2.0",
     "private": true,
     "type": "module",
@@ -35,7 +35,7 @@
         "svelte-check": "^4.7.5",
         "tailwindcss": "^4.2.2",
         "typescript": "^6.0.2",
-        "vite": "^8.3.3",
+        "vite": "^8.3.7",
         "vitest": "^4.1.12"
     },
     "dependencies": {

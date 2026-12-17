@@ -1,6 +1,6 @@
 {
     "name": "@appsoftwareltd/etherpk-mcp",
-    "version": "1.21.0",
+    "version": "1.22.0",
     "mcpName": "io.github.appsoftwareltd/etherpk",
     "license": "Elastic-2.0",
     "description": "EtherPK Headless Client: an MCP server over a knowledge graph, run beside the agent on your own device, and the Git Bridge, which runs your installed Git for EtherPK in your browser.",
@@ -60,7 +60,7 @@
         "@types/ws": "^8.18.1",
         "fast-check": "^4.9.0",
         "typescript": "^6.0.2",
-        "vite": "^8.3.3",
+        "vite": "^8.3.7",
         "vitest": "^4.1.12"
     },
     "publishConfig": {

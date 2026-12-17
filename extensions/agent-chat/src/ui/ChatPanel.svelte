@@ -16,6 +16,11 @@
      *   unticks itself once saved, so a second Save never writes it twice.
      * - Under the outline, the document, or the document and its links, Send works with the field
      *   empty, since what is sent may hold the question; the field says so.
+     * - The footer is the message field across the chat, and under it one row of buttons: Save (a
+     *   Transient Chat's Copy) at the left, the image button and Send at the right. A chat in the
+     *   Sidebar or on a phone is too narrow for the field to share a row with them. While turns are
+     *   chosen the footer is a list of ways to tick them across the chat, over Cancel at the left and
+     *   the Save that writes at the right.
      */
     import type { InlinePanel } from "@appsoftwareltd/etherpk-extension-api";
     import { SvelteMap } from "svelte/reactivity";
@@ -23,7 +28,24 @@
     import { tick, untrack } from "svelte";
 
     import type { AgentChats } from "../chat/chats.svelte";
-    import { type ChatImage, composerPlaceholder, type Exchange, GRANT_HINTS, GRANT_LABELS, type GrantLevel, hasAnswer, newId, questionText, type SavePick } from "../chat/model";
+    import {
+        type ChatImage,
+        composerPlaceholder,
+        type Exchange,
+        GRANT_HINTS,
+        GRANT_LABELS,
+        type GrantLevel,
+        hasAnswer,
+        newId,
+        questionText,
+        type SavePick,
+        TICK_CHOICES,
+        TICKED_BY_HAND_LABEL,
+        type TickChoice,
+        tickChoiceOf,
+        tickChoicesFor,
+        type TurnSide,
+    } from "../chat/model";
     import { PROVIDERS } from "../providers/catalogue";
     import { answerOutline } from "../save/outline";
     import Listbox from "./Listbox.svelte";
@@ -147,8 +169,7 @@
     /** How many of the saved turns' images are in the graph so far, while a Save adds them. */
     let saveProgress = $state<{ done: number; total: number } | null>(null);
 
-    /** One turn a Save can keep: the person's question, or the model's answer to it. */
-    type Side = "question" | "answer";
+    type Side = TurnSide;
     interface Pickable {
         exchange: Exchange;
         side: Side;
@@ -177,8 +198,15 @@
         }
         return [...byId.values()];
     });
-    /** Whether the ticks are exactly `sides`: every turn of those sides, and none of the others. */
-    const tickedOnly = (sides: readonly Side[]) => pickable.every((turn) => isTicked(turn.exchange, turn.side) === sides.includes(turn.side));
+    /** What the list of choices shows: one of the choices, or that the person ticked turns one by one. */
+    type TickValue = TickChoice | "by-hand";
+    /** Read from the ticks each time, so the list never says one thing while the boxes say another. */
+    const tickValue = $derived<TickValue>(tickChoiceOf(pickable.map((turn) => ({ side: turn.side, ticked: isTicked(turn.exchange, turn.side) }))) ?? "by-hand");
+    /** The list's rows: the choices worth offering, and the by-hand row only while it is the state, since choosing it would change nothing. */
+    const tickOptions = $derived<{ value: TickValue; label: string }[]>([
+        ...tickChoicesFor(pickable).map(({ value, label }) => ({ value, label })),
+        ...(tickValue === "by-hand" ? [{ value: "by-hand" as const, label: TICKED_BY_HAND_LABEL }] : []),
+    ]);
 
     // ── The model, the grant and web search ──────────────────────────────────────────────────
 
@@ -266,7 +294,7 @@
 
     let composer = $state<HTMLTextAreaElement | null>(null);
 
-    /** The field grows with what is typed, to a limit, from the height of the buttons beside it. */
+    /** The field grows with what is typed, to a limit, from the height of one line. */
     function fitHeight(area: HTMLTextAreaElement) {
         area.style.height = "auto";
         // The field is border-box: its scroll height leaves out the two borders.
@@ -321,6 +349,8 @@
         const sending = images;
         draft = "";
         chats.keepDraft(chatId, "");
+        // Empty again, the field goes back to one line: it had grown with what was sent.
+        if (composer) composer.style.height = "";
         images = [];
         composerNote = null;
         following = true;
@@ -389,6 +419,12 @@
         for (const turn of pickable) choices.set(tickKey(turn.exchange, turn.side), sides.includes(turn.side));
     }
 
+    /** A row chosen in the list of choices. The by-hand row is the ticks as they stand. */
+    function chooseTicks(value: TickValue) {
+        const choice = TICK_CHOICES.find((candidate) => candidate.value === value);
+        if (choice) tickOnly(choice.sides);
+    }
+
     /** What a copy of an answer holds. A transient chat's goes as a Save would write it. */
     const copyText = (exchange: Exchange) => (transient ? answerOutline(exchange.answer).join("\n") : exchange.answer);
 
@@ -453,28 +489,6 @@
                 <RobotIcon class="size-4 text-(--gk-text-muted)" />
                 <h3 class="ac-title" title={chat.title}>{chat.title}</h3>
                 <div class="ac-actions">
-                    {#if transient}
-                        {#if latestAnswer}
-                            <button type="button" class="gk-button gk-button--primary ac-save-journal" onclick={copyLatest} disabled={running} data-testid="agent-chat-copy">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4">
-                                    <path d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
-                                </svg>
-                                {copied ? "Copied" : "Copy"}
-                            </button>
-                        {/if}
-                    {:else if chat.exchanges.length > 0 && !saveMode}
-                        {#if noDocument}
-                            <!-- A chat without a document saves at the end of today's journal: the calendar says where. -->
-                            <button type="button" class="gk-button gk-button--primary ac-save-journal" onclick={startSave} disabled={running} aria-label="Save to today's journal" title="Save to the end of today's journal" data-testid="agent-chat-save">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4">
-                                    <path d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0V11.25A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
-                                </svg>
-                                Save
-                            </button>
-                        {:else}
-                            <button type="button" class="gk-button gk-button--primary" onclick={startSave} disabled={running} data-testid="agent-chat-save">Save</button>
-                        {/if}
-                    {/if}
                     {#if where === "inline" && onOpenInView}
                         <button type="button" class="gk-button" onclick={onOpenInView} data-testid="agent-chat-open-in-view">Open in side panel</button>
                     {/if}
@@ -635,13 +649,9 @@
 
         {#if saveMode}
             <footer class="ac-composer ac-save">
-                <p class="gk-hint ac-hint">{noDocument ? "Choose the turns to save at the end of today's journal." : `Choose the turns to save into ${destination}.`}</p>
-                <div class="ac-pick-actions" role="group" aria-label="Choose turns">
-                    <button type="button" class="gk-button" onclick={() => tickOnly(["question", "answer"])} disabled={tickedOnly(["question", "answer"])} data-testid="agent-chat-select-all">All</button>
-                    <button type="button" class="gk-button" onclick={() => tickOnly([])} disabled={tickedOnly([])} data-testid="agent-chat-deselect-all">None</button>
-                    <button type="button" class="gk-button" onclick={() => tickOnly(["question"])} disabled={tickedOnly(["question"])} aria-label="Only my turns" data-testid="agent-chat-select-mine">Mine</button>
-                    <button type="button" class="gk-button" onclick={() => tickOnly(["answer"])} disabled={tickedOnly(["answer"])} aria-label="Only the agent's turns" data-testid="agent-chat-select-agents">Agent's</button>
-                </div>
+                <!-- The sentence names the list under it. -->
+                <p class="gk-hint ac-hint" id={`${fieldId}-turns`}>{noDocument ? "Choose the turns to save at the end of today's journal." : `Choose the turns to save into ${destination}.`}</p>
+                <Listbox class="mt-1.5 w-full" options={tickOptions} value={tickValue} onChange={chooseTicks} labelledBy={`${fieldId}-turns`} testid="agent-chat-save-turns" />
                 {#if saveProgress}
                     <div class="ac-progress" data-testid="agent-chat-save-progress">
                         <p class="gk-hint ac-hint" role="status">Adding images to the graph: {saveProgress.done} of {saveProgress.total}</p>
@@ -657,11 +667,12 @@
                         </div>
                     </div>
                 {/if}
+                <!-- Cancel before the one primary button, each at its own end of the row. -->
                 <div class="ac-save-actions">
+                    <button type="button" class="gk-button" onclick={leaveSave} data-testid="agent-chat-save-cancel">Cancel</button>
                     <button type="button" class="gk-button gk-button--primary" onclick={save} aria-disabled={saveBusy || ticked.length === 0} aria-busy={saveBusy} data-testid="agent-chat-save-confirm">
                         {saveBusy ? "Saving…" : ticked.length === 1 ? "Save 1 turn" : `Save ${ticked.length} turns`}
                     </button>
-                    <button type="button" class="gk-button" onclick={leaveSave} data-testid="agent-chat-save-cancel">Cancel</button>
                 </div>
             </footer>
         {:else}
@@ -679,35 +690,65 @@
                         {/each}
                     </ul>
                 {/if}
+                <textarea
+                    class="gk-input ac-compose-input"
+                    rows="1"
+                    bind:this={composer}
+                    bind:value={draft}
+                    oninput={(event) => {
+                        grow(event);
+                        keepDraft(event);
+                    }}
+                    onkeydown={onKeydown}
+                    onpaste={onPaste}
+                    placeholder={blocked ? "Add a model connection first" : composerPlaceholder(chats.sendingGrant(chat))}
+                    aria-label="Message"
+                    aria-describedby={`${chatId}-composer-keys${blocked || composerNote ? ` ${chatId}-composer-note` : ""}`}
+                    data-testid="agent-chat-input"
+                    {@attach focusComposer}
+                ></textarea>
                 <div class="ac-compose-row">
-                    <textarea
-                        class="gk-input ac-compose-input"
-                        rows="1"
-                        bind:this={composer}
-                        bind:value={draft}
-                        oninput={(event) => {
-                            grow(event);
-                            keepDraft(event);
-                        }}
-                        onkeydown={onKeydown}
-                        onpaste={onPaste}
-                        placeholder={blocked ? "Add a model connection first" : composerPlaceholder(chats.sendingGrant(chat))}
-                        aria-label="Message"
-                        aria-describedby={`${chatId}-composer-keys${blocked || composerNote ? ` ${chatId}-composer-note` : ""}`}
-                        data-testid="agent-chat-input"
-                        {@attach focusComposer}
-                    ></textarea>
-                    {#if takesImages}
-                        <label class="gk-button ac-attach" title="Add an image">
-                            <input type="file" accept="image/*" multiple class="ac-visually-hidden" onchange={pickImages} />
-                            <span aria-hidden="true">+</span><span class="ac-visually-hidden">Add an image</span>
-                        </label>
+                    <!-- Send is the row's one primary button: Save and Copy are outlined beside it. -->
+                    {#if transient}
+                        {#if latestAnswer}
+                            <button type="button" class="gk-button" onclick={copyLatest} disabled={running} data-testid="agent-chat-copy">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4">
+                                    <path d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
+                                </svg>
+                                {copied ? "Copied" : "Copy"}
+                            </button>
+                        {/if}
+                    {:else if chat.exchanges.length > 0}
+                        <!-- The disk is the Client's `save` icon. A chat without a document saves at the end of today's journal, which the button's name says. -->
+                        <button
+                            type="button"
+                            class="gk-button"
+                            onclick={startSave}
+                            disabled={running}
+                            aria-label={noDocument ? "Save to today's journal" : undefined}
+                            title={noDocument ? "Save to the end of today's journal" : undefined}
+                            data-testid="agent-chat-save"
+                        >
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4" data-icon="save">
+                                <path d="M3 3.5a1 1 0 0 1 1-1h6.5l2.5 2.5v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+                                <path d="M5.5 2.5V6h4V2.5M5 13.5V9.5h6v4" />
+                            </svg>
+                            Save
+                        </button>
                     {/if}
-                    {#if running}
-                        <button type="button" class="gk-button" onclick={() => chats.stop(chatId)} data-testid="agent-chat-stop">Stop</button>
-                    {:else}
-                        <button type="button" class="gk-button gk-button--primary" onclick={send} data-testid="agent-chat-send">Send</button>
-                    {/if}
+                    <div class="ac-compose-send">
+                        {#if takesImages}
+                            <label class="gk-button ac-attach" title="Add an image">
+                                <input type="file" accept="image/*" multiple class="ac-visually-hidden" onchange={pickImages} />
+                                <span aria-hidden="true">+</span><span class="ac-visually-hidden">Add an image</span>
+                            </label>
+                        {/if}
+                        {#if running}
+                            <button type="button" class="gk-button" onclick={() => chats.stop(chatId)} data-testid="agent-chat-stop">Stop</button>
+                        {:else}
+                            <button type="button" class="gk-button gk-button--primary" onclick={send} data-testid="agent-chat-send">Send</button>
+                        {/if}
+                    </div>
                 </div>
                 <p id={`${chatId}-composer-keys`} class="ac-visually-hidden">Enter sends. Shift and Enter start a new line.</p>
                 {#if blocked || composerNote}
@@ -961,12 +1002,6 @@
             height: 1.25rem;
         }
     }
-    /* The calendar and the word, side by side. */
-    .ac-save-journal {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.375rem;
-    }
     .ac-reasoning {
         font-size: 0.875rem;
         color: var(--gk-text-muted);
@@ -1074,38 +1109,43 @@
         padding: 0.5rem 0.75rem 0.625rem;
         background: var(--gk-surface-0);
     }
-    .ac-compose-row {
-        display: flex;
-        gap: 0.375rem;
-        align-items: flex-end;
-    }
     /*
-     * EtherPK's own field (`gk-input`) and buttons (`gk-button`, ADR 0151), laid out as one row of
-     * one height, 2.5rem, until the field grows. On a touch screen the kit makes its buttons 2.75rem
-     * tall, and the field and the square image button follow.
+     * EtherPK's own field (`gk-input`, ADR 0151) across the chat, a line tall until it grows. A chat
+     * in the Sidebar or on a phone is too narrow for the field to share a row with its buttons.
      */
     .ac-compose-input {
-        flex: 1;
         box-sizing: border-box;
-        height: 2.5rem;
-        min-height: 2.5rem;
+        min-height: 2.375rem;
         max-height: 180px;
         resize: none;
+        /* Where the chat's window scrolls (a phone on its side, over the keyboard), the browser
+           brings the row of buttons into sight with the field: the row's gap and height, and the
+           footer's padding under it. */
+        scroll-margin-bottom: calc(0.75rem + 2.375rem + 0.625rem);
     }
-    .ac-save-actions,
-    .ac-pick-actions {
+    /* Under the field, one row of EtherPK's own buttons (`gk-button`): Save, or a Transient Chat's
+       Copy, at the left, and what sends at the right. The gaps are the style guide's, 12px under a
+       control and 8px between controls in a row. A row too narrow for them wraps. */
+    .ac-compose-row,
+    .ac-save-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+    }
+    /* The image button and Send keep to the right, with or without Save at the left. */
+    .ac-compose-send {
         display: flex;
         gap: 0.5rem;
-        margin-top: 0.5rem;
+        margin-left: auto;
     }
-    .ac-compose-row .gk-button {
-        box-sizing: border-box;
-        height: 2.5rem;
-        padding-inline: 0.875rem;
+    /* Cancel at the left, the Save that writes at the right. */
+    .ac-save-actions {
+        justify-content: space-between;
     }
-    .ac-compose-row .ac-attach {
-        width: 2.5rem;
-        padding: 0;
+    /* The plus is a character, at the size an icon would be. */
+    .ac-attach {
         font-size: 1.125rem;
     }
     /* The image button is a label round a hidden file input, and the input takes the keyboard. */
@@ -1113,12 +1153,11 @@
         outline: 2px solid var(--gk-accent);
         outline-offset: 2px;
     }
+    /* On a touch screen the kit makes its buttons 2.75rem tall, and the field follows. */
     @media (pointer: coarse) {
         .ac-compose-input {
             min-height: 2.75rem;
-        }
-        .ac-compose-row .ac-attach {
-            width: 2.75rem;
+            scroll-margin-bottom: calc(0.75rem + 2.75rem + 0.625rem);
         }
     }
     /* A close or back arrow drawn as a character, at the size an icon would be. */

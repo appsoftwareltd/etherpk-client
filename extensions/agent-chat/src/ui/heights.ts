@@ -5,13 +5,13 @@
  */
 import type { AgentChats } from '../chat/chats.svelte'
 
-/** A chat with exchanges: room to read an answer. */
-export const INLINE_HEIGHT = 460
+/** A chat with exchanges: room to read an answer, over the field and the row of buttons under it. */
+export const INLINE_HEIGHT = 508
 /**
  * A chat with no question yet: its header, three lines of help (one of them wrapping in a narrow
- * document) and the field, with nothing to scroll.
+ * document), the field and the row of buttons under it, with nothing to scroll.
  */
-export const COMPACT_HEIGHT = 312
+export const COMPACT_HEIGHT = 360
 /** The short line left in the document on a phone. */
 export const STUB_HEIGHT = 56
 

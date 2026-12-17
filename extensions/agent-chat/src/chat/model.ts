@@ -166,6 +166,37 @@ export interface SavePick {
     answer: boolean
 }
 
+/** One turn a Save can keep: the person's question, or the model's answer to it. */
+export type TurnSide = 'question' | 'answer'
+
+/** A way to tick the turns to save in one go: all of them, none, the person's or the model's. */
+export type TickChoice = 'all' | 'none' | 'mine' | 'agents'
+
+/** The choices as the save footer's list words them, each with the sides it ticks. It unticks the rest. */
+export const TICK_CHOICES: readonly { value: TickChoice; label: string; sides: readonly TurnSide[] }[] = [
+    { value: 'all', label: 'All', sides: ['question', 'answer'] },
+    { value: 'none', label: 'None', sides: [] },
+    { value: 'mine', label: 'Mine', sides: ['question'] },
+    { value: 'agents', label: "Agent's", sides: ['answer'] },
+]
+
+/** What the list reads when the ticks are none of the choices: the person ticked turns one by one. */
+export const TICKED_BY_HAND_LABEL = 'As ticked'
+
+/**
+ * The choices worth offering for `turns`. Where the model has no turn to save (every answer failed
+ * or was stopped before any text), Mine ticks what All ticks and Agent's what None ticks, so the
+ * list leaves those two out and no two of its rows do the same thing.
+ */
+export function tickChoicesFor(turns: readonly { side: TurnSide }[]): typeof TICK_CHOICES {
+    return turns.some((turn) => turn.side === 'answer') ? TICK_CHOICES : TICK_CHOICES.filter((choice) => choice.value === 'all' || choice.value === 'none')
+}
+
+/** Which offered choice the ticks are exactly, or null where they are none of them. */
+export function tickChoiceOf(turns: readonly { side: TurnSide; ticked: boolean }[]): TickChoice | null {
+    return tickChoicesFor(turns).find((choice) => turns.every((turn) => turn.ticked === choice.sides.includes(turn.side)))?.value ?? null
+}
+
 /** Whether the model's turn is there to save: it has text, and is not still arriving. */
 export function hasAnswer(exchange: Pick<Exchange, 'answer' | 'status'>): boolean {
     return exchange.status !== 'streaming' && exchange.answer.trim() !== ''
