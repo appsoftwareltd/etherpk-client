@@ -1,7 +1,7 @@
 <script lang="ts">
     /**
      * The [[Agent Chats View]] (ADR 0147): every Agent Chat of the open graph kept on this device,
-     * saved or not, in the right Sidebar. A chat chosen here, by its name or a press anywhere on its
+     * saved or not, in the Primary Sidebar, shown by its icon on the Activity Bar. A chat chosen here, by its name or a press anywhere on its
      * row that is not a control, shows in full, where it can be continued and saved, and its home
      * document opens beside it. New chat starts a chat without a document here, which a Save puts at
      * the end of today's Journal Entry. Chats can be renamed, and deleted one at a time, ticked
@@ -16,7 +16,6 @@
     import { type Chat, savedState } from "../chat/model";
     import type { ChatActions } from "./actions";
     import ChatPanel from "./ChatPanel.svelte";
-    import RobotIcon from "./RobotIcon.svelte";
     import { since } from "./time";
 
     const {
@@ -142,11 +141,10 @@
         />
     {:else}
         <header class="ac-view-head">
-            <div class="ac-view-title-row">
-                <h2 class="ac-view-title"><RobotIcon class="size-4 text-(--gk-text-muted)" />Agent Chats</h2>
-                <button type="button" class="gk-button gk-button--primary gk-button--small" onclick={actions.startWithoutDocument} data-testid="agent-chats-new">New chat</button>
-            </div>
-            <p class="ac-view-note">Kept on this device only. Start one here, or type <kbd>/Agent</kbd> in a document.</p>
+            <!-- No heading of its own: the Sidebar's title row, or its tab, already says Agent Chat.
+                 New chat is the View's one action, full width as Create a Task is in the Tasks View. -->
+            <button type="button" class="gk-button gk-button--primary w-full" onclick={actions.startWithoutDocument} data-testid="agent-chats-new">New chat</button>
+            <p class="ac-view-note ac-view-note-head">Kept on this device only. Start one here, or type <kbd>/Agent</kbd> in a document.</p>
             {#if listed.length > 0}
                 <div class="ac-view-tools">
                     {#if active}
@@ -218,25 +216,14 @@
         padding: 0.75rem;
         border-bottom: 1px solid var(--gk-border-soft);
     }
-    .ac-view-title-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.5rem;
-    }
-    .ac-view-title {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin: 0;
-        font-size: 0.9375rem;
-        font-weight: 600;
-        color: var(--gk-text-strong);
-    }
     .ac-view-note {
         margin: 0.25rem 0 0;
         font-size: 0.875rem;
         color: var(--gk-text-muted);
+    }
+    /* After the rule above, which it overrides. Under the View's action, at the gap a help line keeps from its control. */
+    .ac-view-note-head {
+        margin-top: 0.5rem;
     }
     .ac-view-note kbd {
         font-family: var(--gk-mono);

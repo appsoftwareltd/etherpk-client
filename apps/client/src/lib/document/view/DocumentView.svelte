@@ -84,6 +84,7 @@
     import { FIND_REQUEST, FIND_TARGET_GONE, FIND_TEXT_CHANGED, type FindRequestDetail } from '../find/find-events'
     import { findSession } from '../find/find-session'
     import { fenceInText, isProtectedDocumentFacet } from './augmentations/protected-fence'
+    import { protectedViews } from '#lib/document/protection/protected-in-view.js'
     import { editorDocument } from './editor-document'
     import { prefersMobileLayout } from '#lib/layout/breakpoint.js'
     import { isApplePlatform } from '#lib/surface/index.js'
@@ -483,6 +484,16 @@
      */
     let protection = $state.raw<ProtectionControls | undefined>(currentWorkspaceServices()?.protection)
     /**
+     * This View's say in whether a Protected Document is on screen (ADR 0246): a graph whose key
+     * is held stays shown while one is, whichever Pane the caret is in, and is masked once none
+     * is. Asked whenever the answer may have changed, since the store's text decides whether the
+     * document is protected and no rune follows it: the tab comes to the front or goes behind,
+     * the document mounts or its text arrives, a lock transition, the View unmounts.
+     */
+    // On screen first: reading whether the document is protected parses its text, and only the
+    // few tabs in front need ask.
+    const onScreenWatch = protectedViews.watch(() => !destroyed && (visibility?.onScreen ?? true) && isProtectedNow())
+    /**
      * The pane floats a Lock button while the key is held, on EVERY document View - a Protected
      * Document, an ordinary page, a Draft over nothing. The key is graph-wide (ADR 0058), so
      * "am I unlocked?" is a question about the graph, not the page in front of you, and the
@@ -750,6 +761,7 @@
             protection = currentWorkspaceServices()?.protection
             if (editor) endWritable = bodyWritable(editor.view.state)
             const protectedDoc = isProtectedNow()
+            onScreenWatch.changed()
             if (collabBound && protectedDoc) remount()
             // The key came or went (masking is neither): the plaintext edits' undo steps must
             // not outlive it, and the fence's must not be replayed into a fresh projection.
@@ -1486,6 +1498,9 @@
         seeding = false
         stuck = false
         seedPending = false
+        // The text is real now, which on a synced graph is the first moment the document is
+        // known to be protected.
+        onScreenWatch.changed()
         // The content is in (or failed), so an empty buffer now means an empty
         // document — which is the one case that wanted the caret.
         if (focusWhenSeeded) {
@@ -1739,6 +1754,8 @@
         // yCollab already reflects remote Y.Text updates; a setExternalText whole-buffer
         // rewrite would be seen as a local edit and echo-storm the sync engine.
         if (!isCollab) unsubscribe = doc.subscribe(hear)
+        // The document this View shows is mounted: it may be a protected one, now on screen.
+        onScreenWatch.changed()
 
         // Navigation History (ADR 0023): expose capture/restore for Visits, apply
         // this View's Reading Position, and keep it fresh (debounced) as the user
@@ -1866,7 +1883,12 @@
 
     // Tell the mounted editor each time this View comes on screen or goes out of sight, whichever
     // editor a remount has made by then; the next one starts from `onScreen` (editorExtensions).
-    $effect(() => visibility?.subscribe((onScreen) => editor?.view.dispatch({ effects: setEditorOnScreen.of(onScreen) })))
+    $effect(() =>
+        visibility?.subscribe((onScreen) => {
+            editor?.view.dispatch({ effects: setEditorOnScreen.of(onScreen) })
+            onScreenWatch.changed()
+        }),
+    )
 
     onDestroy(() => {
         findController?.close({ focusEditor: false })
@@ -1879,6 +1901,7 @@
         // the last of a session's edits are in a version before the next session changes them.
         currentWorkspaceServices()?.versions?.settle(view.target)
         destroyed = true
+        onScreenWatch.gone()
         clearRefusal()
         detachRetry?.()
         detachDraftWatch?.()

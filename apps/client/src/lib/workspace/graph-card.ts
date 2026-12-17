@@ -39,6 +39,19 @@ export const CARD_WORDS =
 /** A card's icon buttons: at the band's right edge, or after Open on the line it starts in a narrow card. */
 export const CARD_ICONS = 'flex items-center gap-1 @min-[17.5rem]:ml-auto'
 
+/**
+ * Where a synced graph's card says the account's role, Owner or Player. The tag follows the name and
+ * its icons. A card from 17.5rem to 32rem wide, a phone's, has too little room beside the name: there
+ * the icons take a line of their own under it (CARD_ICONS_WITH_ROLE), and the tag starts that line.
+ *
+ * The tag is drawn twice, once in each place, and these classes show one of the two: a card has no
+ * way to move one element between two lines of its band by its own width.
+ */
+export const ROLE_BESIDE_NAME = 'shrink-0 @min-[17.5rem]:@max-[32rem]:hidden'
+export const ROLE_BELOW_NAME = 'mr-auto hidden shrink-0 @min-[17.5rem]:@max-[32rem]:inline-block'
+/** With CARD_ICONS, on a card that says a role: the icons' line is the band's whole width where the tag starts it. */
+export const CARD_ICONS_WITH_ROLE = '@min-[17.5rem]:@max-[32rem]:basis-full'
+
 /** The theme's blue ring cannot be seen on a blue band, so a coloured band's ring is its ink. */
 const FOCUS_ON_COLOUR = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--graph-ink)'
 
@@ -48,3 +61,7 @@ export const OPEN_ON_COLOUR = `inline-flex shrink-0 items-center gap-1.5 rounded
 export const ICON_ON_COLOUR = `shrink-0 rounded-lg p-1.5 pointer-coarse:p-3 text-(--graph-ink) hover:bg-(--graph-ink)/15 ${FOCUS_ON_COLOUR}`
 
 export const BADGE_ON_COLOUR = 'rounded-full border border-current px-2 py-0.5 text-sm'
+
+/** A tag on a band with no colour of its own, and under it: Owner, Player. */
+export const BADGE_NEUTRAL = 'rounded-full bg-neutral-100 px-2 py-0.5 text-sm text-neutral-600 dark:bg-white/10 dark:text-neutral-400'
+

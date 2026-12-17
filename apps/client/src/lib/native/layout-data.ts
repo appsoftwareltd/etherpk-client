@@ -33,7 +33,6 @@ interface OwnServerLayoutData {
     corporateAccountUrl: null
     corporateBillingUrl: null
     corporatePricingUrl: null
-    corporateSyncPlusSignUpUrl: null
     corporateHomeUrl: null
     syncPlusOffer: null
 }
@@ -49,7 +48,6 @@ interface StoreLayoutData {
     corporateAccountUrl: null
     corporateBillingUrl: null
     corporatePricingUrl: null
-    corporateSyncPlusSignUpUrl: null
     syncPlusOffer: null
 }
 
@@ -72,7 +70,6 @@ export async function installedLayoutData(): Promise<
         corporateAccountUrl: null,
         corporateBillingUrl: null,
         corporatePricingUrl: null,
-        corporateSyncPlusSignUpUrl: null,
         corporateHomeUrl: null,
         syncPlusOffer: null,
     }
@@ -83,7 +80,6 @@ const STORE_LAYOUT_DATA: StoreLayoutData = {
     corporateAccountUrl: null,
     corporateBillingUrl: null,
     corporatePricingUrl: null,
-    corporateSyncPlusSignUpUrl: null,
     syncPlusOffer: null,
 }
 

@@ -62,6 +62,11 @@
     background: #000;
 }
 .gk-media--video .gk-media__element {
+    /* Laid over the stage and not in its flow, so the stage's shape sizes the picture. In the flow,
+       a recording taller than the stage (a phone's screen) made the stage's row as tall as itself
+       and was cut off at the foot. */
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;

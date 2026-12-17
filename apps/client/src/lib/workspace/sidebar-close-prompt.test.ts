@@ -16,17 +16,17 @@ describe('what closing a Sidebar View asks', () => {
 
     it('names every View a row closes, each with its own way back', () => {
         const backlinks = { name: 'Backlinks', chord: 'Alt+B' }
-        const chats = { name: 'Agent Chats', chord: 'Alt+C' }
+        const chats = { name: 'Agent Chat', chord: 'Alt+C' }
         const garden = { name: 'Garden', chord: null }
         const shed = { name: 'Shed', chord: null }
         expect(closePrompt([backlinks, chats], 'Close')).toEqual({
-            title: 'Close Backlinks and Agent Chats?',
-            message: 'Re-open Backlinks with Alt+B and Agent Chats with Alt+C.',
+            title: 'Close Backlinks and Agent Chat?',
+            message: 'Re-open Backlinks with Alt+B and Agent Chat with Alt+C.',
             confirmLabel: 'Close',
         })
         expect(closePrompt([backlinks, chats, garden], 'Close')).toEqual({
-            title: 'Close Backlinks, Agent Chats and Garden?',
-            message: `Re-open Backlinks with Alt+B and Agent Chats with Alt+C. Re-open Garden ${WHERE}`,
+            title: 'Close Backlinks, Agent Chat and Garden?',
+            message: `Re-open Backlinks with Alt+B and Agent Chat with Alt+C. Re-open Garden ${WHERE}`,
             confirmLabel: 'Close',
         })
         expect(closePrompt([garden, shed], 'Close').message).toBe(`Re-open Garden and Shed ${WHERE}`)

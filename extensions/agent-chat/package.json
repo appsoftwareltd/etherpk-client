@@ -1,6 +1,6 @@
 {
     "name": "@appsoftwareltd/etherpk-extension-agent-chat",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "license": "Elastic-2.0",
     "description": "Ask a language model about your notes from inside a document, through your own model connection, and save the turns worth keeping into the document.",
     "private": true,
@@ -17,12 +17,12 @@
             {
                 "kind": "agent-chat.chats",
                 "target": "chats",
-                "title": "Agent Chats",
+                "title": "Agent Chat",
                 "icon": "agent-chat",
-                "region": "right-sidebar",
+                "region": "left-sidebar",
                 "resident": {
-                    "sidebar": "secondary",
-                    "side": "right",
+                    "sidebar": "primary",
+                    "side": "left",
                     "command": "agent-chat.showChats"
                 }
             }

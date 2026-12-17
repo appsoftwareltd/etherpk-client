@@ -1,12 +1,11 @@
 <script lang="ts">
     /**
      * One file of the [[Library]], beside the list: what it is, what can be done with it, and
-     * every document that uses it. The panel is where a file is renamed, and where "Used in"
-     * stops being a count and becomes the documents themselves, each a link.
+     * every document that uses it. The panel is where "Used in" stops being a count and becomes
+     * the documents themselves, each a link.
      *
      * It draws what it is given and asks for everything through its callbacks, so the Files tab
-     * owns the state (the list, the selection, the delete question) and this holds only the rename
-     * field while it is open.
+     * owns the state: the list, the selection, the delete question and the rename dialog.
      */
     import { iconSvg } from "#lib/surface/icons.js";
     import { splitNameExt } from "#lib/storage/fs/asset-store.js";
@@ -29,7 +28,6 @@
         canOpen,
         canCopyImage,
         kept,
-        renaming = $bindable(false),
         onclose,
         onopen,
         onpreview,
@@ -56,8 +54,6 @@
         canCopyImage: boolean;
         /** Whether this device keeps the file whatever its size, or null where that does not apply (a folder graph). */
         kept: boolean | null;
-        /** The name field is showing. Bound, so the list's menu can ask for it. */
-        renaming?: boolean;
         onclose: () => void;
         onopen: () => void;
         /** Show the file in the Lightbox. */
@@ -66,8 +62,8 @@
         oncopylink: () => void;
         oncopyimage: () => void;
         ondelete: () => void;
-        /** Rename to `name` (with its extension). Rejects with words to show when it cannot. */
-        onrename: (name: string) => Promise<void>;
+        /** Ask for a new name, in the rename dialog. */
+        onrename: () => void;
         onkeep: (keep: boolean) => void;
         onopendocument: (concept: string) => void;
     } = $props();
@@ -78,44 +74,6 @@
     const kind = $derived(kindOfFile(file));
     const parts = $derived(splitNameExt(fileLabel(file)));
     const used = $derived(uses.length + (quickNotes > 0 ? 1 : 0));
-
-    /** The stem as typed. The extension is not offered: it says what the file is, and a rename does not change that. */
-    let stem = $state("");
-    let renameError = $state<string | null>(null);
-    let saving = $state(false);
-
-    /** Fill the field when it opens, and take the keyboard: the person asked to type a name. */
-    function startRename(node: HTMLInputElement) {
-        stem = parts.stem;
-        renameError = null;
-        node.focus();
-        node.select();
-    }
-
-    async function submitRename(event: SubmitEvent) {
-        event.preventDefault();
-        if (saving) return;
-        const name = stem.trim();
-        if (name === "") {
-            renameError = "Enter a name for the file.";
-            return;
-        }
-        if (name === parts.stem) {
-            renaming = false;
-            return;
-        }
-        saving = true;
-        renameError = null;
-        try {
-            await onrename(parts.ext ? `${name}.${parts.ext}` : name);
-            renaming = false;
-        } catch (error) {
-            // What was typed stays in the field, with why it was not taken.
-            renameError = `${(error as Error).message.replace(/[.\s]+$/, "")}.`;
-        } finally {
-            saving = false;
-        }
-    }
 
     const buttonClass = "gk-button gk-button--small";
 </script>
@@ -131,49 +89,11 @@
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- iconSvg returns trusted markup from the Client's icon table (ADR 0130) -->
             {@html iconSvg(FILE_KIND_ICONS[kind], { size: 20 })}
         </span>
-        {#if renaming}
-            <!-- Escape leaves the rename from the field or from either button, and goes no further. -->
-            <form
-                class="grid min-w-0 flex-1 gap-1.5"
-                onsubmit={submitRename}
-                onkeydown={(event) => {
-                    if (event.key !== "Escape") return;
-                    event.stopPropagation();
-                    renaming = false;
-                }}
-                data-testid="library-file-rename"
-            >
-                <label class="gk-label" for="{uid}-name">Name</label>
-                <div class="flex items-center gap-2">
-                    <input
-                        id="{uid}-name"
-                        class="gk-input min-w-0 flex-1"
-                        bind:value={stem}
-                        autocomplete="off"
-                        aria-invalid={renameError !== null}
-                        aria-describedby="{uid}-name-help"
-                        {@attach startRename}
-                        data-testid="library-file-rename-input"
-                    />
-                    {#if parts.ext}<span class="shrink-0 text-sm text-(--gk-text-muted)">.{parts.ext}</span>{/if}
-                </div>
-                <p id="{uid}-name-help" class={renameError ? "gk-error" : "gk-hint"} role={renameError ? "alert" : undefined}>
-                    {renameError ?? (used > 0 ? "The links to this file in your documents are updated." : "No document links to this file.")}
-                </p>
-                <div class="flex flex-wrap justify-end gap-2">
-                    <!-- Never disabled while a rename runs: a disabled button drops the keyboard's focus to the page.
-                         The handlers refuse a second press instead. -->
-                    <button type="button" class={buttonClass} aria-disabled={saving} onclick={() => !saving && (renaming = false)}>Cancel</button>
-                    <button type="submit" class="{buttonClass} gk-button--primary" aria-disabled={saving} data-testid="library-file-rename-submit">{saving ? "Renaming…" : "Rename"}</button>
-                </div>
-            </form>
-        {:else}
-            <h2 class="min-w-0 flex-1 pt-1 text-base font-semibold wrap-anywhere text-(--gk-text-strong)" data-testid="library-file-name">{fileLabel(file)}</h2>
-            <button type="button" class="gk-icon-button" aria-label="Rename" data-tooltip="Rename" onclick={() => (renaming = true)} data-testid="library-file-rename-open">
-                <!-- eslint-disable-next-line svelte/no-at-html-tags -- iconSvg returns trusted markup from the Client's icon table (ADR 0130) -->
-                {@html iconSvg("rename")}
-            </button>
-        {/if}
+        <h2 class="min-w-0 flex-1 pt-1 text-base font-semibold wrap-anywhere text-(--gk-text-strong)" data-testid="library-file-name">{fileLabel(file)}</h2>
+        <button type="button" class="gk-icon-button" aria-label="Rename" data-tooltip="Rename" aria-haspopup="dialog" onclick={onrename} data-file-rename data-testid="library-file-rename-open">
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -- iconSvg returns trusted markup from the Client's icon table (ADR 0130) -->
+            {@html iconSvg("rename")}
+        </button>
     </div>
 
     {#if thumbnails && hasFilePicture(kind)}

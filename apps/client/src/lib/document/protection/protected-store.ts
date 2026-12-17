@@ -255,8 +255,9 @@ export function createProtectedDocumentStore(
          * Withholding it is what makes ADR 0002's "protected content cannot be co-edited"
          * structural rather than a rule someone has to remember: with no `Y.Text` the editor takes
          * the non-collaborative path, binds to the projected plaintext, and writes back through
-         * `applyChange` as the whole-document replacement ADR 0028 requires. Handing over the real
-         * `Y.Text` would bind CodeMirror straight to the ciphertext and bypass the projection.
+         * `applyChange`, which seals the body and replaces the fence's envelope line (ADR 0028,
+         * ADR 0246). Handing over the real `Y.Text` would bind CodeMirror straight to the
+         * ciphertext and bypass the projection.
          */
         getYText: capabilities.getYText
             ? (target: string) => {

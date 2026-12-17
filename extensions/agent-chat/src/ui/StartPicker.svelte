@@ -76,7 +76,7 @@
     {/if}
     {#if withoutDocument.length > 0}
         <h4 class="ac-pick-heading">Chats without a document</h4>
-        <p class="ac-pick-note">Started in Agent Chats, or their document was deleted. Resuming one here makes {home} its document.</p>
+        <p class="ac-pick-note">Started in Agent Chat, or their document was deleted. Resuming one here makes {home} its document.</p>
         <ul class="ac-pick-list">{#each withoutDocument as chat (chat.id)}{@render row(chat)}{/each}</ul>
     {/if}
 </div>

@@ -5,8 +5,12 @@ What changed in each release of the EtherPK Client and the Headless Client
 They are released together, under the version number they share with the Sync Server. This log
 starts at 0.9.3.
 
-## Unreleased
+## 1.21.0 - 2026-12-17
 
+- **Starting Sync+ from the Dashboard.** Without Sync+, the Synced Graph panel's button, the
+  Import to Sync+ dialog and **New synced graph** open the pricing page, where you choose a plan.
+  After Checkout, the Dashboard opens again with the dialog that names your first synced graph.
+  An account whose Sync+ ended is still sent to Billing by **Restart Sync+**.
 - **The Graphs page is now the Dashboard.** The page that lists your graphs is titled **Dashboard**
   and is at `/dashboard`. Its tabs are as they were. The header links to it as **Dashboard**, and
   the menu of graphs beside that link is named **Graphs and Folders**. Buttons that lead to the page
@@ -40,6 +44,9 @@ starts at 0.9.3.
   **Transfer ownership…**, **Rotate key** and **Delete graph…**, or **Leave graph…**, in a menu
   under its three dots. The demo is a link in a line under the lists, and the Dashboard has no
   **Quick note** button: write one from inside a graph, or from the installed app's shortcut.
+  The card says **Owner** or **Player** after the graph's name, and the list under a graph you own
+  names its Players and no longer you. The graph's id is labelled **ID:** and has a button that
+  copies it.
 - **Two more screenshots on the home page.** The screenshots add Spaced Repetition (a Flashcard
   Review) and Mind Maps (a page drawn as a map).
 - **Managed Sync is named Sync+.** Where the app names a Sync Server, the one it offers as Managed
@@ -51,6 +58,21 @@ starts at 0.9.3.
   phone the drawer shows Search and Today with their names. For extension authors:
   `graphSidebar.register` is unchanged and now adds an Activity Bar shortcut only, and its
   `description` is no longer shown.
+- **A protected document on two devices.** When two devices each change a protected document
+  before either has the other's change, both now show the text typed last, and EtherPK tells you.
+  On a synced graph that keeps versions, the other text is kept in the document's Version history.
+  The same holds for text you were typing when another device's change arrived. Before, such a
+  change could leave the document showing encrypted text. Update EtherPK on every device: an
+  earlier version can still leave a document that way, and it is then restored from its Version
+  history.
+- **A protected document beside the one you are working in stays readable.** With two documents
+  side by side, a protected document stays shown while you type in the other. It is hidden once
+  another tab is in front of it and you are in an ordinary document, and locks after the grace
+  period, as before.
+- **Agent Chat is on the Activity Bar.** The list of your Agent Chats is now a view of the
+  Primary Sidebar, named **Agent Chat**, and its icon is the last of the view icons on the Activity
+  Bar. **Alt+C** shows it as before. If you have arranged your sidebars, the view stays a tab of
+  the Secondary Sidebar: to move it, right-click the tab and choose **Move to Primary Sidebar**.
 - **Fixes.**
   - On the Dashboard, a Sync Server's group says **EtherPK Synced Graphs** or **Custom Sync Server**
     before who is signed in, and the line under **Folder Graphs** reads "Folder Graphs on this device".
@@ -64,6 +86,13 @@ starts at 0.9.3.
     with the path in double quotes, and `~/notes` works in an agent's settings file.
   - `etherpk-mcp app check` and `app preview` say in plain words when the file they are given is
     not there or cannot be read, with the file's whole path.
+  - The Library renames a file in a **Rename** dialog, from the pencil in the file's panel and from
+    **Rename…** in a row's menu. On a phone the name field stays on the screen when the keyboard
+    opens.
+  - After **Add**, the Quick note page says where the note went at the top of the page, after a
+    tick, and no longer puts the cursor back in the box, so a phone's keyboard stays closed.
+  - A video taller than it is wide, such as a recording of a phone's screen, shows whole in its
+    player in a document. Only the top of the picture was shown.
 
 ## 1.20.0 - 2026-12-15
 

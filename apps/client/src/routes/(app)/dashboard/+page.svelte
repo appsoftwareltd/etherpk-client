@@ -276,6 +276,7 @@
         FOLDER_UNAVAILABLE_NOTICE,
         graphChoicePanels,
         newSyncedGraphStep,
+        syncPlusWayIn,
         type GraphChoiceAction,
     } from "#lib/workspace/graph-choice-panels.js";
     import {
@@ -667,10 +668,6 @@
     const corporatePricingUrl = $derived(
         (page.data.corporatePricingUrl as string | null | undefined) ?? null,
     );
-    /** The account site's registration page, going on to Billing: where someone new starts Sync+. */
-    const corporateSignUpUrl = $derived(
-        (page.data.corporateSyncPlusSignUpUrl as string | null | undefined) ?? null,
-    );
     const corporateAccountUrl = $derived(
         (page.data.corporateAccountUrl as string | null | undefined) ?? null,
     );
@@ -1009,7 +1006,6 @@
                 planEnded: server.planNotice === "ended",
                 createBlockedReason: server.createBlockedReason,
             })),
-            trialUrl: corporateSignUpUrl,
             billingUrl: corporateBillingUrl,
             pricingUrl: corporatePricingUrl,
             offer: (page.data.syncPlusOffer as SyncPlusOfferTerms | null | undefined) ?? null,
@@ -2912,9 +2908,14 @@
                         startSignIn(only);
                         return;
                     }
-                    // An account without Sync+: Billing, where it starts, in place of a refusal.
-                    if (only.syncPlusRequired && corporateBillingUrl) {
-                        leaveFor(corporateBillingUrl);
+                    // An account without Sync+: the page where Sync+ starts, in place of a refusal.
+                    const wayIn = syncPlusWayIn({
+                        ended: only.planNotice === "ended",
+                        pricingUrl: corporatePricingUrl,
+                        billingUrl: corporateBillingUrl,
+                    });
+                    if (only.syncPlusRequired && wayIn) {
+                        leaveFor(wayIn);
                         return;
                     }
                     if (only.createBlockedReason) {

@@ -280,8 +280,10 @@ describe('editing the projected body', () => {
         expect(wrapped.getText()).toBe('---\ntitle: Savings\n---\nsecret')
         expect(inner.text).toBe('---\ntitle: Savings\n---\n' + fence('secret'))
         // ...and the fence was not rewritten to get it there (ADR 0028: no churn for other members).
+        // Only the characters that changed are written: a block replaced whole is in a synced
+        // document twice once another device has replaced it too.
         expect(applied).toHaveBeenCalledTimes(1)
-        expect(applied.mock.calls[0][0]).toEqual({ from: 0, to: FRONTMATTER.length, insert: '---\ntitle: Savings\n---\n' })
+        expect(applied.mock.calls[0][0]).toEqual({ from: '---\ntitle: '.length, to: '---\ntitle: Bank'.length, insert: 'Savings' })
         expect(wrapped.isDirty).toBe(false)
     })
 
@@ -974,13 +976,30 @@ describe('writing through to the store', () => {
 describe('masking, at the edges', () => {
     const stored = protectedDoc('water the beans')
 
-    it('does not carry a mask made before anything was projected', async () => {
-        const { wrapped, unlockKey } = build(stored, { locked: true })
+    it('hides a body that lands after the mask, until the unmask', async () => {
+        const { wrapped, holdDecryptOf } = build(stored)
         const seen: string[] = []
         wrapped.subscribe((t) => seen.push(t))
+        const release = holdDecryptOf('ARMOURED(water the beans)')
+        const unlocking = wrapped.unlock()
 
+        // The window loses attention while the body is still being decrypted.
         wrapped.mask()
+        release()
+        await unlocking
+
         expect(seen).toEqual([])
+        expect(wrapped.getText()).toBe(stored)
+        expect(wrapped.isMasked).toBe(true)
+        wrapped.unmask()
+        expect(seen).toEqual([projected('water the beans')])
+    })
+
+    it('a lock clears a mask made while nothing was projected', async () => {
+        const { wrapped, unlockKey } = build(stored, { locked: true })
+        wrapped.mask()
+
+        await wrapped.relock()
         unlockKey()
         await wrapped.unlock()
 

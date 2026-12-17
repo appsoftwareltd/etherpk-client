@@ -2,7 +2,20 @@ import { describe, expect, it } from 'vitest'
 
 import { armourProtected, keyFingerprint, sealProtected, toBase64Url } from '#lib/crypto/index.js'
 
-import { CIPHER_FENCE_INFO, cipherFences, documentProtection, protectDocumentText, replaceCipherFenceBody, unprotectDocumentText } from './cipher-fence'
+import {
+    CIPHER_FENCE_INFO,
+    cipherFences,
+    documentProtection,
+    protectChange,
+    protectDocumentText,
+    replaceCipherFenceBody,
+    droppedEnvelopeChanges,
+    envelopeLines,
+    sealedBodyChanges,
+    winningLine,
+    unprotectDocumentText,
+} from './cipher-fence'
+import { applyTextChange } from './protected-document'
 
 const KEY = new Uint8Array(32).fill(7)
 
@@ -180,4 +193,77 @@ describe('rewriting a fence body as one delete plus one insert (ADR 0028)', () =
     })
 })
 
+describe('writing a sealed body into a Protected Document (ADR 0028)', () => {
+    const FRONTMATTER = '---\ntitle: Garden\n---\n'
+    const write = (text: string, armoured: string, seen?: ReadonlySet<string>) => sealedBodyChanges(text, armoured, seen).reduce(applyTextChange, text)
 
+    it('replaces the envelope line and leaves the frontmatter, the opener and the closer unwritten', async () => {
+        const first = await armour('water the beans', 1)
+        const second = await armour('water the beans and the peas', 2)
+        const text = FRONTMATTER + fence(first)
+
+        const [change, ...more] = sealedBodyChanges(text, second)
+
+        expect(more).toEqual([])
+        expect(text.slice(change.from, change.to)).toBe(`${first}\n`)
+        expect(change.insert).toBe(`${second}\n`)
+        expect(applyTextChange(text, change)).toBe(FRONTMATTER + fence(second))
+    })
+
+    it('replaces every envelope a merge left with the one just sealed', async () => {
+        const [a, b, c] = [await armour('Garden', 1), await armour('Kitchen', 2), await armour('Shed', 3)]
+
+        expect(write(fence(`${a}\n${b}`), c)).toBe(fence(c))
+        expect(write(fence(`${a}\n${b}`), c, new Set([a, b]))).toBe(fence(c))
+    })
+
+    it('leaves an envelope the writer has not read beside the one just sealed', async () => {
+        const [a, b, c] = [await armour('Garden', 1), await armour('Kitchen', 2), await armour('Shed', 3)]
+
+        // Whichever line arrived unread, it stays, and the lines that were read go.
+        expect(write(fence(`${a}\n${b}`), c, new Set([a]))).toBe(fence(`${c}\n${b}`))
+        expect(write(fence(`${a}\n${b}`), c, new Set([b]))).toBe(fence(`${c}\n${a}`))
+        expect(write(fence(`${a}\n${b}`), c, new Set())).toBe(fence(`${c}\n${a}\n${b}`))
+    })
+
+    it('writes nothing when the document already holds exactly that envelope', async () => {
+        const sealed = await armour('Garden')
+
+        expect(sealedBodyChanges(fence(sealed), sealed)).toEqual([])
+    })
+
+    it('fills a fence that holds no line at all', async () => {
+        const sealed = await armour('Garden')
+        const empty = `\`\`\`${CIPHER_FENCE_INFO}\n\`\`\``
+
+        expect(write(empty, sealed)).toBe(fence(sealed))
+    })
+
+    it('replaces the body below the frontmatter of a text that is not a Protected Document', async () => {
+        const sealed = await armour('Garden')
+        const text = `${FRONTMATTER}- water the beans`
+
+        expect(write(text, sealed)).toBe(FRONTMATTER + fence(sealed))
+        expect(protectChange(text, sealed).from).toBe(FRONTMATTER.length)
+    })
+})
+
+describe('the envelopes a fence holds after two devices wrote apart', () => {
+    it('lists them as written, and names the one typed last', async () => {
+        const [a, b] = [await armour('Garden', 1), await armour('Kitchen', 2)]
+
+        expect(envelopeLines(fence(`${a}\n${b}`))).toEqual([a, b])
+        expect(winningLine([a, b])).toBe(b)
+        expect(winningLine([])).toBeNull()
+        expect(envelopeLines('- water the beans')).toEqual([])
+    })
+
+    it('takes out the ones that lost, and never the last envelope', async () => {
+        const [a, b] = [await armour('Garden', 1), await armour('Kitchen', 2)]
+        const text = fence(`${a}\n${b}`)
+
+        expect(droppedEnvelopeChanges(text, [a]).reduce(applyTextChange, text)).toBe(fence(b))
+        expect(droppedEnvelopeChanges(text, [a, b])).toEqual([])
+        expect(droppedEnvelopeChanges(fence(b), [a])).toEqual([])
+    })
+})

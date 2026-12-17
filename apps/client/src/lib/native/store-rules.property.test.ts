@@ -76,7 +76,7 @@ describe('a store build of the Dashboard', () => {
         fc.assert(
             fc.property(fc.boolean(), fc.boolean(), fc.array(serverArb, { maxLength: 3 }), (folderSupported, managedOffered, servers) => {
                 // The layout data of a store build: no account-site address and no offer (layout-data.ts).
-                const { synced } = graphChoicePanels({ folderSupported, managedOffered, servers, trialUrl: null, billingUrl: null, pricingUrl: null, offer: null, storeSite: STORE.accountSite })
+                const { synced } = graphChoicePanels({ folderSupported, managedOffered, servers, billingUrl: null, pricingUrl: null, offer: null, storeSite: STORE.accountSite })
                 for (const button of [synced.primary, synced.secondary]) {
                     if (button === null) continue
                     expect(button.action.kind).not.toBe('link')

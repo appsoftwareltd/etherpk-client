@@ -9,18 +9,34 @@
      * the server has not listed (offline, or the list failed) has no role and offers only what this
      * device can do on its own.
      *
+     * The band says what the account is to the graph, Owner or Player, after the name. An owner's
+     * card lists the graph's Players and invited people under it, and not the owner.
+     *
      * A card of its own: a band with the graph's name and main controls, in its toolbar colour when
      * this device knows one (graph-card.ts), over a neutral panel with everything else. A notice in
      * amber or red stays on the panel, since neither can be promised to read on a colour a person chose.
      */
     import { formatBytes } from '@appsoftwareltd/etherpk-shared'
     import { inkFor } from '#lib/contrast-ink.js'
+    import { iconSvg } from '#lib/surface/icons.js'
     import GraphGrip, { type GraphGripProps } from './GraphGrip.svelte'
     import KindIcons from './KindIcons.svelte'
     import { KINDS } from './workspace-heading'
     import { menuStep } from './menu-step'
     import { tick } from 'svelte'
-    import { BADGE_ON_COLOUR, CARD_ICONS, CARD_WORDS, GRAPH_CARD_UNCLIPPED, ICON_ON_COLOUR, OPEN_ON_COLOUR } from './graph-card'
+    import {
+        BADGE_NEUTRAL,
+        BADGE_ON_COLOUR,
+        CARD_ICONS,
+        CARD_ICONS_WITH_ROLE,
+        CARD_WORDS,
+        GRAPH_CARD_UNCLIPPED,
+        ICON_ON_COLOUR,
+        OPEN_ON_COLOUR,
+        ROLE_BELOW_NAME,
+        ROLE_BESIDE_NAME,
+    } from './graph-card'
+    import { copyGraphId } from './graph-id-copy'
     import type { SyncedMember } from './graph-picker-helpers'
     import { OPEN_ICON } from './graphs-page-icons'
 
@@ -122,6 +138,23 @@
 
     const owner = $derived(role === 'owner')
     const ink = $derived(accent ? inkFor(accent) : null)
+    /**
+     * Who the list under an owner's card names: the Players and the invited. The owner is the person
+     * reading it, and the band says Owner, so the list leaves them out.
+     */
+    const others = $derived(members ? members.filter((member) => member.role !== 'owner') : members)
+
+    /** How long the copy button shows its tick. */
+    const COPIED_MS = 1500
+    let idCopied = $state(false)
+    let idCopiedTimer: ReturnType<typeof setTimeout> | undefined
+
+    async function copyId() {
+        if (!(await copyGraphId(graphId))) return
+        idCopied = true
+        clearTimeout(idCopiedTimer)
+        idCopiedTimer = setTimeout(() => (idCopied = false), COPIED_MS)
+    }
 
     // Removing a Player asks first, in place, beside the Player: what it does cannot be undone, and
     // the sentence says what it means for what they already have.
@@ -238,21 +271,20 @@
 
 <svelte:document onpointerdown={pressOutside} />
 
-<!-- The name, and the role where nothing below says it: an owner's card names its owner in the
-     member list, which a locked row does not have. `coloured`: on the band in the graph's toolbar
-     colour, which a locked row does not draw. -->
-{#snippet badges(coloured: boolean)}
+<!-- The name and its pair of icons. `coloured`: on the band in the graph's toolbar colour, which a
+     locked row does not draw. -->
+{#snippet nameAndKind(coloured: boolean)}
     <span class="flex min-w-0 items-center gap-1.5">
         <span data-testid="graph-card-name" class="truncate text-sm font-medium {coloured ? '' : 'text-neutral-950 dark:text-white'}">{name}</span>
         <KindIcons kind={KINDS.synced} {coloured} />
     </span>
-    {#if role && (locked || !owner)}
-        <span
-            data-testid="synced-role"
-            class={coloured
-                ? BADGE_ON_COLOUR
-                : `rounded-full px-2 py-0.5 text-sm ${owner ? 'bg-(--gk-primary-bg) text-(--gk-primary-text)' : 'bg-neutral-100 text-neutral-600 dark:bg-white/10 dark:text-neutral-400'}`}>{owner ? 'Owner' : 'Player'}</span
-        >
+{/snippet}
+
+<!-- What the account is to the graph, Owner or Player, for a graph the server has listed. An
+     unlocked card draws it in two places and shows one (ROLE_BESIDE_NAME in graph-card.ts). -->
+{#snippet roleTag(testid: string, look: string, place: string = '')}
+    {#if role}
+        <span data-testid={testid} class={[look, place]}>{owner ? 'Owner' : 'Player'}</span>
     {/if}
 {/snippet}
 
@@ -340,7 +372,10 @@
             <svg class="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d={LOCK_ICON} />
             </svg>
-            <span class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">{@render badges(false)}</span>
+            <span class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
+                {@render nameAndKind(false)}
+                {@render roleTag('synced-role', owner ? 'rounded-full bg-(--gk-primary-bg) px-2 py-0.5 text-sm text-(--gk-primary-text)' : BADGE_NEUTRAL)}
+            </span>
             <span class="text-sm text-neutral-500 dark:text-neutral-400" data-testid="synced-locked-detail">
                 {[onDevice ? 'On this device' : 'Not on this device', ...(storage ? [`${formatBytes(storage.docBytes)} notes`, `${formatBytes(storage.assetBytes)} assets`] : [])].join(' · ')}
             </span>
@@ -379,8 +414,12 @@
         {#if grip}<GraphGrip {grip} coloured={accent !== null} />{/if}
         <!-- No "On this device" line: with the keys unlocked every listed graph is on the device
              (ADR 0244). A graph that could not be added says why in the panel below (`nameNote`). -->
+        <!-- A long name is cut short before the tag, which keeps its place after the icons. -->
         <div class={CARD_WORDS}>
-            <span class="flex min-w-0 flex-wrap items-center gap-2">{@render badges(accent !== null)}</span>
+            <span class="flex min-w-0 items-center gap-2">
+                {@render nameAndKind(accent !== null)}
+                {@render roleTag('synced-role', accent ? BADGE_ON_COLOUR : BADGE_NEUTRAL, ROLE_BESIDE_NAME)}
+            </span>
         </div>
         <button data-testid="graphs-open" aria-label={`Open ${name}`} onclick={onopen} class={accent ? OPEN_ON_COLOUR : OPEN_BUTTON}>
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -388,7 +427,8 @@
             </svg>
             Open
         </button>
-        <div class={CARD_ICONS}>
+        <div class={[CARD_ICONS, role && CARD_ICONS_WITH_ROLE]}>
+            {@render roleTag('synced-role-below', accent ? BADGE_ON_COLOUR : BADGE_NEUTRAL, ROLE_BELOW_NAME)}
             {#if onDevice}
                 <button
                     data-testid="graphs-rename"
@@ -468,17 +508,40 @@
         <p class="text-sm text-neutral-500 dark:text-neutral-400" data-testid="synced-name-encrypted" aria-live="polite">{nameNote}</p>
     {/if}
 
-    <p class="flex flex-wrap gap-x-3 text-sm text-neutral-500 dark:text-neutral-400">
+    <!-- By the baseline, not the middle: the id is in the monospace face, whose letters stand at
+         another height in a line box of the same size, so centred it reads as a line of its own. -->
+    <p class="flex flex-wrap items-baseline gap-x-3 text-sm text-neutral-500 dark:text-neutral-400">
         {#if storage}
             <span data-testid="synced-storage">{formatBytes(storage.docBytes)} notes · {formatBytes(storage.assetBytes)} assets</span>
         {/if}
-        <span class="truncate font-mono select-all" data-testid="synced-id">{graphId}</span>
+        <!-- The id alone is selected by a click on it, and copied by the button: "ID:" is its label. -->
+        <span data-testid="synced-id-line" class="flex min-w-0 items-baseline gap-1.5">
+            <span class="shrink-0">ID:</span>
+            <span class="truncate font-mono select-all" data-testid="synced-id">{graphId}</span>
+            <!-- The button has no text to stand on a baseline, so it is centred on the line. Its
+                 margin keeps the line as tall as its text. -->
+            <button
+                type="button"
+                data-testid="synced-id-copy"
+                aria-label={idCopied ? 'Copied' : 'Copy graph ID'}
+                data-tooltip={idCopied ? 'Copied' : 'Copy graph ID'}
+                onclick={() => void copyId()}
+                class="gk-icon-button -my-1.5 self-center"
+            >
+                <!-- eslint-disable-next-line svelte/no-at-html-tags -- in-repo constant markup from the icon table -->
+                {@html iconSvg(idCopied ? 'check' : 'copy', { size: 16 })}
+            </button>
+        </span>
     </p>
 
-    {#if owner && members !== undefined}
-        {#if members}
+    {#if owner && others !== undefined}
+        {#if others === null}
+            <p class="border-t border-neutral-100 pt-2 text-sm text-neutral-500 dark:border-white/10 dark:text-neutral-400">
+                Could not load the member list.
+            </p>
+        {:else if others.length > 0}
             <ul data-testid="synced-members" class="space-y-1 border-t border-neutral-100 pt-2 dark:border-white/10">
-                {#each members as m (m.userId)}
+                {#each others as m (m.userId)}
                     <li
                         data-testid="synced-member"
                         data-status={m.status ?? 'active'}
@@ -486,8 +549,8 @@
                         class="flex flex-wrap items-center gap-2 text-sm"
                     >
                         <span class="truncate text-neutral-700 dark:text-neutral-300">{m.email}</span>
-                        <span data-testid="member-role" class="rounded-full bg-neutral-100 px-2 py-0.5 text-sm text-neutral-600 dark:bg-white/10 dark:text-neutral-400">
-                            {m.role === 'owner' ? 'Owner' : m.status === 'invited' ? 'Invited' : 'Player'}
+                        <span data-testid="member-role" class={BADGE_NEUTRAL}>
+                            {m.status === 'invited' ? 'Invited' : 'Player'}
                         </span>
                         <!-- What the owner's pins say about the member's key (ADR 0126); shown only
                              while the keys are unlocked here, since the pins are in the vault. -->
@@ -586,10 +649,6 @@
                     </li>
                 {/each}
             </ul>
-        {:else}
-            <p class="border-t border-neutral-100 pt-2 text-sm text-neutral-500 dark:border-white/10 dark:text-neutral-400">
-                Could not load the member list.
-            </p>
         {/if}
     {/if}
 

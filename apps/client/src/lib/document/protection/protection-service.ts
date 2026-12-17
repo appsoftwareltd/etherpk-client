@@ -263,15 +263,20 @@ export class ProtectionService {
         this.#dispatch({ type: 'tick', now: this.#deps.now() })
     }
 
-    /** Seal plaintext into an armoured envelope ready for a fence body. */
-    async encrypt(plaintext: string): Promise<string> {
+    /**
+     * Seal plaintext into an armoured envelope ready for a fence body. `editedAt` is when the
+     * plaintext was last typed into, and becomes the envelope's write time, which last-write-wins
+     * sorts on (ADR 0028): text typed later survives, whichever device sealed last. Now, when the
+     * caller has no such time (protecting a document).
+     */
+    async encrypt(plaintext: string, editedAt?: number): Promise<string> {
         const key = this.#requireKey(true)
         return armourProtected(
             await sealProtected({
                 key,
                 fingerprint: await keyFingerprint(key),
                 plaintext,
-                writtenAt: this.#deps.now(),
+                writtenAt: editedAt ?? this.#deps.now(),
             }),
         )
     }

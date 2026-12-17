@@ -44,6 +44,7 @@
     import { formatBytes } from "@appsoftwareltd/etherpk-shared";
 
     import LibraryFileDetail from "./LibraryFileDetail.svelte";
+    import { closeFileRename, openFileRename } from "./open-file-rename.js";
     import LibraryFileThumbnail from "./LibraryFileThumbnail.svelte";
     import { PREVIEW_EDGE, filePictureBlob } from "./file-picture.js";
     import { libraryPreview } from "./library-preview.js";
@@ -93,7 +94,8 @@
     let selected = $state.raw<ReadonlySet<string>>(new Set());
     /** The file shown beside the list. */
     let current = $state<string | null>(null);
-    let renaming = $state(false);
+    /** The rename dialog is open. Not drawn from, so it is not state. */
+    let renaming = false;
     /** The delete being asked about, and whether it is running. */
     /** A delete is being asked about or done: a second one waits for it. */
     let deleting = $state(false);
@@ -324,7 +326,6 @@
 
     function show(file: GraphFile) {
         if (current === file.id) return;
-        renaming = false;
         current = file.id;
         void refreshKept(file);
     }
@@ -348,7 +349,8 @@
      * with the ones documents link to left out unless the box is ticked. Both in the one dialog.
      */
     function ask(files: readonly GraphFile[]) {
-        if (files.length === 0 || deleting) return;
+        // One question at a time: not while a delete is being asked about, nor over the rename dialog.
+        if (files.length === 0 || deleting || renaming) return;
         if (files.length === 1) void deleteOne(files[0]);
         else void deleteSeveral(files);
     }
@@ -432,6 +434,50 @@
         if (now) show(now);
     }
 
+    /** How many documents link to a file, as its panel counts them: each document once, and Quick notes as one more. Null while that is not known. */
+    function linksTo(file: GraphFile): number | null {
+        if (usage === null) return null;
+        return (usage.documents.get(file.id)?.length ?? 0) + ((usage.quickNotes.get(file.id) ?? 0) > 0 ? 1 : 0);
+    }
+
+    /**
+     * Ask for a file's new name, in the rename dialog (`open-file-rename.ts`). Not while a delete is
+     * being asked about: a delete reads what the files hold before its question is on screen, and a
+     * rename asked for in that gap would end up under the question, about a file the answer may
+     * delete. `from` is where it was asked for, to give the keyboard back to.
+     */
+    function askRename(file: GraphFile, from: "panel" | "menu") {
+        if (deleting || renaming) return;
+        renaming = true;
+        void openFileRename({ label: fileLabel(file), used: linksTo(file), onrename: (name) => rename(file, name) }).then(() => {
+            renaming = false;
+            return keyboardAfterRename(from);
+        });
+    }
+
+    /** `element` when it is on screen, where the keyboard can go, and null otherwise. */
+    const onScreen = (element: HTMLElement | null | undefined) => (element && element.getClientRects().length > 0 ? element : null);
+
+    /**
+     * Where a rename was asked for, to give the keyboard back: the panel's Rename button, or the
+     * file's row. Each stands in for the other where only one is on screen, as on a phone.
+     */
+    function renameAskedAt(from: "panel" | "menu"): HTMLElement | null {
+        const row = onScreen(current === null ? null : listing?.querySelector<HTMLElement>(`[data-file-row="${CSS.escape(current)}"] [data-row-button]`));
+        const button = onScreen(root?.querySelector<HTMLElement>("[data-file-rename]"));
+        return from === "panel" ? (button ?? row) : (row ?? button);
+    }
+
+    /**
+     * The rename dialog has closed. The dialog puts the keyboard back on what opened it. Where that
+     * is gone (a row's menu, or a row and a panel that a rename drew again under the new name), the
+     * keyboard goes to where the rename was asked for.
+     */
+    async function keyboardAfterRename(from: "panel" | "menu") {
+        await nextDraw();
+        if (document.activeElement === null || document.activeElement === document.body) renameAskedAt(from)?.focus();
+    }
+
     /** Files were added from the upload dialog: list them, tick them, and say which the graph already held. */
     async function uploaded(saved: readonly SavedAsset[]) {
         await load();
@@ -511,7 +557,7 @@
         if (!file) return;
         show(file);
         if (action === "copy-link") void copyLink(file);
-        else if (action === "rename") renaming = true;
+        else if (action === "rename") askRename(file, "menu");
         else ask([file]);
     }
 
@@ -641,6 +687,7 @@
             getActiveGraphIndex()?.onUpdated(scheduleRefresh),
         ];
         return () => {
+            closeFileRename();
             clearTimeout(refreshTimer);
             clearTimeout(filterTimer);
             stops.forEach((stop) => stop?.());
@@ -977,7 +1024,6 @@
                         canOpen={canOpenAsset(file.ref)}
                         canCopyImage={canCopyImageAsset(file.ref)}
                         {kept}
-                        bind:renaming
                         onclose={() => (current = null)}
                         onopen={() => run(ASSET_OPEN, file)}
                         onpreview={() => preview(file)}
@@ -985,7 +1031,7 @@
                         oncopylink={() => void copyLink(file)}
                         oncopyimage={() => run(ASSET_COPY_IMAGE, file)}
                         ondelete={() => ask([file])}
-                        onrename={(name) => rename(file, name)}
+                        onrename={() => askRename(file, "panel")}
                         onkeep={(on) => void keep(file, on)}
                         onopendocument={(concept) => getActiveLayoutController().openView(conceptView(concept))}
                     />

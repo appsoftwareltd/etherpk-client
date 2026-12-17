@@ -54,7 +54,6 @@ describe('the layout data of a Native App', () => {
             corporateAccountUrl: null,
             corporateBillingUrl: null,
             corporatePricingUrl: null,
-            corporateSyncPlusSignUpUrl: null,
             corporateHomeUrl: null,
             syncPlusOffer: null,
         })
@@ -72,7 +71,6 @@ describe('the layout data of a Native App', () => {
             corporateAccountUrl: null,
             corporateBillingUrl: null,
             corporatePricingUrl: null,
-            corporateSyncPlusSignUpUrl: null,
             syncPlusOffer: null,
         })
         expect(data).not.toHaveProperty('managedService')

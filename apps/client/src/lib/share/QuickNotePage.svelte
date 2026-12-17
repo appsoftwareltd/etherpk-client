@@ -20,8 +20,8 @@
      * cancelling a share sheet does.
      *
      * Add writes the note into the journal entry of the day it was written, at its end or under the
-     * block linking the concept, and says where, with Open in journal; the box empties for the next
-     * note. A synced graph is written over a short engine session (share-landing.ts). When the
+     * block linking the concept, and says where at the top of the page, with Open in journal; the
+     * box empties for the next note. A synced graph is written over a short engine session (share-landing.ts). When the
      * journal cannot be reached in that session the note is held on this device, and the list under
      * the form shows it until the workspace moves it.
      *
@@ -32,7 +32,7 @@
      * saves at once, and a graph that will hand over is known before the press.
      *
      * After Add, a synced graph whose keys this device holds takes the note from here over a short
-     * engine session (share-landing.ts), and the panel that replaces the controls says how far it
+     * engine session (share-landing.ts), and the panel at the top of the page says how far it
      * got: saved on this device, then synced once the relay acknowledges it. Nothing else opens,
      * so on a phone the user is back in the app they shared from in a moment. Otherwise - a folder
      * graph, a locked vault, no sync configured, any failure before the note is saved - the text
@@ -45,7 +45,7 @@
      * would not open sent the user back here), the form is shown over that share again.
      */
     import { THE_ASKER, THIS_PLACE } from "#lib/native/place.js";
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
 
     import { afterNavigate, goto } from "$app/navigation";
     import { isDemoGraph } from "#lib/demo/demo-graph.js";
@@ -75,6 +75,7 @@
     import { graphGroups } from "#lib/workspace/graph-order-state.js";
 
     import { documentUrl } from "#lib/navigation/document-url.js";
+    import { iconSvg } from "#lib/surface/icons.js";
     import { noteAddress } from "#lib/navigation/launch-shortcuts.js";
     import type { NameFilterIndex } from "#lib/extensions/name-filter-box.js";
     import type { PlacedQuickNote } from "#lib/document/quick-note-place.js";
@@ -178,6 +179,12 @@
      */
     type LandingState = "adding" | "saved" | "synced" | "unsynced" | "opening";
     let landing = $state<{ graph: GraphRecord; state: LandingState; refusal?: string; placed?: PlacedQuickNote | null } | null>(null);
+    /** The panel that says where the last note went, at the top of the page. */
+    let landingPanel = $state<HTMLElement>();
+    /** Add, which keeps the keyboard once its note is in. */
+    let addControl = $state<HTMLButtonElement>();
+    /** The line under Add that says an Add failed. */
+    let addErrorLine = $state<HTMLElement>();
     /** The save has run past the notice delay, so the panel says it is still adding. */
     let slow = $state(false);
     /** An Add that failed in a way the hand-off could not catch; the form is back, text kept. */
@@ -420,6 +427,7 @@
         text = shareNoteText(typed, task) ?? typed;
         landing = { graph, state: "adding" };
         slow = false;
+        void bringOntoScreen(() => landingPanel);
         const notice = setTimeout(() => {
             if (mine === attempt) slow = true;
         }, ADDING_NOTICE_DELAY_MS);
@@ -436,6 +444,10 @@
                 under = filed;
                 asTask = task;
                 addError = err instanceof NoteFileError ? `${err.message} Nothing was added.` : "Could not add the note. Try again.";
+                // The press took the page to its top for the panel, which is gone again. The
+                // failure is said beside Add, so the page goes back to where it can be read and
+                // Add pressed again.
+                void bringOntoScreen(() => addErrorLine);
             })
             .finally(() => clearTimeout(notice));
     }
@@ -553,9 +565,24 @@
     }
 
     /**
-     * The note is in: the box empties, with no concept and no tick, and takes the keyboard for the
-     * next note, which is written when its own Add is pressed. The graph's held notes are read again,
-     * since the session may have moved the ones that were waiting.
+     * Bring what says how an Add went onto the screen, once it is drawn. Add is at the foot of the
+     * form and the panel that says where the note went is at the top of the page, so on a phone the
+     * press that added the note is below what the panel needs of the screen. The page moves once, at
+     * the press, and back to the line under Add if the Add then fails.
+     */
+    async function bringOntoScreen(what: () => HTMLElement | undefined) {
+        await tick();
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        // Centred as far as the page allows: for the panel at the top of the page, that is the top of the page.
+        what()?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    }
+
+    /**
+     * The note is in: the box empties, with no concept and no tick, for the next note, which is
+     * written when its own Add is pressed. The box is not given the keyboard: on a phone the
+     * keyboard would cover where the note went. The keyboard stays where it was. Add is disabled
+     * while it writes, which drops the keyboard to the page, so Add takes it back. The graph's held
+     * notes are read again, since the session may have moved the ones that were waiting.
      */
     function ready(graph: GraphRecord) {
         share = blankNote();
@@ -569,7 +596,9 @@
             namesByGraph.set(graph.id, read);
             refreshNames += 1;
         });
-        requestAnimationFrame(() => box?.focus());
+        void tick().then(() => {
+            if (document.activeElement === null || document.activeElement === document.body) addControl?.focus({ preventScroll: true });
+        });
     }
 
     /** Raised when a graph's names are read again, so what shows them reads them again. */
@@ -631,6 +660,45 @@
         {/if}
     {:else}
         <h1 class="text-2xl font-semibold text-(--gk-text-strong)">Quick note</h1>
+
+        {#if landing}
+            <!-- Where the last note went, at the top of the page: a phone shows it there with the
+                 keyboard down, whatever the form's height. The heading and the line under it keep
+                 their height while empty, so the panel does not grow as the write reports progress. -->
+            <section
+                bind:this={landingPanel}
+                class="space-y-3 rounded-xl border border-(--gk-border-strong) px-4 py-3"
+                data-testid="share-landing"
+                data-state={landing.state}
+                data-placed={landing.placed ? "journal" : landing.state === "adding" || landing.state === "opening" ? undefined : "held"}
+            >
+                <div role="status" class="space-y-1">
+                    <h2 class="flex min-h-6 items-start gap-2 text-base font-semibold text-(--gk-text-strong)">
+                        {#if landing.placed}
+                            <!-- A tick: the note is in the journal. A note held on this device is not there yet, and has none. -->
+                            <span class="mt-0.5 inline-flex shrink-0 text-(--gk-text-success)" aria-hidden="true" data-testid="share-landing-tick">
+                                <!-- eslint-disable-next-line svelte/no-at-html-tags -- iconSvg returns trusted markup from the Client's icon table (ADR 0130) -->
+                                {@html iconSvg("check", { size: 20 })}
+                            </span>
+                        {/if}
+                        <span class="min-w-0 wrap-anywhere" data-testid="share-landing-heading">{panelHeading}</span>
+                    </h2>
+                    {#if landing.state !== "opening"}
+                        <p class="min-h-5 text-sm text-(--gk-text-muted)" data-testid="share-landing-status">{statusLine}</p>
+                    {/if}
+                </div>
+                {#if landing.state !== "opening" && landing.state !== "adding"}
+                    <!-- Buttons rather than links: each ends the write's session before the
+                         workspace opens over the same cache. -->
+                    {#if landing.placed}
+                        {@const placed = landing.placed}
+                        <button type="button" data-testid="share-open-journal" onclick={() => void openInJournal(landing!.graph, placed)} class="gk-button">Open in journal</button>
+                    {:else}
+                        <button type="button" data-testid="share-open-graph" onclick={() => void openGraph(landing!.graph)} class="gk-button">Open graph</button>
+                    {/if}
+                {/if}
+            </section>
+        {/if}
 
         <div class="space-y-2">
             {#if share.truncated}
@@ -797,6 +865,7 @@
                 </label>
 
                 <button
+                    bind:this={addControl}
                     type="submit"
                     data-testid="share-add"
                     disabled={readOnly}
@@ -805,51 +874,9 @@
                     >Add</button
                 >
                 {#if addError}
-                    <p role="alert" class="text-sm text-(--gk-text-danger)" data-testid="share-add-error">{addError}</p>
+                    <p bind:this={addErrorLine} role="alert" class="text-sm text-(--gk-text-danger)" data-testid="share-add-error">{addError}</p>
                 {/if}
             </form>
-
-            {#if landing}
-                <!-- Where the last note went, under the form. The heading and the line under it keep
-                     their height while empty, so the panel does not grow as the write reports progress. -->
-                <section
-                    class="space-y-3 rounded-xl border border-(--gk-border-strong) px-4 py-3"
-                    data-testid="share-landing"
-                    data-state={landing.state}
-                    data-placed={landing.placed ? "journal" : landing.state === "adding" || landing.state === "opening" ? undefined : "held"}
-                >
-                    <div role="status" class="space-y-1">
-                        <h2 class="min-h-6 text-base font-semibold text-(--gk-text-strong)" data-testid="share-landing-heading">
-                            {panelHeading}
-                        </h2>
-                        {#if landing.state !== "opening"}
-                            <p class="min-h-5 text-sm text-(--gk-text-muted)" data-testid="share-landing-status">{statusLine}</p>
-                        {/if}
-                    </div>
-                    {#if landing.state !== "opening" && landing.state !== "adding"}
-                        <!-- Buttons rather than links: each ends the write's session before the
-                             workspace opens over the same cache. -->
-                        {#if landing.placed}
-                            {@const placed = landing.placed}
-                            <button
-                                type="button"
-                                data-testid="share-open-journal"
-                                onclick={() => void openInJournal(landing!.graph, placed)}
-                                class="gk-button"
-                                >Open in journal</button
-                            >
-                        {:else}
-                            <button
-                                type="button"
-                                data-testid="share-open-graph"
-                                onclick={() => void openGraph(landing!.graph)}
-                                class="gk-button"
-                                >Open graph</button
-                            >
-                        {/if}
-                    {/if}
-                </section>
-            {/if}
 
             <QuickNotePending notes={held} testid="share-pending" />
         {/if}

@@ -12,13 +12,12 @@ import {
 import type { ServerAuthState } from './graph-picker-helpers'
 
 const CORPORATE = {
-    trialUrl: 'https://www.example.com/register?redirect=%2Fbilling',
     billingUrl: 'https://www.example.com/billing',
     pricingUrl: 'https://www.example.com/pricing',
 }
 
 function input(overrides: Partial<GraphChoiceInput> = {}): GraphChoiceInput {
-    return { folderSupported: true, managedOffered: true, servers: [], trialUrl: null, billingUrl: null, pricingUrl: null, offer: null, storeSite: null, ...overrides }
+    return { folderSupported: true, managedOffered: true, servers: [], billingUrl: null, pricingUrl: null, offer: null, storeSite: null, ...overrides }
 }
 
 function server(overrides: Partial<ChoiceServer> = {}): ChoiceServer {
@@ -96,11 +95,13 @@ describe('what every graph gets', () => {
 describe('the Synced Graph panel on Managed Sync', () => {
     it('signed out, offers the trial first and sign-in second, and says Sync+ is paid', () => {
         const { synced } = graphChoicePanels(input(CORPORATE))
-        expect(synced.primary).toEqual({ label: 'Start free trial', action: { kind: 'link', href: CORPORATE.trialUrl } })
+        // The pricing page, where a plan is chosen: its cards go on to registration and Checkout.
+        expect(synced.primary).toEqual({ label: 'Start free trial', action: { kind: 'link', href: CORPORATE.pricingUrl } })
         expect(synced.secondary).toEqual({ label: 'Sign in', action: { kind: 'sign-in' } })
         expect(synced.plan).toEqual({
             text: 'Synced graphs are part of EtherPK Sync+, a paid plan that starts with a free trial.',
-            pricingUrl: CORPORATE.pricingUrl,
+            // The button leads to the pricing page, so the sentence carries no second link there.
+            pricingUrl: null,
         })
         expect(synced.storedBy).toBe('Stored by EtherPK Sync+.')
         expect(synced.bullets).toContain('End-to-end encrypted, so EtherPK cannot read your notes')
@@ -119,19 +120,21 @@ describe('the Synced Graph panel on Managed Sync', () => {
         expect(synced.plan).toEqual({ text: 'Synced graphs need an EtherPK account with Sync+.', pricingUrl: null })
     })
 
-    it('signed in without Sync+, sends the trial button to Billing, where Checkout starts', () => {
+    it('signed in without Sync+, sends the trial button to the pricing page, where a plan is chosen', () => {
         const { synced } = graphChoicePanels(input({ ...CORPORATE, servers: [FREE] }))
-        expect(synced.primary).toEqual({ label: 'Start free trial', action: { kind: 'link', href: CORPORATE.billingUrl } })
+        expect(synced.primary).toEqual({ label: 'Start free trial', action: { kind: 'link', href: CORPORATE.pricingUrl } })
         expect(synced.secondary).toBeNull()
-        expect(synced.plan?.pricingUrl).toBe(CORPORATE.pricingUrl)
+        expect(synced.plan?.pricingUrl).toBeNull()
         // The panel says what stands in the way itself, so the gate's sentence is not repeated.
         expect(synced.reason).toBeNull()
     })
 
     it('names no trial once Sync+ has ended: Checkout gives one only to a first subscription', () => {
         const { synced } = graphChoicePanels(input({ ...CORPORATE, servers: [ENDED] }))
+        // Billing, which says what ended and what it means for the graphs the account owns. The
+        // pricing page would offer a trial this account cannot have.
         expect(synced.primary).toEqual({ label: 'Restart Sync+', action: { kind: 'link', href: CORPORATE.billingUrl } })
-        expect(synced.plan?.text).toBe('Your Sync+ subscription has ended. Restart it to create synced graphs.')
+        expect(synced.plan).toEqual({ text: 'Your Sync+ subscription has ended. Restart it to create synced graphs.', pricingUrl: CORPORATE.pricingUrl })
     })
 
     it('without Sync+ and with no Billing address known, keeps an enabled button and the reason in view', () => {
@@ -194,7 +197,7 @@ describe("the Synced Graph panel with the account site's terms", () => {
     it('states the price and the trial, signed out and for an account without Sync+', () => {
         for (const servers of [[], [FREE]]) {
             const { synced } = graphChoicePanels(input({ ...CORPORATE, servers, offer: TERMS }))
-            expect(synced.plan).toEqual({ text: 'Sync+ is ¤12.34 a month after a 9-day free trial.', pricingUrl: CORPORATE.pricingUrl })
+            expect(synced.plan).toEqual({ text: 'Sync+ is ¤12.34 a month after a 9-day free trial.', pricingUrl: null })
             expect(synced.primary.label).toBe('Start free trial')
         }
     })
@@ -217,7 +220,7 @@ describe("the Synced Graph panel with the account site's terms", () => {
     it('names no trial while Sync+ cannot be bought, as the pricing page does', () => {
         const { synced } = graphChoicePanels(input({ ...CORPORATE, offer: { ...TERMS, billingEnabled: false } }))
         expect(synced.plan?.text).toBe('Sync+ is ¤12.34 a month.')
-        expect(synced.primary).toEqual({ label: 'Get Sync+', action: { kind: 'link', href: CORPORATE.trialUrl } })
+        expect(synced.primary).toEqual({ label: 'Get Sync+', action: { kind: 'link', href: CORPORATE.pricingUrl } })
     })
 
     it('without the terms, says what it said before they could be read', () => {
@@ -225,7 +228,7 @@ describe("the Synced Graph panel with the account site's terms", () => {
             const { synced } = graphChoicePanels(input({ ...CORPORATE, servers, offer: null }))
             expect(synced.plan).toEqual({
                 text: 'Synced graphs are part of EtherPK Sync+, a paid plan that starts with a free trial.',
-                pricingUrl: CORPORATE.pricingUrl,
+                pricingUrl: null,
             })
             expect(synced.primary.label).toBe('Start free trial')
         }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { LayoutController, Region, ViewRef } from '#lib/layout/index.js'
 
-import { revealResident, toggleResidentSidebar } from './residents'
+import { inDefaultOrder, PRIMARY_VIEW_ORDER, revealResident, toggleResidentSidebar } from './residents'
 
 const backlinks: ViewRef = { kind: 'backlinks', target: '2026-09-18' }
 const resident = { kind: 'backlinks', fallback: () => backlinks }
@@ -83,5 +83,26 @@ describe('revealResident', () => {
         const controller = controllerWith(backlinks, 'main')
         revealResident(controller, resident)
         expect(controller.toggleSidebar).not.toHaveBeenCalled()
+    })
+})
+
+describe('inDefaultOrder', () => {
+    const view = (kind: string) => ({ kind })
+
+    it('puts Agent Chat last of the Views that come with EtherPK, whatever order the catalogue lists them in', () => {
+        const catalogue = ['agent-chat.chats', 'flashcards.sidebar', 'graph-view.local'].map(view)
+        expect(inDefaultOrder(catalogue).map((resident) => resident.kind)).toEqual(['flashcards.sidebar', 'graph-view.local', 'agent-chat.chats'])
+        expect(PRIMARY_VIEW_ORDER.at(-1)).toBe('agent-chat.chats')
+    })
+
+    it('leaves the Views of installed extensions after them, in the order they came', () => {
+        const catalogue = ['orchard.rows', 'agent-chat.chats', 'hedge.trim', 'graph-view.local'].map(view)
+        expect(inDefaultOrder(catalogue).map((resident) => resident.kind)).toEqual(['graph-view.local', 'agent-chat.chats', 'orchard.rows', 'hedge.trim'])
+    })
+
+    it('lists every View once and drops none', () => {
+        const catalogue = ['graph-view.local', 'orchard.rows'].map(view)
+        expect(inDefaultOrder(catalogue)).toHaveLength(2)
+        expect(inDefaultOrder([])).toEqual([])
     })
 })

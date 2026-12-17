@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from './$types'
 import * as privateEnv from '$app/env/private'
 import * as publicEnv from '$app/env/public'
-import { buildAccountUrl, buildBillingUrl, buildDeleteAccountUrl, buildHomeUrl, buildPricingUrl, buildSyncPlusSignUpUrl, buildSyncServerUrl } from '@appsoftwareltd/etherpk-shared'
+import { buildAccountUrl, buildBillingUrl, buildDeleteAccountUrl, buildHomeUrl, buildPricingUrl, buildSyncServerUrl } from '@appsoftwareltd/etherpk-shared'
 import { parseOptionalManagedClientAuthConfig } from '#lib/server/auth/config.js'
 import { DASHBOARD_PATH } from '#lib/navigation/dashboard-address.js'
 import { configuredSyncServerUrl } from '#lib/sync/sync-deployment.js'
@@ -16,9 +16,9 @@ function accountSiteLinks(issuer: string | null) {
         corporateBillingUrl: page(buildBillingUrl),
         // How to have the account deleted, which the account menu offers in every build, the Play build too.
         corporateDeleteAccountUrl: page(buildDeleteAccountUrl),
+        // Where the Dashboard sends someone who wants a synced graph and has no Sync+: the page
+        // where a plan is chosen, which goes on to registration and Checkout.
         corporatePricingUrl: page(buildPricingUrl),
-        // Registration that goes on to Billing: where the Dashboard sends someone new who wants a synced graph.
-        corporateSyncPlusSignUpUrl: page(buildSyncPlusSignUpUrl),
         // The landing page's canonical URL: Corporate's copy, when there is a Corporate.
         corporateHomeUrl: page(buildHomeUrl),
         // EtherPK runs this deployment: its footer names the operating company.

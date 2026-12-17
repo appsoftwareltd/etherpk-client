@@ -78,7 +78,7 @@
     // Type only: the adapter itself is `import()`ed in the browser (see mountPresenter).
     import type { DockviewRenderer } from "#lib/layout/renderers/dockview-adapter.js";
     import { PROTECTED_DOCUMENTS_VIEW, RETIRED_QUICK_NOTES_VIEW, TASKS_VIEW } from "#lib/layout/serialization.js";
-    import type { Resident } from "./residents";
+    import { inDefaultOrder, type Resident } from "./residents";
     import { createSidebars } from "./sidebars.svelte";
     import { createSubscriber } from "svelte/reactivity";
     import ActivityBar, { type ActivityShortcut } from "#lib/layout/renderers/ActivityBar.svelte";
@@ -335,9 +335,14 @@
         documentBody,
         type DocumentProtectionKind,
         documentProtection,
-        protectDocumentText,
+        frontmatterPrefix,
+        protectChange,
         unprotectDocumentText,
     } from "#lib/document/protection/cipher-fence.js";
+    import { type ActiveDocumentKind, attentionStep, protectedViews } from "#lib/document/protection/protected-in-view.js";
+    import { REPLACED_EDITS_ACTION, replacedTextMessage } from "#lib/document/protection/replaced-edits-copy.js";
+    import { keepReplacedText, type ReplacedTextKeeper } from "#lib/document/protection/replaced-text.js";
+    import type { ReplacedText } from "#lib/document/protection/protected-document.js";
     import { protectionTick } from "#lib/document/view/augmentations/protected-fence.js";
     import { isJournalConcept } from "#lib/document/journal-concept.js";
     import {
@@ -2669,14 +2674,8 @@
             // the whole time; there is no protection in that flicker, the stored bytes are
             // ciphertext either way. A document nobody has open gets the raw write.
             if (!protectedStore?.protect(concept, armoured, body)) {
-                doc.applyChange(
-                    {
-                        from: 0,
-                        to: current.length,
-                        insert: protectDocumentText(current, armoured),
-                    },
-                    "external",
-                );
+                // The body alone: the frontmatter stays as it is, unwritten.
+                doc.applyChange(protectChange(current, armoured), "external");
             }
             // Remount NOW, before any await: on a Server Backend the editor is bound to the
             // CRDT and has just been handed the fence by it; the remount onto the projection
@@ -2732,6 +2731,85 @@
         if (document.visibilityState === "visible" && document.hasFocus())
             protection.shown();
     }
+
+    /** Envelopes that lost and this graph session has already said so about (`tellOfReplacedText`). */
+    const crossedChangesSaid = new Set<string>();
+
+    /**
+     * Another device's write replaced text in a Protected Document (ADR 0246): the text typed
+     * last is the one kept (ADR 0028), and a protected body cannot be merged. Where the graph has
+     * Version History, what was replaced is kept as a version (`keepReplacedText`), so it can be
+     * read and restored from there, and the person is told either way.
+     *
+     * Answers whether everything was kept, on which the document's fence drops the envelopes.
+     */
+    async function tellOfReplacedText(concept: string, replaced: ReplacedText): Promise<boolean> {
+        const kept = await keepReplacedText(replaced, replacedTextKeeper(concept)).catch((error: unknown) => {
+            console.warn("[protection] could not keep the replaced text as a version", error);
+            return false;
+        });
+        // Envelopes that could not be kept stay in the fence and are read again at every open:
+        // say so once.
+        const said = replaced.unsaved === null && replaced.envelopes.every((envelope) => crossedChangesSaid.has(envelope));
+        for (const envelope of replaced.envelopes) crossedChangesSaid.add(envelope);
+        if (said) return kept;
+        const openHistory = { label: REPLACED_EDITS_ACTION, run: () => void controller?.openView({ kind: "version-history", target: concept }) };
+        notify(replacedTextMessage(concept, isServerStore ? "server" : "filesystem", replaced, kept), kept ? openHistory : undefined);
+        return kept;
+    }
+
+    /** What keeps replaced text of `concept` as versions, or null on a graph with no Version History. */
+    function replacedTextKeeper(concept: string): ReplacedTextKeeper | null {
+        const versions = graphVersions;
+        const docId = versions?.history.documentIdOf(concept);
+        if (!versions || !docId || !isServerStore) return null;
+        const snapshot = (store as ServerDocumentStore).versionSnapshot(docId);
+        const session = protection;
+        if (!snapshot || !session) return null;
+        return {
+            frontmatter: frontmatterPrefix(snapshot.text),
+            seal: (body) => session.service.encrypt(body),
+            record: async (text) =>
+                (await versions.recorder.record(docId, "idle", { snapshot: { text, identity: snapshot.identity } })) === "queued",
+        };
+    }
+
+    /**
+     * The last active document masking could tell the kind of (`attentionStep`). A View that is
+     * not a document, and a document whose text has not arrived, leave it as it was.
+     */
+    let activeDocumentKind: ActiveDocumentKind = "unknown";
+
+    /**
+     * Moving between documents (ADR 0058, ADR 0246). The graph stays shown while any Protected
+     * Document is on screen, whichever Pane the caret is in, and is masked once none is and the
+     * person is in an ordinary document. Both halves only count KNOWN documents: the active
+     * document changes as a View mounts, before its store document is open, and masking on that
+     * hid the very document being opened with nothing to bring it back.
+     */
+    function followAttention(): void {
+        if (!protection?.isConfigured) return;
+        const step = attentionStep({ protectedOnScreen: protectedViews.any, active: activeDocumentKind });
+        if (step === "show") {
+            // A Protected Document is on screen again, whether or not the window is attended
+            // yet: what moving away masked is no longer left, so the window may show it.
+            maskedByMoving = false;
+            maybeShown();
+        } else if (step === "mask" && protection.status !== "locked") {
+            maskedByMoving = true;
+            protection.navigatedAway();
+        }
+    }
+
+    /**
+     * Moving between documents masked the graph, and no Protected Document has been on screen
+     * since. The window coming back does not show a graph masked that way (`mayShow`): the
+     * person left their Protected Documents, the grace period is running, and leaving the window
+     * and returning is no reason to stop it. Cleared by a lock, and by a Protected Document
+     * coming back on screen. `spec/protection-lock` checks the rule (LeavingStartsTheGrace,
+     * ReadingIsNotMasked).
+     */
+    let maskedByMoving = false;
 
     async function startUnprotect(concept: string): Promise<void> {
         if (!store || !protection) return;
@@ -4070,7 +4148,7 @@
     /**
      * Every Sidebar View of a graph, in the order and the Sidebar a person who has arranged nothing
      * finds them (ADR 0198): the Explorer, Tasks and the extensions' own in the Primary
-     * Sidebar, Backlinks and the extensions' own in the Secondary. A View of an extension that is
+     * Sidebar (Agent Chat the last of them), Backlinks and the extensions' own in the Secondary. A View of an extension that is
      * off, and a desktop's only View in the Phone Layout, cannot be shown here and keeps its place
      * in the person's [[Sidebar Arrangement]].
      */
@@ -4090,7 +4168,8 @@
             { ...RESIDENTS.graph, role: "primary" },
             { ...RESIDENTS.tasks, role: "primary" },
             { ...RESIDENTS.protectedDocuments, role: "primary", after: RESIDENTS.tasks.kind },
-            ...declared("primary"),
+            // Flashcards, the Graph View, then Agent Chat, whatever order the catalogue has them in.
+            ...inDefaultOrder(declared("primary")),
             // Last of the Views, under the ones extensions add (Graph View among them): a graph's
             // notes come before its repository. This is where it joins an arrangement that does
             // not list it yet; one a person has arranged keeps the place they gave it.
@@ -5472,24 +5551,26 @@
             "document:active-changed",
             ({ documentId }) => backlinksPreferences?.activeDocumentChanged(documentId),
         );
-        let lastActiveProtected = false;
-        detachActiveForProtection = bus.on(
+        activeDocumentKind = "unknown";
+        maskedByMoving = false;
+        const detachActive = bus.on(
             "document:active-changed",
             ({ documentId }) => {
-                if (!protection?.isConfigured) return;
                 const kind =
                     documentId === null
                         ? undefined
                         : protectedStore?.protectionKindFor(documentId);
                 if (kind === undefined) return;
-                if (kind === "document") {
-                    maybeShown();
-                } else if (lastActiveProtected) {
-                    protection.navigatedAway();
-                }
-                lastActiveProtected = kind === "document";
+                activeDocumentKind = kind === "document" ? "protected" : "unprotected";
+                followAttention();
             },
         );
+        // A protected document coming to the front of its Pane, or the last one leaving.
+        const detachViews = protectedViews.listen(() => followAttention());
+        detachActiveForProtection = () => {
+            detachActive();
+            detachViews();
+        };
         detachDocRemoved = s.onDocumentRemoved((target) => {
             // Extensions hear it first: a Kanban Board's Task Detail over the document closes
             // on the same terms, judged by the board, which knows whether it is being typed in.
@@ -6291,6 +6372,8 @@
 
         const protectionSession = new ProtectionSession({
             store: protectionRecords,
+            // The window coming back leaves a graph masked that moving between documents masked.
+            mayShow: () => !maskedByMoving,
             // The forced commit of ADR 0058, run before the key is discarded. It cannot fail for
             // want of a key: the machine emits it while the key is still held.
             commit: async () => {
@@ -6302,6 +6385,7 @@
                 // Masked is its own branch (ADR 0058): the bodies are kept but the cards go up,
                 // synchronously, before anything else can paint.
                 const status = protectionSession.status;
+                if (status === "locked") maskedByMoving = false;
                 if (status === "locked") {
                     // The relock swaps ciphertext into every protected editor (their coordinators
                     // sweep the plaintext results as it does); only then may the render caches
@@ -6325,8 +6409,9 @@
         void refreshProtectionRecord();
 
         protectedStore = createProtectedDocumentStore(s, {
-            encrypt: (plaintext: string) =>
-                protectionSession.service.encrypt(plaintext),
+            encrypt: (plaintext: string, editedAt?: number) =>
+                protectionSession.service.encrypt(plaintext, editedAt),
+            onTextReplaced: (target, replaced) => tellOfReplacedText(target, replaced),
             decryptEnvelope: (armoured: string) =>
                 protectionSession.service.decryptArmoured(armoured),
             onError: (error) =>

@@ -26,6 +26,28 @@
 
 import type { LayoutController, Region, SidebarSide, ViewRef } from '#lib/layout/index.js'
 
+/**
+ * The Views the extensions that come with EtherPK add to the Primary Sidebar, in the order a
+ * person who has arranged nothing finds their icons on the Activity Bar: Flashcards, the Graph
+ * View, then Agent Chat, the last of the Views. The catalogue lists extensions by folder name,
+ * which would put Agent Chat first.
+ */
+export const PRIMARY_VIEW_ORDER: readonly string[] = ['flashcards.sidebar', 'graph-view.local', 'agent-chat.chats']
+
+/**
+ * `residents` in their default order: the kinds `order` names first, in that order, then every
+ * other as it came. So a View of an installed extension joins after the ones that come with
+ * EtherPK, and installing one moves nothing.
+ */
+export function inDefaultOrder<T extends { kind: string }>(residents: readonly T[], order: readonly string[] = PRIMARY_VIEW_ORDER): T[] {
+    const place = (resident: T) => {
+        const at = order.indexOf(resident.kind)
+        return at === -1 ? order.length : at
+    }
+    // A stable sort: two Views the order does not name keep the order they came in.
+    return [...residents].sort((a, b) => place(a) - place(b))
+}
+
 export interface Resident {
     /** The View kind the resident is recognised by, whatever target it was opened on. */
     kind: string

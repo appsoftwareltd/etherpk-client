@@ -4,7 +4,7 @@
  * (`GraphChoicePanels.svelte`): which panel comes first, what each button says and does, and whether
  * the synced panel talks about a plan. The page passes in what it knows and acts on the answer.
  *
- * The addresses of the account site (register, Billing, pricing) come from the deployment's
+ * The addresses of the account site (Billing, pricing) come from the deployment's
  * configuration through the page's data. Nothing here states a price or a trial's length.
  */
 import { syncPlusPricePhrase, type SyncPlusOfferTerms } from '@appsoftwareltd/etherpk-shared'
@@ -46,9 +46,12 @@ export interface GraphChoiceInput {
     /** With no server held, the way to a synced graph is the EtherPK account. */
     managedOffered: boolean
     servers: readonly ChoiceServer[]
-    /** The account site's registration page, going on to Billing; null when this Client knows no account site. */
-    trialUrl: string | null
+    /** The account site's Billing page; null when this Client knows no account site. */
     billingUrl: string | null
+    /**
+     * The account site's pricing page, where a plan is chosen: its cards go on to registration
+     * (for someone new), Checkout, and back to this Dashboard to name the graph.
+     */
     pricingUrl: string | null
     /**
      * The price and trial the account site offers Sync+ on, read from it by this Client's server;
@@ -181,23 +184,38 @@ function firstSubscription(offer: SyncPlusOfferTerms | null): { text: string; la
     return { text: priceSentence(offer), label: 'Get Sync+' }
 }
 
+/**
+ * Where an account without Sync+ starts it, on the account site; null when this Client knows no
+ * such page. Every way in on the Dashboard uses this one answer, so the panel's button, the Import
+ * to Sync+ dialog and New synced graph lead to the same place.
+ *
+ * - Never subscribed, or not signed in here: the pricing page, where a plan is chosen. Its cards go
+ *   on to registration when there is no account yet, then Checkout, then back to the Dashboard.
+ * - Sync+ ended: Billing, which says what ended and what it means for the graphs the account
+ *   owns. The pricing page would offer a trial an account that subscribed before cannot have.
+ */
+export function syncPlusWayIn(state: { ended: boolean; pricingUrl: string | null; billingUrl: string | null }): string | null {
+    return state.ended ? state.billingUrl : (state.pricingUrl ?? state.billingUrl)
+}
+
 /** Signed out of Managed Sync: Sync+ for someone new, the sign-in for someone with an account. */
 function signedOutOffer(input: GraphChoiceInput): SyncedOffer {
-    if (!input.trialUrl) {
-        return { primary: SIGN_IN, secondary: null, plan: { text: ACCOUNT_PLAN_TEXT, pricingUrl: input.pricingUrl }, reason: null }
+    if (!input.pricingUrl) {
+        return { primary: SIGN_IN, secondary: null, plan: { text: ACCOUNT_PLAN_TEXT, pricingUrl: null }, reason: null }
     }
     const { text, label } = firstSubscription(input.offer)
     return {
-        primary: { label, action: { kind: 'link', href: input.trialUrl } },
+        primary: { label, action: { kind: 'link', href: input.pricingUrl } },
         secondary: SIGN_IN,
-        plan: { text, pricingUrl: input.pricingUrl },
+        // The button leads to the pricing page, so the sentence carries no second link there.
+        plan: { text, pricingUrl: null },
         reason: null,
     }
 }
 
 /**
- * A managed account without Sync+: Billing, where Checkout starts. An account that had Sync+ before
- * is offered no trial, because Checkout gives one only to a first subscription.
+ * A managed account without Sync+: the way in `syncPlusWayIn` gives. An account that had Sync+
+ * before is offered no trial, because Checkout gives one only to a first subscription.
  */
 function planOffer(input: GraphChoiceInput, ended: boolean): SyncedOffer {
     // A store build: the plan, with the site named, in place of the offer. Said here, the server's
@@ -206,15 +224,17 @@ function planOffer(input: GraphChoiceInput, ended: boolean): SyncedOffer {
         const text = ended ? STORE_PLAN_TEXT.createNeedsRestart(input.storeSite) : STORE_PLAN_TEXT.createNeedsSyncPlus(input.storeSite)
         return { primary: CREATE, secondary: null, plan: { text, pricingUrl: null }, reason: null }
     }
-    // No Billing address known: the page's own route says the gate's reason when pressed.
-    if (!input.billingUrl) return { primary: CREATE, secondary: null, plan: null, reason: blockedReason(input.servers) }
+    // No account-site address known: the page's own route says the gate's reason when pressed.
+    const href = syncPlusWayIn({ ended, pricingUrl: input.pricingUrl, billingUrl: input.billingUrl })
+    if (!href) return { primary: CREATE, secondary: null, plan: null, reason: blockedReason(input.servers) }
     const { text, label } = ended
         ? { text: input.offer ? `${ENDED_PLAN_TEXT} ${priceSentence(input.offer)}` : ENDED_PLAN_TEXT, label: 'Restart Sync+' }
         : firstSubscription(input.offer)
     return {
-        primary: { label, action: { kind: 'link', href: input.billingUrl } },
+        primary: { label, action: { kind: 'link', href } },
         secondary: null,
-        plan: { text, pricingUrl: input.pricingUrl },
+        // A link to the pricing page beside the sentence only where the button leads elsewhere.
+        plan: { text, pricingUrl: href === input.pricingUrl ? null : input.pricingUrl },
         reason: null,
     }
 }
@@ -299,7 +319,8 @@ export function graphChoicePanels(input: GraphChoiceInput): GraphChoicePanels {
 
 /**
  * What the Dashboard does when its address asks for a new synced graph (`?new=synced`), as the
- * account site's Billing page does once Sync+ is active:
+ * account site does once Sync+ is active (back from Checkout, or for an account that asked to
+ * start a plan it already has):
  *
  * - `sign-in`: this device is not signed in to Managed Sync, so start the sign-in, which comes back
  *   to the same address.

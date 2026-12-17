@@ -8,7 +8,7 @@
  *   person is typing in the document, and at its end otherwise;
  * - a [[Transient Chat]] from a PDF's or an EBook's tab: that button on a phone, the same button floating
  *   over the tab on a desktop, or Alt+A, with the text selected in it as its first message;
- * - the [[Agent Chats View]], a resident of the right Sidebar, where a chat without a document is
+ * - the [[Agent Chats View]], a resident of the Primary Sidebar, where a chat without a document is
  *   started, and Alt+A starts one when no document is open;
  * - what keeps the chats right as the graph changes: a renamed home is followed, and a deleted one
  *   leaves its chats without a document.
@@ -286,7 +286,7 @@ export function registerAgentChat(context: ExtensionContext, ui: AgentChatUi): A
     // Alt+C while the keyboard is in it, as it has Alt+R.
     context.commands.register(CHATS_COMMAND, () => context.layout.reveal(CHATS_VIEW))
     try {
-        context.keybindings.register({ key: 'Alt+C', command: CHATS_COMMAND, label: 'Agent Chats', group: 'Sidebars' })
+        context.keybindings.register({ key: 'Alt+C', command: CHATS_COMMAND, label: 'Agent Chat', group: 'Sidebars' })
     } catch {
         // Another extension took the chord: the list is still in Sidebar views.
     }

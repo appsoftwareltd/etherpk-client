@@ -32,18 +32,29 @@
  */
 import { lineFeedsOnly } from '../line-endings'
 import type { ChangeOrigin, DocumentListener, EditorDocument, TextChange } from '../types'
+import { minimalReplacement } from '../view/minimal-replacement'
 import {
     type CipherFence,
     type DocumentProtectionKind,
     documentProtection,
     frontmatterPrefix,
-    protectDocumentText,
+    droppedEnvelopeChanges,
+    envelopeLines,
+    protectChange,
+    sealedBodyChanges,
+    winningLine,
 } from './cipher-fence'
 import { containsCipherFence } from './fence-info'
 
 export interface ProtectedDocumentDeps {
-    /** Seal plaintext into an armoured envelope. Rejects while locked. */
-    encrypt(plaintext: string): Promise<string>
+    /**
+     * Seal plaintext into an armoured envelope. Rejects while locked. `editedAt` is when the
+     * plaintext was last typed into, and is the envelope's write time: of two envelopes that two
+     * devices wrote apart, the one whose text is newer survives, whichever was sealed last. A
+     * laptop that wakes and seals what was typed before its lid closed must not win over an hour
+     * of edits made on a phone since.
+     */
+    encrypt(plaintext: string, editedAt?: number): Promise<string>
     /** Open one armoured envelope. Rejects while locked or for another member's key. */
     decryptEnvelope(armoured: string): Promise<string>
     /** Report a failed commit; the workspace turns this into a notice. */
@@ -57,6 +68,19 @@ export interface ProtectedDocumentDeps {
      * shared deps because the store and the documents are built together).
      */
     onCollabBoundProtected?(target: string): void
+    /**
+     * Text that another device's write replaced (ADR 0028's last-write-wins, ADR 0246). A
+     * protected body is one envelope, so two devices' edits cannot be merged: the text typed last
+     * is kept, and this says what was not.
+     *
+     * - `unsaved`: the body that was on screen here, typed into and not yet written, now replaced.
+     * - `envelopes`: armoured envelopes in the stored fence that lost to one typed later, each the
+     *   whole body some device wrote. This device's own write is among them when it lost.
+     *
+     * Resolve true once every one of `envelopes` is kept elsewhere (a version of the document):
+     * they are then taken out of the fence. Otherwise they stay in it.
+     */
+    onTextReplaced?(target: string, replaced: ReplacedText): Promise<boolean> | boolean | void
     /** Injected for tests. */
     now?: () => number
 }
@@ -72,8 +96,24 @@ export interface ProtectedDocumentDeps {
 export const PROTECTED_SETTLE_MS = 20_000
 export const PROTECTED_MAX_WAIT_MS = 60_000
 
+export interface ReplacedText {
+    unsaved: string | null
+    envelopes: string[]
+}
+
 /** How many times a forced commit retries after losing a race to an edit. See {@link ProtectedEditorDocument.commit}. */
 const COMMIT_ATTEMPTS = 5
+
+/** A stored fence as one projection attempt read it. */
+interface FenceRead {
+    /** The fence's body, as written. */
+    armoured: string
+    /** The frontmatter above it, with line feeds only. */
+    prefix: string
+    /** Its envelope lines, and the one last-write-wins keeps. */
+    held: string[]
+    winner: string | null
+}
 
 /** What one projection attempt did: installed a projection, found nothing to project, or lost to a newer attempt. */
 type ProjectionResult = 'projected' | 'nothing' | 'superseded'
@@ -105,8 +145,26 @@ export class ProtectedEditorDocument implements EditorDocument {
      * Masked (ADR 0058): the key is still held and the body is still here, but the editor is
      * shown the stored text - the card - until the window comes back. Kept rather than dropped
      * so that coming back within the grace period costs no decryption and no credential.
+     *
+     * Set whether or not a body is held: a body still being decrypted when the mask falls lands
+     * behind it, and is shown by the unmask and not before.
      */
     #masked = false
+    /**
+     * The envelope lines of the stored fence this body has taken account of: the one it was read
+     * from or written as, and those that lost to it and were reported. A write replaces these and
+     * no others, so an envelope that arrives while a body is being sealed is never taken out
+     * unread.
+     */
+    #seen = new Set<string>()
+    /** Envelope lines that lost and have been reported, so a later read of the same fence is quiet. */
+    #reported = new Set<string>()
+    /**
+     * The envelope the body stands for: the one it was read from, or the one this device last
+     * wrote it as. While that envelope is the one that survives in the fence, the body stays,
+     * edits and all, whatever else arrives or leaves beside it.
+     */
+    #from: string | null = null
     /**
      * When the body was first and last edited. Re-encryption waits for quiet (`last`) but not for
      * ever (`first`), so a body under continuous typing still reaches the store.
@@ -154,9 +212,9 @@ export class ProtectedEditorDocument implements EditorDocument {
 
     /** Hide the projection: the editor is handed the stored text, the body is kept. */
     mask(): void {
-        if (this.#body === null || this.#masked) return
+        if (this.#masked) return
         this.#masked = true
-        this.#notify(this.#inner.getText())
+        if (this.#body !== null) this.#notify(this.#inner.getText())
     }
 
     /** Show the kept body again - no decryption, no credential. */
@@ -256,14 +314,18 @@ export class ProtectedEditorDocument implements EditorDocument {
         return next.length <= this.#prefix.length + net
     }
 
-    /** Replace the stored frontmatter with `prefix`, leaving the fence untouched. */
+    /**
+     * Replace the stored frontmatter with `prefix`, leaving the fence untouched. Only the
+     * characters that differ are written: on a synced graph a block replaced whole is in the
+     * shared text twice once another device has replaced it too.
+     */
     #writePrefix(prefix: string): void {
-        const stored = this.#inner.getText()
-        const current = frontmatterPrefix(stored)
-        if (prefix === current) return
+        const current = frontmatterPrefix(this.#inner.getText())
+        const change = minimalReplacement(current, prefix)
+        if (!change) return
         this.#writing = true
         try {
-            this.#inner.applyChange({ from: 0, to: current.length, insert: prefix }, 'editor')
+            this.#inner.applyChange(change, 'editor')
         } finally {
             this.#writing = false
         }
@@ -355,11 +417,12 @@ export class ProtectedEditorDocument implements EditorDocument {
     protect(armoured: string, body: string): boolean {
         const stored = this.#inner.getText()
         if (documentProtection(stored).kind !== 'none') return false
-        const next = protectDocumentText(stored, armoured)
         this.#clearTimer()
         this.#body = lineFeedsOnly(body)
-        this.#prefix = lineFeedsOnly(frontmatterPrefix(next))
+        this.#prefix = lineFeedsOnly(frontmatterPrefix(stored))
         this.#armoured = armoured
+        this.#seen = new Set([armoured])
+        this.#from = armoured
         this.#dirty = false
         this.#prefixPending = false
         this.#firstDirtyAt = undefined
@@ -372,7 +435,7 @@ export class ProtectedEditorDocument implements EditorDocument {
         this.#watchInner()
         this.#writing = true
         try {
-            this.#inner.applyChange({ from: 0, to: stored.length, insert: next }, 'external')
+            this.#inner.applyChange(protectChange(stored, armoured), 'external')
         } finally {
             this.#writing = false
         }
@@ -398,16 +461,9 @@ export class ProtectedEditorDocument implements EditorDocument {
         // only, as every buffer does (ADR 0112). The stored text keeps what it has until an edit
         // writes the frontmatter or the next seal writes the body.
         const prefix = lineFeedsOnly(frontmatterPrefix(stored))
-        if (this.#body !== null && armoured === this.#armoured) {
-            // The fence is the one we already opened: only the frontmatter moved — a rename
-            // landing underneath. Carry the new frontmatter and KEEP the body, edits and all;
-            // decrypting again would throw away whatever the user has typed since.
-            if (seq !== this.#projectSeq) return 'superseded'
-            this.#prefix = prefix
-            this.#epoch++
-            this.#notify(this.getText())
-            return 'projected'
-        }
+        const fenceRead: FenceRead = { armoured, prefix, held: envelopeLines(stored), winner: null }
+        fenceRead.winner = winningLine(fenceRead.held)
+        if (this.#standsFor(fenceRead)) return seq === this.#projectSeq ? this.#carry(fenceRead) : 'superseded'
         let plaintext: string
         try {
             // No `fence.winner` check: `decryptEnvelope` resolves the envelope itself (including
@@ -418,19 +474,93 @@ export class ProtectedEditorDocument implements EditorDocument {
             // Locked, or another member's key: leave the fence for the editor to render as a card.
             return this.#stopProjecting(seq)
         }
-        if (seq !== this.#projectSeq) return 'superseded'
+        return seq === this.#projectSeq ? this.#install(fenceRead, lineFeedsOnly(plaintext)) : 'superseded'
+    }
 
-        this.#body = lineFeedsOnly(plaintext)
-        this.#prefix = prefix
-        this.#armoured = armoured
+    /**
+     * Whether the body on screen is still the document's. The fence is the one already opened,
+     * and only the frontmatter moved: a rename landing underneath. Or the envelope this body
+     * stands for is still the one that survives: another device's envelope arrived beside it and
+     * was typed earlier, or one that had lost was taken out.
+     */
+    #standsFor(read: FenceRead): boolean {
+        if (this.#body === null) return false
+        return read.armoured === this.#armoured || (read.winner !== null && read.winner === this.#from)
+    }
+
+    /**
+     * Carry the new frontmatter and KEEP the body, edits and all: decrypting again would throw
+     * away whatever the user has typed since.
+     */
+    #carry(read: FenceRead): ProjectionResult {
+        const fenceMoved = read.armoured !== this.#armoured
+        this.#armoured = read.armoured
+        if (read.prefix !== this.#prefix) {
+            this.#prefix = read.prefix
+            this.#epoch++
+            this.#notify(this.getText())
+        } else if (fenceMoved && this.#masked) {
+            // Behind a mask the editor shows the stored text, and its fence has changed.
+            this.#notify(this.#inner.getText())
+        }
+        this.#took(read.held, read.winner, null)
+        return 'projected'
+    }
+
+    /** Show `plaintext`, the body of the envelope that survives in the fence just read. */
+    #install(read: FenceRead, plaintext: string): ProjectionResult {
+        const unsaved = this.#dirty && this.#body !== plaintext ? this.#body : null
+        this.#body = plaintext
+        this.#prefix = read.prefix
+        this.#armoured = read.armoured
+        this.#from = read.winner
         this.#dirty = false
+        this.#prefixPending = false
         this.#firstDirtyAt = undefined
         this.#lastDirtyAt = undefined
         this.#epoch++
         // A projection has to follow the stored document even when no editor is listening yet.
         this.#watchInner()
-        this.#notify(this.getText())
+        // Behind a mask the editor already shows the stored text, and keeps showing it.
+        if (!this.#masked) this.#notify(this.getText())
+        this.#took(read.held, read.winner, unsaved)
         return 'projected'
+    }
+
+    /**
+     * The body now accounts for every envelope in `held`. Report what was replaced on the way:
+     * `unsaved`, and each envelope that lost and has not been reported before. Once the host has
+     * kept those, they are taken out of the fence (ADR 0028's collapse), so no other device and
+     * no later session reports them again.
+     */
+    #took(held: readonly string[], winner: string | null, unsaved: string | null): void {
+        const lost = held.filter((line) => line !== winner && !this.#reported.has(line))
+        this.#seen = new Set(held)
+        this.#reported = new Set(held.filter((line) => line !== winner))
+        if (unsaved === null && lost.length === 0) return
+        const seq = this.#projectSeq
+        void Promise.resolve(this.#deps.onTextReplaced?.(this.id, { unsaved, envelopes: lost }))
+            .then((kept) => {
+                if (kept === true && lost.length > 0 && seq === this.#projectSeq) this.#drop(lost)
+            })
+            .catch((error: unknown) => this.#deps.onError?.(error as Error))
+    }
+
+    /** Take envelope lines that lost, and are kept elsewhere, out of the stored fence. */
+    #drop(lost: readonly string[]): void {
+        const changes = droppedEnvelopeChanges(this.#inner.getText(), lost)
+        if (changes.length === 0) return
+        this.#writing = true
+        try {
+            for (const change of changes) this.#inner.applyChange(change, 'editor')
+        } finally {
+            this.#writing = false
+        }
+        for (const line of lost) this.#seen.delete(line)
+        for (const line of lost) this.#reported.delete(line)
+        // The fence the body stands for, as it now reads: the next change underneath is compared with it.
+        if (this.#body !== null) this.#armoured = fenceBodyOf(this.#inner.getText()) ?? this.#armoured
+        if (this.#masked || this.#body === null) this.#notify(this.#inner.getText())
     }
 
     /**
@@ -441,10 +571,19 @@ export class ProtectedEditorDocument implements EditorDocument {
         if (seq !== this.#projectSeq) return 'superseded'
         if (this.#body === null) return 'nothing'
         this.#clearTimer()
+        const unwritten = this.#dirty ? this.#body : null
         this.#body = null
         this.#prefix = ''
+        this.#dirty = false
+        this.#prefixPending = false
+        this.#seen.clear()
+        this.#reported.clear()
+        this.#from = null
         this.#epoch++
         this.#releaseInner()
+        // What was typed and not yet written goes with the projection: the stored document is
+        // one this device can no longer read (another member's key), or no longer protected.
+        if (unwritten !== null) void this.#deps.onTextReplaced?.(this.id, { unsaved: unwritten, envelopes: [] })
         return 'nothing'
     }
 
@@ -454,7 +593,10 @@ export class ProtectedEditorDocument implements EditorDocument {
      * exists to close the race where an edit landed between the two.
      */
     async relock(): Promise<void> {
-        if (this.#body === null) return
+        if (this.#body === null) {
+            this.#masked = false
+            return
+        }
         await this.commit()
         this.#discard()
         // Push the stored text back so the editor stops showing decrypted content the moment the
@@ -503,6 +645,9 @@ export class ProtectedEditorDocument implements EditorDocument {
         this.#dirty = false
         this.#prefixPending = false
         this.#masked = false
+        this.#seen.clear()
+        this.#reported.clear()
+        this.#from = null
         // Both counters, so an in-flight seal or projection cannot resurrect what was just dropped.
         this.#epoch++
         this.#projectSeq++
@@ -540,9 +685,9 @@ export class ProtectedEditorDocument implements EditorDocument {
     }
 
     /**
-     * Seal the body if it needs sealing and write the whole document through: the stored
-     * frontmatter, verbatim, then one fence. `force` re-encrypts however recently the body was
-     * touched — the forced commit before a lock, which must lose nothing.
+     * Seal the body if it needs sealing and write the envelope into the stored fence
+     * (`#writeThrough`). `force` re-encrypts however recently the body was touched — the forced
+     * commit before a lock, which must lose nothing.
      *
      * Returns false, having changed nothing, if the body moved while the seal was in flight. The
      * seal is computed **before** any state is touched: half-applying a stale pass would leave the
@@ -555,10 +700,9 @@ export class ProtectedEditorDocument implements EditorDocument {
         if (!this.#dirty) return true
         if (!force && !this.#hasSettled()) return true
 
-        const armoured = await this.#deps.encrypt(body)
+        const armoured = await this.#deps.encrypt(body, this.#lastDirtyAt)
         if (this.#epoch !== epoch) return false
 
-        this.#armoured = armoured
         this.#dirty = false
         this.#firstDirtyAt = undefined
         this.#lastDirtyAt = undefined
@@ -569,7 +713,15 @@ export class ProtectedEditorDocument implements EditorDocument {
             this.#prefixPending = false
             this.#writePrefix(this.#prefix)
         }
-        this.#writeThrough(protectDocumentText(this.#inner.getText(), armoured))
+        this.#writeThrough(armoured)
+        // Behind a mask the editor shows the stored text, which this write has just changed.
+        if (this.#masked) this.#notify(this.#inner.getText())
+        // Read the fence again, in place of any read still in flight: that one began before this
+        // write and would show what the write replaced. It carries a frontmatter renamed
+        // meanwhile, and reads an envelope that arrived while the body was being sealed.
+        void this.#project(++this.#projectSeq).then((result) => {
+            if (result === 'nothing') this.#notify(this.#inner.getText())
+        })
         return true
     }
 
@@ -584,15 +736,22 @@ export class ProtectedEditorDocument implements EditorDocument {
         return this.#firstDirtyAt !== undefined && now - this.#firstDirtyAt >= PROTECTED_MAX_WAIT_MS
     }
 
-    #writeThrough(next: string): void {
-        const current = this.#inner.getText()
-        if (next === current) return
+    /**
+     * Write a sealed body: the fence's envelope lines this device has read and nothing else
+     * (`sealedBodyChanges`), so that a write made on another device at the same moment leaves a
+     * second envelope beside this one and not a second copy of the document.
+     */
+    #writeThrough(armoured: string): void {
+        const changes = sealedBodyChanges(this.#inner.getText(), armoured, this.#seen)
         this.#writing = true
         try {
-            this.#inner.applyChange({ from: 0, to: current.length, insert: next }, 'editor')
+            for (const change of changes) this.#inner.applyChange(change, 'editor')
         } finally {
             this.#writing = false
         }
+        this.#from = armoured
+        this.#seen = new Set([armoured])
+        this.#armoured = fenceBodyOf(this.#inner.getText()) ?? armoured
     }
 
     /**
@@ -615,13 +774,24 @@ export class ProtectedEditorDocument implements EditorDocument {
         // new one is ready rather than discarding first and flashing ciphertext at the editor.
         // Deliberately NOT gated on the epoch: a remote change outranks an uncommitted local one,
         // which is ADR 0028's last-write-wins seen from this end.
-        if ((await this.#project(++this.#projectSeq)) === 'nothing') this.#notify(text)
+        // The stored text as it is once the attempt has ended, not as it was heard: a second
+        // change can arrive and be shown while this one waits, and the text heard first would
+        // then replace the newer one in the editor.
+        if ((await this.#project(++this.#projectSeq)) === 'nothing') this.#notify(this.#inner.getText())
     }
 
     /** Tell the listeners the text, all but `except` (the editor that made the edit). */
     #notify(text: string, except?: DocumentListener): void {
         for (const listener of this.#listeners) if (listener !== except) listener(text)
     }
+}
+
+/** The armoured body of a Protected Document's fence, or null for any other text. */
+function fenceBodyOf(stored: string): string | null {
+    const protection = documentProtection(stored)
+    if (protection.kind !== 'document') return null
+    const [fence] = protection.fences
+    return bodyOf(stored.slice(fence.from, fence.to), fence)
 }
 
 /**

@@ -34,6 +34,13 @@ export interface ProtectionSessionOptions {
     onChange?: () => void
     /** Overrides for tests; production reads the per-device settings. */
     settings?: () => LockSettings
+    /**
+     * Whether the window coming back may show the graph again. False while the graph is masked
+     * because the person moved from their Protected Documents to an ordinary one (ADR 0246): the
+     * window returning changes nothing about that, so the grace period keeps running. Always,
+     * when absent.
+     */
+    mayShow?: () => boolean
 }
 
 export class ProtectionSession {
@@ -41,6 +48,7 @@ export class ProtectionSession {
     #timer: ReturnType<typeof setTimeout> | undefined
     #detach: (() => void)[] = []
     #onChange?: () => void
+    #mayShow: () => boolean
 
     /** Reactive mirror of the service, so components re-render on a lock transition. */
     status = $state<LockStatus>('locked')
@@ -60,6 +68,7 @@ export class ProtectionSession {
 
     constructor(options: ProtectionSessionOptions) {
         this.#onChange = options.onChange
+        this.#mayShow = options.mayShow ?? (() => true)
         const deps: ProtectionServiceDeps = {
             store: options.store,
             now: () => Date.now(),
@@ -155,9 +164,12 @@ export class ProtectionSession {
     #attach(): void {
         if (!browser) return
 
-        const onVisibility = () => (document.visibilityState === 'hidden' ? this.hidden() : this.shown())
+        const attended = () => {
+            if (this.#mayShow()) this.shown()
+        }
+        const onVisibility = () => (document.visibilityState === 'hidden' ? this.hidden() : attended())
         const onBlur = () => this.blurred()
-        const onFocus = () => this.shown()
+        const onFocus = attended
         // The tab going away is the one event with no "coming back": lock, unconditionally
         // (ADR 0058), rather than mask and leave the key in a bfcache'd page.
         const onPageHide = () => this.lockNow()
